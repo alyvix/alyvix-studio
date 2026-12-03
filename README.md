@@ -8,7 +8,8 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 `alyvix`, in its own repository) and talks to it.
 
 > **Status:** early development. The repository holds the shared tooling (formatting, linting, type
-> checking, tests, dependency checks). The packages below are added step by step.
+> checking, tests, dependency checks) and the interface between the editor and its host. The
+> packages below are added step by step.
 
 ## Architecture
 
@@ -34,10 +35,13 @@ flowchart LR
     DESK -->|"JSON-RPC on standard input and output"| RUNTIME
 ```
 
-_The planned workspaces and how they will depend on each other. None of them exists yet. The editor
-(`editor-ui`) talks to the outside only through one interface, `HostBridge`, so the same editor can
-later run in a browser host. Every change to a test case is a command of `graph-model`, which is
-the only place where a test case is modified._
+_The planned workspaces and how they will depend on each other. Today only the host part of
+`editor-ui` exists. The editor talks to the outside only through one interface, `HostBridge`, so
+the same editor can later run in a browser host. Every change to a test case is a command of
+`graph-model`, which is the only place where a test case is modified._
+
+`HostBridge` and the pairing with the local companion are described, with their own diagrams, in
+[docs/host-bridge.md](docs/host-bridge.md).
 
 ## Getting started
 
@@ -59,10 +63,12 @@ There is no application to start yet. The commands of the next section check the
 ## Project structure
 
 ```text
+packages/editor-ui/         the editor; today only src/host: HostBridge and the companion messages
+docs/host-bridge.md         the interface between the editor and its host, the companion pairing
 tests/                      repository checks: SPDX headers, licenses of the dependencies
 eslint.config.js            lint rules
 tsconfig.json               strict TypeScript settings for the whole repository
-package.json                scripts, tool versions (the workspaces are added with the first package)
+package.json                workspaces, scripts, tool versions
 .github/workflows/ci.yml    checks on Windows and Linux
 ```
 

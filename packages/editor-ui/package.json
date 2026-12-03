@@ -1,0 +1,11 @@
+{
+  "name": "@alyvix/editor-ui",
+  "version": "0.1.0",
+  "description": "The Alyvix editor: canvas, nodes and panels, independent of the program that hosts it",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    "./host": "./src/host/index.ts"
+  }
+}

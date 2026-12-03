@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+export type { JsonObject, JsonValue } from "./json.js";
+export { HostError } from "./host-bridge.js";
+export type {
+  Disposable,
+  HostBridge,
+  HostCapabilities,
+  IdeAccess,
+  RuntimeAccess,
+  RuntimeAvailability,
+  RuntimeSession,
+  SecretAccess,
+  SecretKey,
+  ServerAccess,
+  ServerProfile,
+  ServerRequest,
+  ServerResponse,
+  SessionCloseReason,
+  SessionEvent,
+  SettingsAccess,
+  TestCaseAccess,
+  TestCaseLocation,
+} from "./host-bridge.js";
+export {
+  COMPANION_ALLOWED_METHODS,
+  COMPANION_PORTS,
+  COMPANION_PROTOCOL_VERSION,
+  PAIRING_CODE_DIGITS,
+} from "./companion-protocol.js";
+export type {
+  CompanionCommand,
+  CompanionEvent,
+  CompanionFailure,
+  CompanionMessage,
+  CompanionResult,
+  PageMessage,
+  PairAccepted,
+  PairChallenge,
+  PairHello,
+  PairRejected,
+  PairRejectionReason,
+  PairResume,
+} from "./companion-protocol.js";

@@ -1,0 +1,130 @@
+# HostBridge and the local companion
+
+## HostBridge
+
+The editor (`packages/editor-ui`) is the same code in every place it runs. It never opens a file,
+starts a process, calls a server or reads a secret by itself. It asks its **host** through one
+interface, `HostBridge`, defined in
+[`packages/editor-ui/src/host/host-bridge.ts`](../packages/editor-ui/src/host/host-bridge.ts).
+
+```mermaid
+flowchart LR
+    UI["editor-ui"]
+    HB["HostBridge (interface)"]
+    subgraph hosts ["Implementations"]
+        DESK["Desktop application: calls to its main process"]
+        WEB["Web host: server API and local companion (later)"]
+        IDE["IDE extension: extension API (later)"]
+    end
+    RT["Alyvix runtime process"]
+    SRV["Alyvix Server"]
+    UI -->|"testCases, runtime, settings, secrets, ide, servers"| HB
+    DESK -->|"implements"| HB
+    WEB -->|"implements"| HB
+    IDE -->|"implements"| HB
+    DESK -->|"session protocol on standard input and output"| RT
+    WEB -->|"session protocol through the companion"| RT
+    DESK -->|"HTTPS with the token of the profile"| SRV
+    WEB -->|"HTTPS"| SRV
+```
+
+_The editor depends only on the interface. Each host implements it with what it has._
+
+| Part           | What the editor can ask                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------- |
+| `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not |
+| `testCases`    | Let the user choose what to open and where to save; the name shown for a location               |
+| `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one         |
+| `settings`     | Read and write the settings of the user; be told when they change                               |
+| `secrets`      | Store a secret, ask whether it exists, remove it. **There is no method to read one**            |
+| `ide`          | Open a code file in the IDE of the user                                                         |
+| `servers`      | List the profiles, sign in and out, call the API of a server                                    |
+
+Rules that every implementation follows:
+
+- **Secrets stay in the host.** The editor names a secret with a `SecretKey` and never gets its
+  value. `RuntimeSession.start` takes the keys of the secret parameters, and the host adds the
+  values to the `run` or `debug` command itself.
+- **A session speaks the session protocol** of the Alyvix specification unchanged. `request` and
+  `onEvent` carry its commands and events; the host only moves them.
+- **Errors are `HostError`** with a stable `code` and a message that can be shown to the user. For
+  a failed command of a session the code is the `data.code` of the protocol.
+- **Server calls go through the host**, which adds the token, checks the certificate and refuses
+  paths outside the Alyvix API. The editor never sees a token.
+
+## The local companion
+
+In a web page the editor cannot start a browser that Alyvix controls, so it cannot record, inspect
+or run by itself. A small local program, the **companion**, does this for it: it is the desktop
+application without its main window, and it drives the same runtime. The page talks to it over a
+WebSocket on the loopback address. The messages are defined in
+[`packages/editor-ui/src/host/companion-protocol.ts`](../packages/editor-ui/src/host/companion-protocol.ts).
+
+The companion is built with the NetEye integration. The pairing is fixed now because it decides
+the shape of `HostBridge` (`capabilities.runtime` and `runtime.pairCompanion`).
+
+### Pairing
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant P as Editor in a web page
+    participant C as Companion
+    U->>P: "Connect local recorder"
+    P->>C: opens alyvix://companion/pair?v=1&request=R
+    Note over C: starts if needed, listens on 127.0.0.1,<br/>first free port of the fixed list
+    P->>C: WebSocket to each port of the list until one answers
+    P->>C: hello (protocol 1, request R)
+    Note over C: checks the Origin header of the connection<br/>and that R is the value of the link
+    C-->>P: challenge (code of 6 digits)
+    Note over P,C: both windows show the code
+    U->>C: confirms that the two codes are equal
+    C-->>P: paired (token, runtime version)
+    P->>C: command (record.start, inspect.pick, ...)
+    C-->>P: result, event (record.action, ...)
+```
+
+_From the click in the page to the first command. Nothing is accepted before the user has confirmed
+the code in the companion._
+
+1. The page creates a random value `R` (at least 128 bits) and opens the link
+   `alyvix://companion/pair?v=1&request=R`. It does this only after a click of the user, never when
+   the page loads.
+2. The companion listens on `127.0.0.1` only, on the first free port of `COMPANION_PORTS`.
+3. The page connects to the ports of the list in order. Browsers ask the user before a public page
+   may reach a loopback address; the page explains this prompt before it connects.
+4. The companion reads the `Origin` header that the browser adds to the connection. A page cannot
+   change it. An origin the user has not approved before is shown to the user, who approves or
+   refuses it. Then the page sends `hello` with `R`; the companion refuses a value that is not the
+   one of the link that started this pairing.
+5. The companion creates a code of `PAIRING_CODE_DIGITS` digits and sends it in `challenge`. Both
+   windows show it. The user confirms **in the companion**; a page cannot confirm for the user.
+6. The companion answers `paired` with a random token, or `rejected` with a reason. A pairing that
+   is not confirmed within two minutes is rejected with `timed_out`.
+7. After a lost connection the page sends `resume` with the token instead of `hello`. The token is
+   valid until the companion closes; it is kept in memory only, on both sides.
+
+### After pairing
+
+- The page sends `command` messages and gets `result` or `error`, and `event` messages as they
+  happen. Method names, parameters, results and events are the ones of the session protocol.
+- Only the methods of `COMPANION_ALLOWED_METHODS` are accepted. `load`, `save` and `shutdown` are
+  not in the list: a page never makes the companion read or write a file of the machine or end
+  its runtime.
+- The companion accepts one paired page at a time.
+- The test case stays on the server. Giving it to the runtime of the companion by value, instead of
+  by a file path, needs one more command in the session protocol; it is added with the NetEye
+  integration.
+
+### What protects the user
+
+| Risk                                     | Protection                                                                                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Another web page talks to the companion  | The `Origin` header is checked against the origins the user approved; the value `R` is known only to the page that opened the link; the user confirms a code |
+| A page connects without the user knowing | The companion starts only from the link, which needs a click; nothing works before the confirmation in the companion                                         |
+| Another computer reaches the companion   | It listens on the loopback address only                                                                                                                      |
+| A paired page reads files of the machine | The allowed methods have no file path; the test case comes from the server                                                                                   |
+| The token is stolen from disk            | It is never written to disk and ends with the companion                                                                                                      |
+
+Not checked yet, to be confirmed when the companion is built: how each browser treats a WebSocket
+from a secure page to the loopback address, and the wording of its permission prompt.

@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import type { JsonObject } from "./json.js";
+
+/**
+ * Everything the editor needs from the program that hosts it.
+ *
+ * The editor never touches files, processes, the network or secrets itself: it asks its host
+ * through this interface. The desktop application implements it with calls to its main process, a
+ * browser host with the server API and the local companion, an IDE extension with the extension
+ * API. The editor is written once.
+ */
+export interface HostBridge {
+  /** What this host can do. The editor hides what is not available. */
+  readonly capabilities: HostCapabilities;
+
+  readonly testCases: TestCaseAccess;
+  readonly runtime: RuntimeAccess;
+  readonly settings: SettingsAccess;
+  readonly secrets: SecretAccess;
+  readonly ide: IdeAccess;
+  readonly servers: ServerAccess;
+}
+
+export interface HostCapabilities {
+  /** Test cases can be opened from and saved to files of this machine. */
+  readonly localFiles: boolean;
+  /** Runs, recording and inspecting work, directly or through a paired companion. */
+  readonly runtime: RuntimeAvailability;
+  /** Code files can be opened in an IDE of the user, also at a breakpoint. */
+  readonly externalIde: boolean;
+}
+
+/**
+ * - `local`: the host starts the runtime process itself.
+ * - `companion`: the host reaches a runtime through a local companion that must be paired first.
+ * - `none`: only editing and report replay are possible.
+ */
+export type RuntimeAvailability = "local" | "companion" | "none";
+
+/** Something that stays active until it is disposed, such as a listener. */
+export interface Disposable {
+  dispose(): void;
+}
+
+// ---------------------------------------------------------------------------------- test cases
+
+/** Where a test case is kept. */
+export type TestCaseLocation =
+  | { readonly kind: "file"; readonly path: string }
+  | {
+      readonly kind: "server";
+      readonly profile: string;
+      readonly testcaseId: string;
+      /** Missing: the newest revision. */
+      readonly revisionId?: string;
+    };
+
+export interface TestCaseAccess {
+  /** Lets the user choose a test case or a report. Null when the user cancels. */
+  pickToOpen(): Promise<TestCaseLocation | null>;
+
+  /**
+   * Lets the user choose where to save. The name of a test case is the name of its file, so the
+   * name is part of the answer. Null when the user cancels.
+   */
+  pickToSave(suggestedName: string): Promise<TestCaseLocation | null>;
+
+  /** The name shown for a location: the file name without extension, or the name on the server. */
+  displayName(location: TestCaseLocation): Promise<string>;
+}
+
+// ------------------------------------------------------------------------------------- runtime
+
+export interface RuntimeAccess {
+  /**
+   * Starts a session with a runtime. On a host whose runtime is `companion` this fails with the
+   * code `companion_not_paired` until `pairCompanion` has succeeded.
+   */
+  startSession(): Promise<RuntimeSession>;
+
+  /** Pairs with the local companion. Only on hosts whose runtime is `companion`. */
+  pairCompanion(): Promise<void>;
+}
+
+/**
+ * A conversation with one runtime process, in the session protocol of the Alyvix specification
+ * (`spec/session-protocol.md` of the runtime repository). Method names, parameters, results and
+ * events are the ones of that document.
+ */
+export interface RuntimeSession {
+  /** Sends a command. Rejects with a `HostError` whose code is the `data.code` of the protocol. */
+  request(method: string, params: JsonObject): Promise<JsonObject>;
+
+  /**
+   * Sends `run` or `debug`. The values of secret parameters are added by the host from its vault:
+   * the editor passes only where each one is stored, and never sees a value.
+   */
+  start(
+    method: "run" | "debug",
+    params: JsonObject,
+    secrets: Readonly<Record<string, SecretKey>>,
+  ): Promise<JsonObject>;
+
+  onEvent(listener: (event: SessionEvent) => void): Disposable;
+
+  /** Called once, when the runtime process has ended, whatever the reason. */
+  onClosed(listener: (reason: SessionCloseReason) => void): Disposable;
+
+  /** Sends `shutdown` and waits for the process to end. */
+  close(): Promise<void>;
+}
+
+export interface SessionEvent {
+  readonly method: string;
+  readonly params: JsonObject;
+}
+
+export type SessionCloseReason = "closed_by_host" | "process_ended" | "connection_lost";
+
+// ------------------------------------------------------------------------------------ settings
+
+export interface SettingsAccess {
+  /** All settings of the user, by dotted name, for example `editor.default_orientation`. */
+  read(): Promise<JsonObject>;
+  write(changes: JsonObject): Promise<void>;
+  onChanged(listener: (changes: JsonObject) => void): Disposable;
+}
+
+// ------------------------------------------------------------------------------------- secrets
+
+/**
+ * Names one secret in the vault of the host. `scope` keeps secrets of different uses apart, for
+ * example `parameter:<testcase id>` or `server:<profile>`.
+ */
+export interface SecretKey {
+  readonly scope: string;
+  readonly name: string;
+}
+
+/** The vault can be written, asked and emptied. A value can never be read back by the editor. */
+export interface SecretAccess {
+  store(key: SecretKey, value: string): Promise<void>;
+  has(key: SecretKey): Promise<boolean>;
+  remove(key: SecretKey): Promise<void>;
+}
+
+// ----------------------------------------------------------------------------------------- IDE
+
+export interface IdeAccess {
+  /** Opens a code file of the test case workspace in the IDE the user configured. */
+  openFile(path: string, line?: number): Promise<void>;
+}
+
+// ------------------------------------------------------------------------------------- servers
+
+export interface ServerProfile {
+  readonly name: string;
+  readonly url: string;
+  readonly tenant: string;
+  readonly signedIn: boolean;
+}
+
+export interface ServerRequest {
+  readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** A path of the server API below `/alpha/v1/`, without the origin. */
+  readonly path: string;
+  readonly query?: Readonly<Record<string, string>>;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: JsonObject | Uint8Array;
+}
+
+export interface ServerResponse {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: JsonObject | Uint8Array | null;
+}
+
+export interface ServerAccess {
+  profiles(): Promise<readonly ServerProfile[]>;
+
+  /** Starts the sign-in of a profile. The token is kept by the host. */
+  signIn(profile: string): Promise<void>;
+  signOut(profile: string): Promise<void>;
+
+  /**
+   * Calls the API of a server with the token of the profile. The host adds the token, checks the
+   * certificate of the server and refuses paths outside the Alyvix API.
+   */
+  request(profile: string, request: ServerRequest): Promise<ServerResponse>;
+}
+
+// -------------------------------------------------------------------------------------- errors
+
+/**
+ * The error every method of the host rejects with. `message` is safe to show to the user; `code`
+ * is stable and can be tested by the editor.
+ */
+export class HostError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly data?: JsonObject,
+  ) {
+    super(message);
+    this.name = "HostError";
+  }
+}
