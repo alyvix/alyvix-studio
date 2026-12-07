@@ -17,6 +17,8 @@ const allowedLicenses = new Set([
   "MIT",
   // Compatible with the GPL through its "secondary licenses" clause.
   "MPL-2.0",
+  // The license of Python since 2.1.1; the GNU list names it compatible.
+  "PSF-2.0",
   "Python-2.0",
 ]);
 

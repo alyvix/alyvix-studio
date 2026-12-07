@@ -3,3 +3,5 @@ LICENSE
 dist/
 out/
 coverage/
+# The runtime repository, a submodule with its own rules.
+alyvix-alpha/

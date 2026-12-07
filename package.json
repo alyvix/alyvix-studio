@@ -17,7 +17,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test"
+    "generate:check": "npm run generate:check --workspace @alyvix/graph-model",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run generate:check && npm run test"
   },
   "prettier": {
     "printWidth": 100
@@ -26,6 +27,7 @@
     "@eslint/js": "^9.39.5",
     "@types/node": "^22.20.7",
     "eslint": "^9.39.5",
+    "json-schema-to-typescript": "^16.0.0",
     "prettier": "3.10.1",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.74.0",

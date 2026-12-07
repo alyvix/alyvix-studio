@@ -8,14 +8,14 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 `alyvix`, in its own repository) and talks to it.
 
 > **Status:** early development. The repository holds the shared tooling (formatting, linting, type
-> checking, tests, dependency checks) and the interface between the editor and its host. The
-> packages below are added step by step.
+> checking, tests, dependency checks), the interface between the editor and its host, and the model
+> of a test case (`graph-model`). The other packages below are added step by step.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph packages ["packages/ (planned)"]
+    subgraph packages ["packages/"]
         GM["graph-model: test case model, editing commands, undo"]
         UI["editor-ui: canvas, nodes, panels"]
         RP["report-player: replay of a run on the graph"]
@@ -35,13 +35,58 @@ flowchart LR
     DESK -->|"JSON-RPC on standard input and output"| RUNTIME
 ```
 
-_The planned workspaces and how they will depend on each other. Today only the host part of
-`editor-ui` exists. The editor talks to the outside only through one interface, `HostBridge`, so
-the same editor can later run in a browser host. Every change to a test case is a command of
-`graph-model`, which is the only place where a test case is modified._
+_The workspaces and how they depend on each other. Today `graph-model` (without its editing
+commands) and the host part of `editor-ui` exist. The editor talks to the outside only through one
+interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a test
+case will be a command of `graph-model`, which is the only place where a test case is modified._
 
 `HostBridge` and the pairing with the local companion are described, with their own diagrams, in
 [docs/host-bridge.md](docs/host-bridge.md).
+
+### The model of a test case
+
+The format of a test case is defined once, in the folder `spec/` of the runtime repository. Studio
+has that repository as the Git submodule `alyvix-alpha`, pinned to one commit, and builds
+`graph-model` from it.
+
+```mermaid
+flowchart LR
+    subgraph submodule ["alyvix-alpha: submodule, pinned commit"]
+        SCHEMAS["spec/schemas/*.schema.json"]
+        NODES["spec/nodes/*.json: node descriptors"]
+    end
+    subgraph gm ["packages/graph-model"]
+        GEN["scripts/generate.ts"]
+        GENERATED["src/generated: spec-types.ts, spec-data.ts"]
+        MODEL["TestcaseModel, GraphView"]
+        COMPAT["checkConnection"]
+    end
+    RUNTIME["Alyvix runtime: session command load"]
+    SERVER["Alyvix Server: graph of a test case"]
+    UI["packages/editor-ui"]
+    SCHEMAS -->|"read by"| GEN
+    NODES -->|"read by"| GEN
+    GEN -->|"writes types, schemas, descriptors"| GENERATED
+    GENERATED -->|"types, schema validation, node catalog"| MODEL
+    RUNTIME -->|"testcase.json and layout.json as JSON, through HostBridge"| UI
+    SERVER -->|"testcase.json and layout.json as JSON, through HostBridge"| UI
+    UI -->|"TestcaseModel.load, lookups"| MODEL
+    UI -->|"may this edge be drawn?"| COMPAT
+    COMPAT -->|"pins from descriptors, edges"| MODEL
+```
+
+_Where `graph-model` sits. The editor never opens an archive: the runtime or the server reads it
+and sends the JSON documents. `TestcaseModel.load` checks them against the schemas of the pinned
+specification and refuses a document that does not follow them, with the place of every error.
+The model then answers the lookups of the editor (a node by id, the pins of a node from its
+descriptor, the edges of a pin, the event graphs, functions and groups), and `checkConnection`
+says whether an edge may be drawn from one pin to another, or why not. `editor-ui` does not use
+the model yet._
+
+The types, the schemas and the node descriptors in `src/generated` are written by
+`scripts/generate.ts` and kept in Git, so a change of the pinned specification shows up as a diff
+of the types in the same commit. A check fails when they differ from what the pinned
+specification gives.
 
 ## Getting started
 
@@ -49,20 +94,45 @@ the same editor can later run in a browser host. Every change to a test case is 
 
 - Node.js 22.12 or newer in the 22 line
 - npm 10
+- Read access to the runtime repository `alyvix/alyvix-alpha`, which is private
 
 ### Installation
 
+Clone with the submodule, then install the locked dependencies:
+
 ```sh
+git clone --recurse-submodules https://github.com/alyvix/alyvix-studio.git
+cd alyvix-studio
 npm ci
 ```
+
+In a clone made without `--recurse-submodules`, run `git submodule update --init` once.
 
 ## Usage
 
 There is no application to start yet. The commands of the next section check the repository.
 
+### Moving to a newer specification
+
+The submodule stays on its commit until it is moved on purpose. To take a newer specification,
+check out the wanted commit of the runtime repository in the submodule, write the generated files
+again, and commit both together:
+
+```sh
+git -C alyvix-alpha fetch
+git -C alyvix-alpha checkout <commit>
+npm run generate --workspace @alyvix/graph-model
+npm run check
+git add alyvix-alpha packages/graph-model/src/generated
+```
+
 ## Project structure
 
 ```text
+alyvix-alpha/               the runtime repository as a submodule; Studio reads only its spec/
+packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility
+  scripts/generate.ts       writes src/generated from alyvix-alpha/spec; --check compares instead
+  src/generated/            generated: types, schemas and node descriptors (do not edit)
 packages/editor-ui/         the editor; today only src/host: HostBridge and the companion messages
 docs/host-bridge.md         the interface between the editor and its host, the companion pairing
 tests/                      repository checks: SPDX headers, licenses of the dependencies
@@ -74,16 +144,33 @@ package.json                workspaces, scripts, tool versions
 
 ## Testing
 
-| Check                                                  | Command                |
-| ------------------------------------------------------ | ---------------------- |
-| Format                                                 | `npm run format:check` |
-| Lint                                                   | `npm run lint`         |
-| Types                                                  | `npm run typecheck`    |
-| Tests (including SPDX headers and dependency licenses) | `npm test`             |
-| Advisories                                             | `npm audit`            |
-| All of the first four                                  | `npm run check`        |
+| Check                                                  | Command                  |
+| ------------------------------------------------------ | ------------------------ |
+| Format                                                 | `npm run format:check`   |
+| Lint                                                   | `npm run lint`           |
+| Types                                                  | `npm run typecheck`      |
+| Generated files match the pinned specification         | `npm run generate:check` |
+| Tests (including SPDX headers and dependency licenses) | `npm test`               |
+| Advisories                                             | `npm audit`              |
+| All of the first five                                  | `npm run check`          |
 
-The continuous integration runs the same commands on Windows and Linux.
+The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/spec`, so they need
+the submodule.
+
+### Continuous integration
+
+The continuous integration runs the same commands on Windows and Linux. The token of a workflow
+can read only this repository, so the submodule is checked out with a deploy key of the runtime
+repository, at the commit this repository pins. The key is set up once:
+
+1. Create an SSH key pair without a passphrase, for example
+   `ssh-keygen -t ed25519 -N "" -C "alyvix-studio CI" -f studio-ci`.
+2. In `alyvix/alyvix-alpha`, Settings, Deploy keys: add the public key `studio-ci.pub`, read-only.
+3. In `alyvix/alyvix-studio`, Settings, Secrets and variables, Actions: add the private key
+   `studio-ci` as the repository secret `ALYVIX_ALPHA_DEPLOY_KEY`.
+4. Delete both files of the key pair.
+
+Without the secret the workflow stops at its first step and says which secret is missing.
 
 ## License
 
