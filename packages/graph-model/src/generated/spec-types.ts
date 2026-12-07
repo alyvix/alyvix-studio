@@ -349,6 +349,76 @@ export type Widget =
   | "json"
   | "file"
   | "duration";
+/**
+ * Pins of a node that come from the test case. A rule that finds nothing (a missing config property, a function that does not exist) gives no pin. A pin of a rule must not have the id of another pin of the same side.
+ */
+export type DynamicPinRule = {
+  /**
+   * The side of the node that gets the pins.
+   */
+  as: "data_inputs" | "data_outputs" | "exec_outputs";
+  /**
+   * config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.
+   */
+  from:
+    | "config_count"
+    | "config_items"
+    | "config_pins"
+    | "function_inputs"
+    | "function_outputs"
+    | "template_names";
+  /**
+   * Name of a property of the node config.
+   */
+  config?: string;
+  /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  input?: string;
+  skip?: number;
+  /**
+   * Id of each pin. {index} is the position from 0 (in the whole list, for config_items); {item} is the item of a list of strings; {name of a property} is that property of an item that is an object.
+   */
+  id?: string;
+  /**
+   * Label of each pin, with the same places as `id`. Missing: the id.
+   */
+  title?: string;
+  type?: PinType;
+} & {
+  /**
+   * The side of the node that gets the pins.
+   */
+  as: "data_inputs" | "data_outputs" | "exec_outputs";
+  /**
+   * config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.
+   */
+  from:
+    | "config_count"
+    | "config_items"
+    | "config_pins"
+    | "function_inputs"
+    | "function_outputs"
+    | "template_names";
+  /**
+   * Name of a property of the node config.
+   */
+  config?: string;
+  /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  input?: string;
+  skip?: number;
+  /**
+   * Id of each pin. {index} is the position from 0 (in the whole list, for config_items); {item} is the item of a list of strings; {name of a property} is that property of an item that is an object.
+   */
+  id?: string;
+  /**
+   * Label of each pin, with the same places as `id`. Missing: the id.
+   */
+  title?: string;
+  type?: PinType;
+};
 
 /**
  * A file of spec/nodes holds the descriptors of one category. The editor palette and property panel, the dispatch table of the runtime, the graph validation, the script converter and the assistant tools all read these descriptors, so a new node type needs no new editor code.
@@ -409,19 +479,17 @@ export interface NodeDescriptor {
     [k: string]: [string, ...string[]];
   };
   /**
-   * Pins that are not listed here because they depend on the test case.
+   * A type variable that the test case decides, not the connected pins.
    */
-  dynamic_pins?:
-    | "function_inputs_as_outputs"
-    | "function_outputs_as_inputs"
-    | "function_signature"
-    | "code_signature"
-    | "config_cases_as_exec_outputs"
-    | "config_count_as_exec_outputs"
-    | "config_count_as_inputs"
-    | "config_keys_as_inputs"
-    | "template_names_as_inputs"
-    | "vision_components_as_outputs";
+  type_bindings?: {
+    [k: string]: TypeBinding;
+  };
+  /**
+   * Pins that are not listed above because they depend on the test case. Each rule gives pins of one side; the pins follow the listed ones, in the order of the rules.
+   *
+   * @minItems 1
+   */
+  dynamic_pins?: [DynamicPinRule, ...DynamicPinRule[]];
   /**
    * JSON Schema of the config object of the node: fixed settings that are not pins. Missing: the node has no config.
    */
@@ -478,4 +546,14 @@ export interface DataPin {
    * Hidden in the node body until the user opens the advanced part.
    */
   advanced?: boolean;
+}
+export interface TypeBinding {
+  /**
+   * variable: the type of the variable whose name is in the config property (a variable of the function that holds the node, else of the test case). parameter: the type of the parameter of the test case whose name is in the config property. config: the config property holds the type itself.
+   */
+  from: "variable" | "parameter" | "config";
+  /**
+   * Name of a property of the node config.
+   */
+  config: string;
 }

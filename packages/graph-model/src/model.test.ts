@@ -52,7 +52,6 @@ describe("valid fixtures", () => {
     const pins = main?.pins("n2");
     expect(pins?.found).toBe(true);
     if (pins?.found !== true) return;
-    expect(pins.complete).toBe(true);
     expect(pins.pins).toContainEqual({ kind: "exec", side: "input", id: "in" });
     expect(pins.pins).toContainEqual({ kind: "data", side: "input", id: "url", type: "string" });
 

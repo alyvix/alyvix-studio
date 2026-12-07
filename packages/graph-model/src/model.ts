@@ -3,8 +3,15 @@
 
 import { builtinCatalog, type NodeCatalog } from "./catalog.js";
 import { DocumentError, documentIssues, type DocumentIssue } from "./documents.js";
+import {
+  formatDataType,
+  isKnownDataType,
+  isTypeVariable,
+  parseDataType,
+  type DataType,
+} from "./data-types.js";
 import type {
-  DataPin,
+  DynamicPinRule,
   Edge,
   Graph,
   GraphLayout,
@@ -12,9 +19,9 @@ import type {
   Layout,
   Node,
   NodeDescriptor,
-  PinDefinition,
   Testcase,
   TestcaseFunction,
+  TypeBinding,
 } from "./generated/spec-types.js";
 
 export type EventGraphId = keyof Testcase["graphs"];
@@ -33,22 +40,38 @@ export interface PinAddress {
   readonly side: PinSide;
 }
 
+/** `title` is the label a rule of the descriptor gives to a pin that depends on the test case. */
 export type NodePin =
-  | { readonly kind: "exec"; readonly side: PinSide; readonly id: string }
-  | { readonly kind: "data"; readonly side: PinSide; readonly id: string; readonly type: string };
+  | { readonly kind: "exec"; readonly side: PinSide; readonly id: string; readonly title?: string }
+  | {
+      readonly kind: "data";
+      readonly side: PinSide;
+      readonly id: string;
+      readonly type: string;
+      readonly title?: string;
+    };
 
 /**
- * The pins of a node. `complete` is false when the descriptor has pins that depend on the test
- * case and the model cannot list them (see `dynamicPins`).
+ * The pins of a node, in the order of the specification: execution inputs, execution outputs,
+ * data inputs, data outputs; on each side the pins the descriptor lists, then those of its rules.
  */
 export type NodePins =
-  | {
-      readonly found: true;
-      readonly descriptor: NodeDescriptor;
-      readonly pins: readonly NodePin[];
-      readonly complete: boolean;
-    }
+  | { readonly found: true; readonly descriptor: NodeDescriptor; readonly pins: readonly NodePin[] }
   | { readonly found: false; readonly reason: "unknown_node" | "unknown_type" | "unknown_version" };
+
+/** A pin as a rule of `dynamic_pins` gives it, before it gets its side. */
+interface RulePin {
+  readonly id: string;
+  readonly title?: string | undefined;
+  readonly type?: string | undefined;
+}
+
+// A rule gives at most this many pins, whatever a config says: the specification allows no more,
+// and a document with a count of a billion must not fill the memory.
+const maxPinsOfRule = 256;
+const identifier = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const place = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+const templateName = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
 const eventGraphIds = ["main", "fail", "exit"] as const satisfies readonly EventGraphId[];
 
@@ -56,12 +79,17 @@ function own<T>(record: Readonly<Record<string, T>>, key: string): T | undefined
   return Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-function execPins(ids: readonly string[] | undefined, side: PinSide): NodePin[] {
-  return (ids ?? []).map((id) => ({ kind: "exec", side, id }));
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function dataPins(definitions: readonly (DataPin | PinDefinition)[], side: PinSide): NodePin[] {
-  return definitions.map(({ id, type }) => ({ kind: "data", side, id, type }));
+/** The text of `id` or `title` of a rule, with its places filled for one pin. */
+function fill(text: string, index: number, item: unknown): string {
+  return text.replace(place, (_match, name: string) => {
+    if (name === "index") return String(index);
+    const value = name === "item" ? item : isRecord(item) ? own(item, name) : undefined;
+    return typeof value === "string" ? value : "";
+  });
 }
 
 /** One event graph or function graph of a test case, with its lookups. */
@@ -117,7 +145,7 @@ export class GraphView {
     });
   }
 
-  /** The pins of a node: those of its descriptor, and those that come from a function. */
+  /** The pins of a node: those its descriptor lists and those its rules give. */
   pins(nodeId: string): NodePins {
     const node = this.node(nodeId);
     if (node === undefined) return { found: false, reason: "unknown_node" };
@@ -128,20 +156,40 @@ export class GraphView {
       return { found: false, reason: "unknown_version" };
     }
 
-    const pins = [
-      ...execPins(descriptor.exec?.inputs, "input"),
-      ...execPins(descriptor.exec?.outputs, "output"),
-      ...dataPins(descriptor.data_inputs, "input"),
-      ...dataPins(descriptor.data_outputs, "output"),
-    ];
-    const dynamic = this.dynamicPins(node, descriptor);
-    if (dynamic !== undefined) pins.push(...dynamic);
-    return {
-      found: true,
-      descriptor,
-      pins,
-      complete: descriptor.dynamic_pins === undefined || dynamic !== undefined,
+    const bound = this.boundTypes(node, descriptor);
+    const typed = (type: string): string => {
+      const parsed = parseDataType(type);
+      const binding = bound.get(parsed.element);
+      if (binding === undefined) return type;
+      if (parsed.container === undefined) return formatDataType(binding);
+      return binding.container === undefined
+        ? formatDataType({ container: parsed.container, element: binding.element })
+        : type;
     };
+    const sides = [
+      ["exec", "input", descriptor.exec?.inputs.map((id) => ({ id })) ?? [], undefined],
+      ["exec", "output", descriptor.exec?.outputs.map((id) => ({ id })) ?? [], "exec_outputs"],
+      ["data", "input", descriptor.data_inputs, "data_inputs"],
+      ["data", "output", descriptor.data_outputs, "data_outputs"],
+    ] as const;
+    const pins: NodePin[] = [];
+    for (const [kind, side, listed, ruleSide] of sides) {
+      const found: RulePin[] = [...listed];
+      for (const rule of descriptor.dynamic_pins ?? []) {
+        if (rule.as === ruleSide) found.push(...this.pinsOfRule(node, rule));
+      }
+      const seen = new Set<string>();
+      for (const { id, title, type } of found) {
+        // A pin without a valid id, or with the id of an earlier pin of its side, is left out:
+        // the validation of the runtime reports such a node.
+        if (!identifier.test(id) || seen.has(id)) continue;
+        seen.add(id);
+        const label = title === undefined || title === "" ? {} : { title };
+        if (kind === "exec") pins.push({ kind, side, id, ...label });
+        else if (type !== undefined) pins.push({ kind, side, id, type: typed(type), ...label });
+      }
+    }
+    return { found: true, descriptor, pins };
   }
 
   /** The pin an address names, when the model knows it. */
@@ -151,28 +199,92 @@ export class GraphView {
     return pins.pins.find((pin) => pin.side === address.side && pin.id === address.pin);
   }
 
-  /**
-   * Pins that depend on the test case, or undefined when the model cannot list them. Only the
-   * pins of functions are listed: the specification gives their ids and types.
-   */
-  private dynamicPins(node: Node, descriptor: NodeDescriptor): NodePin[] | undefined {
-    switch (descriptor.dynamic_pins) {
-      case "function_inputs_as_outputs":
-        return this.definition ? dataPins(this.definition.inputs, "output") : undefined;
-      case "function_outputs_as_inputs":
-        return this.definition ? dataPins(this.definition.outputs, "input") : undefined;
-      case "function_signature": {
-        const name = node.config?.["function"];
-        const called = typeof name === "string" ? this.model.function(name) : undefined;
-        return called
-          ? [...dataPins(called.inputs, "input"), ...dataPins(called.outputs, "output")]
-          : undefined;
+  /** The pins one rule of `dynamic_pins` gives for this node; none when the rule finds nothing. */
+  private pinsOfRule(node: Node, rule: DynamicPinRule): RulePin[] {
+    const config = rule.config === undefined ? undefined : own(node.config ?? {}, rule.config);
+    switch (rule.from) {
+      case "config_count": {
+        if (typeof config !== "number" || !Number.isInteger(config) || rule.id === undefined) {
+          return [];
+        }
+        const id = rule.id;
+        const count = Math.min(Math.max(config, 0), maxPinsOfRule);
+        return Array.from({ length: count }, (_unused, index) => ({
+          id: fill(id, index, undefined),
+          type: rule.type,
+        }));
       }
-      default:
-        // shortcut: the ids and types of the other dynamic pins (code signature, config counts,
-        // keys and cases, template names, vision components) are written only in the descriptions
-        // of the specification; list them when the specification describes them in its data.
+      case "config_items": {
+        if (!Array.isArray(config) || rule.id === undefined) return [];
+        const id = rule.id;
+        const skip = rule.skip ?? 0;
+        return config.slice(skip, skip + maxPinsOfRule).map((item: unknown, position) => ({
+          id: fill(id, skip + position, item),
+          title: rule.title === undefined ? undefined : fill(rule.title, skip + position, item),
+          type: rule.type,
+        }));
+      }
+      case "config_pins": {
+        if (!Array.isArray(config)) return [];
+        return config.slice(0, maxPinsOfRule).flatMap((item: unknown): RulePin[] => {
+          const id = isRecord(item) ? item["id"] : undefined;
+          const type = isRecord(item) ? item["type"] : undefined;
+          return typeof id === "string" && typeof type === "string" ? [{ id, type }] : [];
+        });
+      }
+      case "function_inputs":
+      case "function_outputs": {
+        const definition =
+          rule.config === undefined
+            ? this.definition
+            : typeof config === "string"
+              ? this.model.function(config)
+              : undefined;
+        const side = rule.from === "function_inputs" ? definition?.inputs : definition?.outputs;
+        return (side ?? []).map(({ id, type }) => ({ id, type }));
+      }
+      case "template_names": {
+        const source = rule.input === undefined ? undefined : own(node.inputs ?? {}, rule.input);
+        const template = source !== undefined && "value" in source ? source.value : undefined;
+        if (typeof template !== "string") return [];
+        const names = new Set<string>();
+        for (const match of template.matchAll(templateName)) {
+          if (match[1] !== undefined && names.size < maxPinsOfRule) names.add(match[1]);
+        }
+        return [...names].map((id) => ({ id, type: rule.type }));
+      }
+    }
+  }
+
+  /** The type variables of a node that the test case decides, with the type each one takes. */
+  private boundTypes(node: Node, descriptor: NodeDescriptor): Map<string, DataType> {
+    const bound = new Map<string, DataType>();
+    for (const [variable, binding] of Object.entries(descriptor.type_bindings ?? {})) {
+      const type = this.typeOfBinding(node, binding);
+      if (type === undefined) continue;
+      const parsed = parseDataType(type);
+      if (isKnownDataType(parsed) && !isTypeVariable(parsed.element)) bound.set(variable, parsed);
+    }
+    return bound;
+  }
+
+  private typeOfBinding(node: Node, binding: TypeBinding): string | undefined {
+    const value = own(node.config ?? {}, binding.config);
+    if (typeof value !== "string") return undefined;
+    switch (binding.from) {
+      case "config":
+        return value;
+      case "parameter":
+        return this.model.testcase.parameters.find(({ name }) => name === value)?.type;
+      case "variable": {
+        // A variable of the function hides a variable of the test case with the same name.
+        const scopes = [this.definition?.variables ?? [], this.model.testcase.variables];
+        for (const variables of scopes) {
+          const found = variables.find(({ name }) => name === value);
+          if (found !== undefined) return found.type;
+        }
         return undefined;
+      }
     }
   }
 }

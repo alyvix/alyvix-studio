@@ -47,6 +47,11 @@ const model = TestcaseModel.load(
           { id: "evaluate", type: "web.evaluate" },
           { id: "call", type: "flow.call_function", config: { function: "login" } },
           { id: "list", type: "data.make_list", config: { count: 2 } },
+          {
+            id: "format",
+            type: "string.format",
+            inputs: { template: { value: "Order ${order}" } },
+          },
         ],
         edges: [exec("n1.then", "count.in"), data("text.text", "append.item")],
       },
@@ -164,13 +169,16 @@ test("the pins of function nodes come from the function", () => {
   expect(check(output("text.text"), input("call.user")).allowed).toBe(true);
   expect(check(output("call.ok"), input("log.message")).allowed).toBe(false);
   expect(reason(output("entry.user"), input("done.ok"), "login")).toBe("type_mismatch");
-  const pins = graph("main").pins("call");
-  expect(pins.found && pins.complete).toBe(true);
 });
 
-test("pins the model cannot list are reported as unknown", () => {
+test("the pins that a rule of the descriptor gives can be connected", () => {
+  expect(check(output("text.text"), input("list.item_0")).allowed).toBe(true);
+  expect(reason(output("text.text"), input("list.item_2"))).toBe("unknown_pin");
   expect(reason(output("count.nothing"), input("log.message"))).toBe("unknown_pin");
-  const pins = graph("main").pins("list");
-  expect(pins.found && pins.complete).toBe(false);
-  expect(reason(output("text.text"), input("list.item_0"))).toBe("unknown_pin");
+});
+
+test("a name of a text template takes every type except a secret", () => {
+  expect(check(output("count.count"), input("format.order")).allowed).toBe(true);
+  expect(check(output("list.list"), input("format.order")).allowed).toBe(true);
+  expect(reason(output("totp.code"), input("format.order"))).toBe("type_mismatch");
 });

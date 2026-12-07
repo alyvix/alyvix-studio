@@ -42,6 +42,11 @@ export function isTypeVariable(element: string): boolean {
   return /^[A-Z]$/.test(element);
 }
 
+/** Whether the type holds a scalar type of the specification or a type variable. */
+export function isKnownDataType(type: DataType): boolean {
+  return isTypeVariable(type.element) || scalarTypes.includes(type.element);
+}
+
 const everyType: readonly DataType[] = (["list", "map", undefined] as const).flatMap((container) =>
   scalarTypes.map((element) => ({ container, element })),
 );

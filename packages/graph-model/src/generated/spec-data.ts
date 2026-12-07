@@ -681,6 +681,100 @@ export const specSchemas: readonly Schema[] = [
         then: { required: ["values"] },
         else: { properties: { values: false } },
       },
+      typeBinding: {
+        type: "object",
+        properties: {
+          from: {
+            description:
+              "variable: the type of the variable whose name is in the config property (a variable of the function that holds the node, else of the test case). parameter: the type of the parameter of the test case whose name is in the config property. config: the config property holds the type itself.",
+            enum: ["variable", "parameter", "config"],
+          },
+          config: { description: "Name of a property of the node config.", type: "string" },
+        },
+        required: ["from", "config"],
+        additionalProperties: false,
+      },
+      dynamicPinRule: {
+        description:
+          "Pins of a node that come from the test case. A rule that finds nothing (a missing config property, a function that does not exist) gives no pin. A pin of a rule must not have the id of another pin of the same side.",
+        type: "object",
+        properties: {
+          as: {
+            description: "The side of the node that gets the pins.",
+            enum: ["data_inputs", "data_outputs", "exec_outputs"],
+          },
+          from: {
+            description:
+              "config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.",
+            enum: [
+              "config_count",
+              "config_items",
+              "config_pins",
+              "function_inputs",
+              "function_outputs",
+              "template_names",
+            ],
+          },
+          config: { description: "Name of a property of the node config.", type: "string" },
+          input: { $ref: "common.schema.json#/$defs/identifier" },
+          skip: { type: "integer", minimum: 1 },
+          id: {
+            description:
+              "Id of each pin. {index} is the position from 0 (in the whole list, for config_items); {item} is the item of a list of strings; {name of a property} is that property of an item that is an object.",
+            type: "string",
+            pattern: "^[A-Za-z_{][A-Za-z0-9_{}]*$",
+          },
+          title: {
+            description: "Label of each pin, with the same places as `id`. Missing: the id.",
+            type: "string",
+            minLength: 1,
+          },
+          type: { $ref: "#/$defs/pinType" },
+        },
+        required: ["as", "from"],
+        additionalProperties: false,
+        allOf: [
+          {
+            if: { properties: { from: { enum: ["config_count", "config_items"] } } },
+            then: { required: ["config", "id"] },
+            else: { properties: { id: false, title: false } },
+          },
+          {
+            if: { properties: { from: { const: "config_items" } } },
+            else: { properties: { skip: false } },
+          },
+          {
+            if: { properties: { from: { const: "config_pins" } } },
+            then: { required: ["config"] },
+          },
+          {
+            if: { properties: { from: { const: "template_names" } } },
+            then: { required: ["input"], properties: { as: { const: "data_inputs" } } },
+            else: { properties: { input: false } },
+          },
+          {
+            if: {
+              properties: {
+                from: { enum: ["config_pins", "function_inputs", "function_outputs"] },
+              },
+            },
+            then: { properties: { type: false, as: { enum: ["data_inputs", "data_outputs"] } } },
+          },
+          {
+            if: {
+              properties: {
+                from: { enum: ["config_count", "config_items", "template_names"] },
+                as: { enum: ["data_inputs", "data_outputs"] },
+              },
+            },
+            then: { required: ["type"] },
+          },
+          {
+            if: { properties: { as: { const: "exec_outputs" } } },
+            then: { properties: { type: false } },
+          },
+        ],
+      },
       descriptor: {
         type: "object",
         properties: {
@@ -742,20 +836,18 @@ export const specSchemas: readonly Schema[] = [
               uniqueItems: true,
             },
           },
+          type_bindings: {
+            description: "A type variable that the test case decides, not the connected pins.",
+            type: "object",
+            propertyNames: { pattern: "^[A-Z]$" },
+            additionalProperties: { $ref: "#/$defs/typeBinding" },
+          },
           dynamic_pins: {
-            description: "Pins that are not listed here because they depend on the test case.",
-            enum: [
-              "function_inputs_as_outputs",
-              "function_outputs_as_inputs",
-              "function_signature",
-              "code_signature",
-              "config_cases_as_exec_outputs",
-              "config_count_as_exec_outputs",
-              "config_count_as_inputs",
-              "config_keys_as_inputs",
-              "template_names_as_inputs",
-              "vision_components_as_outputs",
-            ],
+            description:
+              "Pins that are not listed above because they depend on the test case. Each rule gives pins of one side; the pins follow the listed ones, in the order of the rules.",
+            type: "array",
+            items: { $ref: "#/$defs/dynamicPinRule" },
+            minItems: 1,
           },
           config_schema: {
             description:
@@ -877,6 +969,7 @@ export type BuiltinNodeType =
   | "flow.delay"
   | "flow.comment"
   | "flow.reroute"
+  | "flow.reroute_exec"
   | "perf.scope_begin"
   | "perf.scope_end"
   | "perf.get_measure"
@@ -941,12 +1034,57 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     version: 1,
     title: "Python code",
     description:
-      "A custom node written in Python, in code/<node id>.py. Its data pins are read from the signature of the function.",
+      "A custom node written in Python, in code/<node id>.py. Its data pins are those of the signature of the function, which the config repeats.",
     capabilities: [],
     exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
     data_inputs: [],
     data_outputs: [{ id: "measure", type: "measure" }],
-    dynamic_pins: "code_signature",
+    dynamic_pins: [
+      { as: "data_inputs", from: "config_pins", config: "inputs" },
+      { as: "data_outputs", from: "config_pins", config: "outputs" },
+    ],
+    config_schema: {
+      type: "object",
+      properties: {
+        inputs: {
+          description:
+            "The parameters of the function after ctx, as the editor read them from the file. The validation refuses a test case where they differ from the file.",
+          type: "array",
+          maxItems: 256,
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]*$", maxLength: 64 },
+              type: { type: "string", description: "A type of the type system." },
+              description: { type: "string" },
+              optional: {
+                type: "boolean",
+                description: "True when the parameter has a default in the file.",
+              },
+            },
+            required: ["id", "type"],
+            additionalProperties: false,
+          },
+        },
+        outputs: {
+          description: "The names and types of the return annotation of the function.",
+          type: "array",
+          maxItems: 256,
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]*$", maxLength: 64 },
+              type: { type: "string", description: "A type of the type system." },
+              description: { type: "string" },
+            },
+            required: ["id", "type"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["inputs", "outputs"],
+      additionalProperties: false,
+    },
     measurable: true,
     screenshot: true,
     timeout: true,
@@ -970,6 +1108,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     title: "Get variable",
     description: "Reads a variable. The output has the type of the variable.",
     capabilities: [],
+    type_bindings: { T: { from: "variable", config: "variable" } },
     data_inputs: [],
     data_outputs: [{ id: "value", type: "T" }],
     config_schema: {
@@ -985,6 +1124,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     title: "Set variable",
     description: "Writes a variable and gives the new value on its output.",
     capabilities: [],
+    type_bindings: { T: { from: "variable", config: "variable" } },
     exec: { inputs: ["in"], outputs: ["then"] },
     data_inputs: [{ id: "value", type: "T" }],
     data_outputs: [{ id: "value", type: "T" }],
@@ -1001,6 +1141,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     title: "Get parameter",
     description: "Reads a parameter of the test case. The output has the type of the parameter.",
     capabilities: [],
+    type_bindings: { T: { from: "parameter", config: "parameter" } },
     data_inputs: [],
     data_outputs: [{ id: "value", type: "T" }],
     config_schema: {
@@ -1016,6 +1157,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     title: "Literal",
     description: "A fixed value of a chosen type.",
     capabilities: [],
+    type_bindings: { T: { from: "config", config: "type" } },
     data_inputs: [],
     data_outputs: [{ id: "value", type: "T" }],
     config_schema: {
@@ -1033,10 +1175,12 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     capabilities: [],
     data_inputs: [],
     data_outputs: [{ id: "list", type: "list<T>" }],
-    dynamic_pins: "config_count_as_inputs",
+    dynamic_pins: [
+      { as: "data_inputs", from: "config_count", config: "count", id: "item_{index}", type: "T" },
+    ],
     config_schema: {
       type: "object",
-      properties: { count: { type: "integer", minimum: 0 } },
+      properties: { count: { type: "integer", minimum: 0, maximum: 256 } },
       required: ["count"],
       additionalProperties: false,
     },
@@ -1045,14 +1189,25 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "data.make_map",
     version: 1,
     title: "Make map",
-    description: "Builds a map with one input for each key.",
+    description: "Builds a map with one input for each key, named value_0, value_1 and so on.",
     capabilities: [],
     data_inputs: [],
     data_outputs: [{ id: "map", type: "map<string,T>" }],
-    dynamic_pins: "config_keys_as_inputs",
+    dynamic_pins: [
+      {
+        as: "data_inputs",
+        from: "config_items",
+        config: "keys",
+        id: "value_{index}",
+        title: "{item}",
+        type: "T",
+      },
+    ],
     config_schema: {
       type: "object",
-      properties: { keys: { type: "array", items: { type: "string" }, uniqueItems: true } },
+      properties: {
+        keys: { type: "array", items: { type: "string" }, maxItems: 256, uniqueItems: true },
+      },
       required: ["keys"],
       additionalProperties: false,
     },
@@ -1120,11 +1275,11 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     version: 1,
     title: "Format",
     description:
-      "Fills a template: each ${name} of the template is an input with that name. Any type is written as text.",
+      "Fills a template: each ${name} of the template is an input with that name. Any type is written as text. A name without an input stays in the text as it is written.",
     capabilities: [],
     data_inputs: [{ id: "template", type: "string", widget: "multiline" }],
     data_outputs: [{ id: "text", type: "string" }],
-    dynamic_pins: "template_names_as_inputs",
+    dynamic_pins: [{ as: "data_inputs", from: "template_names", input: "template", type: "any" }],
   },
   {
     id: "string.concat",
@@ -1134,10 +1289,18 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     capabilities: [],
     data_inputs: [{ id: "separator", type: "string", default: "" }],
     data_outputs: [{ id: "text", type: "string" }],
-    dynamic_pins: "config_count_as_inputs",
+    dynamic_pins: [
+      {
+        as: "data_inputs",
+        from: "config_count",
+        config: "count",
+        id: "text_{index}",
+        type: "string",
+      },
+    ],
     config_schema: {
       type: "object",
-      properties: { count: { type: "integer", minimum: 2 } },
+      properties: { count: { type: "integer", minimum: 2, maximum: 256 } },
       required: ["count"],
       additionalProperties: false,
     },
@@ -1553,7 +1716,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     exec: { inputs: [], outputs: ["then"] },
     data_inputs: [],
     data_outputs: [],
-    dynamic_pins: "function_inputs_as_outputs",
+    dynamic_pins: [{ as: "data_outputs", from: "function_inputs" }],
   },
   {
     id: "flow.return",
@@ -1564,7 +1727,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     exec: { inputs: ["in"], outputs: [] },
     data_inputs: [],
     data_outputs: [],
-    dynamic_pins: "function_outputs_as_inputs",
+    dynamic_pins: [{ as: "data_inputs", from: "function_outputs" }],
   },
   {
     id: "flow.call_function",
@@ -1576,7 +1739,10 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
     data_inputs: [],
     data_outputs: [{ id: "measure", type: "measure" }],
-    dynamic_pins: "function_signature",
+    dynamic_pins: [
+      { as: "data_inputs", from: "function_inputs", config: "function" },
+      { as: "data_outputs", from: "function_outputs", config: "function" },
+    ],
     config_schema: {
       type: "object",
       properties: { function: { type: "string", description: "Id of the function." } },
@@ -1605,7 +1771,15 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     exec: { inputs: ["in"], outputs: ["default"] },
     data_inputs: [{ id: "value", type: "string" }],
     data_outputs: [],
-    dynamic_pins: "config_cases_as_exec_outputs",
+    dynamic_pins: [
+      {
+        as: "exec_outputs",
+        from: "config_items",
+        config: "cases",
+        id: "case_{index}",
+        title: "{item}",
+      },
+    ],
     config_schema: {
       type: "object",
       properties: {
@@ -1614,6 +1788,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
           type: "array",
           items: { type: "string" },
           minItems: 1,
+          maxItems: 256,
           uniqueItems: true,
         },
       },
@@ -1630,10 +1805,12 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     exec: { inputs: ["in"], outputs: [] },
     data_inputs: [],
     data_outputs: [],
-    dynamic_pins: "config_count_as_exec_outputs",
+    dynamic_pins: [
+      { as: "exec_outputs", from: "config_count", config: "count", id: "then_{index}" },
+    ],
     config_schema: {
       type: "object",
-      properties: { count: { type: "integer", minimum: 2 } },
+      properties: { count: { type: "integer", minimum: 2, maximum: 256 } },
       required: ["count"],
       additionalProperties: false,
     },
@@ -1747,18 +1924,21 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "flow.reroute",
     version: 1,
     title: "Reroute",
-    description:
-      "A point that an edge passes through, to keep a large graph readable. The config says whether it carries an execution edge or a data edge.",
+    description: "A point that a data edge passes through, to keep a large graph readable.",
+    capabilities: [],
+    data_inputs: [{ id: "value", type: "T" }],
+    data_outputs: [{ id: "value", type: "T" }],
+    editor_only: true,
+  },
+  {
+    id: "flow.reroute_exec",
+    version: 1,
+    title: "Reroute (execution)",
+    description: "A point that an execution edge passes through, to keep a large graph readable.",
     capabilities: [],
     exec: { inputs: ["in"], outputs: ["then"] },
-    data_inputs: [{ id: "value", type: "T", optional: true }],
-    data_outputs: [{ id: "value", type: "T" }],
-    config_schema: {
-      type: "object",
-      properties: { kind: { enum: ["exec", "data"] } },
-      required: ["kind"],
-      additionalProperties: false,
-    },
+    data_inputs: [],
+    data_outputs: [],
     editor_only: true,
   },
   {
@@ -1922,7 +2102,32 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
       { id: "sub_texts", type: "list<string>" },
       { id: "measure", type: "measure" },
     ],
-    dynamic_pins: "vision_components_as_outputs",
+    dynamic_pins: [
+      {
+        as: "data_outputs",
+        from: "config_items",
+        config: "components",
+        skip: 1,
+        id: "{id}_rect",
+        type: "rect",
+      },
+      {
+        as: "data_outputs",
+        from: "config_items",
+        config: "components",
+        skip: 1,
+        id: "{id}_point",
+        type: "point",
+      },
+      {
+        as: "data_outputs",
+        from: "config_items",
+        config: "components",
+        skip: 1,
+        id: "{id}_text",
+        type: "string",
+      },
+    ],
     config_schema: {
       type: "object",
       properties: {
@@ -1933,7 +2138,13 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
               "One thing to find. The first component of the list is the main, the others are subs.",
             type: "object",
             properties: {
-              id: { type: "string", description: "Stable id; pins of single subs are tied to it." },
+              id: {
+                type: "string",
+                pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+                maxLength: 48,
+                description:
+                  "Stable id, different for each component. A sub has the outputs <id>_rect, <id>_point and <id>_text; the text is empty when the sub is not a text.",
+              },
               name: { type: "string" },
               type: { enum: ["image", "rectangle", "text"] },
               rect: {
@@ -2045,6 +2256,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
             additionalProperties: false,
           },
           minItems: 1,
+          maxItems: 257,
         },
       },
       required: ["components"],
