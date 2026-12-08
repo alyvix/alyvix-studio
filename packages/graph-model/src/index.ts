@@ -22,6 +22,7 @@ export type { EditResult } from "./editor.js";
 export type { DocumentIssue, DocumentName } from "./documents.js";
 export type { BuiltinNodeType } from "./generated/spec-data.js";
 export type {
+  Category,
   DataPin,
   Edge,
   Graph,
@@ -31,6 +32,7 @@ export type {
   Layout,
   Node,
   NodeDescriptor,
+  NodeDescriptorFile,
   Orientation,
   PinDefinition,
   Testcase,

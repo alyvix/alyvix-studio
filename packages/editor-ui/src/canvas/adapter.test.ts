@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { TestcaseEditor, TestcaseModel, type Command, type GraphRef } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
 import {
+  addConnectedCommands,
   canConnect,
   canvasEdges,
   canvasNodes,
   connectCommands,
+  dragStart,
+  dropCommands,
   handleId,
   moveCommand,
   removeCommands,
@@ -307,4 +310,127 @@ test("deleted nodes and edges become commands that run as one step", () => {
   expect(editor.undo()).toBe(true);
   expect(canvasEdges(mainOf(editor))).toHaveLength(2);
   expect(removeCommands(main, [], [])).toEqual([]);
+});
+
+const edgesOf = (editor: TestcaseEditor): string[] =>
+  mainOf(editor).edges.map(({ from, to }) => `${from[0]}.${from[1]}>${to[0]}.${to[1]}`);
+
+test("a node type dropped on an execution edge goes between its two ends, in one step", () => {
+  const editor = portalLogin();
+  const edge = canvasEdges(mainOf(editor))[1];
+  const commands = dropCommands(editor.model, main, "web.click", { x: 10, y: 200 }, edge);
+  expect(commands).toEqual([
+    {
+      type: "add_node",
+      graph: main,
+      node: { type: "web.click", id: "n4" },
+      position: { x: 10, y: 200 },
+    },
+    { type: "disconnect", graph: main, from: ["n2", "then"], to: ["n3", "in"] },
+    { type: "connect", graph: main, from: ["n2", "then"], to: ["n4", "in"] },
+    { type: "connect", graph: main, from: ["n4", "then"], to: ["n3", "in"] },
+  ]);
+  expect(editor.execute(...commands).ok).toBe(true);
+  expect(edgesOf(editor)).toEqual(["n1.then>n2.in", "n2.then>n4.in", "n4.then>n3.in"]);
+  expect(mainOf(editor).layout?.nodes.n4).toEqual({ x: 10, y: 200 });
+
+  expect(editor.undo()).toBe(true);
+  expect(edgesOf(editor)).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+  expect(mainOf(editor).node("n4")).toBeUndefined();
+});
+
+test("a node type dropped elsewhere, or without an execution input and output, is only added", () => {
+  const editor = portalLogin();
+  const edge = canvasEdges(mainOf(editor))[0];
+  const added = (type: string): Command => ({
+    type: "add_node",
+    graph: main,
+    node: { type },
+    position: { x: 5, y: 6 },
+  });
+  expect(dropCommands(editor.model, main, "web.click", { x: 5, y: 6 })).toEqual([
+    added("web.click"),
+  ]);
+  // A pure node has no execution pins; the Fail node has no execution output.
+  expect(dropCommands(editor.model, main, "math.add", { x: 5, y: 6 }, edge)).toEqual([
+    added("math.add"),
+  ]);
+  expect(dropCommands(editor.model, main, "flow.fail", { x: 5, y: 6 }, edge)).toEqual([
+    added("flow.fail"),
+  ]);
+  // A type the editor does not know is refused by the model.
+  expect(
+    editor.execute(...dropCommands(editor.model, main, "web.teleport", { x: 0, y: 0 })).ok,
+  ).toBe(false);
+});
+
+test("an edge dropped on the canvas adds a node and connects it to the first pin that takes it", () => {
+  const editor = portalLogin();
+  const at = { x: 0, y: 400 };
+  // From a free execution output.
+  const free = addConnectedCommands(editor.model, main, "web.click", at, {
+    node: "n3",
+    pin: "then",
+    side: "output",
+  });
+  expect(free).toEqual([
+    { type: "add_node", graph: main, node: { type: "web.click", id: "n4" }, position: at },
+    { type: "connect", graph: main, from: ["n3", "then"], to: ["n4", "in"] },
+  ]);
+
+  // From a full execution output: the new edge takes the place of the old one.
+  const full = addConnectedCommands(editor.model, main, "web.click", at, {
+    node: "n1",
+    pin: "then",
+    side: "output",
+  });
+  expect(full?.map((command) => command.type)).toEqual(["add_node", "disconnect", "connect"]);
+  expect(editor.execute(...(full ?? [])).ok).toBe(true);
+  expect(edgesOf(editor)).toEqual(["n2.then>n3.in", "n1.then>n4.in"]);
+  expect(editor.undo()).toBe(true);
+
+  // Backwards, from an execution input: the new node runs before it.
+  expect(
+    addConnectedCommands(editor.model, main, "web.click", at, {
+      node: "n2",
+      pin: "in",
+      side: "input",
+    })?.[1],
+  ).toEqual({ type: "connect", graph: main, from: ["n4", "then"], to: ["n2", "in"] });
+});
+
+test("an edge of data finds the input of its type, and a node without one is left out", () => {
+  const editor = portalLogin();
+  add(editor, "text", "web.get_text");
+  const text = { node: "text", pin: "text", side: "output" } as const;
+  const log = addConnectedCommands(editor.model, main, "util.log", { x: 0, y: 0 }, text);
+  expect(log?.[1]).toEqual({
+    type: "connect",
+    graph: main,
+    from: ["text", "text"],
+    to: ["n5", "message"],
+  });
+  expect(editor.execute(...(log ?? [])).ok).toBe(true);
+  // Add takes numbers and durations, not text; Start has no input at all.
+  expect(
+    addConnectedCommands(editor.model, main, "math.add", { x: 0, y: 0 }, text),
+  ).toBeUndefined();
+  expect(
+    addConnectedCommands(editor.model, main, "flow.start", { x: 0, y: 0 }, text),
+  ).toBeUndefined();
+});
+
+test("the start of a dragged edge names its pin, or nothing", () => {
+  expect(dragStart({ nodeId: "n2", handleId: "output:then", handleType: "source" })).toEqual({
+    node: "n2",
+    pin: "then",
+    side: "output",
+  });
+  expect(dragStart({ nodeId: "n2", handleId: "input:in", handleType: "target" })).toEqual({
+    node: "n2",
+    pin: "in",
+    side: "input",
+  });
+  expect(dragStart({ nodeId: null, handleId: "input:in", handleType: "target" })).toBeUndefined();
+  expect(dragStart({ nodeId: "n2", handleId: null, handleType: "source" })).toBeUndefined();
 });

@@ -11,7 +11,7 @@ import {
 } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import {
   HostError,
@@ -21,6 +21,7 @@ import {
   type RuntimeSession,
 } from "../host/index.js";
 import { useHost } from "./host.js";
+import LeftPanel from "./LeftPanel.vue";
 import { canvasRendering } from "./rendering.js";
 import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
@@ -40,6 +41,7 @@ const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "exit", label: t("graphs.exit") },
 ];
 const graph = ref<GraphRef>({ kind: "event", id: "main" });
+const canvas = useTemplateRef("canvas");
 const canUndo = ref(false);
 const canRedo = ref(false);
 /** Why the last thing the user did on the canvas was not accepted. */
@@ -149,6 +151,11 @@ onBeforeUnmount(() => {
       </cv-button>
     </header>
 
+    <LeftPanel
+      v-show="!settingsOpen"
+      :catalog="editor.model.catalog"
+      @add="canvas?.addNode($event)"
+    />
     <main v-if="settingsOpen && settings !== null" class="editor__page">
       <SettingsView :settings="settings" />
     </main>
@@ -169,6 +176,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <GraphCanvas
+        ref="canvas"
         role="tabpanel"
         :editor="editor"
         :graph="graph"
@@ -188,7 +196,18 @@ onBeforeUnmount(() => {
 .editor {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   height: 100vh;
+}
+
+.editor__bar,
+.editor__status {
+  grid-column: 1 / -1;
+}
+
+.editor__page,
+.editor__graphs {
+  grid-column: 2;
 }
 
 .editor__bar {

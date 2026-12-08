@@ -16,6 +16,7 @@ const CARBON_COMPONENTS = [
   "CvNumberInput",
   "CvRadioButton",
   "CvRadioGroup",
+  "CvSearch",
   "CvTextInput",
   "CvToggle",
 ];
