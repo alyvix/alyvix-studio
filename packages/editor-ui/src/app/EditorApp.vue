@@ -6,8 +6,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import type { EventGraphId, GraphRef } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
+import { RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import {
   HostError,
@@ -20,9 +30,15 @@ import { useHost } from "./host.js";
 import LeftPanel from "./LeftPanel.vue";
 import { canvasRendering } from "./rendering.js";
 import ProblemsPanel from "./ProblemsPanel.vue";
+import BottomPanel from "./BottomPanel.vue";
+import MeasuresPanel from "./MeasuresPanel.vue";
+import { statusesOf } from "./run-record.js";
+import RunForm from "./RunForm.vue";
+import RunPanel from "./RunPanel.vue";
 import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
 import { graphOfProblem, useTestcaseFile, type Problem } from "./testcase-file.js";
+import { useTestcaseRun, type RunRequest } from "./testcase-run.js";
 
 const host = useHost();
 const { t, i18next } = useTranslation();
@@ -33,7 +49,13 @@ const rendering = computed(() => canvasRendering(settings.value));
 
 // The open test case; opening a file or a new one replaces its editor.
 const file = useTestcaseFile(host, (key, values = {}) => i18next.t(key, values));
-const { editor, name, modified, hasRuntime, busy, failure, problems, validationFailure } = file;
+const { editor, name, modified, hasFile, hasRuntime, busy, failure, problems, validationFailure } =
+  file;
+// The runs of the test case. While one goes on, the test case takes no changes.
+const run = useTestcaseRun(editor);
+const { state: runState, active: running } = run;
+const runFormOpen = ref(false);
+const bottomTab = ref<"problems" | "run" | "measures">("problems");
 const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "main", label: t("graphs.main") },
   { id: "fail", label: t("graphs.fail") },
@@ -92,8 +114,29 @@ watch(
   { immediate: true },
 );
 
-/** Shows the graph of a problem, and its node in the middle of the canvas. */
-async function showProblem(problem: Problem): Promise<void> {
+// The nodes of the canvas read their state in the run from here.
+provide(
+  RUN_STATUSES,
+  computed(() => statusesOf(runState.value, graph.value.id)),
+);
+
+/**
+ * The runtime runs the file it loaded or saved last, so a test case with changes, or one that
+ * has no file yet, is saved before the run. A save that is cancelled or fails means no run.
+ */
+async function askToRun(): Promise<void> {
+  if (modified.value || !hasFile.value) await file.save();
+  if (!modified.value && hasFile.value) runFormOpen.value = true;
+}
+
+async function startRun(request: RunRequest): Promise<void> {
+  runFormOpen.value = false;
+  bottomTab.value = "run";
+  await run.start(name.value, request);
+}
+
+/** Shows the graph of a problem, or of a span of a run, and its node in the middle of the canvas. */
+async function showProblem(problem: Pick<Problem, "graph" | "node">): Promise<void> {
   const target = graphOfProblem(problem, editor.value.model);
   const node = problem.node;
   if (target === undefined || node === undefined) return;
@@ -121,6 +164,7 @@ async function startRuntime(): Promise<void> {
   const previous = runtime;
   runtime = undefined;
   file.useSession(undefined);
+  run.useSession(undefined);
   previous?.closed.dispose();
   await previous?.session.close().catch(() => undefined);
   if (host.capabilities.runtime !== "local") {
@@ -138,9 +182,11 @@ async function startRuntime(): Promise<void> {
     const closed = opened.session.onClosed(() => {
       status.value = t("runtime.stopped");
       file.useSession(undefined);
+      run.useSession(undefined);
     });
     runtime = { session: opened.session, closed };
     file.useSession(opened.session);
+    run.useSession(opened.session);
     status.value = t("runtime.version", { version: opened.runtimeVersion });
   } catch (error) {
     if (mine === attempt) {
@@ -168,6 +214,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   file.dispose();
+  run.dispose();
   settingsListener.dispose();
   stopTheme();
   void runtime?.session.close();
@@ -182,7 +229,7 @@ onBeforeUnmount(() => {
         kind="ghost"
         size="sm"
         data-test="file-new"
-        :disabled="busy"
+        :disabled="busy || running"
         @click="file.newTestcase()"
       >
         {{ $t("file.new") }}
@@ -192,7 +239,7 @@ onBeforeUnmount(() => {
           kind="ghost"
           size="sm"
           data-test="file-open"
-          :disabled="busy"
+          :disabled="busy || running"
           @click="file.open()"
         >
           {{ $t("file.open") }}
@@ -201,7 +248,7 @@ onBeforeUnmount(() => {
           kind="ghost"
           size="sm"
           data-test="file-save"
-          :disabled="busy"
+          :disabled="busy || running"
           @click="file.save()"
         >
           {{ $t("file.save") }}
@@ -210,10 +257,30 @@ onBeforeUnmount(() => {
           kind="ghost"
           size="sm"
           data-test="file-save-as"
-          :disabled="busy"
+          :disabled="busy || running"
           @click="file.saveAs()"
         >
           {{ $t("file.save_as") }}
+        </cv-button>
+        <cv-button
+          v-if="!running"
+          kind="primary"
+          size="sm"
+          data-test="run-start"
+          :disabled="busy || runFormOpen"
+          @click="askToRun"
+        >
+          {{ $t("run.start") }}
+        </cv-button>
+        <cv-button
+          v-else
+          kind="danger"
+          size="sm"
+          data-test="run-stop"
+          :disabled="runState?.phase === 'stopping'"
+          @click="run.stop()"
+        >
+          {{ $t("run.stop") }}
         </cv-button>
       </template>
       <span v-else class="editor__note" data-test="file-needs-runtime">
@@ -227,7 +294,7 @@ onBeforeUnmount(() => {
         kind="ghost"
         size="sm"
         data-test="undo"
-        :disabled="!canUndo"
+        :disabled="!canUndo || running"
         @click="editor.undo()"
       >
         {{ $t("edit.undo") }}
@@ -236,7 +303,7 @@ onBeforeUnmount(() => {
         kind="ghost"
         size="sm"
         data-test="redo"
-        :disabled="!canRedo"
+        :disabled="!canRedo || running"
         @click="editor.redo()"
       >
         {{ $t("edit.redo") }}
@@ -256,6 +323,7 @@ onBeforeUnmount(() => {
 
     <LeftPanel
       v-show="!settingsOpen"
+      :inert="running"
       :editor="editor"
       :graph="graph"
       @add="canvas?.addNode($event)"
@@ -313,6 +381,7 @@ onBeforeUnmount(() => {
         :editor="editor"
         :graph="graph"
         :rendering="rendering"
+        :running="running"
         @refused="refusal = $event"
         @open-function="openFunction"
         @selected="selection = $event"
@@ -320,18 +389,35 @@ onBeforeUnmount(() => {
       />
       <PropertiesPanel
         class="editor__properties"
+        :inert="running"
         :editor="editor"
         :graph="graph"
         :nodes="selection"
       />
     </main>
 
-    <ProblemsPanel
-      class="editor__problems"
-      :problems="problems"
-      :has-runtime="hasRuntime"
-      :failure="validationFailure"
-      @choose="showProblem"
+    <BottomPanel v-model="bottomTab" class="editor__bottom">
+      <template #problems>
+        <ProblemsPanel
+          :problems="problems"
+          :has-runtime="hasRuntime"
+          :failure="validationFailure"
+          @choose="showProblem"
+        />
+      </template>
+      <template #run>
+        <RunPanel :run="runState" @choose="showProblem" />
+      </template>
+      <template #measures>
+        <MeasuresPanel :run="runState" @choose="showProblem" />
+      </template>
+    </BottomPanel>
+
+    <RunForm
+      v-if="runFormOpen"
+      :parameters="editor.model.testcase.parameters ?? []"
+      @run="startRun"
+      @cancel="runFormOpen = false"
     />
 
     <footer class="editor__status">
@@ -351,7 +437,7 @@ onBeforeUnmount(() => {
 }
 
 .editor__bar,
-.editor__problems,
+.editor__bottom,
 .editor__status {
   grid-column: 1 / -1;
 }

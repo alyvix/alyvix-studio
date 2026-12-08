@@ -42,9 +42,16 @@ _The editor depends only on the interface. Each host implements it with what it 
 
 Rules that every implementation follows:
 
-- **Secrets stay in the host.** The editor names a secret with a `SecretKey` and never gets its
-  value. `RuntimeSession.start` takes the keys of the secret parameters, and the host adds the
-  values to the `run` or `debug` command itself.
+- **Secrets stay in the host.** The editor names a stored secret with a `SecretKey` and never
+  gets its value. `RuntimeSession.start` takes, for each secret parameter, either such a key or
+  the value the user typed for this run only (`{ value }`, a `RunSecret`); the host puts the
+  values into the `run` or `debug` command itself. The editor keeps no typed value after the
+  call. The desktop host has no vault yet: it refuses a key (`not_available`).
+- **The host decides where a run writes.** `RuntimeSession.start` is the only way to start a run:
+  `request` refuses `run` and `debug`, and `start` takes only the parameters of a run that are
+  the window's own (`testcase_name`, `trigger`, `arguments`, `headed`, `until`,
+  `store_screenshots`); any other one, such as `secrets` or `report_dir`, is refused
+  (`not_allowed`). The host adds `secrets` and `report_dir` itself.
 - **A session speaks the session protocol** of the Alyvix specification unchanged. `request` and
   `onEvent` carry its commands and events; the host only moves them.
 - **The editor names only locations its host gave it.** A path for `load` or `save` comes from

@@ -245,6 +245,56 @@
       "remove_pin": "Remove the pin {{pin}}"
     }
   },
+  "run": {
+    "start": "Run",
+    "stop": "Stop",
+    "no_changes": "The test case cannot change while it runs. Stop the run first.",
+    "form": {
+      "title": "Run the test case",
+      "no_parameters": "This test case has no parameters.",
+      "secret_help": "Used for this run only: Studio does not keep it.",
+      "headed": "Show the browser",
+      "cancel": "Cancel"
+    },
+    "status": {
+      "running": "Running",
+      "ok": "Passed",
+      "warning": "Warning",
+      "critical": "Critical",
+      "failed": "Failed",
+      "skipped": "Not run"
+    },
+    "panel": {
+      "title": "Run",
+      "none": "No run yet. Run the test case with Run in the top bar.",
+      "starting": "Starting the run…",
+      "running": "Running…",
+      "stopping": "Stopping: the exit graph still runs…",
+      "refused": "The run did not start.",
+      "lost": "The Alyvix runtime stopped during the run.",
+      "stopped": "Stopped",
+      "passed": "Passed",
+      "warning": "Passed with a warning",
+      "critical": "Passed with a critical measure",
+      "failed": "Failed",
+      "exit": "Exit state {{state}}, {{seconds}} s",
+      "steps": "Steps of the run",
+      "log": "Log of the run",
+      "milliseconds": "{{value}} ms"
+    }
+  },
+  "measures": {
+    "title": "Measures",
+    "none": "The measures of a run are listed here while it runs and after it.",
+    "name": "Measure",
+    "value": "Value (ms)",
+    "warning": "Warning (ms)",
+    "critical": "Critical (ms)",
+    "state": "State"
+  },
+  "bottom": {
+    "title": "Panels under the canvas"
+  },
   "runtime": {
     "starting": "Starting the Alyvix runtime…",
     "none": "No Alyvix runtime on this host.",

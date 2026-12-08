@@ -7,7 +7,7 @@
 import {
   SETTING_DEFINITIONS,
   type JsonObject,
-  type SecretKey,
+  type RunSecret,
   type SessionCloseReason,
   type TestCaseLocation,
 } from "@alyvix/editor-ui/host";
@@ -29,7 +29,7 @@ export interface HostRequests {
       session: string;
       method: "run" | "debug";
       params: JsonObject;
-      secrets: Record<string, SecretKey>;
+      secrets: Record<string, RunSecret>;
     };
     value: JsonObject;
   };
@@ -82,13 +82,24 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
       session: sessionId,
       method: { enum: ["run", "debug"] },
       params: { type: "object" },
+      // A key of the vault, or the value the user typed for this run.
       secrets: {
         type: "object",
         additionalProperties: {
-          type: "object",
-          properties: { scope: { type: "string" }, name: { type: "string" } },
-          required: ["scope", "name"],
-          additionalProperties: false,
+          oneOf: [
+            {
+              type: "object",
+              properties: { scope: { type: "string" }, name: { type: "string" } },
+              required: ["scope", "name"],
+              additionalProperties: false,
+            },
+            {
+              type: "object",
+              properties: { value: { type: "string" } },
+              required: ["value"],
+              additionalProperties: false,
+            },
+          ],
         },
       },
     },

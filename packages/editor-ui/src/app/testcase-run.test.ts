@@ -1,0 +1,189 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
+import { nextTick, shallowRef, type ShallowRef } from "vue";
+import { expect, test } from "vitest";
+import {
+  HostError,
+  type JsonObject,
+  type RunSecret,
+  type RuntimeSession,
+  type SessionEvent,
+} from "../host/index.js";
+import { statusesOf } from "./run-record.js";
+import { useTestcaseRun } from "./testcase-run.js";
+
+const RUN_ID = "019ae5c9-11d0-7a44-8c3e-5b6c7d8e9f10";
+const SECRET = "not-a-real-password";
+
+interface Fake {
+  readonly session: RuntimeSession;
+  readonly started: { params: JsonObject; secrets: Readonly<Record<string, RunSecret>> }[];
+  readonly requests: string[];
+  /** Sends an event of the runtime to the listeners. */
+  emit(method: string, params: JsonObject): void;
+  listeners(): number;
+  refuse: Error | undefined;
+}
+
+function fake(): Fake {
+  const listeners = new Set<(event: SessionEvent) => void>();
+  const state: Fake = {
+    started: [],
+    requests: [],
+    refuse: undefined,
+    emit: (method, params) => {
+      for (const listener of listeners) listener({ method, params });
+    },
+    listeners: () => listeners.size,
+    session: {
+      request: (method: string) => {
+        state.requests.push(method);
+        return Promise.resolve({});
+      },
+      start: (
+        _method: string,
+        params: JsonObject,
+        secrets: Readonly<Record<string, RunSecret>>,
+      ) => {
+        state.started.push({ params, secrets });
+        return state.refuse === undefined
+          ? Promise.resolve({ run_id: RUN_ID })
+          : Promise.reject(state.refuse);
+      },
+      onEvent: (listener: (event: SessionEvent) => void) => {
+        listeners.add(listener);
+        return { dispose: () => listeners.delete(listener) };
+      },
+    } as unknown as RuntimeSession,
+  };
+  return state;
+}
+
+const request = { arguments: { base_url: "http://127.0.0.1:8080" }, secrets: {}, headed: false };
+const nodeSpan = (status?: string): JsonObject => ({
+  span_id: 2,
+  parent_span_id: null,
+  kind: "node",
+  ref: { graph: "main", node: "n1" },
+  name: "open",
+  iteration: [],
+  start_offset_us: 0,
+  ...(status === undefined
+    ? {}
+    : { status, wall_us: 1, duration_us: 1, timing_source: "wall" as const }),
+});
+
+function setUp(): { runtime: Fake; editor: ShallowRef<TestcaseEditor> } {
+  const runtime = fake();
+  const editor = shallowRef(new TestcaseEditor(TestcaseModel.blank()));
+  return { runtime, editor };
+}
+
+test("a run is started with the protocol's parameters; a secret goes only to start, and is kept nowhere", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  run.useSession(runtime.session);
+  await run.start("x".repeat(120), { ...request, secrets: { password: SECRET } });
+  expect(runtime.started).toEqual([
+    {
+      params: {
+        trigger: "editor",
+        testcase_name: "x".repeat(100),
+        arguments: request.arguments,
+        headed: false,
+      },
+      secrets: { password: { value: SECRET } },
+    },
+  ]);
+  expect(run.state.value).toMatchObject({ phase: "running", runId: RUN_ID });
+  expect(run.active.value).toBe(true);
+  expect(JSON.stringify(run.state.value)).not.toContain(SECRET);
+
+  // One run at a time.
+  await run.start("again", request);
+  expect(runtime.started).toHaveLength(1);
+});
+
+test("the events of the session build the run; Stop asks the runtime to end it", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  run.useSession(runtime.session);
+  await run.start("login", request);
+  runtime.emit("span.started", nodeSpan());
+  expect(statusesOf(run.state.value, "main").get("n1")).toBe("running");
+
+  await run.stop();
+  expect(runtime.requests).toEqual(["stop"]);
+  expect(run.state.value?.phase).toBe("stopping");
+  runtime.emit("span.finished", nodeSpan("failed"));
+  runtime.emit("run.finished", {
+    run_id: RUN_ID,
+    exit: "failed",
+    state: 3,
+    duration_us: 5,
+    error_code: "stop_requested",
+  });
+  expect(run.state.value).toMatchObject({ phase: "finished", end: { stopped: true } });
+  expect(run.active.value).toBe(false);
+
+  // Without a run there is nothing to stop.
+  await run.stop();
+  expect(runtime.requests).toEqual(["stop"]);
+});
+
+test("a run the runtime refuses says why; any other failure ends the start too", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  run.useSession(runtime.session);
+  runtime.refuse = new HostError("not_found", "No test case is loaded.");
+  await run.start("login", request);
+  expect(run.state.value).toMatchObject({ phase: "refused", refusal: "No test case is loaded." });
+  expect(run.active.value).toBe(false);
+
+  // An error that is not a refusal goes on to the handler of the window, without its text.
+  runtime.refuse = new Error("could not be cloned");
+  await expect(run.start("login", request)).rejects.toThrow("could not be cloned");
+  expect(run.state.value).toMatchObject({ phase: "refused", refusal: undefined });
+  expect(run.active.value).toBe(false);
+});
+
+test("without a runtime nothing starts; a runtime that goes away ends the run", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  await run.start("login", request);
+  expect(run.state.value).toBeUndefined();
+
+  run.useSession(runtime.session);
+  await run.start("login", request);
+  runtime.emit("span.started", nodeSpan());
+  run.useSession(undefined);
+  expect(run.state.value?.phase).toBe("lost");
+  expect(statusesOf(run.state.value, "main").get("n1")).toBe("failed");
+  expect(runtime.listeners()).toBe(0);
+});
+
+test("a change of the test case clears the nodes; another test case forgets the run", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  run.useSession(runtime.session);
+  await run.start("login", request);
+  runtime.emit("span.finished", nodeSpan("ok"));
+  runtime.emit("run.finished", { run_id: RUN_ID, exit: "ok", state: 0, duration_us: 5 });
+  expect(statusesOf(run.state.value, "main").size).toBe(1);
+
+  editor.value.execute({
+    type: "move_nodes",
+    graph: { kind: "event", id: "main" },
+    positions: { n1: { x: 40, y: 0 } },
+  });
+  expect(statusesOf(run.state.value, "main").size).toBe(0);
+  expect(run.state.value?.spans).toHaveLength(1);
+
+  editor.value = new TestcaseEditor(TestcaseModel.blank());
+  await nextTick();
+  expect(run.state.value).toBeUndefined();
+  run.dispose();
+  expect(runtime.listeners()).toBe(0);
+});

@@ -5,6 +5,7 @@ import type { InputSource } from "@alyvix/graph-model";
 import type { InjectionKey, Ref } from "vue";
 import { SETTINGS } from "../host/settings.js";
 import type { CanvasPin } from "./adapter.js";
+import type { NodeRunStatus } from "./run-status.js";
 
 /**
  * How the canvas draws a large graph, with its far view.
@@ -42,3 +43,11 @@ export interface CanvasView {
 }
 
 export const CANVAS_VIEW: InjectionKey<CanvasView> = Symbol("canvas view");
+
+/**
+ * The state of each node of the graph on the canvas in the run that is going on, or in the last
+ * one, by its id on the canvas. The window provides it and each node reads its own, so a new state
+ * neither goes through the list of every node nor draws the whole canvas again.
+ */
+export const RUN_STATUSES: InjectionKey<Readonly<Ref<ReadonlyMap<string, NodeRunStatus>>>> =
+  Symbol("run statuses");

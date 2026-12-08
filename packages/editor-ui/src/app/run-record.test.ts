@@ -1,0 +1,283 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { expect, test } from "vitest";
+import type { JsonObject, SessionEvent } from "../host/index.js";
+import {
+  isActive,
+  MAX_LOG_LINES,
+  newRun,
+  runEvent,
+  runRefused,
+  runStarted,
+  runtimeLost,
+  statusesOf,
+  stopRequested,
+  withoutNodeStates,
+  type RunState,
+} from "./run-record.js";
+
+const RUN_ID = "019ae5c9-11d0-7a44-8c3e-5b6c7d8e9f10";
+
+const event = (method: string, params: JsonObject): SessionEvent => ({ method, params });
+
+/** A `span.started` event of a span of a node. */
+function started(id: number, parent: number | null, ref: JsonObject, kind = "node"): SessionEvent {
+  return event("span.started", {
+    span_id: id,
+    parent_span_id: parent,
+    kind,
+    ref,
+    name: `span ${id}`,
+    iteration: [],
+    start_offset_us: 1000,
+  });
+}
+
+/** A `span.finished` event, as the runtime writes it to `spans.jsonl`. */
+function finished(
+  id: number,
+  parent: number | null,
+  ref: JsonObject,
+  status: string,
+  more: JsonObject = {},
+  kind = "node",
+): SessionEvent {
+  const times =
+    status === "not_executed"
+      ? {}
+      : { start_offset_us: 1000, wall_us: 2500, duration_us: 2000, timing_source: "wall" };
+  return event("span.finished", {
+    span_id: id,
+    parent_span_id: parent,
+    kind,
+    ref,
+    name: `span ${id}`,
+    iteration: [],
+    status,
+    ...times,
+    ...more,
+  });
+}
+
+const runFinished = (exit: string, state: number, more: JsonObject = {}): SessionEvent =>
+  event("run.finished", { run_id: RUN_ID, exit, state, duration_us: 3_200_000, ...more });
+
+const play = (events: readonly SessionEvent[], from: RunState = newRun()): RunState =>
+  events.reduce(runEvent, from);
+
+const main = (node: string): JsonObject => ({ graph: "main", node });
+
+test("a run that passes: the states of its nodes, its spans with their durations, its log", () => {
+  let state = play([
+    event("run.started", {
+      run_id: RUN_ID,
+      testcase_id: RUN_ID,
+      started_at: "2026-12-08T09:00:00Z",
+    }),
+    started(1, null, {}, "run"),
+    started(2, 1, { graph: "main" }, "graph"),
+    started(3, 2, main("n2")),
+  ]);
+  expect(state.phase).toBe("running");
+  expect(state.runId).toBe(RUN_ID);
+  expect(statusesOf(state, "main")).toEqual(new Map([["n2", "running"]]));
+  expect(isActive(state)).toBe(true);
+
+  state = play(
+    [
+      event("log", {
+        offset_us: 10,
+        source: "runtime",
+        level: "info",
+        message: "Browser started.",
+      }),
+      finished(3, 2, main("n2"), "warning", { warning_ms: 1, critical_ms: 5 }),
+      started(4, 2, main("n3")),
+      finished(4, 2, main("n3"), "ok"),
+      finished(2, 1, { graph: "main" }, "warning", {}, "graph"),
+      finished(1, null, {}, "warning", {}, "run"),
+      runFinished("warning", 1),
+    ],
+    state,
+  );
+  expect(state.phase).toBe("finished");
+  expect(isActive(state)).toBe(false);
+  expect(state.end).toEqual({
+    exit: "warning",
+    state: 1,
+    durationMs: 3200,
+    stopped: false,
+    errorMessage: undefined,
+  });
+  expect(statusesOf(state, "main")).toEqual(
+    new Map([
+      ["n2", "warning"],
+      ["n3", "ok"],
+    ]),
+  );
+  expect(state.spans.map(({ id, depth, status }) => [id, depth, status])).toEqual([
+    [1, 0, "warning"],
+    [2, 1, "warning"],
+    [3, 2, "warning"],
+    [4, 2, "ok"],
+  ]);
+  expect(state.spans[2]).toMatchObject({ durationMs: 2, warningMs: 1, criticalMs: 5 });
+  expect(state.log).toEqual([{ level: "info", source: "runtime", message: "Browser started." }]);
+});
+
+test("a run that fails keeps the sentence of the runtime, and the nodes it did not reach are skipped", () => {
+  const sentence = "The page did not finish loading within 10 seconds.";
+  const state = play([
+    started(1, null, {}, "run"),
+    started(2, 1, main("n2")),
+    finished(2, 1, main("n2"), "timed_out", { error_code: "web_timeout", error_message: sentence }),
+    finished(3, 1, main("n3"), "not_executed"),
+    runFinished("failed", 3, { error_code: "web_timeout", error_message: sentence }),
+  ]);
+  expect(statusesOf(state, "main")).toEqual(
+    new Map([
+      ["n2", "failed"],
+      ["n3", "skipped"],
+    ]),
+  );
+  expect(state.spans[1]).toMatchObject({ status: "timed_out", errorMessage: sentence });
+  expect(state.spans[2]).toMatchObject({ id: 3, depth: 1, status: "not_executed" });
+  expect(state.end).toMatchObject({ exit: "failed", state: 3, errorMessage: sentence });
+});
+
+test("a node of a function is named by its graph, a collapsed group by its id on the canvas", () => {
+  const state = play([
+    started(1, null, main("n4"), "function_call"),
+    started(2, 1, { graph: "login", node: "f2" }),
+    started(3, 1, { graph: "main", group: "g1" }, "group"),
+  ]);
+  expect(statusesOf(state, "main")).toEqual(
+    new Map([
+      ["n4", "running"],
+      ["group:g1", "running"],
+    ]),
+  );
+  expect(statusesOf(state, "login")).toEqual(new Map([["f2", "running"]]));
+  expect(statusesOf(state, "exit").size).toBe(0);
+});
+
+test("a stopped run: the run ends with run.finished, which says it was stopped", () => {
+  let state = play([started(1, null, main("n2"))]);
+  state = stopRequested(state);
+  expect(state.phase).toBe("stopping");
+  expect(isActive(state)).toBe(true);
+  state = play(
+    [
+      finished(1, null, main("n2"), "failed", { error_code: "stop_requested" }),
+      runFinished("failed", 3, { error_code: "stop_requested" }),
+    ],
+    state,
+  );
+  expect(state).toMatchObject({ phase: "finished", end: { stopped: true } });
+  // A request to stop after the end changes nothing.
+  expect(stopRequested(state)).toBe(state);
+
+  // The node that was running when Stop came failed on its own: the run failed.
+  const failed = play(
+    [runFinished("failed", 3, { error_code: "web_timeout" })],
+    stopRequested(play([started(1, null, main("n2"))])),
+  );
+  expect(failed).toMatchObject({ phase: "finished", end: { stopped: false } });
+});
+
+test("when the runtime goes away, what was running failed, and later events are left out", () => {
+  let state = play([started(1, null, {}, "run"), started(2, 1, main("n2"))]);
+  state = runtimeLost(state);
+  expect(state.phase).toBe("lost");
+  expect(statusesOf(state, "main")).toEqual(new Map([["n2", "failed"]]));
+  expect(state.spans.map((span) => span.status)).toEqual(["failed", "failed"]);
+  expect(play([started(3, 1, main("n3")), runFinished("ok", 0)], state)).toBe(state);
+  // Without a run going on there is nothing to lose.
+  const ended = play([runFinished("ok", 0)]);
+  expect(runtimeLost(ended)).toBe(ended);
+});
+
+test("events in an unexpected order", () => {
+  // Events may come before the answer to `run`; a span may end without a start; a late start of
+  // a span that ended changes nothing; a span whose parent is unknown is at the top.
+  let state = play([
+    finished(5, 4, main("n2"), "ok"),
+    started(5, 4, main("n2")),
+    started(6, 99, main("n3")),
+  ]);
+  expect(state.phase).toBe("starting");
+  expect(state.spans.map(({ id, depth, status }) => [id, depth, status])).toEqual([
+    [5, 0, "ok"],
+    [6, 0, "running"],
+  ]);
+  expect(statusesOf(state, "main").get("n2")).toBe("ok");
+  state = runStarted(state, RUN_ID);
+  expect(state.phase).toBe("running");
+  // run.finished of another run is not the end of this one.
+  expect(
+    play([event("run.finished", { ...runFinished("ok", 0).params, run_id: "other" })], state),
+  ).toBe(state);
+  state = play([runFinished("ok", 0)], state);
+  expect(state.phase).toBe("finished");
+  // The answer to `run` after the end changes nothing.
+  expect(runStarted(state, RUN_ID)).toBe(state);
+});
+
+test("a span of a node the test case does not have is listed, and no other node changes", () => {
+  const state = play([started(1, null, main("ghost")), finished(1, null, main("ghost"), "ok")]);
+  expect(state.spans).toHaveLength(1);
+  expect(statusesOf(state, "main")).toEqual(new Map([["ghost", "ok"]]));
+});
+
+test("events of another shape are left out", () => {
+  const before = play([started(1, null, main("n2"))]);
+  const wrong: SessionEvent[] = [
+    event("run.started", { run_id: 7 }),
+    event("span.started", { span_id: 0, parent_span_id: null, kind: "node", ref: {}, name: "x" }),
+    event("span.started", { span_id: 2, parent_span_id: "1", kind: "node", ref: {}, name: "x" }),
+    event("span.started", { span_id: 2, parent_span_id: null, kind: "step", ref: {}, name: "x" }),
+    event("span.started", { span_id: 2, parent_span_id: null, kind: "node", ref: [], name: "x" }),
+    event("span.started", { span_id: 2, parent_span_id: null, kind: "node", ref: {} }),
+    finished(1, null, main("n2"), "great"),
+    event("log", { offset_us: 0, source: "runtime", level: "loud", message: "x" }),
+    event("log", { offset_us: 0, source: "shell", level: "info", message: "x" }),
+    event("log", { offset_us: 0, source: "runtime", level: "info" }),
+    event("run.finished", { run_id: RUN_ID, exit: "great", state: 0, duration_us: 1 }),
+    event("run.finished", { run_id: RUN_ID, exit: "ok", state: 4, duration_us: 1 }),
+    event("run.finished", { run_id: RUN_ID, exit: "ok", state: 0, duration_us: -1 }),
+    event("run.finished", { exit: "ok", state: 0, duration_us: 1 }),
+    event("value.changed", {
+      offset_us: 0,
+      span_id: 1,
+      kind: "variable",
+      name: "x",
+      type: "integer",
+      value: 1,
+    }),
+    event("record.action", {}),
+  ];
+  expect(play(wrong, before)).toBe(before);
+});
+
+test("a run that did not start says why; the log keeps its newest lines", () => {
+  expect(runRefused(newRun(), "No test case is loaded.")).toMatchObject({
+    phase: "refused",
+    refusal: "No test case is loaded.",
+  });
+  const lines = Array.from({ length: MAX_LOG_LINES + 5 }, (_, index) =>
+    event("log", { offset_us: index, source: "user", level: "debug", message: `${index}` }),
+  );
+  const state = play(lines);
+  expect(state.log).toHaveLength(MAX_LOG_LINES);
+  expect(state.log[0]?.message).toBe("5");
+});
+
+test("a change of the test case takes the states of the nodes away and keeps the rest", () => {
+  const state = play([started(1, null, main("n2")), finished(1, null, main("n2"), "ok")]);
+  const changed = withoutNodeStates(state);
+  expect(statusesOf(changed, "main").size).toBe(0);
+  expect(changed.spans).toBe(state.spans);
+  expect(withoutNodeStates(changed)).toBe(changed);
+  expect(statusesOf(undefined, "main").size).toBe(0);
+});

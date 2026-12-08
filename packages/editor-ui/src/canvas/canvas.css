@@ -48,6 +48,18 @@
   --canvas-type-measure: #ba4e00;
   --canvas-type-secret: #9f1853;
   --canvas-type-any: #8d8d8d;
+
+  /*
+   * The state of a node in a run. Each color has a contrast of at least 4.5:1 with the text of
+   * the badge, and of at least 3:1 with the background of the canvas, in both themes.
+   */
+  --canvas-status-text: light-dark(#ffffff, #161616);
+  --canvas-status-running: light-dark(#0f62fe, #78a9ff);
+  --canvas-status-ok: light-dark(#198038, #42be65);
+  --canvas-status-warning: light-dark(#8e6a00, #f1c21b);
+  --canvas-status-critical: light-dark(#ba4e00, #ff832b);
+  --canvas-status-failed: light-dark(#da1e28, #ff8389);
+  --canvas-status-skipped: light-dark(#6f6f6f, #a8a8a8);
 }
 
 /* The theme of the application puts one of these classes on an element around the canvas. */
@@ -89,10 +101,118 @@
 }
 
 .testcase-node__title {
+  position: relative;
   padding: 0.375rem 0.875rem;
   background: var(--canvas-category);
   color: #ffffff;
   font-weight: 600;
+}
+
+/*
+ * The state of a node in a run: a badge with an icon and a word over the top right corner, and a
+ * frame in the same color. Neither takes room in the node: a node that changed its size would be
+ * measured again by the library, which is slow in a large graph.
+ */
+.testcase-node[data-status="running"] {
+  --canvas-status: var(--canvas-status-running);
+}
+
+.testcase-node[data-status="ok"] {
+  --canvas-status: var(--canvas-status-ok);
+}
+
+.testcase-node[data-status="warning"] {
+  --canvas-status: var(--canvas-status-warning);
+}
+
+.testcase-node[data-status="critical"] {
+  --canvas-status: var(--canvas-status-critical);
+}
+
+.testcase-node[data-status="failed"] {
+  --canvas-status: var(--canvas-status-failed);
+}
+
+.testcase-node[data-status="skipped"] {
+  --canvas-status: var(--canvas-status-skipped);
+  border-style: dashed;
+}
+
+.testcase-node[data-status]:not(.testcase-node--selected) {
+  outline: 3px solid var(--canvas-status);
+}
+
+/* While a run goes on, a node it has not reached yet waits: a dashed border. */
+.graph-canvas--running .testcase-node:not([data-status]) {
+  border-style: dashed;
+}
+
+.testcase-node__status {
+  position: absolute;
+  right: -1px;
+  bottom: calc(100% + 3px);
+  padding: 0 0.375rem;
+  border: 1px solid var(--canvas-node-background);
+  background: var(--canvas-status);
+  color: var(--canvas-status-text);
+  white-space: nowrap;
+}
+
+.testcase-node__status::before {
+  margin-right: 0.25rem;
+}
+
+[data-status="running"] .testcase-node__status::before {
+  content: "\25B6";
+}
+
+[data-status="ok"] .testcase-node__status::before {
+  content: "\2713";
+}
+
+[data-status="warning"] .testcase-node__status::before {
+  content: "!";
+}
+
+[data-status="critical"] .testcase-node__status::before {
+  content: "!!";
+}
+
+[data-status="failed"] .testcase-node__status::before {
+  content: "\2715";
+}
+
+[data-status="skipped"] .testcase-node__status::before {
+  content: "\2013";
+}
+
+/*
+ * In the far view a node is its title bar, which takes the color of the state. The badge keeps
+ * its icon; the word stays for screen readers.
+ */
+.testcase-node--far[data-status] .testcase-node__title {
+  background: var(--canvas-status);
+  color: var(--canvas-status-text);
+}
+
+.testcase-node--far .testcase-node__status {
+  font-size: 0;
+}
+
+.testcase-node--far .testcase-node__status::before {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+/* The execution edge into a running node moves, in the color of a running node. */
+.graph-canvas .vue-flow__edge.edge-exec.animated {
+  --xy-edge-stroke: var(--canvas-status-running);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-canvas .vue-flow__edge.animated path {
+    animation: none;
+  }
 }
 
 .testcase-node[data-category="web"] .testcase-node__title {

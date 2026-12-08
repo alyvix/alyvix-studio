@@ -29,7 +29,17 @@ import {
   type XYPosition,
 } from "@xyflow/vue";
 import { useTranslation } from "i18next-vue";
-import { computed, markRaw, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from "vue";
+import {
+  computed,
+  inject,
+  markRaw,
+  nextTick,
+  onBeforeUnmount,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { droppedNode, OUTLINE_DRAG_TYPE } from "../outline/outline.js";
 import { NODE_DRAG_TYPE } from "../palette/palette.js";
 import {
@@ -61,8 +71,9 @@ import GroupFrames from "./GroupFrames.vue";
 import type { MenuItem } from "./menu.js";
 import NodeMenu from "./NodeMenu.vue";
 import NodeSearchMenu from "./NodeSearchMenu.vue";
+import { withAnimation, type NodeRunStatus } from "./run-status.js";
 import TestcaseNode from "./TestcaseNode.vue";
-import { CANVAS_VIEW, DEFAULT_RENDERING, type CanvasRendering } from "./view.js";
+import { CANVAS_VIEW, DEFAULT_RENDERING, RUN_STATUSES, type CanvasRendering } from "./view.js";
 
 // One graph of a test case on the canvas. The canvas draws what the model has, and everything the
 // user does here goes to the editor as commands: the canvas never changes a test case by itself.
@@ -73,8 +84,10 @@ const props = withDefaults(
     /** The graph to show: an event graph or a function. */
     graph: GraphRef;
     rendering?: CanvasRendering;
+    /** A run is going on: the graph shows it and takes no changes. */
+    running?: boolean;
   }>(),
-  { rendering: () => DEFAULT_RENDERING },
+  { rendering: () => DEFAULT_RENDERING, running: false },
 );
 
 const emit = defineEmits<{
@@ -89,6 +102,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useTranslation();
+const statuses = inject(RUN_STATUSES, ref<ReadonlyMap<string, NodeRunStatus>>(new Map()));
 
 // A collapsed group is drawn like a node: a title and pins.
 const nodeTypes = { [NODE_TYPE]: markRaw(TestcaseNode), [GROUP_TYPE]: markRaw(TestcaseNode) };
@@ -198,7 +212,10 @@ function show(keep: boolean): void {
     flow.value = undefined;
   }
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
-  edges.value = graph === undefined ? [] : forView(canvasEdges(graph, keep ? edges.value : []));
+  edges.value =
+    graph === undefined
+      ? []
+      : withAnimation(forView(canvasEdges(graph, keep ? edges.value : [])), statuses.value);
   // Another graph, opened in the far view: none of its nodes is in the page yet.
   if (!keep && everyNode.value) stage(new Set());
   // A new drawing starts with nothing selected.
@@ -214,9 +231,15 @@ watch(
   { immediate: true },
 );
 
+// The nodes read their state in a run themselves; only the edges into them go through the library.
+watch(statuses, (states) => (edges.value = withAnimation(edges.value, states)));
+
 function run(commands: readonly Command[]): void {
   if (commands.length === 0) return;
-  const result = props.editor.execute(...commands);
+  // The test case does not change while it runs.
+  const result = props.running
+    ? { ok: false as const, message: t("run.no_changes") }
+    : props.editor.execute(...commands);
   if (result.ok) return;
   // The canvas shows the test case as it is again: a dragged node goes back to its place.
   show(true);
@@ -639,7 +662,7 @@ defineExpose({ addNode, focusNode });
   <div
     ref="root"
     class="graph-canvas"
-    :class="{ 'graph-canvas--far': far }"
+    :class="{ 'graph-canvas--far': far, 'graph-canvas--running': running }"
     tabindex="0"
     :aria-label="$t('canvas.title')"
     @keydown="keyPressed"

@@ -270,7 +270,103 @@ describe("a small graph", () => {
     expect(await countOf(page, ".graph-canvas--far")).toBe(0);
     expect(started.errors).toEqual([]);
   });
+
+  test("a run shows the state of each node with a word and an icon, and moves the edge it follows", async () => {
+    const badge = (id: string): string => `${node(id)} [data-test="node-status"]`;
+    await page.evaluate(() => window.canvasTest?.setRun({ n1: "ok", n2: "running" }, true));
+    await page.waitForSelector(badge("n2"));
+    expect(await page.locator(badge("n1")).textContent()).toContain("Passed");
+    expect(await page.locator(badge("n2")).textContent()).toContain("Running");
+    expect(await iconOf(page, badge("n2"))).toBe('"▶"');
+    // A node the run has not reached waits: no badge, a dashed border.
+    expect(await countOf(page, badge("n3"))).toBe(0);
+    expect(await page.locator(node("n3")).locator(".testcase-node").evaluate(borderStyle)).toBe(
+      "dashed",
+    );
+    await expect.poll(() => animatedEdges(page)).toEqual(["n1.then>n2.in"]);
+
+    // While the run goes on, the test case takes no change.
+    await page.click(`${node("n3")} .testcase-node__title`);
+    await page.keyboard.press("o");
+    await page.keyboard.press("Delete");
+    expect(await page.evaluate(() => window.canvasTest?.refusals)).toEqual([
+      "The test case cannot change while it runs. Stop the run first.",
+      "The test case cannot change while it runs. Stop the run first.",
+    ]);
+    expect(Object.keys((await graph(page)).nodes)).toEqual(["n1", "n2", "n3"]);
+    expect(await countOf(page, node("n3"))).toBe(1);
+    expect((await graph(page)).nodes.n3?.orientation).toBe("horizontal");
+
+    // The far view keeps the icon of each state.
+    await page.evaluate(() =>
+      window.canvasTest?.setRun({ n1: "ok", n2: "failed", n3: "skipped" }, false),
+    );
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 200, y: 100, zoom: 0.2 }));
+    await page.waitForSelector(".graph-canvas--far");
+    expect(await iconOf(page, badge("n2"))).toBe('"✕"');
+    expect(await iconOf(page, badge("n3"))).toBe('"–"');
+    expect(await page.locator(badge("n2")).evaluate((element) => element.textContent)).toContain(
+      "Failed",
+    );
+    await expect.poll(() => animatedEdges(page)).toEqual([]);
+
+    // A new run, or a change of the test case: the states go away.
+    await page.evaluate(() => window.canvasTest?.setRun({}, false));
+    await expect.poll(() => countOf(page, '[data-test="node-status"]')).toBe(0);
+    expect(started.errors).toEqual([]);
+  });
+
+  test.each(["light", "dark"])(
+    "the states of a run are readable in the %s theme",
+    async (theme) => {
+      await page.evaluate((name) => (document.body.className = name), theme);
+      for (const states of [
+        { n1: "running", n2: "ok", n3: "warning" },
+        { n1: "critical", n2: "failed", n3: "skipped" },
+      ] as const) {
+        await page.evaluate((each) => window.canvasTest?.setRun(each, false), states);
+        await expect.poll(() => countOf(page, '[data-test="node-status"]')).toBe(3);
+        const contrasts = await page.evaluate(() => {
+          const luminance = (color: string): number => {
+            const [red = 0, green = 0, blue = 0] = (color.match(/\d+(\.\d+)?/g) ?? []).map(
+              (part) => {
+                const value = Number(part) / 255;
+                return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+              },
+            );
+            return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+          };
+          const ratio = (one: string, other: string): number => {
+            const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+            return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
+          };
+          const page = getComputedStyle(document.body).backgroundColor;
+          return [...document.querySelectorAll('[data-test="node-status"]')].map((badge) => {
+            const style = getComputedStyle(badge);
+            return {
+              text: ratio(style.color, style.backgroundColor),
+              frame: ratio(style.backgroundColor, page),
+            };
+          });
+        });
+        for (const { text, frame } of contrasts) {
+          expect(text).toBeGreaterThanOrEqual(4.5);
+          expect(frame).toBeGreaterThanOrEqual(3);
+        }
+      }
+    },
+  );
 });
+
+const iconOf = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .evaluate((element) => getComputedStyle(element, "::before").getPropertyValue("content"));
+const borderStyle = (element: Element) => getComputedStyle(element).borderTopStyle;
+const animatedEdges = (page: Page) =>
+  page
+    .locator(".vue-flow__edge.animated")
+    .evaluateAll((edges) => edges.map((edge) => edge.getAttribute("data-id")));
 
 describe("adding nodes", () => {
   let started: Started;
@@ -642,6 +738,13 @@ describe("groups and functions", () => {
 
 describe("a graph of 2 000 nodes", () => {
   const NODES = 2000;
+  // The limits while a run walks through the graph in the far view, with every node in the page.
+  // Each new state is a small piece of work for the page; drawing 2 000 nodes again is not, and it
+  // costs about as much as selecting a node does, so the frames have only a limit against a page
+  // that stops.
+  const RUN_MEDIAN_UPDATE_MS = 60;
+  const RUN_WORST_UPDATE_MS = 300;
+  const RUN_WORST_FRAME_MS = 1000;
   let started: Started;
   let page: Page;
   beforeAll(async () => {
@@ -691,6 +794,22 @@ describe("a graph of 2 000 nodes", () => {
     await zoomTo(1);
     await expect.poll(nodesInPage).toBeLessThan(100);
     expect(await countOf(page, ".vue-flow__edge.edge-data")).toBeGreaterThan(0);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("follows a run through the graph in the far view, one node a frame, without long frames", async () => {
+    await zoomTo(0.2);
+    await expect.poll(nodesInPage, { timeout: 30_000 }).toBe(NODES);
+    const steps = 150;
+    const walk = await page.evaluate((count) => window.canvasTest?.walkRun(count), steps);
+    // n0 to n149 passed, n150 runs.
+    await expect.poll(() => countOf(page, '[data-test="node-status"]')).toBe(steps + 1);
+    expect(await countOf(page, '.testcase-node[data-status="running"]')).toBe(1);
+    expect(walk?.medianUpdateMs).toBeLessThan(RUN_MEDIAN_UPDATE_MS);
+    expect(walk?.worstUpdateMs).toBeLessThan(RUN_WORST_UPDATE_MS);
+    expect(walk?.frames.worstFrameMs).toBeLessThan(RUN_WORST_FRAME_MS);
+    await page.evaluate(() => window.canvasTest?.setRun({}, false));
+    await expect.poll(() => countOf(page, '[data-test="node-status"]')).toBe(0);
     expect(started.errors).toEqual([]);
   });
 });
