@@ -123,7 +123,7 @@ flowchart LR
         MODEL["TestcaseModel"]
     end
     CANVAS -->|"edge drawn, nodes dragged, selection deleted"| ADAPTER
-    ADAPTER -->|"connectCommand, moveCommand, removeCommands"| EDITOR
+    ADAPTER -->|"connectCommands, moveCommand, turnCommand, removeCommands"| EDITOR
     EDITOR -->|"each command of a step, in order"| APPLY
     APPLY -->|"may these pins be connected? is this node valid?"| CHECK
     APPLY -->|"a new model that shares what did not change"| EDITOR
@@ -140,6 +140,7 @@ commands, and what the canvas draws is always made from the model again._
 | `add_node`     | Adds a node of a known type at a place; without an id it gets the first free one                           |
 | `remove_nodes` | Takes nodes away with their edges, their places and their membership of groups; an empty group goes too    |
 | `move_nodes`   | Changes where nodes are                                                                                    |
+| `orient_nodes` | Turns nodes alone, vertical or horizontal, or gives them the direction of their graph again                |
 | `connect`      | Adds an edge from an output pin to an input pin, when `checkConnection` allows it                          |
 | `disconnect`   | Takes an edge away                                                                                         |
 | `set_input`    | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing |
@@ -159,6 +160,71 @@ commands, and what the canvas draws is always made from the model again._
   name less in a template), the edges of those pins go with them in the same step.
 - The commands for variables, parameters, groups and functions come with the parts of the
   editor that need them; each one is a function in `commands.ts`.
+
+### The canvas
+
+`GraphCanvas` shows one graph of a test case and lets the user change it with the mouse and the
+keyboard. One component, `TestcaseNode`, draws every node type: what a node shows comes from its
+descriptor, so a new node type needs no new component.
+
+```mermaid
+flowchart TB
+    SETTINGS["Advanced settings of the user"]
+    EDITOR["TestcaseEditor (packages/graph-model)"]
+    subgraph canvas ["packages/editor-ui/src/canvas"]
+        GRAPH["GraphCanvas.vue"]
+        ADAPTER["adapter.ts"]
+        NODE["TestcaseNode.vue"]
+        PINS["NodePins.vue"]
+    end
+    LIBRARY["VueFlow (@xyflow/vue)"]
+    SETTINGS -->|"rendering: far view, its zoom level, which nodes are in the page"| GRAPH
+    EDITOR -->|"onChange: the model after every step"| GRAPH
+    GRAPH -->|"execute: the commands of the user"| EDITOR
+    GRAPH -->|"canvasNodes, canvasEdges, commands for what the user did"| ADAPTER
+    GRAPH -->|"nodes and edges to draw"| LIBRARY
+    LIBRARY -->|"drags, connections, deletions, zoom"| GRAPH
+    LIBRARY -->|"draws each node with"| NODE
+    GRAPH -->|"provide: far view or not, which pins take the dragged edge"| NODE
+    NODE -->|"the pins of one side"| PINS
+```
+
+_The parts of the canvas. `GraphCanvas` is the only one that talks to the editor; the library
+draws and reports what the user does, and never changes the lists it is given by itself._
+
+| What             | How it is drawn (`canvas.css`)                                                      |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| Node header      | The color of the category of the node (`web`, `vision`, `flow`, ...)                |
+| Execution pin    | An arrow that points the way the execution goes                                     |
+| Data pin         | A circle in the color of its type; a list or a map is a square                      |
+| Pin with an edge | Filled; a pin without an edge is an outline                                         |
+| Execution edge   | Thick, neutral, with an arrow head at its target                                    |
+| Data edge        | Thin, in the color of the type it carries                                           |
+| Vertical node    | Execution input on top, execution outputs at the bottom, data on the left and right |
+| Horizontal node  | Every input on the left, every output on the right; the text is never turned        |
+
+| The user                           | The canvas                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| drags a node or a selection        | sends `move_nodes` when it is dropped                                                                   |
+| drags an edge from a pin           | lights up the pins that can take it and fades the others; on a drop it sends `connect`                  |
+| drops the edge on a full pin       | sends `disconnect` and `connect` as one step: an execution output has one edge, a data input one source |
+| presses Delete or Backspace        | sends `remove_nodes` and `disconnect` for the selection, as one step                                    |
+| presses O                          | sends `orient_nodes`: the selected nodes take the direction the first of them does not have             |
+| zooms out below the far view level | draws the nodes as plain boxes with their execution edges: no pins, no data edges                       |
+
+A canvas opens at the place and zoom that `layout.json` remembers for its graph, or else on the
+whole graph.
+
+**Large graphs.** Four advanced settings of the user decide how much is in the page (see
+[docs/settings.md](docs/settings.md)); the defaults keep a graph of 2 000 nodes usable on a
+machine without a graphics processor:
+
+- At a working zoom only the nodes on screen are in the page.
+- Below the far view level (zoom 0.35) every node is in the page, as a plain box. The nodes that
+  were not on screen come in 50 per frame, so the change of view does not stop the page: with
+  2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.
+- A node that did not change stays the same object from one model to the next, so the library
+  does not draw it again.
 
 ## Getting started
 
@@ -203,7 +269,7 @@ npm start
 
 builds the desktop application and starts it. The window starts the Alyvix runtime and shows its
 version, and below it a small view of the settings; without a runtime location it says where to
-set it. There is no editor in the window yet.
+set it. The canvas is not in the window yet: for now it is seen in its test page (see Testing).
 
 ### Moving to a newer specification
 
@@ -230,7 +296,8 @@ packages/graph-model/       the test case model: generated types, validation, lo
 packages/editor-ui/         the editor
   src/host/                 HostBridge, the companion messages, the list of settings
   src/app/                  mountEditor, the first components, the first command to a runtime
-  src/canvas/               adapter between the model and the canvas library
+  src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library
+  e2e/                      the test page of the canvas and the tests that use it in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
   scss/                     styles.scss and the overrides of Carbon components
@@ -247,29 +314,42 @@ docs/settings.md            the settings file of the user: where it is, its sect
 tests/                      repository checks: SPDX headers, licenses of the dependencies
 eslint.config.js            lint rules
 tsconfig.json               strict TypeScript settings for the whole repository
-vitest.config.ts            unit tests; vitest.e2e.config.ts: the tests of apps/desktop/e2e
+vitest.config.ts            unit tests; vitest.e2e.config.ts: the tests of apps/desktop/e2e and packages/editor-ui/e2e
 package.json                workspaces, scripts, tool versions
 .github/workflows/ci.yml    checks on Windows and Linux
 ```
 
 ## Testing
 
-| Check                                                  | Command                  |
-| ------------------------------------------------------ | ------------------------ |
-| Format                                                 | `npm run format:check`   |
-| Lint                                                   | `npm run lint`           |
-| Types                                                  | `npm run typecheck`      |
-| Generated files match the pinned specification         | `npm run generate:check` |
-| Tests (including SPDX headers and dependency licenses) | `npm test`               |
-| Advisories                                             | `npm audit`              |
-| All of the first five                                  | `npm run check`          |
-| The built desktop application, in its window           | `npm run test:e2e`       |
+| Check                                                     | Command                  |
+| --------------------------------------------------------- | ------------------------ |
+| Format                                                    | `npm run format:check`   |
+| Lint                                                      | `npm run lint`           |
+| Types                                                     | `npm run typecheck`      |
+| Generated files match the pinned specification            | `npm run generate:check` |
+| Tests (including SPDX headers and dependency licenses)    | `npm test`               |
+| Advisories                                                | `npm audit`              |
+| All of the first five                                     | `npm run check`          |
+| The built desktop application and the canvas, in a window | `npm run test:e2e`       |
 
 The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/alyvix/spec`, so they need
 the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
 its window the rules of [docs/desktop.md](docs/desktop.md), the theme and the settings (each start
 with a user data folder of its own); with `ALYVIX_STUDIO_PYTHON` set it also starts a real
 runtime.
+
+The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`) and opens it
+in the browser of Electron, under the content security policy of the application. The tests use
+the mouse and the keyboard as a user does (drag a node, draw an edge, delete, turn, zoom out), then
+read the test case to see what changed; one of them opens a graph of 2 000 nodes. To look at the
+canvas by hand:
+
+```sh
+npm run build:e2e --workspace @alyvix/editor-ui
+npx electron packages/editor-ui/e2e/canvas/window.mjs
+```
+
+Set `CANVAS_TEST_QUERY=nodes=2000` before the second command for the large graph.
 
 The licenses allowed for dependencies are listed in `tests/dependency-licenses.test.ts`. The IBM
 Plex fonts are under the SIL Open Font License, which that test allows for the two font packages

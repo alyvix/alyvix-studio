@@ -9,6 +9,9 @@
     ".": "./src/index.ts",
     "./host": "./src/host/index.ts"
   },
+  "scripts": {
+    "build:e2e": "vite build --config e2e/canvas/vite.config.ts"
+  },
   "dependencies": {
     "@alyvix/graph-model": "^0.1.0",
     "@alyvix/theme": "0.1.0",

@@ -3,6 +3,9 @@
     "title": "Alyvix Studio",
     "failed": "The editor could not start."
   },
+  "canvas": {
+    "unknown_node": "This version of Alyvix Studio does not know this node."
+  },
   "runtime": {
     "starting": "Starting the Alyvix runtime…",
     "none": "No Alyvix runtime on this host.",

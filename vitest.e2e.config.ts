@@ -3,7 +3,12 @@
 
 import { defineConfig } from "vitest/config";
 
-// The tests that start the built desktop application (`npm run test:e2e`).
+// The tests that start the built desktop application, and the built test page of the canvas in
+// the browser of Electron (`npm run test:e2e`).
 export default defineConfig({
-  test: { include: ["apps/desktop/e2e/**/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000 },
+  test: {
+    include: ["apps/desktop/e2e/**/*.test.ts", "packages/editor-ui/e2e/**/*.test.ts"],
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+  },
 });

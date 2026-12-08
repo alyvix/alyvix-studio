@@ -1,0 +1,96 @@
+<!--
+SPDX-FileCopyrightText: 2026 Alan Pipitone
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<script setup lang="ts">
+import { Position, useVueFlow, type NodeProps } from "@xyflow/vue";
+import { computed, inject, nextTick, ref, watch } from "vue";
+import type { CanvasPin, TestcaseCanvasNode } from "./adapter.js";
+import NodePins from "./NodePins.vue";
+import { CANVAS_VIEW } from "./view.js";
+
+// One component draws every node type: what a node shows comes from its descriptor.
+
+const props = defineProps<NodeProps<TestcaseCanvasNode>>();
+// Outside a canvas a node is drawn in full and no edge is being dragged.
+const { far, accepts } = inject(CANVAS_VIEW, { far: ref(false), accepts: () => undefined });
+const { updateNodeInternals } = useVueFlow();
+
+const vertical = computed(() => props.data.orientation === "vertical");
+
+/**
+ * Where the pins are. Vertical node: execution on top and at the bottom, data on the left and on
+ * the right. Horizontal node: every input on the left, every output on the right. In the far view
+ * only the execution pins are left, for the ends of the execution edges.
+ */
+const sides = computed(() => {
+  const pins = (kind: CanvasPin["kind"], side: CanvasPin["side"]): CanvasPin[] =>
+    props.data.pins.filter(
+      (pin) => pin.kind === kind && pin.side === side && !(far.value && kind === "data"),
+    );
+  const inputs = [...pins("exec", "input"), ...pins("data", "input")];
+  const outputs = [...pins("exec", "output"), ...pins("data", "output")];
+  return vertical.value
+    ? {
+        top: pins("exec", "input"),
+        left: pins("data", "input"),
+        right: pins("data", "output"),
+        bottom: pins("exec", "output"),
+      }
+    : { top: [], left: inputs, right: outputs, bottom: [] };
+});
+
+// The library measures where the handles are when the size of a node changes. Turning a node
+// moves its handles and may leave its size as it was.
+watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
+</script>
+
+<template>
+  <div
+    class="testcase-node"
+    :class="{
+      'testcase-node--vertical': vertical,
+      'testcase-node--selected': selected,
+      'testcase-node--problem': data.problem !== undefined,
+      'testcase-node--far': far,
+    }"
+    :data-category="data.category"
+  >
+    <NodePins
+      v-if="sides.top.length > 0"
+      :node="id"
+      :pins="sides.top"
+      :position="Position.Top"
+      :labels="!far"
+      :accepts="accepts"
+    />
+    <header class="testcase-node__title">{{ data.title }}</header>
+    <p v-if="data.problem !== undefined && !far" class="testcase-node__problem">
+      {{ $t("canvas.unknown_node") }}
+    </p>
+    <div v-if="sides.left.length + sides.right.length > 0" class="testcase-node__sides">
+      <NodePins
+        :node="id"
+        :pins="sides.left"
+        :position="Position.Left"
+        :labels="!far"
+        :accepts="accepts"
+      />
+      <NodePins
+        :node="id"
+        :pins="sides.right"
+        :position="Position.Right"
+        :labels="!far"
+        :accepts="accepts"
+      />
+    </div>
+    <NodePins
+      v-if="sides.bottom.length > 0"
+      :node="id"
+      :pins="sides.bottom"
+      :position="Position.Bottom"
+      :labels="!far"
+      :accepts="accepts"
+    />
+  </div>
+</template>

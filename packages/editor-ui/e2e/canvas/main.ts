@@ -1,0 +1,199 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The test page of the canvas: one graph on the canvas, and an object on the window that the
+// tests use to read the test case and to measure. The query chooses the graph:
+//   (nothing)      the fixture portal_login
+//   ?nodes=2000    a generated graph with that many nodes
+
+import {
+  TestcaseEditor,
+  TestcaseModel,
+  type GraphRef,
+  type Orientation,
+} from "@alyvix/graph-model";
+import { useVueFlow, type Viewport } from "@xyflow/vue";
+import I18NextVue from "i18next-vue";
+import { createApp, defineComponent, h, shallowRef } from "vue";
+import minimalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/minimal/layout.json" with { type: "json" };
+import minimalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/minimal/testcase.json" with { type: "json" };
+import portalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/layout.json" with { type: "json" };
+import portalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/testcase.json" with { type: "json" };
+import GraphCanvas from "../../src/canvas/GraphCanvas.vue";
+import { DEFAULT_RENDERING, type CanvasRendering } from "../../src/canvas/view.js";
+import { createTranslator } from "../../src/i18n/index.js";
+
+/** The frames of a stretch of time. */
+export interface Frames {
+  readonly seconds: number;
+  readonly frames: number;
+  readonly framesPerSecond: number;
+  /** The time between two frames, in milliseconds. */
+  readonly medianFrameMs: number;
+  readonly worstFrameMs: number;
+}
+
+/** What the tests can ask the page. */
+export interface CanvasTest {
+  /** The main graph as the test case has it now. */
+  graph(): {
+    nodes: Record<string, { x: number; y: number; orientation?: Orientation }>;
+    edges: string[];
+  };
+  /** The messages of the commands that were refused. */
+  readonly refusals: string[];
+  /** Messages of the browser about content that the security policy stopped. */
+  readonly blocked: string[];
+  undo(): boolean;
+  setRendering(changes: Partial<CanvasRendering>): void;
+  viewport(): Viewport;
+  /** Moves and zooms the canvas, then waits for the page to be drawn: the time it took. */
+  setViewport(viewport: Viewport): Promise<number>;
+  /** Moves the canvas in a circle for some seconds, one step per frame, and counts the frames. */
+  pan(seconds: number): Promise<Frames>;
+  /** Counts the frames of some seconds, while the page does what it has to do. */
+  watch(seconds: number): Promise<Frames>;
+}
+
+declare global {
+  interface Window {
+    canvasTest?: CanvasTest;
+  }
+}
+
+const main: GraphRef = { kind: "event", id: "main" };
+
+const COLUMN_LENGTH = 25;
+
+/**
+ * A graph of `count` nodes in columns. Each node sends the execution and a text to the node below
+ * it, so there are about two edges for each node.
+ */
+function largeModel(count: number): TestcaseModel {
+  const nodes: { id: string; type: string }[] = [{ id: "n0", type: "flow.start" }];
+  const edges: { kind: "exec" | "data"; from: [string, string]; to: [string, string] }[] = [];
+  const places: Record<string, { x: number; y: number }> = { n0: { x: 0, y: 0 } };
+  for (let index = 1; index < count; index++) {
+    const id = `n${index}`;
+    nodes.push({ id, type: "web.get_attribute" });
+    places[id] = {
+      x: Math.floor(index / COLUMN_LENGTH) * 320,
+      y: (index % COLUMN_LENGTH) * 190,
+    };
+    if (index % COLUMN_LENGTH === 0) continue;
+    const above = `n${index - 1}`;
+    edges.push({ kind: "exec", from: [above, "then"], to: [id, "in"] });
+    if (index % COLUMN_LENGTH > 1)
+      edges.push({ kind: "data", from: [above, "value"], to: [id, "name"] });
+  }
+  return TestcaseModel.load(
+    { ...minimalTestcase, graphs: { ...minimalTestcase.graphs, main: { nodes, edges } } },
+    {
+      ...minimalLayout,
+      graphs: { ...minimalLayout.graphs, main: { orientation: "vertical", nodes: places } },
+    },
+  );
+}
+
+const count = Number(new URLSearchParams(location.search).get("nodes") ?? 0);
+const editor = new TestcaseEditor(
+  count > 0 ? largeModel(count) : TestcaseModel.load(portalTestcase, portalLayout),
+);
+const rendering = shallowRef(DEFAULT_RENDERING);
+const refusals: string[] = [];
+const blocked: string[] = [];
+document.addEventListener("securitypolicyviolation", (event) =>
+  blocked.push(`${event.violatedDirective}: ${event.blockedURI}`),
+);
+
+const nextFrame = (): Promise<number> => new Promise((resolve) => requestAnimationFrame(resolve));
+
+function summary(gaps: number[], seconds: number): Frames {
+  const sorted = [...gaps].sort((a, b) => a - b);
+  return {
+    seconds,
+    frames: gaps.length,
+    framesPerSecond: gaps.length / seconds,
+    medianFrameMs: sorted[Math.floor(sorted.length / 2)] ?? 0,
+    worstFrameMs: sorted[sorted.length - 1] ?? 0,
+  };
+}
+
+/** Stands inside the canvas, where the library can be asked about the viewport. */
+const Probe = defineComponent({
+  setup() {
+    const flow = useVueFlow();
+
+    async function setViewport(viewport: Viewport): Promise<number> {
+      const began = performance.now();
+      await flow.setViewport(viewport);
+      // Two frames: the page is drawn with the change when the second one starts.
+      await nextFrame();
+      await nextFrame();
+      return performance.now() - began;
+    }
+
+    async function watch(seconds: number, frame?: (elapsed: number) => void): Promise<Frames> {
+      const gaps: number[] = [];
+      const began = performance.now();
+      let previous = began;
+      for (let now = await nextFrame(); now - began < seconds * 1000; now = await nextFrame()) {
+        gaps.push(now - previous);
+        previous = now;
+        frame?.((now - began) / 1000);
+      }
+      // A blocked page makes the run longer than asked, so the real time is what counts.
+      return summary(gaps, (performance.now() - began) / 1000);
+    }
+
+    async function pan(seconds: number): Promise<Frames> {
+      const start = flow.getViewport();
+      const frames = await watch(seconds, (elapsed) => {
+        void flow.setViewport({
+          x: start.x + Math.cos(elapsed * 2) * 600 - 600,
+          y: start.y + Math.sin(elapsed * 2) * 400,
+          zoom: start.zoom,
+        });
+      });
+      await flow.setViewport(start);
+      return frames;
+    }
+
+    window.canvasTest = {
+      graph: () => {
+        const graph = editor.model.graph(main);
+        return {
+          nodes: { ...graph?.layout?.nodes },
+          edges: (graph?.edges ?? []).map(
+            ({ from, to }) => `${from[0]}.${from[1]}>${to[0]}.${to[1]}`,
+          ),
+        };
+      },
+      refusals,
+      blocked,
+      undo: () => editor.undo(),
+      setRendering: (changes) => (rendering.value = { ...rendering.value, ...changes }),
+      viewport: () => flow.getViewport(),
+      setViewport,
+      pan,
+      watch: (seconds) => watch(seconds),
+    };
+    return () => null;
+  },
+});
+
+createApp({
+  render: () =>
+    h(
+      GraphCanvas,
+      {
+        editor,
+        graph: main,
+        rendering: rendering.value,
+        onRefused: (message: string) => refusals.push(message),
+      },
+      { default: () => h(Probe) },
+    ),
+})
+  .use(I18NextVue, { i18next: createTranslator() })
+  .mount("#canvas");

@@ -37,8 +37,9 @@ The file has one object per section. A setting that is not in the file has its d
 The four settings of `advanced` decide how large graphs are drawn. Their defaults come from
 measures with 2 000 nodes: with other values a large graph can become slow, and "Restore
 defaults" in the window removes the four of them from the file. The default zoom level of the far
-view is the one of the first prototype of the canvas; it will be measured again when the canvas
-is built. The canvas does not exist yet, so today these settings are only stored.
+view was measured again with the canvas and kept: just above it, a full HD window shows at most
+about 270 full nodes of a dense graph. The canvas takes these four values as its `rendering`
+property; it is not in the window of the application yet, so today the settings are only stored.
 
 The environment variable `ALYVIX_STUDIO_PYTHON` is only for development and tests: an interpreter
 set in the file wins over it.
