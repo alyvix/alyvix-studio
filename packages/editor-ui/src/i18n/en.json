@@ -101,7 +101,12 @@
       "detail_network": "Network",
       "detail_full": "Full",
       "always_reported": "Always reported",
-      "always_reported_help": "The measure is in the stable set that the monitoring output always prints."
+      "always_reported_help": "The measure is in the stable set that the monitoring output always prints.",
+      "enabled_scope": "Measure it as a whole",
+      "rollup": "Its duration is",
+      "rollup_wall_clock": "The time from its first node to its last",
+      "rollup_sum": "The sum of its nodes",
+      "children": "Measure its nodes too"
     },
     "screenshots": {
       "title": "Screenshots",
@@ -192,7 +197,28 @@
       "key": "Enter a key.",
       "too_long": "Enter at most {{maximum}} characters.",
       "secret": "A secret is never written into the test case: choose a parameter.",
-      "not_listed": "Choose one of the listed values."
+      "not_listed": "Choose one of the listed values.",
+      "name_needed": "Enter a name."
+    },
+    "group": {
+      "title": "Group",
+      "name": "Name",
+      "budget": "Time budget in milliseconds",
+      "budget_help": "Empty: no budget. Each node inside gets what is left of it."
+    },
+    "function": {
+      "title": "Function",
+      "name": "Name",
+      "description": "Description",
+      "inputs": "Inputs",
+      "outputs": "Outputs",
+      "no_pins": "None yet.",
+      "pin_id": "Id of a new pin",
+      "pin_type": "Type",
+      "pin_help": "A type is for example string, integer, list<string> or map<string,float>. Removing a pin removes its edges in every graph that calls the function.",
+      "add": "Add",
+      "remove": "Remove",
+      "remove_pin": "Remove the pin {{pin}}"
     }
   },
   "runtime": {

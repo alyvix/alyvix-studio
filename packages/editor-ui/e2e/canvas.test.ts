@@ -534,10 +534,8 @@ describe("groups and functions", () => {
       "testcase-node--selected",
     );
 
-    // The properties panel knows the selection too.
-    await expect
-      .poll(() => page.textContent('[data-test="properties"]'))
-      .toContain("2 nodes are selected");
+    // The properties panel knows the selection too: these are the nodes of one group.
+    await page.waitForSelector('[data-test="properties"] [data-test="group-properties"]');
 
     await page.dblclick(name("g1"));
     await page.waitForSelector(node("group:g1"));
@@ -724,6 +722,50 @@ describe("the properties panel", () => {
   }
   const text = () => page.textContent(panel);
 
+  test("shows a group whose nodes are all selected, or that is collapsed: name, budget, measure", async () => {
+    const groupOf = (id: string) => page.evaluate((one) => window.canvasTest?.group(one), id);
+    const title = '.group-frame[data-group="g1"] .group-frame__title';
+    await page.click(title);
+    await page.waitForSelector(`${panel} [data-test="group-properties"]`);
+    expect(await page.inputValue(`${panel} input[data-test="group-name"]`)).toBe("Login");
+
+    await type('input[data-test="group-name"]', "Sign in");
+    await expect.poll(() => page.textContent(title)).toContain("Sign in");
+    await type('input[data-test="group-budget"]', "5000");
+    await expect.poll(async () => (await groupOf("g1"))?.budget_ms).toBe(5000);
+    await type('input[data-test="group-budget"]', "");
+    await expect.poll(async () => (await groupOf("g1"))?.budget_ms).toBeUndefined();
+
+    // A group always has a name: an empty one is not written, and the field says why.
+    await type('input[data-test="group-name"]', "");
+    await expect.poll(text).toContain("Enter a name.");
+    expect((await groupOf("g1"))?.name).toBe("Sign in");
+
+    // The measure of a scope: how its duration is worked out, and whether its nodes count.
+    expect(await page.inputValue(`${panel} select[data-test="measure-rollup"]`)).toBe("wall_clock");
+    await page.selectOption(`${panel} select[data-test="measure-rollup"]`, "sum_of_children");
+    await expect.poll(async () => (await groupOf("g1"))?.measure?.rollup).toBe("sum_of_children");
+    await toggle('[data-test="measure-children"]');
+    await expect.poll(async () => (await groupOf("g1"))?.measure?.children).toBe(false);
+    expect(await countOf(page, `${panel} select[data-test="measure-detail"]`)).toBe(0);
+    expect(await undo(page)).toBe(true);
+    expect((await groupOf("g1"))?.measure).toEqual({
+      enabled: true,
+      rollup: "sum_of_children",
+    });
+
+    // One node of the group shows the node; the collapsed group shows the group again.
+    await select("n1");
+    await select("n2");
+    await expect.poll(text).toContain("Go to");
+    expect(await countOf(page, `${panel} [data-test="group-properties"]`)).toBe(0);
+    await page.dblclick(title);
+    await page.click(`${node("group:g1")} .testcase-node__title`);
+    await page.waitForSelector(`${panel} [data-test="group-properties"]`);
+    expect(await page.inputValue(`${panel} input[data-test="group-name"]`)).toBe("Sign in");
+    expect(started.errors).toEqual([]);
+  });
+
   test("shows the selected node, and says so when none or several are selected", async () => {
     expect(await text()).toContain("Select a node on the canvas");
     await select("n2");
@@ -737,7 +779,8 @@ describe("the properties panel", () => {
     expect(await page.inputValue(`${panel} input[data-test="timeout"]`)).toBe("10000");
     expect(await page.inputValue(`${panel} input[data-test="measure-name"]`)).toBe("open_login");
 
-    await page.click(`${node("n3")} .testcase-node__title`, { modifiers: ["Control"] });
+    // Start and Go to are not the nodes of one group.
+    await page.click(`${node("n1")} .testcase-node__title`, { modifiers: ["Control"] });
     await expect.poll(text).toContain("2 nodes are selected");
     await page.click(".vue-flow__pane", { position: { x: 20, y: 20 } });
     await expect.poll(text).toContain("Select a node on the canvas");

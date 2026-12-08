@@ -14,6 +14,7 @@ import {
   TestcaseModel,
   type Command,
   type GraphRef,
+  type Group,
   type Node,
   type Orientation,
 } from "@alyvix/graph-model";
@@ -60,6 +61,8 @@ export interface CanvasTest {
   readonly opened: string[];
   /** A node of the main graph as the test case has it now. */
   node(id: string): Node | undefined;
+  /** A group of the main graph as the test case has it now. */
+  group(id: string): Group | undefined;
   /** The messages of the commands that were refused. */
   readonly refusals: string[];
   /** Messages of the browser about content that the security policy stopped. */
@@ -205,6 +208,7 @@ const Probe = defineComponent({
       functions: () => Object.keys(editor.model.testcase.functions ?? {}),
       opened,
       node: (id) => editor.model.graph(main)?.node(id),
+      group: (id) => editor.model.graph(main)?.group(id),
       refusals,
       blocked,
       undo: () => editor.undo(),

@@ -1,0 +1,64 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Alan Pipitone
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/* The look that the parts of the properties panel share. */
+
+.properties {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cds-spacing-05);
+  overflow: auto;
+  padding: var(--cds-spacing-05);
+  border-left: 1px solid var(--cds-ui-03);
+}
+
+.properties__title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.properties__heading {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.properties__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cds-spacing-05);
+}
+
+.properties__note,
+.properties__type {
+  color: var(--cds-text-02);
+}
+
+.properties__error {
+  color: var(--cds-text-error);
+  font-size: 0.75rem;
+}
+
+/* The inputs or the outputs of a function: one row for each pin. */
+.properties__pins {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cds-spacing-03);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.properties__pin {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--cds-spacing-03);
+  align-items: end;
+}
+
+.properties__pin-id {
+  overflow: hidden;
+  padding-bottom: var(--cds-spacing-03);
+  text-overflow: ellipsis;
+}

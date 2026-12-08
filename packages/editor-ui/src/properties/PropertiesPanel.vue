@@ -3,6 +3,7 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import "./properties.css";
 import type {
   GraphRef,
   MeasureSettings,
@@ -12,13 +13,20 @@ import type {
 } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed, ref, shallowRef, watch } from "vue";
+import { groupOf } from "../canvas/adapter.js";
 import { configEditor } from "./editors.js";
+import { MAX_NAME_LENGTH, measureWith } from "./fields.js";
+import FunctionProperties from "./FunctionProperties.vue";
+import GroupProperties from "./GroupProperties.vue";
 import InputField from "./InputField.vue";
+import MeasureFields from "./MeasureFields.vue";
 import ValueEditor from "./ValueEditor.vue";
 
-// The properties of the selected node: its title, its inputs, its
-// config, its time limit and failure policy, its measure and its screenshots. Every change is a
-// command of the editor, so Undo takes it back.
+// The properties of what is selected on the canvas. One node: its
+// title, its inputs, its config, its time limit and failure policy, its measure and its
+// screenshots. A group, when it is collapsed or all its nodes are selected: `GroupProperties`.
+// Nothing, on the graph of a function: `FunctionProperties`. Every change is a command of the
+// editor, so Undo takes it back.
 
 const props = defineProps<{
   editor: TestcaseEditor;
@@ -40,6 +48,29 @@ watch(
 );
 
 const view = computed(() => model.value.graph(props.graph));
+/**
+ * The group the selection stands for: a collapsed group, or the group whose nodes are all
+ * selected, when they are more than one (one selected node shows the node).
+ */
+const group = computed(() => {
+  const [first] = props.nodes;
+  if (first === undefined) return undefined;
+  const collapsed = groupOf(first);
+  if (collapsed !== undefined) {
+    return props.nodes.length === 1 ? view.value?.group(collapsed) : undefined;
+  }
+  if (props.nodes.length === 1) return undefined;
+  const selected = new Set(props.nodes);
+  return view.value?.groups.find(
+    (one) => one.nodes.length === selected.size && one.nodes.every((id) => selected.has(id)),
+  );
+});
+/** The function whose graph is on the canvas, shown while nothing is selected. */
+const definition = computed(() =>
+  props.graph.kind === "function" && props.nodes.length === 0
+    ? model.value.function(props.graph.id)
+    : undefined,
+);
 const node = computed(() =>
   props.nodes.length === 1 && props.nodes[0] !== undefined
     ? view.value?.node(props.nodes[0])
@@ -88,8 +119,6 @@ function update(field: string, changes: NodeChanges): void {
   errors.value = { ...errors.value, [field]: result.ok ? undefined : result.message };
 }
 
-const MAX_NAME_LENGTH = 200;
-
 /** A text of at most 200 characters (the format allows no more); an empty one is no name. */
 function withName(field: string, text: unknown, write: (name: string | undefined) => void): void {
   const name = typeof text === "string" ? text : "";
@@ -125,24 +154,9 @@ function setConfig(name: string, value: unknown): void {
 }
 
 function setMeasure(field: keyof MeasureSettings, value: unknown): void {
-  const rest = omit(measure.value ?? {}, field);
   // The command checks the measure against its schema.
-  const changed = {
-    enabled: false,
-    ...rest,
-    ...(value === undefined ? {} : { [field]: value }),
-  } as MeasureSettings;
-  update(`measure.${field}`, { measure: changed });
+  update(`measure.${field}`, { measure: measureWith(measure.value, field, value) });
 }
-
-const detailLevels = computed(() => [
-  { id: "default", label: t("properties.measure.detail_default") },
-  { id: "none", label: t("properties.measure.detail_none") },
-  { id: "basic", label: t("properties.measure.detail_basic") },
-  { id: "web_vitals", label: t("properties.measure.detail_web_vitals") },
-  { id: "network", label: t("properties.measure.detail_network") },
-  { id: "full", label: t("properties.measure.detail_full") },
-]);
 
 const screenshotChoices = computed(() => [
   { id: "inherit", label: t("properties.screenshots.inherit") },
@@ -167,7 +181,16 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
 <template>
   <aside class="properties" data-test="properties" :aria-label="t('properties.title')">
     <h2 class="properties__title">{{ t("properties.title") }}</h2>
-    <p v-if="nodes.length === 0" class="properties__note">{{ t("properties.none_selected") }}</p>
+    <GroupProperties v-if="group !== undefined" :editor="editor" :graph="graph" :group="group" />
+    <FunctionProperties
+      v-else-if="definition !== undefined"
+      :id="graph.id"
+      :editor="editor"
+      :definition="definition"
+    />
+    <p v-else-if="nodes.length === 0" class="properties__note">
+      {{ t("properties.none_selected") }}
+    </p>
     <p v-else-if="nodes.length > 1" class="properties__note">
       {{ t("properties.several_selected", { count: nodes.length }) }}
     </p>
@@ -259,75 +282,12 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
           </cv-select>
         </section>
 
-        <section v-if="descriptor.measurable === true" class="properties__section">
-          <h3 class="properties__heading">{{ t("properties.measure.title") }}</h3>
-          <cv-toggle
-            value="measure"
-            small
-            data-test="measure-enabled"
-            :label="t('properties.measure.enabled')"
-            :model-value="measure?.enabled === true"
-            @update:model-value="(on: boolean) => setMeasure('enabled', on)"
-          />
-          <template v-if="measure?.enabled === true">
-            <ValueEditor
-              kind="text"
-              data-test="measure-name"
-              :label="t('properties.measure.name')"
-              :helper="t('properties.measure.name_help')"
-              :value="measure.name ?? ''"
-              :error="errors['measure.name']"
-              @commit="
-                (text: unknown) =>
-                  withName('measure.name', text, (name) => setMeasure('name', name))
-              "
-            />
-            <ValueEditor
-              kind="duration"
-              data-test="measure-warning"
-              :label="t('properties.measure.warning')"
-              :minimum="0"
-              :value="measure.warning_ms"
-              :error="errors['measure.warning_ms']"
-              @commit="(value: unknown) => setMeasure('warning_ms', value)"
-            />
-            <ValueEditor
-              kind="duration"
-              data-test="measure-critical"
-              :label="t('properties.measure.critical')"
-              :minimum="0"
-              :value="measure.critical_ms"
-              :error="errors['measure.critical_ms']"
-              @commit="(value: unknown) => setMeasure('critical_ms', value)"
-            />
-            <cv-select
-              data-test="measure-detail"
-              :label="t('properties.measure.detail')"
-              :model-value="measure.detail ?? 'default'"
-              @change="
-                (choice: string) => setMeasure('detail', choice === 'default' ? undefined : choice)
-              "
-            >
-              <cv-select-option v-for="level in detailLevels" :key="level.id" :value="level.id">
-                {{ level.label }}
-              </cv-select-option>
-            </cv-select>
-            <cv-toggle
-              value="always_reported"
-              small
-              data-test="measure-always-reported"
-              :label="t('properties.measure.always_reported')"
-              :model-value="measure.always_reported === true"
-              @update:model-value="
-                (on: boolean) => setMeasure('always_reported', on ? true : undefined)
-              "
-            />
-            <p class="bx--form__helper-text">{{ t("properties.measure.always_reported_help") }}</p>
-          </template>
-          <p v-if="errors['measure.enabled'] !== undefined" role="alert" class="properties__error">
-            {{ errors["measure.enabled"] }}
-          </p>
-        </section>
+        <MeasureFields
+          v-if="descriptor.measurable === true"
+          :measure="measure"
+          :errors="errors"
+          @change="setMeasure"
+        />
 
         <section v-if="descriptor.screenshot === true" class="properties__section">
           <h3 class="properties__heading">{{ t("properties.screenshots.title") }}</h3>
@@ -356,40 +316,3 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
     </template>
   </aside>
 </template>
-
-<style scoped>
-.properties {
-  display: flex;
-  flex-direction: column;
-  gap: var(--cds-spacing-05);
-  overflow: auto;
-  padding: var(--cds-spacing-05);
-  border-left: 1px solid var(--cds-ui-03);
-}
-
-.properties__title {
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.properties__heading {
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.properties__section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--cds-spacing-05);
-}
-
-.properties__note,
-.properties__type {
-  color: var(--cds-text-02);
-}
-
-.properties__error {
-  color: var(--cds-text-error);
-  font-size: 0.75rem;
-}
-</style>

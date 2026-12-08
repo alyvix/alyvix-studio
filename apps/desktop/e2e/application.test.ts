@@ -193,6 +193,38 @@ describe("the window", () => {
       .poll(async () => (await titles.allTextContents()).sort())
       .toEqual(["Function entry", "Go to", "Return"]);
 
+    // With nothing selected, the panel shows the function: its name is the name of its tab.
+    const panel = '[data-test="properties"]';
+    await page.waitForSelector(`${panel} [data-test="function-properties"]`);
+    await page.fill(`${panel} input[data-test="function-name"]`, "Open the shop");
+    await page.press(`${panel} input[data-test="function-name"]`, "Tab");
+    await expect.poll(() => tab.textContent()).toContain("Open the shop");
+
+    // A new input is a pin of the entry node; a pin with the id of another is refused.
+    const entry = page.locator(".vue-flow__node", { hasText: "Function entry" });
+    await page.fill(`${panel} input[data-test="new-inputs-id"]`, "address");
+    await page.click(`${panel} [data-test="add-inputs"]`);
+    await entry.locator('[data-handleid="output:address"]').waitFor({ state: "attached" });
+    expect(await page.inputValue(`${panel} input[data-test="new-inputs-id"]`)).toBe("");
+    await page.fill(`${panel} input[data-test="new-inputs-id"]`, "address");
+    await page.click(`${panel} [data-test="add-inputs"]`);
+    await page.waitForSelector(`${panel} [data-test="inputs"] [role="alert"]`);
+    // A type that does not exist is refused; the pin keeps its type.
+    const typeOf = `${panel} [data-test="inputs-address"] input`;
+    await page.fill(typeOf, "text of many words");
+    await page.press(typeOf, "Tab");
+    await page.waitForSelector(`${panel} [data-test="inputs-address"] [role="alert"]`);
+    await page.fill(typeOf, "list<string>");
+    await page.press(typeOf, "Tab");
+    await page.waitForSelector(`${panel} [data-test="inputs-address"] [role="alert"]`, {
+      state: "detached",
+    });
+    await page.click(`${panel} [data-test="remove-inputs-address"]`);
+    await entry.locator('[data-handleid="output:address"]').waitFor({ state: "detached" });
+    // Back to the function as it was made: four steps (name, pin, type, removal).
+    for (let step = 0; step < 4; step++) await page.click('[data-test="undo"]');
+    await expect.poll(() => tab.textContent()).toContain("Function");
+
     // Closed, the tab leaves the main graph in the window; the function is still there.
     await page.click('[data-test^="close-function-"]');
     expect(await tab.count()).toBe(0);

@@ -331,6 +331,14 @@ inputs, its config, its time limit and failure policy, its measure and its scree
 canvas, it changes the test case only through commands (`set_input`, `update_node`), so Undo takes
 back every change.
 
+The panel shows a group instead (`GroupProperties`: name, time budget, measure) when the group is
+collapsed and selected, or when all its nodes are selected and they are more than one: a click on
+the name of a group does that. On the graph of a function, with nothing selected, it shows the
+function (`FunctionProperties`: name, description, inputs, outputs, measure). An input or an
+output of a function has an id and a type; it is added and removed here, and it is at once a pin
+of the entry node, of the return nodes and of every node that calls the function. The id of a pin
+cannot be changed: a pin is removed and added again, and removing it removes its edges.
+
 ```mermaid
 flowchart TB
     APP["EditorApp.vue"]
@@ -339,6 +347,9 @@ flowchart TB
     subgraph properties ["packages/editor-ui/src/properties"]
         PANEL["PropertiesPanel.vue"]
         INPUT["InputField.vue"]
+        GROUP["GroupProperties.vue"]
+        FUNCTION["FunctionProperties.vue"]
+        MEASURE["MeasureFields.vue"]
         VALUE["ValueEditor.vue"]
         LOCATOR["LocatorEditor.vue"]
         KEYS["KeyEditor.vue, ModifiersEditor.vue"]
@@ -351,7 +362,15 @@ flowchart TB
     PANEL -->|"execute: update_node"| EDITOR
     PANEL -->|"one data input"| INPUT
     INPUT -->|"execute: set_input"| EDITOR
-    PANEL -->|"title, config, time limit, measure"| VALUE
+    PANEL -->|"title, config, time limit"| VALUE
+    PANEL -->|"the group the selection stands for"| GROUP
+    PANEL -->|"the function of the graph, with nothing selected"| FUNCTION
+    GROUP -->|"execute: update_group"| EDITOR
+    FUNCTION -->|"execute: update_function"| EDITOR
+    PANEL -->|"the measure of a node"| MEASURE
+    GROUP -->|"the measure of a scope"| MEASURE
+    FUNCTION -->|"the measure of a scope"| MEASURE
+    MEASURE -->|"name and limits"| VALUE
     INPUT -->|"the literal of the input"| VALUE
     VALUE -->|"a locator"| LOCATOR
     VALUE -->|"a key, modifier keys"| KEYS
@@ -361,7 +380,8 @@ flowchart TB
 ```
 
 _The parts of the panel. `GraphCanvas` tells which nodes are selected, and `EditorApp` gives them
-to the panel. Each field writes one command when the user leaves it; a value the field cannot
+to the panel. `MeasureFields` only says what the user chose; the part that shows it writes the
+command. Each field writes one command when the user leaves it; a value the field cannot
 read (a number that is not one, JSON that is not valid) or that does not fit the input is not
 written, and the field says why. The small editors inside the nodes follow the same rules and
 write through the canvas._
@@ -500,8 +520,8 @@ builds the desktop application and starts it. The window opens on a new test cas
 | Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                 |
 
 Nodes are added from the palette or from the search menu of the canvas (right click or Tab). A new
-group is called Group and a new function Function: their names cannot be changed in the window
-yet.
+group is called Group and a new function Function, until the user gives them a name in the
+properties panel.
 
 ### Moving to a newer specification
 
