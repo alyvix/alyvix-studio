@@ -271,6 +271,202 @@ describe("a small graph", () => {
   });
 });
 
+describe("adding nodes", () => {
+  let started: Started;
+  let page: Page;
+  beforeAll(async () => {
+    started = await start("");
+    page = started.page;
+  });
+  afterAll(() => started.application.close());
+  // The same fixture as above, at the same place on the canvas.
+  beforeEach(async () => {
+    await page.reload();
+    await page.waitForSelector(node("n3"));
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
+  });
+
+  const item = (type: string): string => `[data-test="palette"] [data-type="${type}"]`;
+  const search = '[data-test="node-search"]';
+
+  /** A point of the graph as a point of the canvas element, at the viewport of the tests. */
+  const onCanvas = (x: number, y: number) => ({ x: 300 + x, y: 100 + y });
+
+  /** The same point in the window. */
+  async function inWindow(x: number, y: number): Promise<{ x: number; y: number }> {
+    const box = await page.locator(".graph-canvas").boundingBox();
+    if (box === null) throw new Error("the canvas is not on the page");
+    const point = onCanvas(x, y);
+    return { x: box.x + point.x, y: box.y + point.y };
+  }
+
+  test("a node type dragged from the palette lands where it is dropped, as one step", async () => {
+    await page
+      .locator(item("web.click"))
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: onCanvas(400, 50) });
+
+    await expect.poll(async () => (await graph(page)).types.n4).toBe("web.click");
+    const after = await graph(page);
+    expect(after.nodes.n4).toEqual({ x: 400, y: 50 });
+    expect(after.edges).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+    await page.waitForSelector(node("n4"));
+
+    expect(await undo(page)).toBe(true);
+    expect((await graph(page)).types.n4).toBeUndefined();
+    await expect.poll(() => countOf(page, ".vue-flow__node")).toBe(3);
+    expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a node type dropped on an execution edge goes between its two ends", async () => {
+    const middle = await page.evaluate(() => {
+      const path = document.querySelector<SVGPathElement>(
+        '.vue-flow__edge[data-id="n1.then>n2.in"] .vue-flow__edge-path',
+      );
+      const matrix = path?.getScreenCTM() ?? undefined;
+      if (path === null || matrix === undefined) throw new Error("the edge is not on the page");
+      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
+      return { x: point.x, y: point.y };
+    });
+    const box = await page.locator(".graph-canvas").boundingBox();
+    if (box === null) throw new Error("the canvas is not on the page");
+    await page.locator(item("web.click")).dragTo(page.locator(".graph-canvas"), {
+      targetPosition: { x: middle.x - box.x, y: middle.y - box.y },
+    });
+
+    await expect
+      .poll(async () => (await graph(page)).edges)
+      .toEqual(["n2.then>n3.in", "n1.then>n4.in", "n4.then>n2.in"]);
+    await expect.poll(() => countOf(page, ".vue-flow__edge")).toBe(3);
+
+    // One step: a single undo brings back the edge and takes the node away.
+    expect(await undo(page)).toBe(true);
+    const before = await graph(page);
+    expect(before.edges).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+    expect(before.types.n4).toBeUndefined();
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the palette works with the keyboard: search, arrows, Enter", async () => {
+    await page.click('[data-test="palette"] input');
+    await page.keyboard.type("click");
+    await page.keyboard.press("ArrowDown");
+    const list = page.locator('[data-test="palette"] [role="listbox"]');
+    await expect
+      .poll(() => list.evaluate((element) => element === document.activeElement))
+      .toBe(true);
+    const active = await list.getAttribute("aria-activedescendant");
+    expect(await page.locator(`[id="${active ?? ""}"]`).getAttribute("data-type")).toBe(
+      "web.click",
+    );
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+
+    // The second match, in the middle of the canvas.
+    await expect.poll(async () => (await graph(page)).types.n4).toBe("web.dblclick");
+    expect(await undo(page)).toBe(true);
+    // Escape goes back to the search box.
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("INPUT");
+  });
+
+  test("a right click on the empty canvas opens the search menu there", async () => {
+    const at = await inWindow(400, 300);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await page.waitForSelector(search);
+    const input = page.locator(`${search} input`);
+    expect(await input.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(await input.getAttribute("role")).toBe("combobox");
+    await page.keyboard.type("go to");
+    expect(await page.locator(`${search} [role="option"]`).count()).toBe(1);
+    await page.keyboard.press("Enter");
+
+    await expect.poll(async () => (await graph(page)).types.n4).toBe("web.goto");
+    expect((await graph(page)).nodes.n4).toEqual({ x: 400, y: 300 });
+    expect(await countOf(page, search)).toBe(0);
+    expect(await undo(page)).toBe(true);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("Tab and Shift+F10 open the search menu at the mouse, and Escape closes it", async () => {
+    await page.focus(".graph-canvas");
+    const at = await inWindow(450, 20);
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.press("Tab");
+    await page.waitForSelector(search);
+    await page.keyboard.press("Escape");
+    expect(await countOf(page, search)).toBe(0);
+    expect(
+      await page.evaluate(() => document.activeElement?.classList.contains("graph-canvas")),
+    ).toBe(true);
+
+    // Shift+F10 on the canvas itself opens the same menu.
+    await page.keyboard.press("Shift+F10");
+    await page.waitForSelector(search);
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("util.log");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await graph(page)).types.n4).toBe("util.log");
+    expect((await graph(page)).nodes.n4).toEqual({ x: 450, y: 20 });
+    expect(await undo(page)).toBe(true);
+  });
+
+  test("an edge dropped on the empty canvas offers the nodes that take it and connects the chosen one", async () => {
+    await dragTo(page, pin("n3", "output", "then"), await inWindow(420, 420));
+    await page.mouse.up();
+    await page.waitForSelector(search);
+    // Only nodes with an execution input: no pure node, no Start.
+    expect(await countOf(page, `${search} [data-type="web.click"]`)).toBe(1);
+    expect(await countOf(page, `${search} [data-type="math.add"]`)).toBe(0);
+    expect(await countOf(page, `${search} [data-type="flow.start"]`)).toBe(0);
+    await page.keyboard.type("click");
+    await page.keyboard.press("Enter");
+
+    await expect
+      .poll(async () => (await graph(page)).edges)
+      .toEqual(["n1.then>n2.in", "n2.then>n3.in", "n3.then>n4.in"]);
+    const after = await graph(page);
+    expect(after.types.n4).toBe("web.click");
+    expect(after.nodes.n4).toEqual({ x: 420, y: 420 });
+
+    expect(await undo(page)).toBe(true);
+    const before = await graph(page);
+    expect(before.edges).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+    expect(before.types.n4).toBeUndefined();
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the context menu of a node turns it, with the mouse or the keyboard", async () => {
+    await page.click(`${node("n2")} .testcase-node__title`, { button: "right" });
+    const turn = page.locator('[data-test="node-menu"] [role="menuitem"]');
+    await expect
+      .poll(() => turn.evaluate((element) => element === document.activeElement))
+      .toBe(true);
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await graph(page)).nodes.n2?.orientation).toBe("horizontal");
+    expect(await countOf(page, '[data-test="node-menu"]')).toBe(0);
+
+    // Shift+F10 opens the menu of the selected node; the mouse picks the item.
+    await page.click(`${node("n2")} .testcase-node__title`);
+    await page.keyboard.press("Shift+F10");
+    await turn.click();
+    await expect.poll(async () => (await graph(page)).nodes.n2).toEqual({ x: 0, y: 120 });
+
+    // Escape closes the menu and changes nothing.
+    await page.click(`${node("n3")} .testcase-node__title`, { button: "right" });
+    await page.keyboard.press("Escape");
+    expect(await countOf(page, '[data-test="node-menu"]')).toBe(0);
+    expect((await graph(page)).nodes.n3).toEqual({ x: 0, y: 280, orientation: "horizontal" });
+    expect(await undo(page)).toBe(true);
+    expect((await graph(page)).nodes.n2).toEqual({ x: 0, y: 120, orientation: "horizontal" });
+    expect(started.errors).toEqual([]);
+  });
+});
+
 describe("a graph of 2 000 nodes", () => {
   const NODES = 2000;
   let started: Started;

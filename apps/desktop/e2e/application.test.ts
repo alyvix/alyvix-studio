@@ -112,6 +112,20 @@ describe("the window", () => {
     expect(await page.isDisabled('[data-test="redo"]')).toBe(true);
   });
 
+  test("the palette of the left panel adds a node where it is dropped, as one step", async () => {
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n1"));
+    const palette = page.locator('aside [data-test="palette"]');
+    await palette
+      .locator('[data-type="web.goto"]')
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 60 } });
+    await page.waitForSelector(canvasNode("n2"));
+    expect(await page.textContent(`${canvasNode("n2")} .testcase-node__title`)).toBe("Go to");
+
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
+  });
+
   test("says how to tell Studio where the runtime is, when it does not know", async () => {
     await expect.poll(() => page.textContent(status)).toContain("In the settings, under Runtime");
   });

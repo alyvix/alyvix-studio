@@ -10,3 +10,9 @@ body,
   height: 100%;
   margin: 0;
 }
+
+/* The palette on the left, the canvas next to it, as in the window of the application. */
+#canvas {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+}

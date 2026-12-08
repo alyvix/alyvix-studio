@@ -9,9 +9,12 @@
  */
 
 .graph-canvas {
+  position: relative;
   width: 100%;
   height: 100%;
   color-scheme: light dark;
+  --canvas-menu-background: light-dark(#ffffff, #393939);
+  --canvas-menu-hover: light-dark(#e5e5e5, #4c4c4c);
 
   --canvas-node-background: light-dark(#ffffff, #262626);
   --canvas-node-border: light-dark(#8d8d8d, #6f6f6f);
@@ -306,4 +309,81 @@
 .graph-canvas .vue-flow__edge.selected {
   --xy-edge-stroke: var(--canvas-focus);
   --xy-edge-stroke-selected: var(--canvas-focus);
+}
+
+.graph-canvas:focus-visible {
+  outline: 2px solid var(--canvas-focus);
+  outline-offset: -2px;
+}
+
+/* The search menu and the context menu of a node, over the graph where they were opened. */
+
+.canvas-menu {
+  position: absolute;
+  z-index: 10;
+  border: 1px solid var(--canvas-node-border);
+  background: var(--canvas-menu-background);
+  color: var(--canvas-node-text);
+  font-family: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.875rem;
+}
+
+.node-search-menu {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 18rem;
+  max-height: 22rem;
+
+  /* The list of node types takes the colors of the canvas. */
+  --cds-hover-ui: var(--canvas-menu-hover);
+  --cds-selected-ui: var(--canvas-menu-hover);
+  --cds-interactive-01: var(--canvas-focus);
+  --cds-text-02: inherit;
+}
+
+.node-search-menu__input {
+  margin: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 0;
+  border-bottom: 1px solid var(--canvas-node-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.node-search-menu__input:focus {
+  outline: 2px solid var(--canvas-focus);
+  outline-offset: -2px;
+}
+
+.node-menu {
+  min-width: 10rem;
+  margin: 0;
+  padding: 0.25rem 0;
+  list-style: none;
+}
+
+.node-menu__item {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.375rem 1rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.node-menu__item:hover,
+.node-menu__item:focus {
+  background: var(--canvas-menu-hover);
+  outline: none;
+}
+
+.node-menu__item:focus-visible {
+  outline: 2px solid var(--canvas-focus);
+  outline-offset: -2px;
 }

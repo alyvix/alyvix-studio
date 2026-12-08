@@ -5,25 +5,39 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import "@xyflow/vue/dist/base.css";
 import "./canvas.css";
-import type { Command, GraphRef, GraphView, TestcaseEditor } from "@alyvix/graph-model";
+import type {
+  Command,
+  GraphRef,
+  GraphView,
+  NodeDescriptor,
+  PinAddress,
+  TestcaseEditor,
+} from "@alyvix/graph-model";
 import {
   Background,
   VueFlow,
   type Connection,
+  type ConnectEndEvent,
   type IsValidConnection,
   type NodeDragEvent,
+  type NodeMouseEvent,
   type OnBeforeDelete,
   type OnConnectStartParams,
   type Viewport,
   type VueFlowInstance,
   type VueFlowProps,
+  type XYPosition,
 } from "@xyflow/vue";
-import { computed, markRaw, onBeforeUnmount, provide, ref, shallowRef, watch } from "vue";
+import { computed, markRaw, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from "vue";
+import { NODE_DRAG_TYPE } from "../palette/palette.js";
 import {
+  addConnectedCommands,
   canConnect,
   canvasEdges,
   canvasNodes,
   connectCommands,
+  dragStart,
+  dropCommands,
   handleId,
   moveCommand,
   NODE_TYPE,
@@ -33,6 +47,8 @@ import {
   type TestcaseCanvasEdge,
   type TestcaseCanvasNode,
 } from "./adapter.js";
+import NodeMenu from "./NodeMenu.vue";
+import NodeSearchMenu from "./NodeSearchMenu.vue";
 import TestcaseNode from "./TestcaseNode.vue";
 import { CANVAS_VIEW, DEFAULT_RENDERING, type CanvasRendering } from "./view.js";
 
@@ -228,10 +244,191 @@ const beforeDelete: OnBeforeDelete<TestcaseCanvasNode, TestcaseCanvasEdge> = ({
   return Promise.resolve(false);
 };
 
+/** The library, once it is ready: it turns points of the window into points of the graph. */
+const flow = shallowRef<VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>>();
+
+interface Point {
+  /** In pixels from the top left corner of the canvas. */
+  readonly x: number;
+  readonly y: number;
+  /** The same point in the graph. */
+  readonly at: XYPosition;
+}
+
+/** A point of the window as a point of the canvas and of the graph. */
+function pointAt(clientX: number, clientY: number): Point | undefined {
+  const box = root.value?.getBoundingClientRect();
+  if (box === undefined || flow.value === undefined) return undefined;
+  return {
+    x: clientX - box.left,
+    y: clientY - box.top,
+    at: flow.value.screenToFlowPosition({ x: clientX, y: clientY }),
+  };
+}
+
+function pointOf(event: MouseEvent | TouchEvent): { x: number; y: number } | undefined {
+  const point = "changedTouches" in event ? event.changedTouches[0] : event;
+  return point === undefined ? undefined : { x: point.clientX, y: point.clientY };
+}
+
+/** The middle of the canvas, in the window. */
+function middle(): { x: number; y: number } | undefined {
+  const box = root.value?.getBoundingClientRect();
+  return box === undefined
+    ? undefined
+    : { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+/**
+ * The menu that is open on the canvas: the search menu that adds a node (with the end of the
+ * edge the user dropped, and the node types that can take it), or the context menu of a node.
+ */
+type Menu =
+  | (Point & {
+      readonly kind: "search";
+      readonly end?: PinAddress;
+      readonly fits?: ReadonlySet<string>;
+    })
+  | (Point & { readonly kind: "node"; readonly node: string });
+
+const menu = shallowRef<Menu>();
+
+function openSearch(clientX: number, clientY: number, end?: PinAddress): void {
+  const point = pointAt(clientX, clientY);
+  if (point === undefined) return;
+  if (end === undefined) {
+    menu.value = { ...point, kind: "search" };
+    return;
+  }
+  const model = props.editor.model;
+  // shortcut: every node type is tried on a copy of the graph, about 0.3 s with 2 000 nodes;
+  // compare the pins of the descriptors alone if users notice the wait.
+  const fits = model.catalog.descriptors
+    .filter(({ id }) => addConnectedCommands(model, props.graph, id, point.at, end) !== undefined)
+    .map(({ id }) => id);
+  menu.value = { ...point, kind: "search", end, fits: new Set(fits) };
+}
+
+function keep(descriptor: NodeDescriptor): boolean {
+  const open = menu.value;
+  return open?.kind !== "search" || open.fits === undefined || open.fits.has(descriptor.id);
+}
+
+/** Closes the menu. When the focus went away with it, the canvas takes it back. */
+function closeMenu(): void {
+  menu.value = undefined;
+  void nextTick(() => {
+    if (document.activeElement === null || document.activeElement === document.body) {
+      root.value?.focus();
+    }
+  });
+}
+
+function chosen(type: string): void {
+  const open = menu.value;
+  if (open?.kind !== "search") return;
+  closeMenu();
+  const model = props.editor.model;
+  run(
+    open.end === undefined
+      ? dropCommands(model, props.graph, type, open.at)
+      : (addConnectedCommands(model, props.graph, type, open.at, open.end) ?? []),
+  );
+}
+
+function paneMenu(event: MouseEvent): void {
+  event.preventDefault();
+  openSearch(event.clientX, event.clientY);
+}
+
+function nodeMenu({ event, node }: NodeMouseEvent<TestcaseCanvasNode>): void {
+  event.preventDefault();
+  const at = pointOf(event);
+  const point = at === undefined ? undefined : pointAt(at.x, at.y);
+  if (point !== undefined) menu.value = { ...point, kind: "node", node: node.id };
+}
+
+/** Turns the node of the context menu, with the other selected nodes when it is one of them. */
+function turnFromMenu(): void {
+  const open = menu.value;
+  const graph = view.value;
+  if (open?.kind !== "node" || graph === undefined) return;
+  closeMenu();
+  const clicked = nodes.value.find((node) => node.id === open.node);
+  if (clicked === undefined) return;
+  // The clicked node comes first: the others take the direction it does not have.
+  const others = nodes.value.filter((node) => node.selected === true && node !== clicked);
+  const turned = clicked.selected === true ? [clicked, ...others] : [clicked];
+  const command = turnCommand(graph, turned);
+  if (command !== undefined) run([command]);
+}
+
+/** An edge dropped on the empty canvas opens the search menu for a node that takes it. */
+function connectEnded({ event, connectionState }: ConnectEndEvent<TestcaseCanvasNode>): void {
+  const start = dragged.value;
+  dragged.value = undefined;
+  const end = start === undefined ? undefined : dragStart(start);
+  const at = pointOf(event);
+  if (end === undefined || at === undefined || connectionState.isValid !== null) return;
+  const under = document.elementFromPoint(at.x, at.y);
+  if (under === null || !root.value?.contains(under) || under.closest(".vue-flow__node")) return;
+  openSearch(at.x, at.y, end);
+}
+
+function draggedOver(event: DragEvent): void {
+  if (event.dataTransfer?.types.includes(NODE_DRAG_TYPE) !== true) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+}
+
+/** A node type dropped from the palette: on an execution edge it goes between its two ends. */
+function droppedType(event: DragEvent): void {
+  const type = event.dataTransfer?.getData(NODE_DRAG_TYPE) ?? "";
+  const point = pointAt(event.clientX, event.clientY);
+  if (type === "" || point === undefined) return;
+  event.preventDefault();
+  // The edge under the drop, unless a node lies over it.
+  const hit = document
+    .elementsFromPoint(event.clientX, event.clientY)
+    .map((element) => element.closest(".vue-flow__node, .vue-flow__edge"))
+    .find((element) => element !== null);
+  const edgeId =
+    hit?.classList.contains("vue-flow__edge") === true ? hit.getAttribute("data-id") : null;
+  const edge = edges.value.find(({ id }) => id === edgeId);
+  run(dropCommands(props.editor.model, props.graph, type, point.at, edge));
+}
+
+/** Adds a node of a type in the middle of the canvas: the palette does this with the keyboard. */
+function addNode(type: string): void {
+  const at = middle();
+  const point = at === undefined ? undefined : pointAt(at.x, at.y);
+  if (point !== undefined) run(dropCommands(props.editor.model, props.graph, type, point.at));
+}
+
+defineExpose({ addNode });
+
+/** Where the mouse is over the canvas: the keys open the search menu there. */
+const pointer = shallowRef<{ x: number; y: number }>();
+
+/**
+ * The search menu at the mouse, or in the middle when the mouse is not over the canvas: for Tab,
+ * and for the context menu key (or Shift+F10) on the canvas itself.
+ */
+function searchHere(): void {
+  const at = pointer.value ?? middle();
+  if (at !== undefined) openSearch(at.x, at.y);
+}
+
 function keyPressed(event: KeyboardEvent): void {
-  if (event.key.toLowerCase() !== "o" || event.ctrlKey || event.metaKey || event.altKey) return;
   // A letter typed into a field of a node is text, not a shortcut.
   if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === "Tab" && !event.shiftKey) {
+    event.preventDefault();
+    searchHere();
+    return;
+  }
+  if (event.key.toLowerCase() !== "o") return;
   const graph = view.value;
   if (graph === undefined) return;
   const command = turnCommand(
@@ -246,12 +443,25 @@ function zoomOf(viewport: Viewport): void {
 }
 
 function ready(instance: VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>): void {
+  flow.value = instance;
   zoomOf(instance.getViewport());
 }
 </script>
 
 <template>
-  <div ref="root" class="graph-canvas" :class="{ 'graph-canvas--far': far }" @keydown="keyPressed">
+  <div
+    ref="root"
+    class="graph-canvas"
+    :class="{ 'graph-canvas--far': far }"
+    tabindex="0"
+    :aria-label="$t('canvas.title')"
+    @keydown="keyPressed"
+    @contextmenu.self.prevent="searchHere"
+    @pointermove="pointer = { x: $event.clientX, y: $event.clientY }"
+    @pointerleave="pointer = undefined"
+    @dragover="draggedOver"
+    @drop="droppedType"
+  >
     <VueFlow
       :key="drawing"
       v-bind="start"
@@ -270,13 +480,31 @@ function ready(instance: VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>
       @viewport-change="zoomOf"
       @connect="connected"
       @connect-start="dragged = $event"
-      @connect-end="dragged = undefined"
+      @connect-end="connectEnded"
       @node-drag-stop="dropped"
       @selection-drag-stop="dropped"
+      @pane-context-menu="paneMenu"
+      @node-context-menu="nodeMenu"
     >
       <Background />
       <!-- What is drawn over the graph, for example a minimap. -->
       <slot />
     </VueFlow>
+    <NodeSearchMenu
+      v-if="menu?.kind === 'search'"
+      :catalog="editor.model.catalog"
+      :x="menu.x"
+      :y="menu.y"
+      :keep="keep"
+      @choose="chosen"
+      @close="closeMenu"
+    />
+    <NodeMenu
+      v-else-if="menu?.kind === 'node'"
+      :x="menu.x"
+      :y="menu.y"
+      @turn="turnFromMenu"
+      @close="closeMenu"
+    />
   </div>
 </template>

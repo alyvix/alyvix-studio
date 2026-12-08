@@ -10,8 +10,9 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > **Status:** early development. The repository holds the shared tooling (formatting, linting, type
 > checking, tests, dependency checks), the interface between the editor and its host, the model of
 > a test case (`graph-model`), the look of the editor (`theme`) and the skeleton of the desktop
-> application: a window that starts the Alyvix runtime, shows its version and a small view of the
-> settings of the user. The other packages below are added step by step.
+> application: a window that starts the Alyvix runtime and shows its version, the canvas of a new
+> test case with the palette of node types, and a small view of the settings of the user. The other
+> packages below are added step by step.
 
 ## Architecture
 
@@ -97,7 +98,9 @@ and sends the JSON documents. `TestcaseModel.load` checks them against the schem
 specification and refuses a document that does not follow them, with the place of every error.
 The model then answers the lookups of the editor (a node by id, the pins of a node from its
 descriptor, the edges of a pin, the event graphs, functions and groups), and `checkConnection`
-says whether an edge may be drawn from one pin to another, or why not._
+says whether an edge may be drawn from one pin to another, or why not. The node catalog keeps the
+files of `spec/nodes` as they are, so each node type has the category of its file (`web`,
+`vision`, `flow`, `data`, `perf`, `code`, `util`), which the palette groups by._
 
 The types, the schemas and the node descriptors in `src/generated` are written by
 `scripts/generate.ts` and kept in Git, so a change of the pinned specification shows up as a diff
@@ -122,8 +125,8 @@ flowchart LR
         CHECK["checkConnection, partIssues"]
         MODEL["TestcaseModel"]
     end
-    CANVAS -->|"edge drawn, nodes dragged, selection deleted"| ADAPTER
-    ADAPTER -->|"connectCommands, moveCommand, turnCommand, removeCommands"| EDITOR
+    CANVAS -->|"edge drawn, nodes dragged, selection deleted, node type dropped or chosen"| ADAPTER
+    ADAPTER -->|"connectCommands, moveCommand, turnCommand, removeCommands, dropCommands, addConnectedCommands"| EDITOR
     EDITOR -->|"each command of a step, in order"| APPLY
     APPLY -->|"may these pins be connected? is this node valid?"| CHECK
     APPLY -->|"a new model that shares what did not change"| EDITOR
@@ -185,21 +188,43 @@ commands, and what the canvas draws is always made from the model again._
 
 `GraphCanvas` shows one graph of a test case and lets the user change it with the mouse and the
 keyboard. One component, `TestcaseNode`, draws every node type: what a node shows comes from its
-descriptor, so a new node type needs no new component.
+descriptor, so a new node type needs no new component. Nodes are added from the palette of the
+left panel (`NodePalette`) or from the search menu of the canvas (`NodeSearchMenu`); both list the
+node types of the catalog with `NodeList`.
 
 ```mermaid
 flowchart TB
     APP["EditorApp.vue (packages/editor-ui/src/app)"]
+    LEFT["LeftPanel.vue (packages/editor-ui/src/app)"]
     EDITOR["TestcaseEditor (packages/graph-model)"]
+    subgraph palette ["packages/editor-ui/src/palette"]
+        PALETTE["NodePalette.vue"]
+        LIST["NodeList.vue"]
+        GROUPS["palette.ts: nodeGroups"]
+    end
     subgraph canvas ["packages/editor-ui/src/canvas"]
         GRAPH["GraphCanvas.vue"]
         ADAPTER["adapter.ts"]
         NODE["TestcaseNode.vue"]
         PINS["NodePins.vue"]
+        SEARCH["NodeSearchMenu.vue"]
+        MENU["NodeMenu.vue"]
     end
     LIBRARY["VueFlow (@xyflow/vue)"]
+    APP -->|"the catalog of the test case"| LEFT
+    LEFT -->|"catalog"| PALETTE
+    PALETTE -->|"add: Enter on a node type"| APP
+    APP -->|"addNode: in the middle of the canvas"| GRAPH
+    PALETTE -->|"node types by category, found by the search"| GROUPS
+    PALETTE -->|"draws the list with"| LIST
+    LIST -->|"HTML drag and drop: the node type"| GRAPH
     APP -->|"editor, graph of the chosen tab, rendering: canvasRendering of the advanced settings"| GRAPH
     GRAPH -->|"refused: why a change of the user was not accepted"| APP
+    GRAPH -->|"right click, Tab, an edge dropped on the empty canvas"| SEARCH
+    SEARCH -->|"choose: a node type"| GRAPH
+    SEARCH -->|"draws the list with"| LIST
+    GRAPH -->|"right click on a node"| MENU
+    MENU -->|"turn"| GRAPH
     EDITOR -->|"onChange: the model after every step"| GRAPH
     GRAPH -->|"execute: the commands of the user"| EDITOR
     GRAPH -->|"canvasNodes, canvasEdges, commands for what the user did"| ADAPTER
@@ -210,10 +235,12 @@ flowchart TB
     NODE -->|"the pins of one side"| PINS
 ```
 
-_The parts of the canvas. `EditorApp`, the layout of the window, gives the canvas the test case,
-the graph of the chosen tab and the settings of the user. `GraphCanvas` is the only part of the
-canvas that talks to the editor; the library draws and reports what the user does, and never
-changes the lists it is given by itself._
+_The parts of the canvas and of the palette. `EditorApp`, the layout of the window, gives the
+canvas the test case, the graph of the chosen tab and the settings of the user, and the left panel
+the catalog of node types. `GraphCanvas` is the only part that talks to the editor: a node type
+dragged from the palette, chosen in the search menu or added with the keyboard becomes commands
+there. The library draws and reports what the user does, and never changes the lists it is given
+by itself._
 
 | What             | How it is drawn (`canvas.css`)                                                      |
 | ---------------- | ----------------------------------------------------------------------------------- |
@@ -226,14 +253,29 @@ changes the lists it is given by itself._
 | Vertical node    | Execution input on top, execution outputs at the bottom, data on the left and right |
 | Horizontal node  | Every input on the left, every output on the right; the text is never turned        |
 
-| The user                           | The canvas                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| drags a node or a selection        | sends `move_nodes` when it is dropped                                                                   |
-| drags an edge from a pin           | lights up the pins that can take it and fades the others; on a drop it sends `connect`                  |
-| drops the edge on a full pin       | sends `disconnect` and `connect` as one step: an execution output has one edge, a data input one source |
-| presses Delete or Backspace        | sends `remove_nodes` and `disconnect` for the selection, as one step                                    |
-| presses O                          | sends `orient_nodes`: the selected nodes take the direction the first of them does not have             |
-| zooms out below the far view level | draws the nodes as plain boxes with their execution edges: no pins, no data edges                       |
+| The user                           | The canvas                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| drags a node or a selection        | sends `move_nodes` when it is dropped                                                                      |
+| drags an edge from a pin           | lights up the pins that can take it and fades the others; on a drop it sends `connect`                     |
+| drops the edge on a full pin       | sends `disconnect` and `connect` as one step: an execution output has one edge, a data input one source    |
+| presses Delete or Backspace        | sends `remove_nodes` and `disconnect` for the selection, as one step                                       |
+| presses O                          | sends `orient_nodes`: the selected nodes take the direction the first of them does not have                |
+| zooms out below the far view level | draws the nodes as plain boxes with their execution edges: no pins, no data edges                          |
+| drops a node type of the palette   | sends `add_node` at the place of the drop                                                                  |
+| drops it on an execution edge      | sends `add_node`, `disconnect` and two `connect` as one step: the node goes between the two ends           |
+| right-clicks the empty canvas      | opens the search menu there; the chosen node type is added at that place                                   |
+| presses Tab or Shift+F10           | opens the search menu at the mouse, or in the middle of the canvas                                         |
+| drops an edge on the empty canvas  | opens the search menu with only the node types that have a pin for the edge; adds and connects in one step |
+| right-clicks a node, or Shift+F10  | opens the context menu of the node: Turn, the same command as O, for the node or the selection it is in    |
+
+The palette, the search menu and the context menu work with the keyboard: the arrows, Home and End
+move in a list, Enter chooses, Escape closes a menu and gives the focus back to the canvas. In the
+palette, Enter adds the active node type in the middle of the canvas, and the down arrow goes from
+the search box to the list. The search finds every word typed in the title or the type of a node
+(`get var` finds Get variable, `web.goto` finds Go to). A node type that is dropped on an execution
+edge needs an execution input and output to go between its ends; otherwise it is only added. The
+menus are part of the canvas and do not use Carbon components, so that the canvas can be used
+alone (the test page does this); the palette uses the Carbon search box.
 
 A canvas opens at the place and zoom that `layout.json` remembers for its graph, or else on the
 whole graph.
@@ -295,12 +337,13 @@ builds the desktop application and starts it. The window opens on a new test cas
 | Area       | Content                                                                                      |
 | ---------- | -------------------------------------------------------------------------------------------- |
 | Top bar    | Undo and Redo for every change of the test case; Settings opens and closes the settings view |
+| Left panel | Nodes: the palette of node types by category, with a search box; drag a type to the canvas   |
 | Tabs       | The three graphs of a test case: Main, Fail, Exit                                            |
 | Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)      |
 | Status bar | The version of the Alyvix runtime, or where to set its location; why a change was refused    |
 
-A test case cannot be opened or saved yet, and nodes cannot be added: the window shows the start
-node of each graph.
+A test case cannot be opened or saved yet: the window opens on the start node of each graph, and
+nodes are added from the palette or from the search menu of the canvas (right click or Tab).
 
 ### Moving to a newer specification
 
@@ -326,10 +369,13 @@ packages/graph-model/       the test case model: generated types, validation, lo
   src/generated/            generated: types, schemas, node descriptors, the blank test case (do not edit)
 packages/editor-ui/         the editor
   src/host/                 HostBridge, the companion messages, the list of settings
-  src/app/                  mountEditor, the layout of the window (EditorApp), the settings view,
-                            the first command to a runtime
-  src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library
-  e2e/                      the test page of the canvas and the tests that use it in the browser of Electron
+  src/app/                  mountEditor, the layout of the window (EditorApp), the left panel, the settings
+                            view, the first command to a runtime
+  src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
+                            the search menu and the context menu of a node
+  src/palette/              the palette of node types, the list it shares with the search menu, the search
+  e2e/                      the test page of the palette and the canvas, and the tests that use it in the
+                            browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
   scss/                     styles.scss and the overrides of Carbon components
@@ -370,10 +416,13 @@ its window the rules of [docs/desktop.md](docs/desktop.md), the new test case on
 undo and redo, the theme and the settings (each start with a user data folder of its own); with
 `ALYVIX_STUDIO_PYTHON` set it also starts a real runtime.
 
-The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`) and opens it
-in the browser of Electron, under the content security policy of the application. The tests use
-the mouse and the keyboard as a user does (drag a node, draw an edge, delete, turn, zoom out), then
-read the test case to see what changed; one of them opens a graph of 2 000 nodes. To look at the
+The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`: the palette
+next to the canvas) and opens it in the browser of Electron, under the content security policy of
+the application. The tests use the mouse and the keyboard as a user does (drag a node, draw an
+edge, delete, turn, zoom out, drag a node type from the palette onto the canvas or onto an edge,
+use the search menu with a right click, Tab and a dropped edge, turn a node from its context
+menu), then read the test case to see what changed and that one undo brings it back; one of them
+opens a graph of 2 000 nodes. To look at the
 canvas by hand:
 
 ```sh

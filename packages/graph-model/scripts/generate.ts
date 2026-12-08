@@ -130,12 +130,13 @@ function generateData(schemas: ReadonlyMap<string, JsonObject>): string {
   const nodeFiles = readdirSync(join(specRoot, "nodes"))
     .filter((name) => name.endsWith(".json"))
     .sort();
-  const descriptors = nodeFiles.flatMap((name) => {
+  const files = nodeFiles.map((name) => {
     const file = readJson(join(specRoot, "nodes", name));
     const nodes = isObject(file) ? file["nodes"] : undefined;
     if (!Array.isArray(nodes)) throw new Error(`nodes/${name} has no list of nodes`);
-    return nodes as unknown[];
+    return file as JsonObject;
   });
+  const descriptors = files.flatMap((file) => file["nodes"] as unknown[]);
   const nodeTypes = descriptors.map((descriptor) =>
     isObject(descriptor) ? String(descriptor["id"]) : "",
   );
@@ -145,7 +146,7 @@ function generateData(schemas: ReadonlyMap<string, JsonObject>): string {
   return [
     header,
     'import type { Schema } from "@cfworker/json-schema";',
-    'import type { Layout, NodeDescriptor, Testcase } from "./spec-types.js";',
+    'import type { Layout, NodeDescriptorFile, Testcase } from "./spec-types.js";',
     "",
     "/** The schemas that validate the documents the model reads. */",
     `export const specSchemas: readonly Schema[] = ${JSON.stringify([...schemas.values()])};`,
@@ -156,8 +157,8 @@ function generateData(schemas: ReadonlyMap<string, JsonObject>): string {
     "/** The node types described in spec/nodes. */",
     `export type BuiltinNodeType = ${quoted(nodeTypes)};`,
     "",
-    "/** Every descriptor of spec/nodes, in the order of the files and of their lists. */",
-    `export const builtinDescriptors: readonly NodeDescriptor[] = ${JSON.stringify(descriptors)};`,
+    "/** The files of spec/nodes, in the order of their names: each holds the descriptors of one category. */",
+    `export const builtinNodeFiles: readonly NodeDescriptorFile[] = ${JSON.stringify(files)};`,
     "",
     "/** The smallest valid test case (fixtures/testcases/minimal): a new test case starts as this. */",
     `export const blankTestcase: Testcase = ${JSON.stringify(readJson(join(blank, "testcase.json")))};`,

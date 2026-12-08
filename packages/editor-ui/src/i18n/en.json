@@ -4,7 +4,13 @@
     "failed": "The editor could not start."
   },
   "canvas": {
-    "unknown_node": "This version of Alyvix Studio does not know this node."
+    "title": "Graph canvas. Tab: add a node. O: turn the selected nodes.",
+    "unknown_node": "This version of Alyvix Studio does not know this node.",
+    "add_node": "Add a node",
+    "search_node": "Search for a node type",
+    "node_menu": "Node",
+    "turn": "Turn",
+    "turn_key": "O"
   },
   "edit": {
     "undo": "Undo",
@@ -15,6 +21,22 @@
     "main": "Main",
     "fail": "Fail",
     "exit": "Exit"
+  },
+  "palette": {
+    "title": "Nodes",
+    "list": "Node types",
+    "search": "Search node types",
+    "clear": "Clear the search",
+    "empty": "No node type matches.",
+    "category": {
+      "web": "Web",
+      "vision": "Vision",
+      "flow": "Flow",
+      "data": "Data",
+      "perf": "Performance",
+      "code": "Code",
+      "util": "Utilities"
+    }
   },
   "runtime": {
     "starting": "Starting the Alyvix runtime…",

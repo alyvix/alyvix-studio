@@ -193,7 +193,7 @@ describe("node descriptors", () => {
     expect(main?.pins("nowhere")).toEqual({ found: false, reason: "unknown_node" });
   });
 
-  test("the catalog holds every descriptor of spec/nodes, and every file follows its schema", () => {
+  test("the catalog holds every descriptor of spec/nodes with its category, and every file follows its schema", () => {
     const validator = new Validator(
       { $ref: "https://alyvix.com/spec/1/node-descriptor.schema.json" },
       "2020-12",
@@ -207,7 +207,9 @@ describe("node descriptors", () => {
     for (const name of files) {
       const file = readSpec("nodes", name);
       expect(validator.validate(file).errors, name).toEqual([]);
-      ids.push(...(file as { nodes: { id: string }[] }).nodes.map((node) => node.id));
+      const { category, nodes } = file as { category: string; nodes: { id: string }[] };
+      ids.push(...nodes.map((node) => node.id));
+      for (const node of nodes) expect(builtinCatalog.category(node.id), node.id).toBe(category);
     }
     expect(builtinCatalog.descriptors.map((descriptor) => descriptor.id).sort()).toEqual(
       ids.sort(),

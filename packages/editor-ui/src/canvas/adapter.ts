@@ -6,6 +6,7 @@
 // The canvas never changes a test case by itself.
 
 import {
+  applyCommand,
   checkConnection,
   parseDataType,
   type Command,
@@ -17,8 +18,15 @@ import {
   type PinAddress,
   type PinRef,
   type PinSide,
+  type TestcaseModel,
 } from "@alyvix/graph-model";
-import type { Connection, Edge as CanvasEdge, Node as CanvasNode, XYPosition } from "@xyflow/vue";
+import type {
+  Connection,
+  Edge as CanvasEdge,
+  Node as CanvasNode,
+  OnConnectStartParams,
+  XYPosition,
+} from "@xyflow/vue";
 
 /** The node type that the canvas registers its node component under. */
 export const NODE_TYPE = "testcase-node";
@@ -281,6 +289,104 @@ export function turnCommand(
     nodes: selected.map((node) => node.id),
     orientation: turned === graph.layout?.orientation ? null : turned,
   };
+}
+
+/** The end of the edge the user drags, from what the library says about the start of the drag. */
+export function dragStart(start: OnConnectStartParams): PinAddress | undefined {
+  const side: PinSide = start.handleType === "source" ? "output" : "input";
+  const pin = pinOf(start.handleId, side);
+  if (start.nodeId === null || pin === undefined) return undefined;
+  return { node: start.nodeId, pin, side };
+}
+
+function addCommand(graph: GraphRef, type: string, { x, y }: XYPosition, id?: string): Command {
+  return {
+    type: "add_node",
+    graph,
+    node: id === undefined ? { type } : { type, id },
+    position: { x, y },
+  };
+}
+
+/** A node of a type as `add_node` would add it: the graph with the node, its id and its pins. */
+interface Trial {
+  readonly graph: GraphView;
+  readonly id: string;
+  readonly pins: readonly NodePin[];
+}
+
+function trial(model: TestcaseModel, graph: GraphRef, type: string): Trial | undefined {
+  // The direction of a graph that has no layout yet does not change the pins of a node.
+  const outcome = applyCommand(model, addCommand(graph, type, { x: 0, y: 0 }), {
+    defaultOrientation: "vertical",
+  });
+  if (!outcome.ok) return undefined;
+  const id = outcome.created[0];
+  const view = outcome.model.graph(graph);
+  const pins = id === undefined ? undefined : view?.pins(id);
+  if (id === undefined || view === undefined || pins?.found !== true) return undefined;
+  return { graph: view, id, pins: pins.pins };
+}
+
+/**
+ * The commands for a node type dropped from the palette, as one step. Dropped on an execution
+ * edge, a node with an execution input and output goes between the two ends of the edge.
+ */
+export function dropCommands(
+  model: TestcaseModel,
+  graph: GraphRef,
+  type: string,
+  position: XYPosition,
+  edge?: TestcaseCanvasEdge,
+): Command[] {
+  const ends = edge?.data?.kind === "exec" ? endsOf(edge) : undefined;
+  const added = ends === undefined ? undefined : trial(model, graph, type);
+  const input = added?.pins.find((pin) => pin.kind === "exec" && pin.side === "input");
+  const output = added?.pins.find((pin) => pin.kind === "exec" && pin.side === "output");
+  if (ends === undefined || added === undefined || input === undefined || output === undefined) {
+    return [addCommand(graph, type, position)];
+  }
+  return [
+    addCommand(graph, type, position, added.id),
+    { type: "disconnect", graph, ...ends },
+    { type: "connect", graph, from: ends.from, to: [added.id, input.id] },
+    { type: "connect", graph, from: [added.id, output.id], to: ends.to },
+  ];
+}
+
+/**
+ * The commands that add a node of `type` and connect the edge the user dragged from `end` to the
+ * first pin of the node that can take it, as one step. Undefined when no pin of the node can.
+ */
+export function addConnectedCommands(
+  model: TestcaseModel,
+  graph: GraphRef,
+  type: string,
+  position: XYPosition,
+  end: PinAddress,
+): Command[] | undefined {
+  const added = trial(model, graph, type);
+  if (added === undefined) return undefined;
+  const link = added.pins
+    .filter((pin) => pin.side !== end.side)
+    .map((pin): Connection =>
+      end.side === "output"
+        ? {
+            source: end.node,
+            sourceHandle: handleId("output", end.pin),
+            target: added.id,
+            targetHandle: handleId("input", pin.id),
+          }
+        : {
+            source: added.id,
+            sourceHandle: handleId("output", pin.id),
+            target: end.node,
+            targetHandle: handleId("input", end.pin),
+          },
+    )
+    .find((candidate) => canConnect(added.graph, candidate));
+  if (link === undefined) return undefined;
+  return [addCommand(graph, type, position, added.id), ...connectCommands(added.graph, link)];
 }
 
 /**

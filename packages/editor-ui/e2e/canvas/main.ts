@@ -1,17 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The test page of the canvas: one graph on the canvas, and an object on the window that the
-// tests use to read the test case and to measure. The query chooses the graph:
+// The test page of the canvas: the palette next to one graph on the canvas, and an object on the
+// window that the tests use to read the test case and to measure. The query chooses the graph:
 //   (nothing)      the fixture portal_login
 //   ?nodes=2000    a generated graph with that many nodes
 
+import "@alyvix/theme/styles.scss";
 import {
   TestcaseEditor,
   TestcaseModel,
   type GraphRef,
   type Orientation,
 } from "@alyvix/graph-model";
+import { applyTheme } from "@alyvix/theme";
+import CarbonVue from "@carbon/vue";
 import { useVueFlow, type Viewport } from "@xyflow/vue";
 import I18NextVue from "i18next-vue";
 import { createApp, defineComponent, h, shallowRef } from "vue";
@@ -22,6 +25,7 @@ import portalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testca
 import GraphCanvas from "../../src/canvas/GraphCanvas.vue";
 import { DEFAULT_RENDERING, type CanvasRendering } from "../../src/canvas/view.js";
 import { createTranslator } from "../../src/i18n/index.js";
+import NodePalette from "../../src/palette/NodePalette.vue";
 
 /** The frames of a stretch of time. */
 export interface Frames {
@@ -39,6 +43,8 @@ export interface CanvasTest {
   graph(): {
     nodes: Record<string, { x: number; y: number; orientation?: Orientation }>;
     edges: string[];
+    /** The type of each node. */
+    types: Record<string, string>;
   };
   /** The messages of the commands that were refused. */
   readonly refusals: string[];
@@ -167,6 +173,7 @@ const Probe = defineComponent({
           edges: (graph?.edges ?? []).map(
             ({ from, to }) => `${from[0]}.${from[1]}>${to[0]}.${to[1]}`,
           ),
+          types: Object.fromEntries((graph?.nodes ?? []).map(({ id, type }) => [id, type])),
         };
       },
       refusals,
@@ -182,11 +189,19 @@ const Probe = defineComponent({
   },
 });
 
+applyTheme(document.body, "light");
+const canvas = shallowRef<InstanceType<typeof GraphCanvas>>();
+
 createApp({
-  render: () =>
+  render: () => [
+    h(NodePalette, {
+      catalog: editor.model.catalog,
+      onAdd: (type: string) => canvas.value?.addNode(type),
+    }),
     h(
       GraphCanvas,
       {
+        ref: canvas,
         editor,
         graph: main,
         rendering: rendering.value,
@@ -194,6 +209,9 @@ createApp({
       },
       { default: () => h(Probe) },
     ),
+  ],
 })
   .use(I18NextVue, { i18next: createTranslator() })
+  // A CommonJS package: as in Node.js, its default export is the whole module.
+  .use(CarbonVue.default, ["CvSearch"])
   .mount("#canvas");
