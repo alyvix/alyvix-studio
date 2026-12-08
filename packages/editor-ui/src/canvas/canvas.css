@@ -175,6 +175,29 @@
   padding: 0;
 }
 
+/* The small editor of a data input without an edge, under the name of the pin. */
+.node-literal {
+  display: block;
+  box-sizing: border-box;
+  width: 9rem;
+  margin-top: 0.125rem;
+  padding: 0.0625rem 0.25rem;
+  border: 1px solid var(--canvas-node-border);
+  background: var(--canvas-node-background);
+  color: var(--canvas-node-text);
+  font: inherit;
+}
+
+.node-literal--switch {
+  width: auto;
+  accent-color: var(--canvas-focus);
+}
+
+.node-literal:focus-visible {
+  outline: 2px solid var(--canvas-focus);
+  outline-offset: 1px;
+}
+
 /*
  * The far view: a node is a plain box with its title. Its execution pins are still there, in the
  * middle of their side and not painted, because the execution edges end at them.

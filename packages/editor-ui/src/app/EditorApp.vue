@@ -13,6 +13,7 @@ import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
+import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import {
   HostError,
   type Disposable,
@@ -40,6 +41,8 @@ const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "exit", label: t("graphs.exit") },
 ];
 const graph = ref<GraphRef>({ kind: "event", id: "main" });
+/** The nodes selected on the canvas, whose properties the right panel shows. */
+const selection = ref<readonly string[]>([]);
 const canUndo = ref(false);
 const canRedo = ref(false);
 /** Why the last thing the user did on the canvas was not accepted. */
@@ -174,6 +177,13 @@ onBeforeUnmount(() => {
         :graph="graph"
         :rendering="rendering"
         @refused="refusal = $event"
+        @selected="selection = $event"
+      />
+      <PropertiesPanel
+        class="editor__properties"
+        :editor="editor"
+        :graph="graph"
+        :nodes="selection"
       />
     </main>
 
@@ -217,6 +227,13 @@ onBeforeUnmount(() => {
 .editor__graphs {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 22rem;
+}
+
+/* The right panel goes from the tabs down to the status bar. */
+.editor__properties {
+  grid-row: 1 / 3;
+  grid-column: 2;
 }
 
 .editor__tabs {

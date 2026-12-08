@@ -89,6 +89,11 @@ function fitOfConcrete(source: DataType, target: DataType): TypeFit | undefined 
   return undefined;
 }
 
+/** Whether a value of the source type can go into an input of the target type, for example a parameter. */
+export function typeFits(source: string, target: string): boolean {
+  return fitOf(parseDataType(source), undefined, parseDataType(target), undefined) !== undefined;
+}
+
 /**
  * Whether a value of the source type can go into an input of the target type. Type variables that
  * are still free may take any type their limits allow; the best fit is returned.

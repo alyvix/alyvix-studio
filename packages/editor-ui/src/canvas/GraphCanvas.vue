@@ -52,6 +52,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** A command of the user was refused; the message can be shown as it is. */
   refused: [message: string];
+  /** The ids of the selected nodes, after every change of the selection. */
+  selected: [nodes: string[]];
 }>();
 
 const nodeTypes = { [NODE_TYPE]: markRaw(TestcaseNode) };
@@ -156,6 +158,8 @@ function show(keep: boolean): void {
   edges.value = graph === undefined ? [] : forView(canvasEdges(graph, keep ? edges.value : []));
   // Another graph, opened in the far view: none of its nodes is in the page yet.
   if (!keep && everyNode.value) stage(new Set());
+  // A new drawing starts with nothing selected.
+  if (!keep) emit("selected", []);
 }
 
 watch(
@@ -194,7 +198,13 @@ function accepts(node: string, pin: CanvasPin): boolean | undefined {
   return canConnect(graph, link);
 }
 
-provide(CANVAS_VIEW, { far, accepts });
+provide(CANVAS_VIEW, {
+  far,
+  accepts,
+  setInput: (node, input, source) =>
+    run([{ type: "set_input", graph: props.graph, node, input, source }]),
+  refuse: (message) => emit("refused", message),
+});
 
 const isValidConnection: IsValidConnection = ({ source, sourceHandle, target, targetHandle }) =>
   view.value !== undefined &&
@@ -273,6 +283,12 @@ function ready(instance: VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>
       @connect-end="dragged = undefined"
       @node-drag-stop="dropped"
       @selection-drag-stop="dropped"
+      @selection-change="
+        emit(
+          'selected',
+          $event.nodes.map((node: TestcaseCanvasNode) => node.id),
+        )
+      "
     >
       <Background />
       <!-- What is drawn over the graph, for example a minimap. -->

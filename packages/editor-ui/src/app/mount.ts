@@ -11,11 +11,15 @@ import EditorApp from "./EditorApp.vue";
 import { HOST } from "./host.js";
 
 // Only the Carbon components the editor uses are registered.
-const CARBON_COMPONENTS = [
+export const CARBON_COMPONENTS = [
   "CvButton",
+  "CvCheckbox",
   "CvNumberInput",
   "CvRadioButton",
   "CvRadioGroup",
+  "CvSelect",
+  "CvSelectOption",
+  "CvTextArea",
   "CvTextInput",
   "CvToggle",
 ];

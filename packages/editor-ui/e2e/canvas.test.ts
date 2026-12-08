@@ -5,6 +5,7 @@
 // test page (e2e/canvas) is built first: `npm run test:e2e` does both.
 
 import { join } from "node:path";
+import type { Command } from "@alyvix/graph-model";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { CONTENT_SECURITY_POLICY } from "../../../apps/desktop/src/main/pages.js";
@@ -322,6 +323,291 @@ describe("a graph of 2 000 nodes", () => {
     await zoomTo(1);
     await expect.poll(nodesInPage).toBeLessThan(100);
     expect(await countOf(page, ".vue-flow__edge.edge-data")).toBeGreaterThan(0);
+    expect(started.errors).toEqual([]);
+  });
+});
+
+describe("the properties panel", () => {
+  let started: Started;
+  let page: Page;
+  beforeAll(async () => {
+    started = await start("");
+    page = started.page;
+  });
+  afterAll(() => started.application.close());
+  beforeEach(async () => {
+    await page.reload();
+    await page.waitForSelector(node("n3"));
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
+  });
+
+  const panel = '[data-test="properties"]';
+  const nodeOf = (id: string) => page.evaluate((nodeId) => window.canvasTest?.node(nodeId), id);
+  const execute = (...commands: Command[]) =>
+    page.evaluate((all) => window.canvasTest?.execute(...all), commands);
+  /** Selects a node with a click on its title. */
+  const select = (id: string) => page.click(`${node(id)} .testcase-node__title`);
+  /** Types into a field of the panel and leaves it, as a user does. */
+  async function type(selector: string, text: string): Promise<void> {
+    await page.fill(`${panel} ${selector}`, text);
+    await page.press(`${panel} ${selector}`, "Tab");
+  }
+  /** Carbon hides the input of a toggle behind its label. */
+  async function toggle(selector: string): Promise<void> {
+    const id = await page.getAttribute(`${panel} input${selector}`, "id");
+    await page.click(`label[for="${id}"]`);
+  }
+  const text = () => page.textContent(panel);
+
+  test("shows the selected node, and says so when none or several are selected", async () => {
+    expect(await text()).toContain("Select a node on the canvas");
+    await select("n2");
+    await expect.poll(text).toContain("Go to");
+    expect(
+      await page.inputValue(`${panel} [data-test="input-url"] select[data-test="source"]`),
+    ).toBe("expr");
+    expect(await page.inputValue(`${panel} [data-test="input-url"] input`)).toBe(
+      "${base_url}/login",
+    );
+    expect(await page.inputValue(`${panel} input[data-test="timeout"]`)).toBe("10000");
+    expect(await page.inputValue(`${panel} input[data-test="measure-name"]`)).toBe("open_login");
+
+    await page.click(`${node("n3")} .testcase-node__title`, { modifiers: ["Control"] });
+    await expect.poll(text).toContain("2 nodes are selected");
+    await page.click(".vue-flow__pane", { position: { x: 20, y: 20 } });
+    await expect.poll(text).toContain("Select a node on the canvas");
+    expect(started.errors).toEqual([]);
+    expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
+  });
+
+  test("changes the title, the time limit and the measure, each undone in one step", async () => {
+    await select("n2");
+    await type('input[data-test="node-title"]', "Open the portal");
+    await expect.poll(async () => (await nodeOf("n2"))?.title).toBe("Open the portal");
+    await expect
+      .poll(() => page.textContent(`${node("n2")} .testcase-node__title`))
+      .toBe("Open the portal");
+
+    await type('input[data-test="timeout"]', "5000");
+    await expect.poll(async () => (await nodeOf("n2"))?.timeout_ms).toBe(5000);
+
+    await type('input[data-test="measure-warning"]', "1500");
+    await expect.poll(async () => (await nodeOf("n2"))?.measure?.warning_ms).toBe(1500);
+    await page.selectOption(`${panel} select[data-test="measure-detail"]`, "network");
+    await expect.poll(async () => (await nodeOf("n2"))?.measure?.detail).toBe("network");
+    await toggle('[data-test="measure-enabled"]');
+    await expect.poll(async () => (await nodeOf("n2"))?.measure?.enabled).toBe(false);
+    // Off keeps the limits, so that on brings them back.
+    expect((await nodeOf("n2"))?.measure?.warning_ms).toBe(1500);
+
+    expect(await undo(page)).toBe(true);
+    await expect.poll(async () => (await nodeOf("n2"))?.measure?.enabled).toBe(true);
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("n2"))?.measure?.detail).toBe("web_vitals");
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("n2"))?.measure?.warning_ms).toBe(2000);
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("n2"))?.timeout_ms).toBe(10000);
+    await expect.poll(() => page.inputValue(`${panel} input[data-test="timeout"]`)).toBe("10000");
+    expect(started.errors).toEqual([]);
+  });
+
+  test("changes where an input takes its value from, and the value itself", async () => {
+    await select("n2");
+    const input = `${panel} [data-test="input-wait_until"]`;
+    // A value starts as the default of the input.
+    await page.selectOption(`${input} select[data-test="source"]`, "value");
+    await expect
+      .poll(async () => (await nodeOf("n2"))?.inputs?.wait_until)
+      .toEqual({ value: "domcontentloaded" });
+    await page.selectOption(`${input} select:not([data-test="source"])`, "load");
+    await expect
+      .poll(async () => (await nodeOf("n2"))?.inputs?.wait_until)
+      .toEqual({
+        value: "load",
+      });
+    // The literal editor in the node shows the same value.
+    expect(await page.inputValue(`${node("n2")} select.node-literal`)).toBe("load");
+
+    const url = `${panel} [data-test="input-url"]`;
+    await page.selectOption(`${url} select[data-test="source"]`, "param");
+    await page.selectOption(`${url} select[data-test="name"]`, "base_url");
+    await expect.poll(async () => (await nodeOf("n2"))?.inputs?.url).toEqual({ param: "base_url" });
+    await page.selectOption(`${url} select[data-test="source"]`, "pin");
+    await expect.poll(async () => (await nodeOf("n2"))?.inputs?.url).toBeUndefined();
+
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("n2"))?.inputs?.url).toEqual({ param: "base_url" });
+    expect(await undo(page)).toBe(true);
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("n2"))?.inputs?.wait_until).toEqual({ value: "domcontentloaded" });
+    expect(started.errors).toEqual([]);
+  });
+
+  test("edits a locator by its strategy, and writes it only when it is complete", async () => {
+    await select("n3");
+    const locator = `${panel} [data-test="input-locator"]`;
+    await page.selectOption(`${locator} select[data-test="locator-strategy"]`, "css");
+    // The selector is missing: nothing is written, and the field says why.
+    await expect.poll(() => page.textContent(locator)).toContain("Fill in this field.");
+    expect((await nodeOf("n3"))?.inputs?.locator).toEqual({
+      value: { strategy: "label", name: "Password" },
+    });
+    await type('[data-test="input-locator"] input[data-test="locator-value"]', "#password");
+    await expect
+      .poll(async () => (await nodeOf("n3"))?.inputs?.locator)
+      .toEqual({ value: { strategy: "css", value: "#password" } });
+
+    await page.selectOption(`${locator} select[data-test="locator-strategy"]`, "role");
+    await type('[data-test="input-locator"] input[data-test="locator-role"]', "textbox");
+    await type('[data-test="input-locator"] input[data-test="locator-name"]', "Password");
+    await expect
+      .poll(async () => (await nodeOf("n3"))?.inputs?.locator)
+      .toEqual({ value: { strategy: "role", role: "textbox", name: "Password" } });
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("n3"))?.inputs?.locator).toEqual({
+      value: { strategy: "role", role: "textbox" },
+    });
+    expect(started.errors).toEqual([]);
+  });
+
+  test("does not write a wrong value, and says why next to the field", async () => {
+    await select("n2");
+    await type('input[data-test="timeout"]', "-5");
+    await expect.poll(text).toContain("Enter a number of at least 0.");
+    await type('input[data-test="timeout"]', "2.5");
+    await expect.poll(text).toContain("Enter a whole number.");
+    expect((await nodeOf("n2"))?.timeout_ms).toBe(10000);
+    expect(await page.locator(`${panel} [role="alert"]`).count()).toBe(1);
+
+    // A config value outside the limits of the config schema of the node type.
+    expect(
+      await execute({
+        type: "add_node",
+        graph: { kind: "event", id: "main" },
+        node: { type: "string.concat", id: "join", config: { count: 2 } },
+        position: { x: 300, y: 0 },
+      }),
+    ).toBe(true);
+    await select("join");
+    await type('input[data-test="config-count"]', "1");
+    await expect.poll(text).toContain("Enter a number of at least 2.");
+    expect((await nodeOf("join"))?.config).toEqual({ count: 2 });
+    await type('input[data-test="config-count"]', "3");
+    await expect.poll(async () => (await nodeOf("join"))?.config).toEqual({ count: 3 });
+    // The node has a pin more.
+    await expect.poll(() => countOf(page, pin("join", "input", "text_2"))).toBe(1);
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("join"))?.config).toEqual({ count: 2 });
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a secret comes only from a parameter, and a key is written with its modifiers", async () => {
+    const main = { kind: "event", id: "main" } as const;
+    expect(
+      await execute(
+        {
+          type: "add_node",
+          graph: main,
+          node: { type: "web.totp", id: "code" },
+          position: { x: 300, y: 0 },
+        },
+        {
+          type: "add_node",
+          graph: main,
+          node: { type: "web.press", id: "press" },
+          position: { x: 300, y: 200 },
+        },
+      ),
+    ).toBe(true);
+    await select("code");
+    const secret = `${panel} [data-test="input-secret"]`;
+    expect(
+      await page
+        .locator(`${secret} select[data-test="source"] option`)
+        .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)),
+    ).toEqual(["param", "pin"]);
+    await page.selectOption(`${secret} select[data-test="source"]`, "param");
+    // Only the secret parameter fits a secret input.
+    await page.selectOption(`${secret} select[data-test="name"]`, "password");
+    await expect
+      .poll(async () => (await nodeOf("code"))?.inputs?.secret)
+      .toEqual({ param: "password" });
+
+    await select("press");
+    const key = `${panel} [data-test="input-key"]`;
+    await page.selectOption(`${key} select[data-test="source"]`, "value");
+    await page.fill(`${key} input[data-test="key"]`, "Enter");
+    await page.locator(`${key} input[data-test="key"]`).blur();
+    await expect.poll(async () => (await nodeOf("press"))?.inputs?.key).toEqual({ value: "Enter" });
+    const control = await page.getAttribute(`${key} input[data-test="modifier-Control"]`, "id");
+    await page.click(`label[for="${control}"]`);
+    await expect
+      .poll(async () => (await nodeOf("press"))?.inputs?.key)
+      .toEqual({ value: "Control+Enter" });
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the literal editor in a node writes its value, and typing in it moves and deletes nothing", async () => {
+    // Without its template the address of Go to is a literal, edited in the node.
+    expect(
+      await execute({
+        type: "set_input",
+        graph: { kind: "event", id: "main" },
+        node: "n2",
+        input: "url",
+        source: null,
+      }),
+    ).toBe(true);
+    const field = `${node("n2")} input.node-literal`;
+    await page.waitForSelector(field);
+    const before = (await graph(page)).nodes.n2;
+    // A drag that starts in the field selects text, it does not move the node.
+    await dragTo(page, field, { x: 700, y: 500 });
+    await page.mouse.up();
+    await page.click(field);
+    await page.keyboard.type("https://portal.example");
+    // Keys that are shortcuts on the canvas are text here.
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Delete");
+    await page.keyboard.type("eo");
+    await page.keyboard.press("Tab");
+    await expect
+      .poll(async () => (await nodeOf("n2"))?.inputs?.url)
+      .toEqual({ value: "https://portal.exampleo" });
+    expect((await graph(page)).nodes.n2).toEqual(before);
+    expect(Object.keys((await graph(page)).nodes)).toEqual(["n1", "n2", "n3"]);
+
+    await page.selectOption(`${node("n2")} select.node-literal`, "networkidle");
+    await expect
+      .poll(async () => (await nodeOf("n2"))?.inputs?.wait_until)
+      .toEqual({ value: "networkidle" });
+    await page.click(`${node("n3")} input.node-literal`);
+    await expect.poll(async () => (await nodeOf("n3"))?.inputs?.sensitive).toEqual({ value: true });
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("n3"))?.inputs?.sensitive).toBeUndefined();
+
+    // A number that is not one is not written; the status says why.
+    expect(
+      await execute({
+        type: "add_node",
+        graph: { kind: "event", id: "main" },
+        node: { type: "string.regex_extract", id: "extract" },
+        position: { x: 300, y: 0 },
+      }),
+    ).toBe(true);
+    const group = `${node("extract")} input.node-literal[inputmode="decimal"]`;
+    await page.fill(group, "1.5");
+    await page.press(group, "Tab");
+    await expect
+      .poll(() => page.evaluate(() => window.canvasTest?.refusals.at(-1)))
+      .toBe("Enter a whole number.");
+    expect((await nodeOf("extract"))?.inputs).toBeUndefined();
+
+    // In the far view the nodes have no editors.
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 200, y: 100, zoom: 0.2 }));
+    await page.waitForSelector(".graph-canvas--far");
+    expect(await countOf(page, ".node-literal")).toBe(0);
     expect(started.errors).toEqual([]);
   });
 });

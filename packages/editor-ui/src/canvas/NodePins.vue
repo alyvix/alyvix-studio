@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import { Handle, type Position } from "@xyflow/vue";
 import { handleId, type CanvasPin } from "./adapter.js";
+import InlineLiteral from "./InlineLiteral.vue";
 
 // The pins of one side of a node. Without `labels` only the handles are drawn, which is what an
 // edge needs to find its end.
@@ -40,6 +41,13 @@ const named = (pin: CanvasPin): boolean =>
         :position="position"
       />
       <span v-if="labels && named(pin)" class="node-pins__label">{{ pin.label }}</span>
+      <InlineLiteral
+        v-if="labels && pin.literal !== undefined"
+        :node="node"
+        :pin="pin.id"
+        :label="pin.label"
+        :literal="pin.literal"
+      />
     </li>
   </ul>
 </template>

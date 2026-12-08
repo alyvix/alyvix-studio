@@ -117,6 +117,47 @@ test("a pin says how it is drawn: label, color, shape, and whether it has an edg
   });
 });
 
+test("a data input without an edge carries the small editor of its literal", () => {
+  const editor = portalLogin();
+  const literalOf = (pin: string) =>
+    canvasNodes(mainOf(editor))
+      .find((node) => node.id === "n2")
+      ?.data.pins.find((found) => found.side === "input" && found.id === pin)?.literal;
+  expect(literalOf("wait_until")).toEqual({
+    kind: "enum",
+    value: "domcontentloaded",
+    values: ["domcontentloaded", "load", "networkidle"],
+  });
+  // A template is not a literal.
+  expect(literalOf("url")).toBeUndefined();
+
+  add(editor, "text", "string.concat");
+  expect(
+    editor.execute({ type: "connect", graph: main, from: ["text", "text"], to: ["n2", "url"] }).ok,
+  ).toBe(true);
+  expect(
+    editor.execute({
+      type: "set_input",
+      graph: main,
+      node: "n2",
+      input: "wait_until",
+      source: { value: "load" },
+    }).ok,
+  ).toBe(true);
+  expect(literalOf("wait_until")).toMatchObject({ value: "load" });
+  expect(
+    editor.execute({
+      type: "set_input",
+      graph: main,
+      node: "n2",
+      input: "url",
+      source: { value: "https://example.com" },
+    }).ok,
+  ).toBe(true);
+  // An input with an edge takes its value from the edge.
+  expect(literalOf("url")).toBeUndefined();
+});
+
 test("a node of a type the editor does not know is drawn without pins, with the reason", () => {
   const testcase = fixture("testcase.json") as { graphs: { main: { nodes: { type: string }[] } } };
   const second = testcase.graphs.main.nodes[1];

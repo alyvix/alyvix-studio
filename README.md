@@ -165,6 +165,10 @@ commands, and what the canvas draws is always made from the model again._
   schema, an edge with `checkConnection`. It does not read the whole document again, so a
   command on a graph of 2 000 nodes takes a few milliseconds. The full validation of a test
   case stays with the runtime (`validate`).
+- **Values.** `set_input` refuses a literal that does not have the type of its input, the same
+  check the runtime makes (`literalProblem` in `values.ts`), a value that the descriptor does not
+  list, and any literal for a secret: a secret only comes from a parameter. `update_node` checks
+  a new config against the `config_schema` of the node type.
 - **Pins that go away.** When a change of a node takes pins away (fewer cases of a switch, a
   name less in a template), the edges of those pins go with them in the same step. The inputs
   and outputs of a function are the pins of its entry node, of its return nodes and of every
@@ -233,6 +237,7 @@ changes the lists it is given by itself._
 | drops the edge on a full pin       | sends `disconnect` and `connect` as one step: an execution output has one edge, a data input one source |
 | presses Delete or Backspace        | sends `remove_nodes` and `disconnect` for the selection, as one step                                    |
 | presses O                          | sends `orient_nodes`: the selected nodes take the direction the first of them does not have             |
+| types in the editor of an input    | sends `set_input`; keys and drags in that editor never reach the canvas                                 |
 | zooms out below the far view level | draws the nodes as plain boxes with their execution edges: no pins, no data edges                       |
 
 A canvas opens at the place and zoom that `layout.json` remembers for its graph, or else on the
@@ -248,6 +253,85 @@ machine without a graphics processor:
   2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.
 - A node that did not change stays the same object from one model to the next, so the library
   does not draw it again.
+
+### The properties panel
+
+The panel on the right shows the selected node: its title, its data
+inputs, its config, its time limit and failure policy, its measure and its screenshots. Like the
+canvas, it changes the test case only through commands (`set_input`, `update_node`), so Undo takes
+back every change.
+
+```mermaid
+flowchart TB
+    APP["EditorApp.vue"]
+    EDITOR["TestcaseEditor (packages/graph-model)"]
+    CANVAS["GraphCanvas.vue"]
+    subgraph properties ["packages/editor-ui/src/properties"]
+        PANEL["PropertiesPanel.vue"]
+        INPUT["InputField.vue"]
+        VALUE["ValueEditor.vue"]
+        LOCATOR["LocatorEditor.vue"]
+        KEYS["KeyEditor.vue, ModifiersEditor.vue"]
+        RULES["editors.ts, locator.ts, keys.ts"]
+    end
+    INLINE["canvas/InlineLiteral.vue"]
+    CANVAS -->|"selected: ids of the selected nodes"| APP
+    APP -->|"editor, graph, selected nodes"| PANEL
+    EDITOR -->|"onChange: the model after every step"| PANEL
+    PANEL -->|"execute: update_node"| EDITOR
+    PANEL -->|"one data input"| INPUT
+    INPUT -->|"execute: set_input"| EDITOR
+    PANEL -->|"title, config, time limit, measure"| VALUE
+    INPUT -->|"the literal of the input"| VALUE
+    VALUE -->|"a locator"| LOCATOR
+    VALUE -->|"a key, modifier keys"| KEYS
+    VALUE -->|"which editor, text to value"| RULES
+    INLINE -->|"inlineLiteral, parseText"| RULES
+    INLINE -->|"provide of the canvas: setInput, refuse"| CANVAS
+```
+
+_The parts of the panel. `GraphCanvas` tells which nodes are selected, and `EditorApp` gives them
+to the panel. Each field writes one command when the user leaves it; a value the field cannot
+read (a number that is not one, JSON that is not valid) or that does not fit the input is not
+written, and the field says why. The small editors inside the nodes follow the same rules and
+write through the canvas._
+
+| Part of the panel | Shown when                                              | What it changes                                                               |
+| ----------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Title             | always                                                  | `title` (empty: the title of the node type)                                   |
+| Inputs            | the node has data inputs                                | the source of each input: value, parameter, variable, template, or from a pin |
+| Settings          | the descriptor has a `config_schema`                    | one field for each property of the schema                                     |
+| Run               | the descriptor has `timeout`, or an `on_failure` output | `timeout_ms`, `on_failure`                                                    |
+| Measure           | the descriptor is `measurable`                          | `measure`: on or off, name, warning, critical, detail level, always reported  |
+| Screenshots       | the descriptor has `screenshot`                         | `screenshots`: after success, after a failure, each as the test case or not   |
+
+| Value                                                      | Editor                                                                 |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `string`, and the widgets `text`, `url`, `pattern`, `file` | text field                                                             |
+| widgets `multiline`, `javascript`, `json`                  | text area                                                              |
+| `integer`, `float`, `duration` (milliseconds)              | text field that takes only a number, with the limits of the schema     |
+| `boolean`                                                  | switch                                                                 |
+| widget `enum`, a config property with `enum`               | drop-down with the listed values                                       |
+| `datetime`                                                 | text field, ISO 8601 with a time zone                                  |
+| `locator`                                                  | strategy, then the fields of that strategy; written only when complete |
+| widget `key`                                               | modifier keys and the key: `Control+Shift+A`                           |
+| widget `key_modifiers`                                     | one check box for each modifier key the runtime knows                  |
+| any other type (lists, maps, `point`, `any`, ...)          | JSON text area that refuses text that is not JSON                      |
+| `secret`                                                   | no value: only a parameter of type secret                              |
+
+- **An input with an edge** says where its value comes from and has no editor. An input without
+  a source takes its edge or its default ("From a pin"). Choosing "Value" writes the default of
+  the input when it has one; a parameter or a variable is written when it is chosen, and only
+  those whose type fits the input are offered.
+- **A type variable** that the descriptor limits takes the editor of its first type that can be
+  written: the value of a Fill node is a text, or a secret parameter.
+- **In the node.** An input without an edge whose literal is a text, a number, a switch or a
+  drop-down shows that small editor under its name, except in the far view and for the inputs
+  the descriptor marks as advanced.
+- **Not built yet:** the locator candidates, "Test" and "Pick" (they need the inspector), the
+  preview of the definition screenshot, the properties of groups and functions, the Measures
+  view of the bottom panel. The locator editor shows the strategy fields and `nth`; other
+  properties of a locator (filters such as `has_text`, `and`, `or`) are kept as they are.
 
 ## Getting started
 
@@ -297,6 +381,7 @@ builds the desktop application and starts it. The window opens on a new test cas
 | Top bar    | Undo and Redo for every change of the test case; Settings opens and closes the settings view |
 | Tabs       | The three graphs of a test case: Main, Fail, Exit                                            |
 | Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)      |
+| Properties | The properties of the selected node (see "The properties panel" above)                       |
 | Status bar | The version of the Alyvix runtime, or where to set its location; why a change was refused    |
 
 A test case cannot be opened or saved yet, and nodes cannot be added: the window shows the start
@@ -329,6 +414,7 @@ packages/editor-ui/         the editor
   src/app/                  mountEditor, the layout of the window (EditorApp), the settings view,
                             the first command to a runtime
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library
+  src/properties/           the properties panel, the editors of values (locator, keys, JSON), their rules
   e2e/                      the test page of the canvas and the tests that use it in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
@@ -372,8 +458,10 @@ undo and redo, the theme and the settings (each start with a user data folder of
 
 The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`) and opens it
 in the browser of Electron, under the content security policy of the application. The tests use
-the mouse and the keyboard as a user does (drag a node, draw an edge, delete, turn, zoom out), then
-read the test case to see what changed; one of them opens a graph of 2 000 nodes. To look at the
+the mouse and the keyboard as a user does (drag a node, draw an edge, delete, turn, zoom out,
+change a property in the panel or in a node), then read the test case to see what changed; one
+of them opens a graph of 2 000 nodes. The page shows the properties panel next to the canvas, as
+the window does. To look at the
 canvas by hand:
 
 ```sh
@@ -381,7 +469,8 @@ npm run build:e2e --workspace @alyvix/editor-ui
 npx electron packages/editor-ui/e2e/canvas/window.mjs
 ```
 
-Set `CANVAS_TEST_QUERY=nodes=2000` before the second command for the large graph.
+Set `CANVAS_TEST_QUERY=nodes=2000` before the second command for the large graph, or
+`CANVAS_TEST_QUERY=theme=dark` for the dark theme.
 
 The licenses allowed for dependencies are listed in `tests/dependency-licenses.test.ts`. The IBM
 Plex fonts are under the SIL Open Font License, which that test allows for the two font packages
