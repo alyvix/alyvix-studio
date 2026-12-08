@@ -4,6 +4,8 @@
 // Starts the built application and looks at it from inside its window. Build it first:
 // `npm run test:e2e` does both.
 
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -23,27 +25,60 @@ const status = '[data-test="runtime-status"]';
 interface Started {
   readonly application: ElectronApplication;
   readonly page: Page;
+  /** The settings file of this start, in a user data folder of its own. */
+  readonly settingsFile: string;
+  /** Closes the application and removes its user data folder. */
+  stop(): Promise<void>;
 }
 
-async function start(runtimePython: string | undefined): Promise<Started> {
+interface StartOptions {
+  readonly runtimePython?: string;
+  /** The content of the settings file before the start. */
+  readonly settings?: object;
+}
+
+async function start({ runtimePython, settings }: StartOptions = {}): Promise<Started> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && name !== RUNTIME_PYTHON_VARIABLE) env[name] = value;
   }
   if (runtimePython !== undefined) env[RUNTIME_PYTHON_VARIABLE] = runtimePython;
-  const application = await electron.launch({ args: [applicationFolder], env });
-  return { application, page: await application.firstWindow() };
+  // Never the settings of the person who runs the tests.
+  const userData = await mkdtemp(join(tmpdir(), "studio-e2e-"));
+  const settingsFile = join(userData, "settings.json");
+  if (settings !== undefined) await writeFile(settingsFile, JSON.stringify(settings));
+  const application = await electron.launch({
+    args: [applicationFolder, `--user-data-dir=${userData}`],
+    env,
+  });
+  return {
+    application,
+    page: await application.firstWindow(),
+    settingsFile,
+    stop: async () => {
+      await application.close();
+      await rm(userData, { recursive: true, force: true, maxRetries: 5 });
+    },
+  };
+}
+
+async function settingsOnDisk(file: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 describe("the window", () => {
   let started: Started;
   let page: Page;
   beforeAll(async () => {
-    started = await start(undefined);
+    started = await start();
     page = started.page;
     await page.waitForSelector("h1");
   });
-  afterAll(() => started.application.close());
+  afterAll(() => started.stop());
 
   test("shows the editor, from the address of the application", async () => {
     expect(await page.textContent("h1")).toBe("Alyvix Studio");
@@ -51,7 +86,7 @@ describe("the window", () => {
   });
 
   test("says how to tell Studio where the runtime is, when it does not know", async () => {
-    await expect.poll(() => page.textContent(status)).toContain(RUNTIME_PYTHON_VARIABLE);
+    await expect.poll(() => page.textContent(status)).toContain("In the settings, under Runtime");
   });
 
   test("runs in the sandbox of the operating system", async () => {
@@ -77,7 +112,7 @@ describe("the window", () => {
       require: "undefined",
       process: "undefined",
       module: "undefined",
-      api: ["invoke", "onSessionMessage"],
+      api: ["invoke", "onSessionMessage", "onSettingsChanged"],
     });
   });
 
@@ -149,25 +184,130 @@ describe("the window", () => {
           () => "answered",
           () => "refused",
         ),
+        unknownSetting: await api.invoke("settings.write", { changes: { "shell.run": "x" } }),
+        wrongSetting: await api.invoke("settings.write", {
+          changes: { "runtime.python": "python" },
+        }),
       };
     });
     expect(replies.noPayload).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     expect(replies.badSession).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     expect(replies.unknownSession).toMatchObject({ ok: false, error: { code: "runtime_closed" } });
     expect(replies.unknownChannel).toBe("refused");
+    expect(replies.unknownSetting).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+    expect(replies.wrongSetting).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+    expect(await settingsOnDisk(started.settingsFile)).toBeNull();
   });
 });
 
+describe("the theme and the settings", () => {
+  let started: Started;
+  let page: Page;
+  beforeAll(async () => {
+    started = await start({ settings: { appearance: { theme: "dark" }, mine: { kept: true } } });
+    page = started.page;
+    await page.waitForSelector('[data-test="settings"]');
+  });
+  afterAll(() => started.stop());
+
+  const bodyLook = (): Promise<{ theme: string; background: string }> =>
+    page.evaluate(() => ({
+      theme: document.body.className,
+      background: getComputedStyle(document.body).backgroundColor,
+    }));
+
+  test("the window uses the theme of the settings file, with the fonts of the application", async () => {
+    await expect.poll(bodyLook).toEqual({ theme: "dark", background: "rgb(22, 22, 22)" });
+    const fonts = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts]
+        .filter((font) => font.status === "loaded")
+        .map((font) => font.family.replaceAll('"', ""));
+    });
+    expect(fonts).toContain("IBM Plex Sans");
+  });
+
+  test("loads nothing that the content security policy refuses", async () => {
+    const errors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await page.reload();
+    await page.waitForSelector('[data-test="settings"]');
+    await page.evaluate(() => document.fonts.ready);
+    expect(errors).toEqual([]);
+  });
+
+  test("a change of the file made by hand reaches the window", async () => {
+    await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme: "light" } }));
+    await expect.poll(bodyLook).toEqual({ theme: "light", background: "rgb(244, 244, 244)" });
+  });
+
+  test("a choice made in the window is written to the file, which keeps the keys of the user", async () => {
+    await writeFile(
+      started.settingsFile,
+      JSON.stringify({ appearance: { theme: "light" }, mine: { kept: true } }),
+    );
+    await page.locator('label[for="' + (await idOf('[data-test="theme-dark"]')) + '"]').click();
+    await expect
+      .poll(() => settingsOnDisk(started.settingsFile))
+      .toEqual({
+        appearance: { theme: "dark" },
+        mine: { kept: true },
+      });
+    await expect.poll(bodyLook).toMatchObject({ theme: "dark" });
+  });
+
+  test("the Advanced section can be changed and brought back to its defaults", async () => {
+    await page.locator('label[for="' + (await idOf('input[data-test="far-view"]')) + '"]').click();
+    await page.fill('[data-test="far-view-zoom"]', "0.5");
+    await expect
+      .poll(
+        async () =>
+          ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
+      )
+      .toEqual({ far_view: false, far_view_zoom: 0.5 });
+
+    await page.click('[data-test="restore-advanced"]');
+    await expect
+      .poll(
+        async () =>
+          ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
+      )
+      .toBeUndefined();
+    expect(await page.isChecked('input[data-test="far-view"]')).toBe(true);
+    expect(await page.inputValue('[data-test="far-view-zoom"]')).toBe("0.35");
+  });
+
+  test("an interpreter that is not a full path is not written", async () => {
+    await page.fill('[data-test="runtime-python"]', "python");
+    await page.press('[data-test="runtime-python"]', "Enter");
+    await page.locator('[data-test="runtime-python"]').blur();
+    await expect
+      .poll(() => page.textContent('[data-test="settings"]'))
+      .toContain("Enter a full path");
+    const onDisk = (await settingsOnDisk(started.settingsFile)) as { runtime?: object };
+    expect(onDisk.runtime).toBeUndefined();
+  });
+
+  /** Carbon hides the input of a toggle or a radio button behind its label. */
+  async function idOf(selector: string): Promise<string> {
+    const id = await page.getAttribute(selector, "id");
+    if (id === null) throw new Error(`${selector} has no id`);
+    return id;
+  }
+});
+
 test("a page that is not the editor gets nothing from the main process", async () => {
-  const { application } = await start(undefined);
+  const { application, stop } = await start();
   try {
-    const reply = await application.evaluate(
+    const replies = await application.evaluate(
       async ({ BrowserWindow }, preload) => {
         const other = new BrowserWindow({ show: false, webPreferences: { preload } });
         try {
           await other.loadURL("data:text/html,<p>another page</p>");
           return await other.webContents.executeJavaScript(
-            'window.alyvixDesktop.invoke("runtime.start", {})',
+            'Promise.all([window.alyvixDesktop.invoke("runtime.start", {}), window.alyvixDesktop.invoke("settings.read", {})])',
           );
         } finally {
           other.destroy();
@@ -175,22 +315,44 @@ test("a page that is not the editor gets nothing from the main process", async (
       },
       join(applicationFolder, "dist", "preload", "preload.cjs"),
     );
-    expect(reply).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+    expect(replies).toMatchObject([
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+    ]);
   } finally {
-    await application.close();
+    await stop();
   }
 });
 
 // Needs a real runtime: set the variable to the Python of an environment that has `alyvix`.
-describe.skipIf(process.env[RUNTIME_PYTHON_VARIABLE] === undefined)("with a runtime", () => {
-  test("the editor starts the runtime and shows its version", async () => {
-    const { application, page } = await start(process.env[RUNTIME_PYTHON_VARIABLE]);
+const realPython = process.env[RUNTIME_PYTHON_VARIABLE] ?? "";
+describe.skipIf(realPython === "")("with a runtime", () => {
+  test.each([
+    ["the setting", { settings: { runtime: { python: realPython } } }],
+    ["the environment variable", { runtimePython: realPython }],
+  ])("the editor starts the runtime that %s names and shows its version", async (_, options) => {
+    const { page, stop } = await start(options);
     try {
       await expect
         .poll(() => page.textContent(status), { timeout: 30_000 })
         .toMatch(/^Alyvix runtime \d+\.\d+/);
     } finally {
-      await application.close();
+      await stop();
+    }
+  });
+
+  test("a runtime chosen in the settings starts at once", async () => {
+    const { page, settingsFile, stop } = await start();
+    try {
+      await expect.poll(() => page.textContent(status)).toContain("In the settings");
+      await page.fill('[data-test="runtime-python"]', realPython);
+      await page.locator('[data-test="runtime-python"]').blur();
+      await expect
+        .poll(() => page.textContent(status), { timeout: 30_000 })
+        .toMatch(/^Alyvix runtime \d+\.\d+/);
+      expect(await settingsOnDisk(settingsFile)).toEqual({ runtime: { python: realPython } });
+    } finally {
+      await stop();
     }
   });
 });

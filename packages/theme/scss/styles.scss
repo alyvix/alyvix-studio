@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The look of the editor: Carbon 10 with the tokens, the `light` and `dark` classes and the
+// component overrides of the Alyvix module for NetEye (src/alyvix-ui/src/styles/scss of that
+// module, GPL v3), so that both products look the same. The values are copied as they are; only
+// what this file says otherwise is different.
+
+// The fonts are files of the application, never fetched from the network.
+@use "@ibm/plex-sans/scss" as PlexSans with (
+  $font-prefix: "@ibm/plex-sans"
+);
+@use "@ibm/plex-mono/scss" as PlexMono with (
+  $font-prefix: "@ibm/plex-mono"
+);
+
+$feature-flags: (
+  enable-css-custom-properties: true,
+);
+
+// Set before Carbon is read (the NetEye file sets it after): otherwise Carbon writes its own font
+// faces, which load the fonts from a server of IBM.
+$css--font-face: false;
+
+@import "carbon-components/scss/globals/scss/styles";
+
+@include PlexSans.all();
+@include PlexMono.all();
+
+$carbon--theme--light: map-merge(
+  $carbon--theme--g10,
+  (
+    focus: #0a9d81,
+    interactive-01: #0a9d81,
+    interactive-03: #0a9d81,
+    hover-primary: darken(#0a9d81, 10%),
+    active-primary: darken(#0a9d81, 20%),
+    interactive-04: #0a9d81,
+    support-02: #0a9d81,
+    inverse-support-04: #0a9d81,
+    inverse-link: #0a9d81,
+    link-01: #0a9d81,
+    hover-primary-text: darken(#0a9d81, 10%),
+  )
+);
+
+$carbon--theme--dark: map-merge(
+  $carbon--theme--g100,
+  (
+    interactive-01: #0a9d81,
+    hover-primary: darken(#0a9d81, 10%),
+    active-primary: darken(#0a9d81, 20%),
+    interactive-04: #0a9d81,
+    support-02: #0a9d81,
+    inverse-support-04: #0a9d81,
+    inverse-link: #0a9d81,
+    link-01: #0a9d81,
+    hover-primary-text: lighten(#0a9d81, 10%),
+  )
+);
+
+// The light theme wherever this class is set.
+.light {
+  @include carbon--theme($theme: $carbon--theme--light, $emit-custom-properties: true);
+  --cds-ui-00: #ffffff;
+  --cds-ui-10: #f4f4f4;
+  --cds-ui-11: #ffffff;
+  --cds-ui-11-disabled: #ffffff;
+  --cds-ui-12: #f4f4f4;
+  --cds-ui-13: #e0e0e0;
+  --cds-ui-15: #e0e0e0;
+  --cds-tag-00: #dee1e5;
+  --cds-tag-01: #e0e0e0;
+  --cds-tag-text-00: #353a3e;
+  --cds-tag-text-01: #000;
+  --cds-ui-input: #f4f4f4;
+  --cds-ui-input-hover: #e0e0e0;
+  --cds-ui-input-border: #8d8d8d;
+  --cds-disabled-icon: #525252;
+  --cds-button-primary: #f8f8f8;
+  --cds-button-secondary: #e0e0e0;
+  --cds-button-secondary-hover: #e5e5e5;
+  --cds-button-hover: #0a9d81;
+  --cds-button-text: #161616;
+  --cds-icon-primary: #161616;
+  --cds-divider-primary: #c6c6c6;
+  --cds-text-00: #525252;
+  --cds-text-13: #fff;
+  --cds-text-grey: #818181;
+  --cds-multitag-bg: #dde1e6;
+  --cds-multitag-text: #3a4045;
+  --cds-multitag-text-02: #acb1b6;
+  --cds-error-light-matte: #3b2a2b;
+  --cds-error-light-matte-hover: #502d2f;
+  --cds-error-light: #fa4d56;
+  --cds-error-dark: #f4e3e4;
+  --cds-error-dark-border: #ebc0c2;
+  --cds-error-contrast-text: #ffffff;
+  --cds-ui-element-hover: #f7f7f7;
+  --cds-clickable-background: #e0e0e0;
+  --cds-matching-yellow: #ffbf1a;
+  --warning-bg: #fff2c9;
+  --warning-bg-hover: #ffecbf;
+  --ui-background: #efefef;
+  --scrollbar-background: rgba(0, 0, 0, 0.1);
+  --scrollbar-background-hover: rgba(0, 0, 0, 0.4);
+  --scrollbar-color: rgba(0, 0, 0, 0.2);
+}
+
+// The dark theme wherever this class is set.
+.dark {
+  @include carbon--theme($theme: $carbon--theme--dark, $emit-custom-properties: true);
+  --cds-ui-00: #000000;
+  --cds-ui-10: #313131;
+  --cds-ui-11: #262626;
+  --cds-ui-11-disabled: #1e1e1e;
+  --cds-ui-12: #393939;
+  --cds-ui-13: #393939;
+  --cds-ui-15: #6f6f6f;
+  --cds-tag-00: #4e5357;
+  --cds-tag-01: #6f6f6f;
+  --cds-tag-text-00: #dee1e5;
+  --cds-tag-text-01: #fff;
+  --cds-ui-input: #393939;
+  --cds-ui-input-hover: #525252;
+  --cds-ui-input-border: #6f6f6f;
+  --cds-disabled-icon: #8d8d8d;
+  --cds-button-primary: #313131;
+  --cds-button-secondary: #393939;
+  --cds-button-secondary-hover: #313131;
+  --cds-button-hover: #f4f4f4;
+  --cds-button-text: #f4f4f4;
+  --cds-icon-primary: #f4f4f4;
+  --cds-divider-primary: #6f6f6f;
+  --cds-text-00: #c6c6c6;
+  --cds-text-13: #000;
+  --cds-text-grey: #a8a8a8;
+  --cds-multitag-bg: #4d5358;
+  --cds-multitag-text: #dde1e6;
+  --cds-multitag-text-02: #787e83;
+  --cds-error-light-matte: #3b2a2b;
+  --cds-error-light-matte-hover: #502d2f;
+  --cds-error-light: #fa4d56;
+  --cds-error-dark: #2d1c1d;
+  --cds-error-dark-border: #1c0e0e;
+  --cds-error-contrast-text: #2d1c1c;
+  --cds-ui-element-hover: #333333;
+  --cds-clickable-background: #484848;
+  --cds-matching-yellow: #ffbf1a;
+  --warning-bg: #6a5932;
+  --warning-bg-hover: #796538;
+  --ui-background: #161616;
+  --scrollbar-background: rgba(255, 255, 255, 0.1);
+  --scrollbar-background-hover: rgba(255, 255, 255, 0.4);
+  --scrollbar-color: rgba(255, 255, 255, 0.2);
+}
+
+// Without a class, the dark theme.
+$carbon--theme: $carbon--theme--dark;
+@include carbon--theme();
+
+:root {
+  --icon-blue: #4ba9ff;
+  --icon-green: #0bb798;
+  --icon-yellow: #faca4d;
+  --icon-orange: #ff974b;
+  --icon-red: #fa4d56;
+  --icon-pink: #e463f9;
+  --icon-purple: #972fff;
+  --error-red-rgb: 250, 77, 86;
+  --panel-size: 23.4375rem;
+}
+
+@import "components";

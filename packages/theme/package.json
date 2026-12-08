@@ -1,0 +1,17 @@
+{
+  "name": "@alyvix/theme",
+  "version": "0.1.0",
+  "description": "The look of the editor: Carbon tokens, the light and dark themes, IBM Plex fonts",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.scss": "./scss/styles.scss"
+  },
+  "dependencies": {
+    "@ibm/plex-mono": "^2.5.0",
+    "@ibm/plex-sans": "^2.0.0",
+    "carbon-components": "^10.59.2"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "app": {
+    "title": "Alyvix Studio",
+    "failed": "The editor could not start."
+  },
+  "runtime": {
+    "starting": "Starting the Alyvix runtime…",
+    "none": "No Alyvix runtime on this host.",
+    "stopped": "The Alyvix runtime has stopped.",
+    "version": "Alyvix runtime {{version}}"
+  },
+  "settings": {
+    "title": "Settings",
+    "not_saved": "The setting was not saved: {{reason}}",
+    "appearance": {
+      "title": "Appearance",
+      "theme": "Theme",
+      "theme_light": "Light",
+      "theme_dark": "Dark",
+      "theme_system": "Same as the system"
+    },
+    "runtime": {
+      "title": "Runtime",
+      "python": "Python interpreter",
+      "python_help": "Full path of the Python interpreter of an environment where the alyvix package is installed.",
+      "python_invalid": "Enter a full path, for example C:\\envs\\alyvix\\Scripts\\python.exe."
+    },
+    "advanced": {
+      "title": "Advanced",
+      "help": "How large graphs are drawn. Values other than the defaults can make a large graph slow.",
+      "far_view": "Far view: plain boxes when zoomed out",
+      "far_view_help": "Off draws every node in full at every zoom level: a large graph can become slow.",
+      "far_view_zoom": "Zoom level below which the far view starts",
+      "far_view_zoom_help": "A higher value shows plain boxes sooner; a lower one keeps full nodes longer and can make a large graph slow.",
+      "far_view_zoom_invalid": "Enter a number above 0 and not above 1.",
+      "only_visible_nodes": "At a working zoom, only the nodes on screen are in the page",
+      "only_visible_nodes_help": "Off keeps every node in the page: a large graph can become slow.",
+      "far_view_keeps_all_nodes": "In the far view, every node stays in the page",
+      "far_view_keeps_all_nodes_help": "Off creates nodes again while you pan: panning a large graph can become slow.",
+      "increase": "Increase",
+      "decrease": "Decrease",
+      "restore_defaults": "Restore defaults"
+    }
+  }
+}

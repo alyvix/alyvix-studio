@@ -15,6 +15,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The Carbon and IBM Plex packages send a report of their use to IBM when they are installed on a
+# server of continuous integration; this turns that off.
+env:
+  IBM_TELEMETRY_DISABLED: "true"
+
 jobs:
   check:
     name: Checks (${{ matrix.os }})

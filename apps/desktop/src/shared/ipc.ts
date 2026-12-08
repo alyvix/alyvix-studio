@@ -4,11 +4,12 @@
 // What the window and the main process say to each other. The main process checks every request
 // against the schema of its channel before it does anything.
 
-import type {
-  JsonObject,
-  SecretKey,
-  SessionCloseReason,
-  TestCaseLocation,
+import {
+  SETTING_DEFINITIONS,
+  type JsonObject,
+  type SecretKey,
+  type SessionCloseReason,
+  type TestCaseLocation,
 } from "@alyvix/editor-ui/host";
 
 /** The requests of the window, by channel: what is sent and what comes back. */
@@ -31,6 +32,8 @@ export interface HostRequests {
     value: JsonObject;
   };
   "runtime.close": { payload: { session: string }; value: null };
+  "settings.read": { payload: Record<string, never>; value: JsonObject };
+  "settings.write": { payload: { changes: JsonObject }; value: null };
 }
 
 export type HostChannel = keyof HostRequests;
@@ -89,6 +92,26 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     required: ["session"],
     additionalProperties: false,
   },
+  "settings.read": noProperties,
+  "settings.write": {
+    type: "object",
+    properties: {
+      changes: {
+        type: "object",
+        // A known setting with a valid value, or null for its default.
+        properties: Object.fromEntries(
+          [...SETTING_DEFINITIONS].map(([name, { schema }]) => [
+            name,
+            { anyOf: [{ type: "null" }, schema] },
+          ]),
+        ),
+        additionalProperties: false,
+        minProperties: 1,
+      },
+    },
+    required: ["changes"],
+    additionalProperties: false,
+  },
 };
 
 /** The answer to a request. A failure is data, because an error loses its code between processes. */
@@ -122,7 +145,12 @@ export interface DesktopApi {
   ): Promise<HostReply<HostRequests[Channel]["value"]>>;
   /** Returns the function that ends the listening. */
   onSessionMessage(listener: (message: SessionMessage) => void): () => void;
+  /** The new values of the settings that changed. Returns the function that ends the listening. */
+  onSettingsChanged(listener: (changes: JsonObject) => void): () => void;
 }
+
+/** The channel on which the main process tells the window which settings changed. */
+export const SETTINGS_CHANNEL = "settings.changed";
 
 /** The name of the object that the preload script adds to the window. */
 export const DESKTOP_API_NAME = "alyvixDesktop";

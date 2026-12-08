@@ -10,7 +10,7 @@ asks the main process for everything it needs, through the `HostBridge` interfac
 ```mermaid
 flowchart LR
     subgraph window ["Window: sandboxed page, alyvix-studio://app"]
-        UI["editor-ui: mountEditor, EditorApp.vue"]
+        UI["editor-ui: mountEditor, EditorApp.vue, SettingsView.vue"]
         DH["renderer/desktop-host.ts: createDesktopHost"]
         PRE["preload/preload.ts: window.alyvixDesktop"]
     end
@@ -19,13 +19,19 @@ flowchart LR
         PAGES["main/pages.ts: serveEditor"]
         RP["main/runtime/process.ts: RuntimeProcess"]
         FR["main/runtime/framing.ts: FrameDecoder, encodeFrame"]
+        ST["main/settings.ts: SettingsStore"]
     end
     RT["Alyvix runtime: python -m alyvix session --stdio"]
+    FILE[("settings.json")]
     UI -->|"HostBridge calls"| DH
     DH -->|"invoke(channel, payload)"| PRE
     PRE -->|"ipcRenderer.invoke"| HOST
     HOST -->|"runtime.session messages: events, closed"| PRE
     PRE -->|"onSessionMessage"| DH
+    ST -->|"settings.changed messages"| PRE
+    PRE -->|"onSettingsChanged"| DH
+    HOST -->|"read, write"| ST
+    ST -->|"reads, writes, watches"| FILE
     PAGES -->|"files of dist/renderer with the content security policy"| UI
     HOST -->|"start, request, close"| RP
     RP -->|"frames to write, bytes read"| FR
@@ -34,14 +40,14 @@ flowchart LR
 
 _The files of `apps/desktop/src` and what passes between them. The names of the channels, their
 payloads and the JSON schema of each payload are in `shared/ipc.ts`, which the three sides
-import._
+import. The settings file and its store are described in [settings.md](settings.md)._
 
-| Folder         | Runs in                                | What it does                                                                         |
-| -------------- | -------------------------------------- | ------------------------------------------------------------------------------------ |
-| `src/main`     | Main process (Node.js)                 | Opens the window, serves its files, answers its requests, owns the runtime processes |
-| `src/preload`  | Window, in a world apart from the page | Gives the page the object `window.alyvixDesktop` with two functions                  |
-| `src/renderer` | Window, the page                       | Builds the `HostBridge` of the desktop application and mounts the editor             |
-| `src/shared`   | All three                              | The channels between the window and the main process                                 |
+| Folder         | Runs in                                | What it does                                                                                               |
+| -------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `src/main`     | Main process (Node.js)                 | Opens the window, serves its files, answers its requests, owns the runtime processes and the settings file |
+| `src/preload`  | Window, in a world apart from the page | Gives the page the object `window.alyvixDesktop` with three functions                                      |
+| `src/renderer` | Window, the page                       | Builds the `HostBridge` of the desktop application and mounts the editor                                   |
+| `src/shared`   | All three                              | The channels between the window and the main process                                                       |
 
 ## What the window may do
 
@@ -120,10 +126,12 @@ stateDiagram-v2
 _The states of `RuntimeProcess`. The word in brackets is the reason that `RuntimeSession.onClosed`
 gets._
 
-- **Where the runtime is.** The environment variable `ALYVIX_STUDIO_PYTHON` holds the full path
-  of the Python interpreter of an environment where the `alyvix` package is installed. Studio
-  starts `<that interpreter> -m alyvix session --stdio`, without a shell. A setting and the
-  private Python of the installer will come with the tasks that build them.
+- **Where the runtime is.** The setting `runtime.python` ([settings.md](settings.md)) holds the
+  full path of the Python interpreter of an environment where the `alyvix` package is installed;
+  when it is empty, the environment variable `ALYVIX_STUDIO_PYTHON` does, for development and
+  tests. Studio starts `<that interpreter> -m alyvix session --stdio`, without a shell. When the
+  setting changes, the editor closes its runtime and starts the new one. The private Python of
+  the installer will come with the task that builds it.
 - **Time limits.** A command without an answer for 60 seconds means a runtime that hangs: the
   command fails with `runtime_timeout` and the process is ended. `shutdown` has 10 seconds.
 - **Ending a process ends what it started**, the browsers too. On Windows this is done with the
@@ -143,7 +151,7 @@ gets._
 | `capabilities` | Local files and a local runtime; no IDE yet                                  |
 | `testCases`    | The dialogs to open and to save a file, the name of a file                   |
 | `runtime`      | Sessions, commands, events. A run with secret parameters waits for the vault |
-| `settings`     | Not built: every call fails with the code `not_available`                    |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)        |
 | `secrets`      | Not built: `not_available`                                                   |
 | `ide`          | Not built: `not_available`                                                   |
 | `servers`      | Not built: `not_available`                                                   |
@@ -154,14 +162,26 @@ gets._
 npm start
 ```
 
-builds the three parts into `apps/desktop/dist` and starts the application. Set
-`ALYVIX_STUDIO_PYTHON` first; without it the window says what to set.
+builds the three parts into `apps/desktop/dist` and starts the application. Without a runtime
+location the window says where to set it: in its settings view, or in the settings file.
 
 ```sh
 npm run test:e2e
 ```
 
-builds the application and runs the tests of `apps/desktop/e2e` against it. One of them needs a
-real runtime and is skipped when `ALYVIX_STUDIO_PYTHON` is not set.
+builds the application and runs the tests of `apps/desktop/e2e` against it. Every start of the
+application in these tests has a user data folder of its own (`--user-data-dir`), so the tests
+never read or change the settings of the person who runs them. The tests that need a real runtime
+are skipped when `ALYVIX_STUDIO_PYTHON` is not set.
+
+## The look of the window
+
+The window uses `packages/theme`: Carbon 10 (`carbon-components`) with the tokens, the `light`
+and `dark` classes and the component overrides of the Alyvix module for NetEye, accent `#0A9D81`,
+and the IBM Plex fonts as files of the application. The editor puts the class of the theme of the
+settings on the body of the page; with `system` it follows the operating system. The main process
+sets `nativeTheme.themeSource` to the same value, so the frame of the window follows too. The
+forms are Carbon components of `@carbon/vue`, and every sentence comes from
+`packages/editor-ui/src/i18n/en.json` through `i18next`.
 
 Not tried yet: Linux and macOS.

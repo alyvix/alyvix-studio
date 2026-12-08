@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { join } from "node:path";
-import { app, BrowserWindow, net, protocol, session } from "electron";
+import { app, BrowserWindow, nativeTheme, net, protocol, session, webContents } from "electron";
+import type { JsonObject } from "@alyvix/editor-ui/host";
+import { SETTINGS_CHANNEL } from "../shared/ipc.js";
 import { closeAllSessions, hasOpenSessions, registerHostHandlers } from "./host.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
+import { SettingsStore } from "./settings.js";
 
 const builtFiles = join(import.meta.dirname, "..");
 
@@ -52,7 +55,7 @@ function openWindow(): void {
 }
 
 // No top-level await here: Electron finishes loading this module before it becomes ready.
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   // The editor needs no camera, no microphone, no place, no notification: every request is
   // refused.
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, decide) =>
@@ -62,6 +65,22 @@ void app.whenReady().then(() => {
   protocol.handle(APP_SCHEME, (request) =>
     serveEditor(request, join(builtFiles, "renderer"), (fileAddress) => net.fetch(fileAddress)),
   );
-  registerHostHandlers(APP_ORIGIN);
+  const settings = await SettingsStore.open(app.getPath("userData"), (changes) => {
+    followTheme(changes);
+    for (const contents of webContents.getAllWebContents()) {
+      // Only pages of the application hear about the settings.
+      if (!contents.isDestroyed() && contents.mainFrame.origin === APP_ORIGIN) {
+        contents.send(SETTINGS_CHANNEL, changes);
+      }
+    }
+  });
+  followTheme(settings.values);
+  registerHostHandlers(APP_ORIGIN, settings);
   openWindow();
 });
+
+/** The frame of the window and what Chromium draws itself follow the theme of the settings. */
+function followTheme(values: JsonObject): void {
+  const theme = values["appearance.theme"];
+  if (theme === "light" || theme === "dark" || theme === "system") nativeTheme.themeSource = theme;
+}

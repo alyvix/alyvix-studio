@@ -1,0 +1,157 @@
+<!--
+SPDX-FileCopyrightText: 2026 Alan Pipitone
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<script setup lang="ts">
+import { ref, watch } from "vue";
+import { HostError, SETTINGS, type JsonObject } from "../host/index.js";
+import { useHost } from "./host.js";
+
+const props = defineProps<{ settings: JsonObject }>();
+const host = useHost();
+
+const failure = ref("");
+
+/** Writes changes; a refusal of the host is shown above the settings. */
+async function save(changes: JsonObject): Promise<void> {
+  failure.value = "";
+  try {
+    await host.settings.write(changes);
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    failure.value = error.message;
+  }
+}
+
+// The two fields keep what the user types; only a valid value is written.
+const python = ref(String(props.settings["runtime.python"]));
+const pythonValid = ref(true);
+watch(
+  () => props.settings["runtime.python"],
+  (value) => (python.value = String(value)),
+);
+function savePython(): void {
+  pythonValid.value = new RegExp(SETTINGS.runtime.python.schema.pattern).test(python.value);
+  if (pythonValid.value) void save({ "runtime.python": python.value });
+}
+
+const zoom = ref(Number(props.settings["advanced.far_view_zoom"]));
+const zoomValid = ref(true);
+watch(
+  () => props.settings["advanced.far_view_zoom"],
+  (value) => (zoom.value = Number(value)),
+);
+watch(zoom, (value) => {
+  const { exclusiveMinimum, maximum } = SETTINGS.advanced.far_view_zoom.schema;
+  zoomValid.value = Number.isFinite(value) && value > exclusiveMinimum && value <= maximum;
+  if (zoomValid.value && value !== props.settings["advanced.far_view_zoom"]) {
+    void save({ "advanced.far_view_zoom": value });
+  }
+});
+
+/** Brings every setting of the Advanced section back to its default. */
+function restoreAdvanced(): void {
+  const names = Object.keys(props.settings).filter((name) => name.startsWith("advanced."));
+  void save(Object.fromEntries(names.map((name) => [name, null])));
+}
+</script>
+
+<template>
+  <section class="settings" data-test="settings">
+    <h2>{{ $t("settings.title") }}</h2>
+    <p v-if="failure !== ''" role="alert" class="settings__failure">
+      {{ $t("settings.not_saved", { reason: failure }) }}
+    </p>
+
+    <h3>{{ $t("settings.appearance.title") }}</h3>
+    <cv-radio-group
+      :legend-text="$t('settings.appearance.theme')"
+      @change="(theme: string) => save({ 'appearance.theme': theme })"
+    >
+      <cv-radio-button
+        name="theme"
+        value="light"
+        data-test="theme-light"
+        :label="$t('settings.appearance.theme_light')"
+        :model-value="settings['appearance.theme']"
+      />
+      <cv-radio-button
+        name="theme"
+        value="dark"
+        data-test="theme-dark"
+        :label="$t('settings.appearance.theme_dark')"
+        :model-value="settings['appearance.theme']"
+      />
+      <cv-radio-button
+        name="theme"
+        value="system"
+        data-test="theme-system"
+        :label="$t('settings.appearance.theme_system')"
+        :model-value="settings['appearance.theme']"
+      />
+    </cv-radio-group>
+
+    <h3>{{ $t("settings.runtime.title") }}</h3>
+    <cv-text-input
+      v-model="python"
+      data-test="runtime-python"
+      :label="$t('settings.runtime.python')"
+      :helper-text="$t('settings.runtime.python_help')"
+      :invalid-message="pythonValid ? undefined : $t('settings.runtime.python_invalid')"
+      @change="savePython"
+    />
+
+    <h3>{{ $t("settings.advanced.title") }}</h3>
+    <p class="bx--form__helper-text">{{ $t("settings.advanced.help") }}</p>
+    <cv-toggle
+      value="far_view"
+      data-test="far-view"
+      :label="$t('settings.advanced.far_view')"
+      :model-value="settings['advanced.far_view'] === true"
+      @update:model-value="(on: boolean) => save({ 'advanced.far_view': on })"
+    />
+    <p class="bx--form__helper-text">{{ $t("settings.advanced.far_view_help") }}</p>
+    <cv-number-input
+      v-model="zoom"
+      data-test="far-view-zoom"
+      step="0.05"
+      :label="$t('settings.advanced.far_view_zoom')"
+      :helper-text="$t('settings.advanced.far_view_zoom_help')"
+      :invalid-message="zoomValid ? undefined : $t('settings.advanced.far_view_zoom_invalid')"
+      :aria-label-for-up-button="$t('settings.advanced.increase')"
+      :aria-label-for-down-button="$t('settings.advanced.decrease')"
+    />
+    <cv-toggle
+      value="only_visible_nodes"
+      data-test="only-visible-nodes"
+      :label="$t('settings.advanced.only_visible_nodes')"
+      :model-value="settings['advanced.only_visible_nodes'] === true"
+      @update:model-value="(on: boolean) => save({ 'advanced.only_visible_nodes': on })"
+    />
+    <p class="bx--form__helper-text">{{ $t("settings.advanced.only_visible_nodes_help") }}</p>
+    <cv-toggle
+      value="far_view_keeps_all_nodes"
+      data-test="far-view-keeps-all-nodes"
+      :label="$t('settings.advanced.far_view_keeps_all_nodes')"
+      :model-value="settings['advanced.far_view_keeps_all_nodes'] === true"
+      @update:model-value="(on: boolean) => save({ 'advanced.far_view_keeps_all_nodes': on })"
+    />
+    <p class="bx--form__helper-text">{{ $t("settings.advanced.far_view_keeps_all_nodes_help") }}</p>
+    <cv-button kind="tertiary" data-test="restore-advanced" @click="restoreAdvanced">
+      {{ $t("settings.advanced.restore_defaults") }}
+    </cv-button>
+  </section>
+</template>
+
+<style scoped>
+.settings {
+  max-width: 40rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cds-spacing-05);
+}
+
+.settings__failure {
+  color: var(--cds-text-error);
+}
+</style>

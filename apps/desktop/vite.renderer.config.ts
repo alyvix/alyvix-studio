@@ -9,5 +9,15 @@ export default defineConfig({
   root: "src/renderer",
   base: "./",
   plugins: [vue()],
+  css: {
+    preprocessorOptions: {
+      scss: {
+        // Carbon 10 is written in an older Sass, and the themes must use it the old way (`@import`,
+        // global functions): the warnings only say that a later Sass will need Carbon 11.
+        quietDeps: true,
+        silenceDeprecations: ["import", "global-builtin", "color-functions"],
+      },
+    },
+  },
   build: { outDir: "../../dist/renderer", emptyOutDir: true },
 });

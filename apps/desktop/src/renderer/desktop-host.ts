@@ -7,6 +7,7 @@ import {
   HostError,
   type Disposable,
   type HostBridge,
+  type JsonObject,
   type RuntimeSession,
   type SessionCloseReason,
   type SessionEvent,
@@ -39,6 +40,11 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       sessions.delete(message.session);
       for (const listener of listeners.closed) listener(message.reason);
     }
+  });
+
+  const settingsListeners = new Set<(changes: JsonObject) => void>();
+  api.onSettingsChanged((changes) => {
+    for (const listener of settingsListeners) listener(changes);
   });
 
   async function startSession(): Promise<RuntimeSession> {
@@ -75,9 +81,11 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
         ),
     },
     settings: {
-      read: () => notBuilt("Settings"),
-      write: () => notBuilt("Settings"),
-      onChanged: () => ({ dispose: () => undefined }),
+      read: () => ask("settings.read", {}),
+      write: async (changes) => {
+        await ask("settings.write", { changes });
+      },
+      onChanged: (listener) => listening(settingsListeners, listener),
     },
     secrets: {
       store: () => notBuilt("Secrets"),

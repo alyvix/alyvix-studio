@@ -1,5 +1,6 @@
 {
   "name": "@alyvix/desktop",
+  "productName": "Alyvix Studio",
   "version": "0.1.0",
   "description": "Alyvix Studio as a desktop application: Electron main process, preload script and window",
   "private": true,

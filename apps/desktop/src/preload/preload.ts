@@ -5,9 +5,11 @@
 // object and nothing of Electron or Node.js.
 
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import type { JsonObject } from "@alyvix/editor-ui/host";
 import {
   DESKTOP_API_NAME,
   SESSION_CHANNEL,
+  SETTINGS_CHANNEL,
   type DesktopApi,
   type SessionMessage,
 } from "../shared/ipc.js";
@@ -19,6 +21,11 @@ const api: DesktopApi = {
     const forward = (_event: IpcRendererEvent, message: SessionMessage): void => listener(message);
     ipcRenderer.on(SESSION_CHANNEL, forward);
     return () => ipcRenderer.removeListener(SESSION_CHANNEL, forward);
+  },
+  onSettingsChanged: (listener) => {
+    const forward = (_event: IpcRendererEvent, changes: JsonObject): void => listener(changes);
+    ipcRenderer.on(SETTINGS_CHANNEL, forward);
+    return () => ipcRenderer.removeListener(SETTINGS_CHANNEL, forward);
   },
 };
 
