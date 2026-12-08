@@ -30,6 +30,8 @@ The file has one object per section. A setting that is not in the file has its d
 | ----------------------------------- | ------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `appearance.theme`                  | `"light"`, `"dark"`, `"system"` | `"system"` | The theme of the window; `system` follows the operating system                                                                           |
 | `runtime.python`                    | `""` or a full path             | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the environment variable `ALYVIX_STUDIO_PYTHON` |
+| `editor.minimap`                    | `true`, `false`                 | `true`     | The small map of the graph in a corner of the canvas. The far view never shows it                                                        |
+| `editor.panels`                     | an object of panel and size     | see below  | The width of the left and of the right panel and the height of the bottom one, in CSS pixels; 0 hides a panel                            |
 | `editor.shortcuts`                  | an object of action and key     | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                |
 | `advanced.far_view`                 | `true`, `false`                 | `true`     | Below the zoom level of the far view, nodes are drawn as plain boxes                                                                     |
 | `advanced.far_view_zoom`            | a number above 0, at most 1     | `0.35`     | The zoom level below which the far view starts                                                                                           |
@@ -43,6 +45,11 @@ view was measured again with the canvas and kept: just above it, a full HD windo
 about 270 full nodes of a dense graph. The window gives these four values to the canvas as its
 `rendering` property (`canvasRendering` in `packages/editor-ui/src/app/rendering.ts`), so the
 canvas follows a change at once.
+
+`editor.panels` is `{ "left": 256, "right": 352, "bottom": 192 }` by default. The user changes a
+size by dragging the border between a panel and the canvas; a double click on the border, or
+Enter while it has the focus, hides the panel or brings it back, and the arrow keys move it. A
+panel has a smallest size (176, 240 and 96 pixels), and it always leaves room for the canvas.
 
 `editor.shortcuts` holds only the keys that differ from the defaults, which are in
 `DEFAULT_SHORTCUTS` of `packages/editor-ui/src/app/shortcuts.ts`. A key is written as its
@@ -63,6 +70,7 @@ ignored. "Restore the default keys" removes the setting.
 | `align_left`, `align_right`, `align_top`, `align_bottom` | `Shift+A`, `Shift+D`, `Shift+W`, `Shift+S` |
 | `align_centers`, `align_middles`                         | `Shift+C`, `Shift+M`                       |
 | `distribute_horizontally`, `distribute_vertically`       | `Shift+H`, `Shift+V`                       |
+| `tidy_up` (the automatic layout)                         | `Shift+T`                                  |
 
 The Delete key of the canvas and the arrow keys of the lists (palette, outline, search) are not in
 the table: they are the keys of those widgets.

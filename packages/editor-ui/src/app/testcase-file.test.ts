@@ -13,6 +13,7 @@ import {
   type RecoveryCopy,
   type RuntimeSession,
   type TestCaseLocation,
+  type UnsavedAnswer,
 } from "../host/index.js";
 import { createTranslator } from "../i18n/index.js";
 import {
@@ -111,7 +112,10 @@ interface Fake {
   answers: Record<string, (params: JsonObject) => JsonObject>;
   openPick: TestCaseLocation | null;
   savePick: TestCaseLocation | null;
-  discard: boolean;
+  /** What the user answers when asked about unsaved changes. */
+  answer: UnsavedAnswer;
+  /** Asks for a save, as a host does before it closes the editor. */
+  requestSave: () => Promise<boolean>;
 }
 
 function fake(): Fake {
@@ -127,7 +131,8 @@ function fake(): Fake {
     },
     openPick: { kind: "file", path: "C:\\cases\\portal_login.alyvix" },
     savePick: { kind: "file", path: "C:\\cases\\copy.alyvix" },
-    discard: false,
+    answer: "cancel",
+    requestSave: () => Promise.resolve(false),
     session: {} as RuntimeSession,
     host: {} as HostBridge,
   };
@@ -150,7 +155,11 @@ function fake(): Fake {
             ? (location.path.split("\\").pop() ?? "").replace(".alyvix", "")
             : "",
         ),
-      confirmDiscard: () => Promise.resolve(state.discard),
+      askAboutChanges: () => Promise.resolve(state.answer),
+      onSaveRequested: (listener: () => Promise<boolean>) => {
+        state.requestSave = listener;
+        return { dispose: () => undefined };
+      },
       setUnsavedChanges: (unsaved: boolean) => {
         state.unsaved.push(unsaved);
         return Promise.resolve();
@@ -277,10 +286,44 @@ describe("useTestcaseFile", () => {
     expect(file.editor.value).toBe(before);
     expect(runtime.sent.filter(({ method }) => method === "load")).toHaveLength(1);
 
-    runtime.discard = true;
+    runtime.answer = "discard";
     await file.newTestcase();
     expect(file.editor.value).not.toBe(before);
     expect(file.name.value).toBe("New test case");
+    expect(file.modified.value).toBe(false);
+  });
+
+  test("unsaved changes are saved first when the user says so, and a save that fails stops", async () => {
+    const file = await opened();
+    file.editor.value.execute(moveStart);
+    const before = file.editor.value;
+    runtime.answer = "save";
+    runtime.answers["save"] = () => {
+      throw new HostError("io_error", "The disk is full.");
+    };
+    await file.newTestcase();
+    expect(file.editor.value).toBe(before);
+    expect(file.failure.value).toContain("The disk is full.");
+
+    runtime.answers["save"] = () => ({ manifest: {} });
+    await file.newTestcase();
+    expect(runtime.sent.findLast(({ method }) => method === "save")?.params).toMatchObject({
+      path: "C:\\cases\\portal_login.alyvix",
+      layout: { graphs: { main: { nodes: { n1: { x: 40, y: 0 } } } } },
+    });
+    expect(file.editor.value).not.toBe(before);
+    expect(file.name.value).toBe("New test case");
+  });
+
+  test("a host that asks for a save hears whether the test case is saved now", async () => {
+    const file = await opened();
+    file.editor.value.execute(moveStart);
+    runtime.answers["save"] = () => {
+      throw new HostError("io_error", "The disk is full.");
+    };
+    expect(await runtime.requestSave()).toBe(false);
+    runtime.answers["save"] = () => ({ manifest: {} });
+    expect(await runtime.requestSave()).toBe(true);
     expect(file.modified.value).toBe(false);
   });
 

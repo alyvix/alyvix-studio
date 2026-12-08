@@ -15,17 +15,28 @@ import {
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import { SETTINGS_CHANNEL } from "../shared/ipc.js";
 import {
+  askAboutChanges,
   closeAllSessions,
-  confirmDiscard,
   hasOpenSessions,
   hasUnsavedChanges,
   registerHostHandlers,
+  saveThenClose,
 } from "./host.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
 import { RecoveryStore } from "./recovery.js";
 import { SettingsStore } from "./settings.js";
 
 const builtFiles = join(import.meta.dirname, "..");
+
+// One process has all the windows of a user data folder. Two processes would each take the
+// recovery copies of the other for what a crash left, and write the settings over each other.
+// A second start only asks the first process for another window, and ends.
+const firstProcess = app.requestSingleInstanceLock();
+if (!firstProcess) app.quit();
+
+/** Opens one more window, once the application has started. */
+let openAnotherWindow: (() => void) | undefined;
+app.on("second-instance", () => openAnotherWindow?.());
 
 // Every page runs in the sandbox of the operating system, whatever a window asks for.
 app.enableSandbox();
@@ -80,9 +91,11 @@ function openWindow(recovery: RecoveryStore): void {
   window.on("close", (event) => {
     if (!hasUnsavedChanges(window.webContents)) return;
     event.preventDefault();
-    confirmDiscard(window).then(
-      async (discard) => {
-        if (!discard) return;
+    askAboutChanges(window).then(
+      async (answer) => {
+        // The window closes by itself once the editor has saved; a save that fails leaves it open.
+        if (answer === "save") saveThenClose(window);
+        if (answer !== "discard") return;
         // The user gave the changes up: their recovery copy goes too.
         await recovery
           .forget(window.webContents)
@@ -123,22 +136,26 @@ async function start(): Promise<void> {
   const recovery = await RecoveryStore.open(userData);
   // The reports of runs started from Studio stay in its user data folder.
   registerHostHandlers(APP_ORIGIN, settings, join(userData, "reports"), recovery);
+  openAnotherWindow = () => openWindow(recovery);
   openWindow(recovery);
 }
 
 // No top-level await here: Electron finishes loading this module before it becomes ready.
-void app
-  .whenReady()
-  .then(start)
-  .catch((error: unknown) => {
-    // The details are for the terminal or the log; the user gets a sentence to act on.
-    console.error(error);
-    dialog.showErrorBox(
-      "Alyvix Studio could not start",
-      "Check that the folder of your Alyvix Studio settings can be read and written, then start Alyvix Studio again.",
-    );
-    app.exit(1);
-  });
+// Only the first process starts the application: a later one has already asked to quit.
+if (firstProcess) {
+  void app
+    .whenReady()
+    .then(start)
+    .catch((error: unknown) => {
+      // The details are for the terminal or the log; the user gets a sentence to act on.
+      console.error(error);
+      dialog.showErrorBox(
+        "Alyvix Studio could not start",
+        "Check that the folder of your Alyvix Studio settings can be read and written, then start Alyvix Studio again.",
+      );
+      app.exit(1);
+    });
+}
 
 /** The frame of the window and what Chromium draws itself follow the theme of the settings. */
 function followTheme(values: JsonObject): void {

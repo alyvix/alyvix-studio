@@ -158,6 +158,7 @@ commands, and what the canvas draws is always made from the model again._
 | `add_function`        | Adds a function with an entry node and a return node, connected                                                 |
 | `remove_function`     | Takes a function away; refused while a `Call function` node calls it                                            |
 | `update_function`     | Changes the name, the description, the inputs, the outputs or the measure of a function                         |
+| `rename_function_pin` | Gives an input or an output of a function another id; its edges and values follow it in every graph             |
 | `function_from_nodes` | Moves nodes into a new function and puts a node that calls it in their place                                    |
 | `expand_function`     | Puts a copy of the nodes of a function in the place of a node that calls it                                     |
 | `add_variable`        | Adds a variable to the test case, or to a function                                                              |
@@ -299,43 +300,52 @@ when the canvas asks for it._
 | Comment          | A box with its text and no pins, in the size the user gave it                       |
 | Reroute point    | A small dot with one input and one output, without a title                          |
 
-| The user                                                     | The canvas                                                                                                 |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| drags a node or a selection                                  | sends `move_nodes` when it is dropped                                                                      |
-| drags an edge from a pin                                     | lights up the pins that can take it and fades the others; on a drop it sends `connect`                     |
-| drops the edge on a full pin                                 | sends `disconnect` and `connect` as one step: an execution output has one edge, a data input one source    |
-| presses Delete or Backspace                                  | sends `remove_nodes` and `disconnect` for the selection, as one step                                       |
-| presses O                                                    | sends `orient_nodes`: the selected nodes take the direction the first of them does not have                |
-| types in the editor of an input                              | sends `set_input`; keys and drags in that editor never reach the canvas                                    |
-| zooms out below the far view level                           | draws the nodes as plain boxes with their execution edges: no pins, no data edges                          |
-| drops a node type of the palette                             | sends `add_node` at the place of the drop                                                                  |
-| drops a variable, a parameter or a function of the outline   | sends `add_node` of Get variable (Set variable with Alt), Get parameter or Call function at that place     |
-| drops it on an execution edge                                | sends `add_node`, `disconnect` and two `connect` as one step: the node goes between the two ends           |
-| right-clicks the empty canvas                                | opens the search menu there; the chosen node type is added at that place                                   |
-| presses Tab or Shift+F10                                     | opens the search menu at the mouse, or in the middle of the canvas                                         |
-| drops an edge on the empty canvas                            | opens the search menu with only the node types that have a pin for the edge; adds and connects in one step |
-| right-clicks a node, or Shift+F10                            | opens the context menu of the node, for the node or the selection it is in                                 |
-| chooses Turn                                                 | sends the same command as O                                                                                |
-| chooses Group, or presses Control+G                          | sends `add_group` for the selected nodes; the menu leaves Group out when one of them is in a group         |
-| chooses Create a function                                    | sends `function_from_nodes`: a node that calls the new function takes the place of the nodes               |
-| chooses Expand the function here                             | sends `expand_function` for a node that calls a function                                                   |
-| chooses Open the function, or double-clicks the calling node | asks the window to show the graph of the function, in a tab                                                |
-| clicks the name of a group                                   | selects the nodes of the group                                                                             |
-| double-clicks the name of a group                            | sends `collapse_group`; a double click on the collapsed group opens it again                               |
-| right-clicks the name of a group or a collapsed group        | opens its menu: Collapse or Expand the group, Ungroup (`remove_group`)                                     |
-| drags or deletes a collapsed group                           | sends `move_nodes` or `remove_nodes` for the nodes of the group                                            |
-| presses Control+C, Control+X                                 | copies the selection to the clipboard of the system; a cut also sends `remove_nodes`                       |
-| presses Control+V                                            | sends the commands of `pasteCommands`, at the mouse or in the middle; the pasted nodes are selected        |
-| chooses an Align or Spread action, or presses Shift+A ...    | sends one `move_nodes` for the selected nodes (align: two or more; spread: three or more)                  |
-| double-clicks an edge                                        | puts a reroute point on it where the click was: `add_node`, `disconnect` and two `connect` as one step     |
-| drags the corner of a selected comment                       | sends `resize_node` when the corner is dropped                                                             |
-| presses Home or F, or uses the buttons at the top right      | shows the whole graph, or the selected nodes                                                               |
-| drags or clicks in the minimap at the bottom left            | moves the canvas to that part of the graph; the wheel zooms                                                |
+| The user                                                     | The canvas                                                                                                                                     |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| drags a node or a selection                                  | sends `move_nodes` when it is dropped                                                                                                          |
+| drags an edge from a pin                                     | lights up the pins that can take it and fades the others; on a drop it sends `connect`                                                         |
+| drops the edge on a full pin                                 | sends `disconnect` and `connect` as one step: an execution output has one edge, a data input one source                                        |
+| presses Delete or Backspace                                  | sends `remove_nodes` and `disconnect` for the selection, as one step                                                                           |
+| presses O                                                    | sends `orient_nodes`: the selected nodes take the direction the first of them does not have                                                    |
+| types in the editor of an input                              | sends `set_input`; keys and drags in that editor never reach the canvas                                                                        |
+| zooms out below the far view level                           | draws the nodes as plain boxes with their execution edges: no pins, no data edges                                                              |
+| drops a node type of the palette                             | sends `add_node` at the place of the drop                                                                                                      |
+| drops a variable, a parameter or a function of the outline   | sends `add_node` of Get variable (Set variable with Alt), Get parameter or Call function at that place                                         |
+| drops it on an execution edge                                | sends `add_node`, `disconnect` and two `connect` as one step: the node goes between the two ends                                               |
+| right-clicks the empty canvas                                | opens the search menu there; the chosen node type is added at that place                                                                       |
+| presses Tab or Shift+F10                                     | opens the search menu at the mouse, or in the middle of the canvas                                                                             |
+| drops an edge on the empty canvas                            | opens the search menu with only the node types that have a pin for the edge; adds and connects in one step                                     |
+| right-clicks a node, or Shift+F10                            | opens the context menu of the node, for the node or the selection it is in                                                                     |
+| chooses Turn                                                 | sends the same command as O                                                                                                                    |
+| chooses Group, or presses Control+G                          | sends `add_group` for the selected nodes; the menu leaves Group out when one of them is in a group                                             |
+| chooses Create a function                                    | sends `function_from_nodes`: a node that calls the new function takes the place of the nodes                                                   |
+| chooses Expand the function here                             | sends `expand_function` for a node that calls a function                                                                                       |
+| chooses Open the function, or double-clicks the calling node | asks the window to show the graph of the function, in a tab                                                                                    |
+| clicks the name of a group                                   | selects the nodes of the group                                                                                                                 |
+| double-clicks the name of a group                            | sends `collapse_group`; a double click on the collapsed group opens it again                                                                   |
+| right-clicks the name of a group or a collapsed group        | opens its menu: Collapse or Expand the group, Ungroup (`remove_group`)                                                                         |
+| drags or deletes a collapsed group                           | sends `move_nodes` or `remove_nodes` for the nodes of the group                                                                                |
+| presses Control+C, Control+X                                 | copies the selection to the clipboard of the system; a cut also sends `remove_nodes`                                                           |
+| presses Control+V                                            | sends the commands of `pasteCommands`, at the mouse or in the middle; the pasted nodes are selected                                            |
+| chooses an Align or Spread action, or presses Shift+A ...    | sends one `move_nodes` for the selected nodes (align: two or more; spread: three or more)                                                      |
+| chooses Tidy up (button, menu of several nodes, Shift+T)     | lays out the selected nodes, or the whole graph when fewer than two are selected, in layers along the direction of the graph: one `move_nodes` |
+| double-clicks an edge                                        | puts a reroute point on it where the click was: `add_node`, `disconnect` and two `connect` as one step                                         |
+| drags the corner of a selected comment                       | sends `resize_node` when the corner is dropped                                                                                                 |
+| presses Home or F, or uses the buttons at the top right      | shows the whole graph, or the selected nodes                                                                                                   |
+| drags or clicks in the minimap at the bottom left            | moves the canvas to that part of the graph; the wheel zooms (no map in the far view, or with the setting `editor.minimap` off)                 |
 
 The keys of the canvas and of the window are in one table, `DEFAULT_SHORTCUTS` in
 `packages/editor-ui/src/app/shortcuts.ts`, and the user changes them in the settings view (setting
 `editor.shortcuts`, see [docs/settings.md](docs/settings.md)). The Delete key belongs to the canvas
 library and the arrow keys to the lists, so they are not in the table.
+
+The automatic layout (`packages/editor-ui/src/canvas/tidy.ts`) gives the layout engine ELK the
+measured sizes of the boxes and the edges between them. The engine puts the boxes in layers, so
+that an edge goes from one layer to the next, and the box around them keeps its top left corner.
+The engine is a large file, so it is loaded when the first layout is asked for. The same layout
+places the nodes that `layout.json` says nothing about (a test case written by hand, or by another
+program) when their graph is shown: next to the nodes that have a place, as one step that can be
+undone.
 
 ```mermaid
 flowchart LR
@@ -351,6 +361,7 @@ flowchart LR
     subgraph canvas ["packages/editor-ui/src/canvas"]
         GRAPH["GraphCanvas.vue: keyPressed"]
         ARRANGE["arrange.ts: arranged"]
+        TIDY["tidy.ts: tidied"]
     end
     subgraph gm ["packages/graph-model"]
         CLIP["clipboard.ts: copyNodes, pasteCommands"]
@@ -359,7 +370,7 @@ flowchart LR
     HOST["HostBridge: clipboard, recovery"]
     KEY -->|"keyOf, then the action of the table"| TABLE
     TABLE -->|"find, undo, redo"| APP
-    TABLE -->|"copy, cut, paste, align, spread, zoom"| GRAPH
+    TABLE -->|"copy, cut, paste, align, spread, tidy up, zoom"| GRAPH
     APP -->|"focus"| FINDER
     FINDER -->|"the query"| FIND
     FINDER -->|"choose: graph and node"| APP
@@ -370,6 +381,8 @@ flowchart LR
     CLIP -->|"commands of one step"| EDITOR
     GRAPH -->|"sizes of the selected nodes"| ARRANGE
     ARRANGE -->|"new places: one move_nodes"| EDITOR
+    GRAPH -->|"sizes of the nodes and the edges between them"| TIDY
+    TIDY -->|"places in layers: one move_nodes"| EDITOR
     EDITOR -->|"onChange"| FILE
     FILE -->|"keep: a copy one second after the last change"| HOST
     HOST -->|"find: the copy that a crash left"| NOTICE
@@ -567,7 +580,7 @@ sequenceDiagram
     participant H as HostBridge
     participant R as Runtime session
     U->>F: Open
-    F->>H: confirmDiscard() when there are unsaved changes
+    F->>H: askAboutChanges() when there are unsaved changes (Save, Discard, Cancel)
     F->>H: testCases.pickToOpen()
     H-->>F: file location chosen in a dialog
     F->>R: load (path)
@@ -732,10 +745,12 @@ packages/editor-ui/         the editor
                             view, the first command to a runtime, opening and saving (testcase-file.ts),
                             the bottom panel with Problems, Run and Measures, running a test case
                             (testcase-run.ts, run-record.ts, RunForm), the search for a node,
-                            the recovery notice, the keys
+                            the recovery notice, the keys, the borders that resize and hide the three
+                            panels (PanelBorder, panel-size.ts; setting `editor.panels`)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
-                            the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts)
+                            the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts),
+                            the automatic layout (tidy.ts)
   src/palette/              the palette of node types, the list it shares with the search menu, the search
   src/outline/              the outline of the left panel: its sections, what its items add to the canvas
   src/properties/           the properties panel, the editors of values (locator, keys, JSON), their rules
@@ -804,7 +819,7 @@ onto the canvas or onto an edge, use the search menu with a right click, Tab and
 turn a node from its context menu, group nodes, collapse and open a group, make a function of the
 selected nodes and expand it again, change a property in the panel or in a node, add, rename and
 remove a variable in the outline, drag a variable, a parameter and a function to the canvas, use
-the outline with the keyboard, copy, cut and paste, align and spread, the minimap and the zoom
+the outline with the keyboard, copy, cut and paste, align, spread and tidy up, the minimap and the zoom
 buttons, resize a comment, put a reroute point on an edge), then read the test case to see what
 changed and that one undo brings it back; others show the states of a run on the nodes and check
 their contrast in both themes; one of them opens a graph of 2 000 nodes and walks a run through
@@ -825,7 +840,8 @@ npx electron packages/editor-ui/e2e/canvas/window.mjs
 ```
 
 Set `CANVAS_TEST_QUERY=nodes=2000` before the second command for the large graph, or
-`CANVAS_TEST_QUERY=theme=dark` for the dark theme.
+`CANVAS_TEST_QUERY=theme=dark` for the dark theme, or `CANVAS_TEST_QUERY=unplaced` for a graph
+whose layout has no places.
 
 The licenses allowed for dependencies are listed in `tests/dependency-licenses.test.ts`. The IBM
 Plex fonts are under the SIL Open Font License, which that test allows for the two font packages
@@ -851,3 +867,16 @@ Without the secret the workflow stops at its first step and says which secret is
 
 GPL-3.0-or-later. See [LICENSE](LICENSE). Every source file starts with its SPDX lines; a test
 checks this.
+
+### Parts that come from others
+
+A test (`tests/dependency-licenses.test.ts`) reads the license of every installed dependency and
+allows only licenses that can be combined with GPL-3.0-or-later. These parts need a word more:
+
+| Part                                                  | Where                              | License                             | Note                                                                                                                                                                                              |
+| ----------------------------------------------------- | ---------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The fonts IBM Plex Sans and IBM Plex Mono             | `@ibm/plex-sans`, `@ibm/plex-mono` | SIL Open Font License 1.1 (OFL-1.1) | Copyright © 2017 IBM Corp. with Reserved Font Name "Plex". Shipped unchanged, as font files next to the program and never linked into it; allowed for these two packages only                     |
+| The theme: tokens, themes and overrides of components | `packages/theme/scss`              | GPL v3                              | Copied from the Alyvix module for NetEye of Würth Phoenix (`src/alyvix-ui/src/styles/scss` of that module), whose authors keep the copyright of the copied parts. Each file says what was changed |
+| The components Carbon 10                              | `carbon-components`, `@carbon/vue` | Apache-2.0                          |                                                                                                                                                                                                   |
+| The canvas library Vue Flow                           | `@xyflow/vue`                      | MIT                                 | Its name is not drawn on the canvas (`hideAttribution`); it is named here                                                                                                                         |
+| The layout engine ELK                                 | `elkjs`                            | EPL-2.0 OR GPL-3.0-or-later         | Used under GPL-3.0-or-later, the second of the two licenses its authors offer                                                                                                                     |

@@ -43,6 +43,7 @@ const labels: Record<ShortcutAction, string> = {
   align_middles: t("shortcuts.align_middles"),
   distribute_horizontally: t("shortcuts.distribute_horizontally"),
   distribute_vertically: t("shortcuts.distribute_vertically"),
+  tidy_up: t("shortcuts.tidy_up"),
 };
 
 const shortcuts = computed(() => shortcutsOf(props.settings["editor.shortcuts"]));

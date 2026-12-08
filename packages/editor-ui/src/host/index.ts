@@ -29,6 +29,7 @@ export type {
   SettingsAccess,
   TestCaseAccess,
   TestCaseLocation,
+  UnsavedAnswer,
 } from "./host-bridge.js";
 export {
   COMPANION_ALLOWED_METHODS,

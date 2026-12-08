@@ -9,6 +9,7 @@ import {
   applyCommand,
   checkConnection,
   collapsedGroups,
+  isGraphEntry,
   parseDataType,
   type BuiltinNodeType,
   type CollapsedGroup,
@@ -649,7 +650,11 @@ export function removeCommands(
   edges: readonly CanvasEdge[],
 ): Command[] {
   // Deleting a collapsed group deletes the nodes it is drawn for.
-  const removed = new Set(nodesBehind(graph, nodes));
+  const behind = nodesBehind(graph, nodes);
+  // A graph keeps the node it begins at: deleted with other nodes, it is the one that stays.
+  // Alone it goes into the command, and the refusal tells the user why it cannot go.
+  const others = behind.filter((id) => !isGraphEntry(graph.node(id)?.type ?? ""));
+  const removed = new Set(others.length > 0 ? others : behind);
   const commands: Command[] = [];
   for (const edge of edges) {
     const ends = endsOf(edge);

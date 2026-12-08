@@ -47,6 +47,16 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
     for (const listener of settingsListeners) listener(changes);
   });
 
+  let saveListener: (() => Promise<boolean>) | undefined;
+  api.onSaveRequested(() => {
+    const saving = saveListener === undefined ? Promise.resolve(false) : saveListener();
+    // The main process waits for this answer; without it the window just stays open.
+    void saving
+      .catch(() => false)
+      .then((saved) => ask("testcases.save_done", { saved }))
+      .catch(() => undefined);
+  });
+
   async function startSession(): Promise<RuntimeSession> {
     const { session } = await ask("runtime.start", {});
     const listeners: SessionListeners = { event: new Set(), closed: new Set() };
@@ -72,7 +82,15 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
         location.kind === "file"
           ? ask("testcases.display_name", { path: location.path })
           : notBuilt("Servers"),
-      confirmDiscard: () => ask("testcases.confirm_discard", {}),
+      askAboutChanges: () => ask("testcases.ask_about_changes", {}),
+      onSaveRequested: (listener) => {
+        saveListener = listener;
+        return {
+          dispose: () => {
+            if (saveListener === listener) saveListener = undefined;
+          },
+        };
+      },
       setUnsavedChanges: async (unsaved) => {
         await ask("testcases.set_unsaved", { unsaved });
       },

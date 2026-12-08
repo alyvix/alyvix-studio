@@ -30,6 +30,7 @@ export const DEFAULT_SHORTCUTS = {
   align_middles: "Shift+M",
   distribute_horizontally: "Shift+H",
   distribute_vertically: "Shift+V",
+  tidy_up: "Shift+T",
 } as const;
 
 export type ShortcutAction = keyof typeof DEFAULT_SHORTCUTS;

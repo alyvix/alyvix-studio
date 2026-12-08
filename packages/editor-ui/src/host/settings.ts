@@ -12,6 +12,8 @@ export interface SettingDefinition {
 // An empty string, or a path that starts at the root of a drive, a share or the file system.
 const ABSOLUTE_PATH_OR_EMPTY = "^$|^(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\)";
 
+const PANEL_SIZE = { type: "number", minimum: 0, maximum: 10000 };
+
 /**
  * The settings of the user, by section and name, as they are written in the settings file. A new
  * setting is one more entry here: hosts check the file and every change against these schemas.
@@ -21,6 +23,20 @@ export const SETTINGS = {
     theme: { schema: { enum: ["light", "dark", "system"] }, default: "system" },
   },
   editor: {
+    /** The small map of the graph in a corner of the canvas. */
+    minimap: { schema: { type: "boolean" }, default: true },
+    /**
+     * The sizes of the panels around the canvas in CSS pixels: the width of the left and of the
+     * right one, the height of the bottom one. 0 hides a panel.
+     */
+    panels: {
+      schema: {
+        type: "object",
+        properties: { left: PANEL_SIZE, right: PANEL_SIZE, bottom: PANEL_SIZE },
+        additionalProperties: false,
+      },
+      default: { left: 256, right: 352, bottom: 192 },
+    },
     /**
      * Keys the user chose for actions of the editor, by action; an action that is not here has
      * its default key (`DEFAULT_SHORTCUTS` of the editor).

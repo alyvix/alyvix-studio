@@ -13,14 +13,16 @@ const host = useHost();
 
 const failure = ref("");
 
-/** Writes changes; a refusal of the host is shown above the settings. */
-async function save(changes: JsonObject): Promise<void> {
+/** Writes changes; a refusal of the host is shown above the settings. True when written. */
+async function save(changes: JsonObject): Promise<boolean> {
   failure.value = "";
   try {
     await host.settings.write(changes);
+    return true;
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
     failure.value = error.message;
+    return false;
   }
 }
 
@@ -31,9 +33,13 @@ watch(
   () => props.settings["runtime.python"],
   (value) => (python.value = String(value)),
 );
-function savePython(): void {
+async function savePython(): Promise<void> {
   pythonValid.value = new RegExp(SETTINGS.runtime.python.schema.pattern).test(python.value);
-  if (pythonValid.value) void save({ "runtime.python": python.value });
+  if (!pythonValid.value || python.value === props.settings["runtime.python"]) return;
+  // The host asks the user before it takes another interpreter: without a yes the old one stays.
+  if (!(await save({ "runtime.python": python.value }))) {
+    python.value = String(props.settings["runtime.python"]);
+  }
 }
 
 const zoom = ref(Number(props.settings["advanced.far_view_zoom"]));
@@ -101,6 +107,16 @@ function restoreAdvanced(): void {
       :invalid-message="pythonValid ? undefined : $t('settings.runtime.python_invalid')"
       @change="savePython"
     />
+
+    <h3>{{ $t("settings.editor.title") }}</h3>
+    <cv-toggle
+      value="minimap"
+      data-test="minimap-setting"
+      :label="$t('settings.editor.minimap')"
+      :model-value="settings['editor.minimap'] === true"
+      @update:model-value="(on: boolean) => save({ 'editor.minimap': on })"
+    />
+    <p class="bx--form__helper-text">{{ $t("settings.editor.minimap_help") }}</p>
 
     <ShortcutSettings :settings="settings" @save="save" />
 

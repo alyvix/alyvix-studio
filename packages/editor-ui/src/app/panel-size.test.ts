@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { expect, test } from "vitest";
+import {
+  DEFAULT_PANEL_SIZES,
+  largestPanel,
+  MIN_PANEL_SIZES,
+  panelSize,
+  panelSizesOf,
+} from "./panel-size.js";
+
+test("a dragged border gives a size between the smallest and the largest, or hides the panel", () => {
+  expect(panelSize("left", 300, 900)).toBe(300);
+  expect(panelSize("left", 300.4, 900)).toBe(300);
+  expect(panelSize("left", 120, 900)).toBe(MIN_PANEL_SIZES.left);
+  expect(panelSize("left", 2000, 900)).toBe(900);
+  // Below half the smallest size the panel is hidden.
+  expect(panelSize("left", MIN_PANEL_SIZES.left / 2 - 1, 900)).toBe(0);
+  expect(panelSize("bottom", -40, 500)).toBe(0);
+  // A window too small for the largest size still gives the smallest one.
+  expect(panelSize("right", 400, 100)).toBe(MIN_PANEL_SIZES.right);
+});
+
+test("a panel leaves room for the canvas", () => {
+  expect(largestPanel("left", 1280)).toBe(1040);
+  expect(largestPanel("bottom", 300)).toBe(MIN_PANEL_SIZES.bottom);
+});
+
+test("the sizes of the setting are read; what is missing or wrong is the default", () => {
+  expect(panelSizesOf(undefined)).toEqual(DEFAULT_PANEL_SIZES);
+  expect(panelSizesOf("wide")).toEqual(DEFAULT_PANEL_SIZES);
+  expect(panelSizesOf({ left: 300, right: 0, bottom: "tall" })).toEqual({
+    left: 300,
+    right: 0,
+    bottom: DEFAULT_PANEL_SIZES.bottom,
+  });
+  // Written by hand below the smallest size: the smallest size.
+  expect(panelSizesOf({ left: 10, right: -5 })).toEqual({
+    left: MIN_PANEL_SIZES.left,
+    right: DEFAULT_PANEL_SIZES.right,
+    bottom: DEFAULT_PANEL_SIZES.bottom,
+  });
+});

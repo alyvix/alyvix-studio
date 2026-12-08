@@ -179,6 +179,19 @@ export function isName(text: string): boolean {
   return identifier.test(text);
 }
 
+/**
+ * The code files of a test case that name a variable or a parameter, as a whole word. The editor
+ * cannot tell whether that code reads it, so the user decides before the name goes away.
+ */
+export function codeFilesNaming(code: Readonly<Record<string, string>>, name: string): string[] {
+  // A name is an identifier: nothing in it means something else in a pattern.
+  if (!isName(name)) return [];
+  const word = new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`);
+  return Object.keys(code)
+    .filter((path) => word.test(code[path] ?? ""))
+    .sort();
+}
+
 /** The first name `<prefix><number>` that is not taken. */
 export function freeName(prefix: string, taken: readonly string[]): string {
   for (let number = taken.length + 1; ; number++) {

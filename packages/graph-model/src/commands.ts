@@ -8,11 +8,13 @@
 
 import {
   CALL_FUNCTION,
+  canBeAdded,
   checked,
   existingFunction,
   existingNode,
   freeId,
   FUNCTION_ENTRY,
+  isGraphEntry,
   newFunctionId,
   FUNCTION_RETURN,
   Refused,
@@ -230,6 +232,19 @@ export type Command =
     }
   | {
       /**
+       * Gives an input or an output of a function another id. The edges and the values of the
+       * pin follow it: on the entry node, on the return nodes and on every node that calls the
+       * function.
+       */
+      readonly type: "rename_function_pin";
+      readonly function: string;
+      readonly side: "inputs" | "outputs";
+      /** The id the pin has now. */
+      readonly pin: string;
+      readonly id: string;
+    }
+  | {
+      /**
        * Moves nodes into a new function and puts a node that calls it in their place. The
        * edges that crossed the border of the nodes become the pins of the function. `created`
        * is the id of the function, then the id of the calling node.
@@ -405,6 +420,8 @@ function testcaseChangeOf(
       return { model: removeFunction(model, command.function) };
     case "update_function":
       return { model: updateFunction(model, command.function, command.changes) };
+    case "rename_function_pin":
+      return { model: renameFunctionPin(model, command) };
     case "add_variable":
     case "update_variable":
     case "remove_variable":
@@ -424,6 +441,14 @@ function addNode(
   const descriptor = graph.catalog.get(node.type);
   if (descriptor === undefined) {
     throw new Refused("unknown_type", `The editor does not know the node type ${node.type}.`);
+  }
+  if (!canBeAdded(node.type, graph.ref)) {
+    throw new Refused(
+      "fixed_node",
+      isGraphEntry(node.type)
+        ? `A graph has one ${descriptor.title} node, and it is already there.`
+        : `A ${descriptor.title} node belongs in a function.`,
+    );
   }
   const id = node.id ?? freeId("n", graph.nodes.length, (taken) => graph.node(taken) !== undefined);
   if (graph.node(id) !== undefined) {
@@ -446,7 +471,13 @@ function addNode(
 
 function removeNodes(graph: GraphView, ids: readonly string[]): GraphChange {
   const removed = new Set(ids);
-  for (const id of removed) existingNode(graph, id);
+  for (const id of removed) {
+    const { type } = existingNode(graph, id);
+    if (isGraphEntry(type)) {
+      const title = graph.catalog.get(type)?.title ?? type;
+      throw new Refused("fixed_node", `A graph cannot be without its ${title} node.`);
+    }
+  }
   // A group is a box around its nodes: without nodes there is nothing to draw it around.
   const groups = graph.groups
     .map((group) => ({ ...group, nodes: group.nodes.filter((id) => !removed.has(id)) }))
@@ -740,6 +771,77 @@ function updateFunction(model: TestcaseModel, id: string, changes: FunctionChang
     }
   }
   return next;
+}
+
+/**
+ * A graph where a data pin of some nodes has another id: the edges at that pin name the new id,
+ * and so does the value of an input.
+ */
+function withPinRenamed(
+  content: GraphContent,
+  nodes: ReadonlySet<string>,
+  side: "input" | "output",
+  pin: string,
+  id: string,
+): GraphContent {
+  if (nodes.size === 0) return content;
+  const renamed = ([node, at]: Edge["from"]): Edge["from"] =>
+    nodes.has(node) && at === pin ? [node, id] : [node, at];
+  return {
+    ...content,
+    nodes: content.nodes.map((node) => {
+      const source = side === "input" && nodes.has(node.id) ? node.inputs?.[pin] : undefined;
+      if (source === undefined) return node;
+      return {
+        ...node,
+        inputs: { ...without(node.inputs ?? {}, (key) => key === pin), [id]: source },
+      };
+    }),
+    edges: content.edges.map((edge) => {
+      if (edge.kind !== "data") return edge;
+      return side === "input"
+        ? { ...edge, to: renamed(edge.to) }
+        : { ...edge, from: renamed(edge.from) };
+    }),
+  };
+}
+
+function renameFunctionPin(
+  model: TestcaseModel,
+  { function: functionId, side, pin, id }: Extract<Command, { type: "rename_function_pin" }>,
+): TestcaseModel {
+  const definition = existingFunction(model, functionId);
+  if (!definition[side].some((one) => one.id === pin)) {
+    throw new Refused("unknown_input", `The function has no pin with the id ${pin}.`);
+  }
+  if (id === pin) return model;
+  // An input of the function is an output of its entry node and an input of every call; an
+  // output is an input of its return nodes and an output of every call.
+  const inside = side === "inputs" ? FUNCTION_ENTRY : FUNCTION_RETURN;
+  let next = model;
+  for (const { ref } of model.graphs) {
+    const graph = next.graph(ref);
+    if (graph === undefined) continue;
+    const ids = (keep: (node: Node) => boolean): Set<string> =>
+      new Set(graph.nodes.filter(keep).map((node) => node.id));
+    const own = ref.kind === "function" && ref.id === functionId;
+    const ends = ids((node) => own && node.type === inside);
+    const calls = ids((node) => callsFunction(node, functionId));
+    let content = withPinRenamed(
+      graph.content,
+      ends,
+      side === "inputs" ? "output" : "input",
+      pin,
+      id,
+    );
+    content = withPinRenamed(content, calls, side === "inputs" ? "input" : "output", pin, id);
+    if (content !== graph.content) next = withGraph(next, graph, { content });
+  }
+  // The list of pins last: it checks the new id, and finds no edge left at the old one.
+  const pins = next.function(functionId)?.[side] ?? definition[side];
+  return updateFunction(next, functionId, {
+    [side]: pins.map((one) => (one.id === pin ? { ...one, id } : one)),
+  });
 }
 
 type VariableCommand = Extract<

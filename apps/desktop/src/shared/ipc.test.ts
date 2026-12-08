@@ -14,7 +14,9 @@ const session = "0b8f4e9e-3c1d-4d59-9d53-3f6d8f0f4a11";
 test("the payloads the window sends are accepted", () => {
   expect(accepts("testcases.pick_to_open", {})).toBe(true);
   expect(accepts("testcases.pick_to_save", { suggestedName: "login" })).toBe(true);
-  expect(accepts("testcases.confirm_discard", {})).toBe(true);
+  expect(accepts("testcases.ask_about_changes", {})).toBe(true);
+  expect(accepts("testcases.save_done", { saved: true })).toBe(true);
+  expect(accepts("testcases.save_done", { saved: "yes" })).toBe(false);
   expect(accepts("testcases.set_unsaved", { unsaved: true })).toBe(true);
   expect(accepts("runtime.request", { session, method: "inspect.pick", params: { x: 1 } })).toBe(
     true,

@@ -16,9 +16,10 @@ import MeasureFields from "./MeasureFields.vue";
 import ValueEditor from "./ValueEditor.vue";
 
 // The properties of the function whose graph is on the canvas: its name, its description, its
-// inputs and outputs and its measure. Every change is the command `update_function`. The inputs
-// and outputs are the pins of the entry node, of the return nodes and of every node that calls
-// the function: the command changes them all, and takes away the edges of a pin that is gone.
+// inputs and outputs and its measure. Every change is the command `update_function`, or
+// `rename_function_pin` for the id of a pin. The inputs and outputs are the pins of the entry
+// node, of the return nodes and of every node that calls the function: the commands change them
+// all. The edges of a pin that is gone go with it; those of a pin with a new id stay.
 
 const props = defineProps<{ editor: TestcaseEditor; id: string; definition: TestcaseFunction }>();
 
@@ -77,6 +78,19 @@ function setType(side: Side, pin: string, type: unknown): void {
   update(`${side}.${pin}`, { [side]: pins });
 }
 
+/** Another id for a pin: its edges and values follow it in every graph. */
+function setId(side: Side, pin: string, id: unknown): void {
+  if (typeof id !== "string") return;
+  const result = props.editor.execute({
+    type: "rename_function_pin",
+    function: props.id,
+    side,
+    pin,
+    id: id.trim(),
+  });
+  errors.value = { ...errors.value, [`${side}.${pin}.id`]: result.ok ? undefined : result.message };
+}
+
 function removePin(side: Side, pin: string): void {
   update(`${side}.${pin}`, { [side]: props.definition[side].filter((one) => one.id !== pin) });
 }
@@ -129,9 +143,17 @@ function addPin(side: Side): void {
         class="properties__pin"
         :data-test="`${side}-${pin.id}`"
       >
-        <code class="properties__pin-id">{{ pin.id }}</code>
         <ValueEditor
           kind="text"
+          :data-test="`${side}-${pin.id}-id`"
+          :label="t('properties.function.pin_id')"
+          :value="pin.id"
+          :error="errors[`${side}.${pin.id}.id`]"
+          @commit="(id: unknown) => setId(side, pin.id, id)"
+        />
+        <ValueEditor
+          kind="text"
+          :data-test="`${side}-${pin.id}-type`"
           :label="t('properties.function.pin_type')"
           :value="pin.type"
           :error="errors[`${side}.${pin.id}`]"
@@ -152,7 +174,7 @@ function addPin(side: Side): void {
       <cv-text-input
         v-model="drafts[side].id"
         :data-test="`new-${side}-id`"
-        :label="t('properties.function.pin_id')"
+        :label="t('properties.function.new_pin_id')"
       />
       <cv-text-input
         v-model="drafts[side].type"

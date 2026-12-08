@@ -19,6 +19,7 @@ import { inputEditor } from "../properties/editors.js";
 import { nameProblem } from "../properties/fields.js";
 import ValueEditor from "../properties/ValueEditor.vue";
 import {
+  codeFilesNaming,
   dropOf,
   freeName,
   isName,
@@ -37,11 +38,16 @@ import {
 // canvas to read, write or call it. The fields under the list change the chosen item, each
 // with one command, so Undo takes it back.
 
-const props = defineProps<{
-  editor: TestcaseEditor;
-  /** The graph on the canvas: its function, if it is one, lists its own variables too. */
-  graph: GraphRef;
-}>();
+const props = withDefaults(
+  defineProps<{
+    editor: TestcaseEditor;
+    /** The graph on the canvas: its function, if it is one, lists its own variables too. */
+    graph: GraphRef;
+    /** The code files of the test case, by their path in the archive. */
+    code?: Readonly<Record<string, string>>;
+  }>(),
+  { code: () => ({}) },
+);
 
 const emit = defineEmits<{
   /** Show an event graph on the canvas. */
@@ -100,7 +106,12 @@ const defaultEditor = computed(() =>
 const errors = ref<{
   [Field in "name" | "type" | "default" | "remove" | "add"]?: string | undefined;
 }>({});
-watch(active, () => (errors.value = {}));
+/** The code files that name the item the user wants to remove, until the user decides. */
+const namedIn = ref<readonly string[]>([]);
+watch(active, () => {
+  errors.value = {};
+  namedIn.value = [];
+});
 
 const sectionTitles = computed((): Readonly<Record<OutlineSection["id"], string>> => ({
   graphs: t("outline.graphs"),
@@ -292,9 +303,18 @@ function setDefault(value: unknown): void {
   }
 }
 
-function remove(): void {
+/**
+ * Removes the chosen item. Code can read a variable or a parameter by its name, and the editor
+ * does not read code: when a code file names it, the user is asked first (`confirmed`).
+ */
+function remove(confirmed = false): void {
   const item = detail.value;
   if (item === undefined) return;
+  if (item.kind !== "function" && !confirmed) {
+    namedIn.value = codeFilesNaming(props.code, item.name);
+    if (namedIn.value.length > 0) return;
+  }
+  namedIn.value = [];
   const command: Command =
     item.kind === "function"
       ? { type: "remove_function", function: item.id }
@@ -401,9 +421,25 @@ function remove(): void {
         <p v-else class="outline__note">{{ $t("outline.no_default") }}</p>
       </template>
       <div>
-        <cv-button kind="danger--ghost" size="sm" data-test="outline-remove" @click="remove">
+        <cv-button kind="danger--ghost" size="sm" data-test="outline-remove" @click="remove()">
           {{ $t("outline.remove") }}
         </cv-button>
+        <div v-if="namedIn.length > 0" data-test="outline-named-in-code">
+          <p role="alert" class="outline__error">
+            {{ $t("outline.named_in_code", { files: namedIn.join(", ") }) }}
+          </p>
+          <cv-button
+            kind="danger"
+            size="sm"
+            data-test="outline-remove-anyway"
+            @click="remove(true)"
+          >
+            {{ $t("outline.remove_anyway") }}
+          </cv-button>
+          <cv-button kind="ghost" size="sm" data-test="outline-keep" @click="namedIn = []">
+            {{ $t("outline.keep") }}
+          </cv-button>
+        </div>
         <p v-if="errors.remove !== undefined" role="alert" class="outline__error">
           {{ errors.remove }}
         </p>

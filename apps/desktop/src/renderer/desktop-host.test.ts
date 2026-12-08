@@ -12,11 +12,14 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
   asked: [HostChannel, unknown][];
   tell(message: SessionMessage): void;
   settingsChanged(changes: JsonObject): void;
+  requestSave(): void;
 } {
   const asked: [HostChannel, unknown][] = [];
   let listener: (message: SessionMessage) => void = () => undefined;
   let settingsListener: (changes: JsonObject) => void = () => undefined;
+  let saveListener: () => void = () => undefined;
   return {
+    requestSave: () => saveListener(),
     asked,
     tell: (message) => listener(message),
     settingsChanged: (changes) => settingsListener(changes),
@@ -31,6 +34,10 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
       },
       onSettingsChanged: (given) => {
         settingsListener = given;
+        return () => undefined;
+      },
+      onSaveRequested: (given) => {
+        saveListener = given;
         return () => undefined;
       },
     },
@@ -87,6 +94,23 @@ test("the name of a file is asked to the main process, which knows the paths of 
     "login",
   );
   expect(asked).toEqual([["testcases.display_name", { path: "C:\\cases\\login.alyvix" }]]);
+});
+
+test("a save that the main process asks for is done by the editor and answered", async () => {
+  const { api, asked, requestSave } = fakeApi({});
+  const host = createDesktopHost(api);
+  // No editor listens yet: nothing is saved.
+  requestSave();
+  await expect.poll(() => asked).toEqual([["testcases.save_done", { saved: false }]]);
+
+  const listening = host.testCases.onSaveRequested(() => Promise.resolve(true));
+  requestSave();
+  await expect.poll(() => asked.at(-1)).toEqual(["testcases.save_done", { saved: true }]);
+  listening.dispose();
+  host.testCases.onSaveRequested(() => Promise.reject(new Error("no disk")));
+  requestSave();
+  await expect.poll(() => asked).toHaveLength(3);
+  expect(asked.at(-1)).toEqual(["testcases.save_done", { saved: false }]);
 });
 
 test("the parts that are not built yet say so", async () => {

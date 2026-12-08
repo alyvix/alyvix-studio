@@ -30,6 +30,8 @@
     "minimap": "Map of the whole graph. Drag or scroll in it to move the canvas.",
     "zoom_to_fit": "Whole graph",
     "zoom_to_selection": "Selection",
+    "tidy_up": "Tidy up",
+    "tidy_failed": "The nodes could not be laid out.",
     "copy_failed": "The nodes were not copied: Studio could not reach the clipboard.",
     "paste_failed": "Nothing was pasted: Studio could not read the clipboard.",
     "nothing_to_paste": "The clipboard holds no nodes that Alyvix Studio can paste here."
@@ -106,7 +108,8 @@
     "align_centers": "Align centers on a vertical line",
     "align_middles": "Align middles on a horizontal line",
     "distribute_horizontally": "Spread horizontally",
-    "distribute_vertically": "Spread vertically"
+    "distribute_vertically": "Spread vertically",
+    "tidy_up": "Tidy up: lay out the selected nodes, or the whole graph"
   },
   "palette": {
     "title": "Nodes",
@@ -145,6 +148,9 @@
     "no_default": "A value of this type has no default: a node sets it.",
     "secret": "A secret has no default value: its value is given when the test case runs, and it is never written into the file.",
     "remove": "Remove",
+    "named_in_code": "The code of this test case names it, in {{files}}. Code that reads it fails once it is removed.",
+    "remove_anyway": "Remove anyway",
+    "keep": "Keep",
     "invalid_name": "A name starts with a letter or _ and has only letters, digits and _, at most 64 of them.",
     "invalid_function_name": "A function needs a name of 1 to 200 characters."
   },
@@ -290,9 +296,10 @@
       "inputs": "Inputs",
       "outputs": "Outputs",
       "no_pins": "None yet.",
-      "pin_id": "Id of a new pin",
+      "pin_id": "Id",
+      "new_pin_id": "Id of a new pin",
       "pin_type": "Type",
-      "pin_help": "A type is for example string, integer, list<string> or map<string,float>. Removing a pin removes its edges in every graph that calls the function.",
+      "pin_help": "A type is for example string, integer, list<string> or map<string,float>. A pin with a new id keeps its edges; removing a pin removes its edges in every graph that calls the function.",
       "add": "Add",
       "remove": "Remove",
       "remove_pin": "Remove the pin {{pin}}"
@@ -348,6 +355,11 @@
   "bottom": {
     "title": "Panels under the canvas"
   },
+  "panels": {
+    "left": "Border of the left panel: drag to resize, double-click to hide or show",
+    "right": "Border of the properties panel: drag to resize, double-click to hide or show",
+    "bottom": "Border of the bottom panel: drag to resize, double-click to hide or show"
+  },
   "runtime": {
     "starting": "Starting the Alyvix runtime…",
     "none": "No Alyvix runtime on this host.",
@@ -369,6 +381,11 @@
       "python": "Python interpreter",
       "python_help": "Full path of the Python interpreter of an environment where the alyvix package is installed.",
       "python_invalid": "Enter a full path, for example C:\\envs\\alyvix\\Scripts\\python.exe."
+    },
+    "editor": {
+      "title": "Editor",
+      "minimap": "Minimap: a small map of the graph in a corner of the canvas",
+      "minimap_help": "The far view never shows the map: the whole graph is on screen there."
     },
     "advanced": {
       "title": "Advanced",

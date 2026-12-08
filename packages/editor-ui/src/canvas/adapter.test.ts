@@ -364,6 +364,16 @@ test("deleted nodes and edges become commands that run as one step", () => {
   expect(removeCommands(mainOf(editor), [], [])).toEqual([]);
 });
 
+test("a delete leaves the Start node where it is, and says why when it is the only one", () => {
+  const editor = portalLogin();
+  // Everything selected: the Start node (n1) stays, the others go.
+  const commands = removeCommands(mainOf(editor), ["n1", "n2", "n3"], []);
+  expect(commands).toEqual([{ type: "remove_nodes", graph: main, nodes: ["n2", "n3"] }]);
+  expect(editor.execute(...commands).ok).toBe(true);
+  const alone = editor.execute(...removeCommands(mainOf(editor), ["n1"], []));
+  expect(alone).toMatchObject({ ok: false, reason: "fixed_node" });
+});
+
 const edgesOf = (editor: TestcaseEditor): string[] =>
   mainOf(editor).edges.map(({ from, to }) => `${from[0]}.${from[1]}>${to[0]}.${to[1]}`);
 

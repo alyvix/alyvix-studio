@@ -12,6 +12,7 @@ import {
   freeId,
   FUNCTION_ENTRY,
   FUNCTION_RETURN,
+  GRAPH_START,
   newFunctionId,
   Refused,
   withGraph,
@@ -42,7 +43,7 @@ const CALL_IN = "in";
 const CALL_THEN = "then";
 const CALL_ON_FAILURE = "on_failure";
 
-const FIXED_NODES: ReadonlySet<string> = new Set(["flow.start", FUNCTION_ENTRY, FUNCTION_RETURN]);
+const FIXED_NODES: ReadonlySet<string> = new Set([GRAPH_START, FUNCTION_ENTRY, FUNCTION_RETURN]);
 
 function edge(kind: Edge["kind"], from: Pin, to: Pin): Edge {
   return { kind, from: [from[0], from[1]], to: [to[0], to[1]] };

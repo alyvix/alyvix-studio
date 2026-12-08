@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import "@xyflow/vue/dist/base.css";
 import "./canvas.css";
 import {
+  canBeAdded,
   copyNodes,
   pasteCommands,
   type Command,
@@ -75,13 +76,14 @@ import {
   type NewNode,
   type TestcaseCanvasEdge,
 } from "./adapter.js";
-import { arranged, type Arrangement } from "./arrange.js";
+import { arranged, type Arrangement, type Box } from "./arrange.js";
 import GroupFrames from "./GroupFrames.vue";
 import type { MenuItem } from "./menu.js";
 import NodeMenu from "./NodeMenu.vue";
 import NodeSearchMenu from "./NodeSearchMenu.vue";
 import { withAnimation, type NodeRunStatus } from "./run-status.js";
 import TestcaseNode from "./TestcaseNode.vue";
+import { tidied } from "./tidy.js";
 import { CANVAS_VIEW, DEFAULT_RENDERING, RUN_STATUSES, type CanvasRendering } from "./view.js";
 
 // One graph of a test case on the canvas. The canvas draws what the model has, and everything the
@@ -115,6 +117,10 @@ const emit = defineEmits<{
 
 const { t } = useTranslation();
 const statuses = inject(RUN_STATUSES, ref<ReadonlyMap<string, NodeRunStatus>>(new Map()));
+
+// The name of the library is not drawn in a corner of the canvas: its license (MIT) does not ask
+// for it, and the README names the library with the other parts Studio is built on.
+const LIBRARY_OPTIONS = { hideAttribution: true };
 
 // A collapsed group is drawn like a node: a title and pins.
 const nodeTypes = { [NODE_TYPE]: markRaw(TestcaseNode), [GROUP_TYPE]: markRaw(TestcaseNode) };
@@ -368,7 +374,7 @@ type Menu =
   | (Point & {
       readonly kind: "node";
       readonly target: string;
-      readonly items: readonly (MenuItem & { readonly id: CanvasAction | Arrangement })[];
+      readonly items: readonly (MenuItem & { readonly id: MenuAction })[];
     });
 
 const menu = shallowRef<Menu>();
@@ -390,6 +396,7 @@ function openSearch(clientX: number, clientY: number, end?: PinAddress): void {
 }
 
 function keep(descriptor: NodeDescriptor): boolean {
+  if (!canBeAdded(descriptor.id, props.graph)) return false;
   const open = menu.value;
   return open?.kind !== "search" || open.fits === undefined || open.fits.has(descriptor.id);
 }
@@ -421,7 +428,9 @@ function paneMenu(event: MouseEvent): void {
   openSearch(event.clientX, event.clientY);
 }
 
-const actionItems = computed((): Record<CanvasAction | Arrangement, Omit<MenuItem, "id">> => ({
+type MenuAction = CanvasAction | Arrangement | "tidy_up";
+
+const actionItems = computed((): Record<MenuAction, Omit<MenuItem, "id">> => ({
   turn: { label: t("canvas.turn"), key: props.shortcuts.turn },
   group: { label: t("canvas.group"), key: props.shortcuts.group },
   ungroup: { label: t("canvas.ungroup") },
@@ -444,6 +453,7 @@ const actionItems = computed((): Record<CanvasAction | Arrangement, Omit<MenuIte
     label: t("canvas.distribute_vertically"),
     key: props.shortcuts.distribute_vertically,
   },
+  tidy_up: { label: t("canvas.tidy_up"), key: props.shortcuts.tidy_up },
 }));
 
 const ALIGNMENTS: readonly Arrangement[] = [
@@ -481,13 +491,13 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
   const point = at === undefined ? undefined : pointAt(at.x, at.y);
   if (graph === undefined || point === undefined) return;
   const boxes = affected(target);
-  // Several boxes can be lined up; three or more can be spread.
-  const arrangements: Arrangement[] =
+  // Several boxes can be lined up and laid out; three or more can be spread.
+  const arrangements: MenuAction[] =
     boxes.length < 2
       ? []
       : boxes.length < 3
-        ? [...ALIGNMENTS]
-        : [...ALIGNMENTS, "distribute_horizontally", "distribute_vertically"];
+        ? [...ALIGNMENTS, "tidy_up"]
+        : [...ALIGNMENTS, "distribute_horizontally", "distribute_vertically", "tidy_up"];
   const items = [...actionsOf(graph, target, behind(graph, boxes)), ...arrangements].map((id) => ({
     id,
     ...actionItems.value[id],
@@ -526,6 +536,9 @@ function act(chosen: string): void {
     case "distribute_horizontally":
     case "distribute_vertically":
       arrange(boxes, action);
+      return;
+    case "tidy_up":
+      void layOut(boxes);
       return;
     case "turn": {
       const command = turnCommand(graph, boxes);
@@ -666,18 +679,97 @@ function selectedBoxes(): CanvasBox[] {
   return nodes.value.filter((node) => node.selected === true);
 }
 
-/** Lines the boxes up, or spreads them, with their sizes as the library measured them. */
-function arrange(boxes: readonly CanvasBox[], how: Arrangement): void {
-  const graph = view.value;
-  const library = flow.value;
-  if (graph === undefined || library === undefined) return;
-  const measured = boxes.map(({ id, position }) => {
-    const { width = 0, height = 0 } = library.getInternalNode(id)?.measured ?? {};
+/** Boxes of the canvas with their sizes as the library measured them. */
+function measured(boxes: readonly CanvasBox[]): Box[] {
+  return boxes.map(({ id, position }) => {
+    const { width = 0, height = 0 } = flow.value?.getInternalNode(id)?.measured ?? {};
     return { id, ...position, width, height };
   });
-  const moved = arranged(measured, how);
+}
+
+/** Lines the boxes up, or spreads them. */
+function arrange(boxes: readonly CanvasBox[], how: Arrangement): void {
+  const graph = view.value;
+  if (graph === undefined || flow.value === undefined) return;
+  const moved = arranged(measured(boxes), how);
   if (moved.length > 0) run([moveCommand(graph, moved)]);
 }
+
+/** The size the layout takes for a box that is not in the page, so that nothing lies on it. */
+const UNMEASURED_BOX = { width: 240, height: 120 };
+
+/**
+ * Lays boxes out in layers along the direction of the graph, as one step. `corner`: where the
+ * box around them goes; without it they stay where they are.
+ */
+async function layOut(boxes: readonly CanvasBox[], corner?: XYPosition): Promise<void> {
+  const graph = view.value;
+  if (graph === undefined || flow.value === undefined || boxes.length === 0) return;
+  const sized = measured(boxes).map((box) => ({
+    ...(box.width > 0 && box.height > 0 ? box : { ...box, ...UNMEASURED_BOX }),
+    ...corner,
+  }));
+  const between = edges.value.map(({ source, target }) => ({ from: source, to: target }));
+  let places: Awaited<ReturnType<typeof tidied>>;
+  try {
+    places = await tidied(sized, between, graph.layout?.orientation ?? "vertical");
+  } catch (error) {
+    // The details are for the developer tools; the user gets a sentence.
+    console.error(error);
+    emit("refused", t("canvas.tidy_failed"));
+    return;
+  }
+  // The layout took a moment: places for a graph that changed meanwhile are not used.
+  if (view.value !== graph) return;
+  const before = new Map(boxes.map(({ id, position }) => [id, position]));
+  const moved = places.filter(({ id, position }) => {
+    const was = before.get(id);
+    return was === undefined || was.x !== position.x || was.y !== position.y;
+  });
+  if (moved.length > 0) run([moveCommand(graph, moved)]);
+}
+
+/** Tidy up: the selected boxes when there are several, else the whole graph. */
+function tidy(): void {
+  const selected = selectedBoxes();
+  void layOut(selected.length > 1 ? selected : nodes.value);
+}
+
+/**
+ * A file can say nothing about where some nodes are (written by hand, or by another program):
+ * they are laid out once the library knows their sizes. With other nodes around, they go after
+ * them along the direction of the graph.
+ *
+ * shortcut: the library reports sizes only when every node is in the page, so in a graph with
+ * nodes outside the window the new ones stay at the corner until "Tidy up"; give them a place
+ * when the file is read if such files turn up.
+ */
+function placeNew(): void {
+  const graph = view.value;
+  if (graph === undefined || props.running) return;
+  const places = graph.layout?.nodes ?? {};
+  const unplaced = new Set(
+    graph.nodes.filter(({ id }) => places[id] === undefined).map(({ id }) => id),
+  );
+  if (unplaced.size === 0) return;
+  const fresh = nodes.value.filter(({ id }) => unplaced.has(id));
+  const others = measured(nodes.value.filter(({ id }) => !unplaced.has(id)));
+  if (others.length === 0) {
+    void layOut(fresh, { x: 0, y: 0 });
+    return;
+  }
+  const left = Math.min(...others.map((box) => box.x));
+  const top = Math.min(...others.map((box) => box.y));
+  const upright = (graph.layout?.orientation ?? "vertical") === "vertical";
+  const end = Math.max(...others.map((box) => (upright ? box.y + box.height : box.x + box.width)));
+  void layOut(
+    fresh,
+    upright ? { x: left, y: end + NEW_NODES_GAP } : { x: end + NEW_NODES_GAP, y: top },
+  );
+}
+
+/** The room between the nodes a graph had and the ones that got a place by themselves. */
+const NEW_NODES_GAP = 80;
 
 /** Puts the selected nodes on the clipboard: the ids of the nodes copied. */
 async function copy(): Promise<string[]> {
@@ -789,6 +881,9 @@ function keyPressed(event: KeyboardEvent): void {
     case "distribute_vertically":
       arrange(selectedBoxes(), action);
       break;
+    case "tidy_up":
+      tidy();
+      break;
     // The window does the others.
     default:
       return;
@@ -864,7 +959,9 @@ defineExpose({ addNode, focusNode });
       :default-marker-color="null"
       :min-zoom="0.02"
       :max-zoom="2"
+      :pro-options="LIBRARY_OPTIONS"
       @init="ready"
+      @nodes-initialized="placeNew"
       @viewport-change="zoomOf"
       @connect="connected"
       @connect-start="dragged = $event"
@@ -885,6 +982,7 @@ defineExpose({ addNode, focusNode });
       <Background />
       <!-- Small: the map lies over the corner of the graph, and the canvas of a window is not large. -->
       <MiniMap
+        v-if="rendering.minimap && !far"
         pannable
         zoomable
         position="bottom-left"
@@ -911,6 +1009,16 @@ defineExpose({ addNode, focusNode });
           @click="zoomTo(true)"
         >
           {{ $t("canvas.zoom_to_selection") }}
+        </button>
+        <button
+          type="button"
+          class="canvas-tools__button"
+          data-test="tidy-up"
+          :disabled="running"
+          :aria-keyshortcuts="shortcuts.tidy_up"
+          @click="tidy"
+        >
+          {{ $t("canvas.tidy_up") }}
         </button>
       </Panel>
       <GroupFrames

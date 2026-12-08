@@ -6,10 +6,9 @@
 // another window or from another program, so every part of it is checked against its part of the
 // schema before it becomes a command.
 
-import { FUNCTION_ENTRY, FUNCTION_RETURN, freeId } from "./command-support.js";
+import { canBeAdded, freeId, isGraphEntry } from "./command-support.js";
 import type { Command, Position } from "./commands.js";
 import { partIssues, type DocumentPart } from "./documents.js";
-import type { BuiltinNodeType } from "./generated/spec-data.js";
 import type { Edge, GraphLayout, Group, Node } from "./generated/spec-types.js";
 import type { GraphRef, GraphView, TestcaseModel } from "./model.js";
 
@@ -19,10 +18,6 @@ const CLIP_VERSION = 1;
 /** Longer texts are not read: no graph that anyone copies comes near these limits. */
 const MAX_CLIP_LENGTH = 20_000_000;
 const MAX_CLIP_NODES = 10_000;
-
-const START: BuiltinNodeType = "flow.start";
-/** A graph has exactly one of each, so they are never copied and never pasted. */
-const ONE_PER_GRAPH: ReadonlySet<string> = new Set([START, FUNCTION_ENTRY]);
 
 type Place = GraphLayout["nodes"][string];
 
@@ -44,7 +39,7 @@ export function copyNodes(
   const copied = new Set(
     ids.filter((id) => {
       const node = graph.node(id);
-      return node !== undefined && !ONE_PER_GRAPH.has(node.type);
+      return node !== undefined && !isGraphEntry(node.type);
     }),
   );
   if (copied.size === 0) return undefined;
@@ -113,10 +108,7 @@ export function pasteCommands(
   const clip = clipOf(text);
   const graph = model.graph(ref);
   if (clip === undefined || graph === undefined) return undefined;
-  const nodes = clip.nodes.filter(
-    (node) =>
-      !ONE_PER_GRAPH.has(node.type) && (node.type !== FUNCTION_RETURN || ref.kind === "function"),
-  );
+  const nodes = clip.nodes.filter((node) => canBeAdded(node.type, ref));
   const taken = new Set(graph.nodes.map((node) => node.id));
   const ids = new Map<string, string>();
   for (const node of nodes) {

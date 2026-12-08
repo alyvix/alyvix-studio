@@ -1384,6 +1384,31 @@ describe("the outline", () => {
     }
     expect(started.errors).toEqual([]);
   });
+
+  test("asks before it removes a variable that a code file names", async () => {
+    const added = await page.evaluate(() =>
+      window.canvasTest?.execute({
+        type: "add_variable",
+        variable: { name: "kept_in_code", type: "string" },
+      }),
+    );
+    expect(added).toBe(true);
+    const names = async () => (await variables())?.map(({ name }) => name);
+    const question = `${outline} [data-test="outline-named-in-code"]`;
+    await page.click(item("variable::kept_in_code"));
+    await page.click(`${outline} [data-test="outline-remove"]`);
+    await expect.poll(() => page.textContent(question)).toContain("code/n7.py");
+    expect(await names()).toContain("kept_in_code");
+
+    await page.click(`${outline} [data-test="outline-keep"]`);
+    await expect.poll(() => page.locator(question).count()).toBe(0);
+    expect(await names()).toContain("kept_in_code");
+
+    await page.click(`${outline} [data-test="outline-remove"]`);
+    await page.click(`${outline} [data-test="outline-remove-anyway"]`);
+    await expect.poll(names).not.toContain("kept_in_code");
+    expect(started.errors).toEqual([]);
+  });
 });
 
 describe("comfort", () => {
@@ -1513,8 +1538,59 @@ describe("comfort", () => {
     expect(started.errors).toEqual([]);
   });
 
+  test("Tidy up lays out the graph, or the selected nodes, in layers, one step each", async () => {
+    await execute({
+      type: "move_nodes",
+      graph: { kind: "event", id: "main" },
+      positions: { n2: { x: 400, y: 60 }, n3: { x: -200, y: 30 } },
+    });
+    // Room for three layers in the window.
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 20, zoom: 1 }));
+    // The room between a node and the next one down the flow.
+    const gap = async (upper: string, lower: string) => {
+      const [above, below] = [await box(node(upper)), await box(node(lower))];
+      return Math.round(below.y - (above.y + above.height));
+    };
+
+    // Nothing is selected: the whole graph, from the corner of the box around it.
+    await page.click('[data-test="tidy-up"]');
+    await expect.poll(() => gap("n1", "n2")).toBe(80);
+    expect(await gap("n2", "n3")).toBe(80);
+    const tidy = (await graph(page)).nodes;
+    expect(tidy["n1"]?.y).toBe(0);
+    expect(Math.min(tidy["n1"]?.x ?? 0, tidy["n2"]?.x ?? 0, tidy["n3"]?.x ?? 0)).toBe(-200);
+    expect(await undo(page)).toBe(true);
+    expect((await graph(page)).nodes).toMatchObject({
+      n1: { x: 0, y: 0 },
+      n2: { x: 400, y: 60 },
+      n3: { x: -200, y: 30 },
+    });
+
+    // Two selected nodes: the key lays out only them, and the menu offers the same.
+    await page.click(groupName);
+    await page.keyboard.press("Shift+T");
+    await expect.poll(() => gap("n2", "n3")).toBe(80);
+    expect((await graph(page)).nodes).toMatchObject({ n1: { x: 0, y: 0 }, n2: { y: 30 } });
+    await page.click(title("n2"), { button: "right" });
+    await page.waitForSelector(menuItem("tidy_up"));
+    await page.keyboard.press("Escape");
+    expect(await refusals()).toEqual([]);
+    expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+
   test("the minimap is there, and the canvas shows the whole graph or the selection", async () => {
-    expect(await countOf(page, '.vue-flow__minimap[data-test="minimap"]')).toBe(1);
+    const maps = () => countOf(page, '.vue-flow__minimap[data-test="minimap"]');
+    expect(await maps()).toBe(1);
+    // The library does not write its name on the canvas.
+    expect(await countOf(page, ".vue-flow__attribution")).toBe(0);
+    // The user can turn the map off, and the far view never has it.
+    await page.evaluate(() => window.canvasTest?.setRendering({ minimap: false }));
+    await expect.poll(maps).toBe(0);
+    await page.evaluate(() => window.canvasTest?.setRendering({ minimap: true }));
+    await expect.poll(maps).toBe(1);
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 0, y: 0, zoom: 0.2 }));
+    await expect.poll(maps).toBe(0);
     const canvas = await box(".graph-canvas");
     const inside = async (id: string) => {
       const found = await box(node(id));
@@ -1603,6 +1679,31 @@ describe("comfort", () => {
   });
 });
 
+describe("a graph whose layout has no places", () => {
+  let started: Started;
+  beforeAll(async () => {
+    started = await start("unplaced");
+  });
+  afterAll(() => started.application.close());
+
+  test("gets its nodes laid out when it is shown, as one step that can be undone", async () => {
+    const { page } = started;
+    await page.waitForSelector(node("n3"));
+    await expect.poll(async () => (await graph(page)).nodes["n3"]?.y ?? 0).toBeGreaterThan(0);
+    // The layers start at the corner; a narrow node is in the middle of its layer.
+    const { n1, n2, n3 } = (await graph(page)).nodes;
+    expect(n1?.y).toBe(0);
+    expect(Math.min(n1?.x ?? -1, n2?.x ?? -1, n3?.x ?? -1)).toBe(0);
+    expect(n2?.y ?? 0).toBeGreaterThan(80);
+    expect(n3?.y ?? 0).toBeGreaterThan((n2?.y ?? 0) + 80);
+
+    expect(await undo(page)).toBe(true);
+    expect((await graph(page)).nodes).toEqual({});
+    expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+});
+
 // The acceptance test of the far view: with the default
 // settings, a graph of 2 000 nodes keeps a frame rate and a longest frame at three zoom levels,
 // while the canvas is panned, while it is zoomed and while a node is dragged.
@@ -1631,9 +1732,9 @@ describe("the acceptance test of a graph of 2 000 nodes", () => {
   //   whole graph (zoom 0.029, 2 000 nodes on screen):   42 to 43 fps, 111 to 158 ms
   //   about 400 nodes (zoom 0.157, 384 nodes on screen): 35 to 37 fps, 64 to 97 ms
   //   working zoom (zoom 1, 15 full nodes on screen):    60 to 63 fps, 33 to 114 ms
-  // The minimap is part of these numbers. Without it the middle level measured 39 to 44 fps:
-  // the map is drawn again at every step of a pan, and panning there went from about 60 to
-  // about 39 fps.
+  // The numbers of the first two levels were measured with the minimap, which the far view no
+  // longer draws: the map is drawn again at every step of a pan. Without it the middle level
+  // measured 39 to 44 fps.
   // The limits leave room for a busy computer: the tests of the application window run at the
   // same time as these.
   const LEVELS: readonly Level[] = [

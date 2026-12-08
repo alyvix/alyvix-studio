@@ -59,6 +59,12 @@ export type TestCaseLocation =
       readonly revisionId?: string;
     };
 
+/**
+ * What the user wants done with changes that are not saved: save them and go on, go on without
+ * them, or not go on.
+ */
+export type UnsavedAnswer = "save" | "discard" | "cancel";
+
 export interface TestCaseAccess {
   /** Lets the user choose a test case or a report. Null when the user cancels. */
   pickToOpen(): Promise<TestCaseLocation | null>;
@@ -72,8 +78,15 @@ export interface TestCaseAccess {
   /** The name shown for a location: the file name without extension, or the name on the server. */
   displayName(location: TestCaseLocation): Promise<string>;
 
-  /** Asks the user whether changes that are not saved may be lost. True: they may. */
-  confirmDiscard(): Promise<boolean>;
+  /** Asks the user what to do with changes that are not saved. */
+  askAboutChanges(): Promise<UnsavedAnswer>;
+
+  /**
+   * The host wants the test case saved: the user chose that in a question of the host itself,
+   * for example before the host closes the editor. The listener answers whether the test case
+   * has no unsaved changes any more. Only the last listener is asked.
+   */
+  onSaveRequested(listener: () => Promise<boolean>): Disposable;
 
   /**
    * Tells the host whether the open test case has changes that are not saved, so that the host

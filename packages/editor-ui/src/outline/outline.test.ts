@@ -7,6 +7,7 @@ import portalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcase
 import portalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/testcase.json" with { type: "json" };
 import { dropCommands } from "../canvas/adapter.js";
 import {
+  codeFilesNaming,
   droppedNode,
   dropOf,
   freeName,
@@ -102,6 +103,19 @@ test("another type keeps the default only when it is a value of that type", () =
   expect(typeChanges("string", 0)).toEqual({ type: "string", default: null });
   expect(typeChanges("secret", "x")).toEqual({ type: "secret", default: null });
   expect(typeChanges("boolean", undefined)).toEqual({ type: "boolean" });
+});
+
+test("the code files that name a variable are found by the whole word", () => {
+  const code = {
+    "code/n7.py": "total = ctx.variables['order_total']",
+    "code/lib/prices.py": "def order_total_with_tax(): ...",
+    "code/n9.py": "print(tries)  # tries, not retries",
+  };
+  expect(codeFilesNaming(code, "order_total")).toEqual(["code/n7.py"]);
+  expect(codeFilesNaming(code, "tries")).toEqual(["code/n9.py"]);
+  expect(codeFilesNaming(code, "user")).toEqual([]);
+  // Not a name: nothing is searched with it.
+  expect(codeFilesNaming(code, ".*")).toEqual([]);
 });
 
 test("names, free names and the types a variable can have", () => {

@@ -8,10 +8,15 @@ import type { CanvasPin } from "./adapter.js";
 import type { NodeRunStatus } from "./run-status.js";
 
 /**
- * How the canvas draws a large graph, with its far view.
- * The values come from the advanced settings of the user.
+ * How the canvas draws a graph, above all a large one, with its far view. The values come from
+ * the settings of the user.
  */
 export interface CanvasRendering {
+  /**
+   * The small map of the graph in a corner. The far view never has it: the whole graph is on
+   * screen there, and drawing it twice costs the most.
+   */
+  readonly minimap: boolean;
   /** Below `farViewZoom` the nodes are plain boxes: a title, no pins, no data edges. */
   readonly farView: boolean;
   readonly farViewZoom: number;
@@ -22,6 +27,7 @@ export interface CanvasRendering {
 }
 
 export const DEFAULT_RENDERING: CanvasRendering = {
+  minimap: SETTINGS.editor.minimap.default,
   farView: SETTINGS.advanced.far_view.default,
   farViewZoom: SETTINGS.advanced.far_view_zoom.default,
   onlyVisibleNodes: SETTINGS.advanced.only_visible_nodes.default,

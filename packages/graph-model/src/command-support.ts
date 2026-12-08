@@ -17,13 +17,27 @@ import type {
   TestcaseFunction,
   Variable,
 } from "./generated/spec-types.js";
-import type { GraphView, TestcaseModel } from "./model.js";
+import type { GraphRef, GraphView, TestcaseModel } from "./model.js";
 
 export type GraphContent = Graph | TestcaseFunction;
 
+export const GRAPH_START: BuiltinNodeType = "flow.start";
 export const FUNCTION_ENTRY: BuiltinNodeType = "flow.function_entry";
 export const FUNCTION_RETURN: BuiltinNodeType = "flow.return";
 export const CALL_FUNCTION: BuiltinNodeType = "flow.call_function";
+
+/**
+ * True for the node a graph begins at: the Start of an event graph, the entry of a function. A
+ * graph has it from the beginning and exactly once, so it is never added, copied or taken away.
+ */
+export function isGraphEntry(type: string): boolean {
+  return type === GRAPH_START || type === FUNCTION_ENTRY;
+}
+
+/** Whether a node of this type can be put into a graph. A Return node belongs in a function. */
+export function canBeAdded(type: string, graph: GraphRef): boolean {
+  return !isGraphEntry(type) && (type !== FUNCTION_RETURN || graph.kind === "function");
+}
 
 /** What a command changes in its graph. A part that is missing stays as it is. */
 export interface GraphChange {

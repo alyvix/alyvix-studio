@@ -12,11 +12,16 @@ import NodePalette from "../palette/NodePalette.vue";
 // The left panel of the window, with two tabs: the palette of node types and the outline of the
 // test case. A tab that is not shown keeps its state.
 
-defineProps<{
-  editor: TestcaseEditor;
-  /** The graph on the canvas. */
-  graph: GraphRef;
-}>();
+withDefaults(
+  defineProps<{
+    editor: TestcaseEditor;
+    /** The graph on the canvas. */
+    graph: GraphRef;
+    /** The code files of the test case, by their path in the archive. */
+    code?: Readonly<Record<string, string>>;
+  }>(),
+  { code: () => ({}) },
+);
 
 const emit = defineEmits<{
   /** Add a node of this type, or this node, where the user looks on the canvas. */
@@ -57,6 +62,7 @@ const tab = ref<"nodes" | "outline">("nodes");
       v-show="tab === 'nodes'"
       role="tabpanel"
       :catalog="editor.model.catalog"
+      :graph="graph"
       @add="emit('add', $event)"
     />
     <OutlinePanel
@@ -64,6 +70,7 @@ const tab = ref<"nodes" | "outline">("nodes");
       role="tabpanel"
       :editor="editor"
       :graph="graph"
+      :code="code"
       @add="emit('add', $event)"
       @show="emit('show', $event)"
       @open-function="emit('openFunction', $event)"
@@ -75,9 +82,9 @@ const tab = ref<"nodes" | "outline">("nodes");
 .left-panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  width: 16rem;
+  min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--cds-ui-03);
+  overflow: hidden;
 }
 
 .left-panel__tabs {

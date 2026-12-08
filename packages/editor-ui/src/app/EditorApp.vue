@@ -35,6 +35,8 @@ import { canvasRendering } from "./rendering.js";
 import ProblemsPanel from "./ProblemsPanel.vue";
 import BottomPanel from "./BottomPanel.vue";
 import MeasuresPanel from "./MeasuresPanel.vue";
+import PanelBorder from "./PanelBorder.vue";
+import { DEFAULT_PANEL_SIZES, panelSizesOf, type PanelName } from "./panel-size.js";
 import RecoveryNotice from "./RecoveryNotice.vue";
 import { statusesOf } from "./run-record.js";
 import RunForm from "./RunForm.vue";
@@ -53,10 +55,42 @@ const settingsOpen = ref(false);
 const rendering = computed(() => canvasRendering(settings.value));
 const shortcuts = computed(() => shortcutsOf(settings.value?.["editor.shortcuts"]));
 
+/** The sizes of the panels around the canvas; the user changes them at their borders. */
+const panels = ref(DEFAULT_PANEL_SIZES);
+watch(
+  () => settings.value?.["editor.panels"],
+  (sizes) => (panels.value = panelSizesOf(sizes)),
+);
+// The style sheet reads the sizes; the settings view takes the place of the left panel.
+const panelStyle = computed(() => ({
+  "--left-panel": `${settingsOpen.value ? 0 : panels.value.left}px`,
+  "--right-panel": `${panels.value.right}px`,
+  "--bottom-panel": `${panels.value.bottom}px`,
+}));
+
+function resizePanel(panel: PanelName, size: number): void {
+  panels.value = { ...panels.value, [panel]: size };
+}
+
+/** Remembers the sizes. A host without settings keeps them until the editor closes. */
+function keepPanels(): void {
+  host.settings.write({ "editor.panels": { ...panels.value } }).catch(() => undefined);
+}
+
 // The open test case; opening a file or a new one replaces its editor.
 const file = useTestcaseFile(host, (key, values = {}) => i18next.t(key, values));
-const { editor, name, modified, hasFile, hasRuntime, busy, failure, problems, validationFailure } =
-  file;
+const {
+  editor,
+  name,
+  modified,
+  hasFile,
+  hasRuntime,
+  busy,
+  failure,
+  code,
+  problems,
+  validationFailure,
+} = file;
 // The runs of the test case. While one goes on, the test case takes no changes.
 const run = useTestcaseRun(editor);
 const { state: runState, active: running } = run;
@@ -138,6 +172,8 @@ async function askToRun(): Promise<void> {
 async function startRun(request: RunRequest): Promise<void> {
   runFormOpen.value = false;
   bottomTab.value = "run";
+  // A run is followed in the bottom panel: a hidden one comes back.
+  if (panels.value.bottom === 0) resizePanel("bottom", DEFAULT_PANEL_SIZES.bottom);
   await run.start(name.value, request);
 }
 
@@ -276,7 +312,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="editor">
+  <div class="editor" :style="panelStyle">
     <header class="editor__bar">
       <h1 class="editor__title">{{ $t("app.title") }}</h1>
       <cv-button
@@ -381,13 +417,24 @@ onBeforeUnmount(() => {
     </header>
 
     <LeftPanel
-      v-show="!settingsOpen"
+      v-show="!settingsOpen && panels.left > 0"
+      class="editor__left"
       :inert="running"
       :editor="editor"
       :graph="graph"
+      :code="code"
       @add="canvas?.addNode($event)"
       @show="graph = $event"
       @open-function="openFunction"
+    />
+    <PanelBorder
+      v-show="!settingsOpen"
+      class="editor__left-border"
+      panel="left"
+      :size="panels.left"
+      :label="$t('panels.left')"
+      @resize="resizePanel('left', $event)"
+      @settle="keepPanels"
     />
     <main v-if="settingsOpen && settings !== null" class="editor__page">
       <SettingsView :settings="settings" />
@@ -436,6 +483,7 @@ onBeforeUnmount(() => {
       </div>
       <GraphCanvas
         ref="canvas"
+        class="editor__canvas"
         role="tabpanel"
         :editor="editor"
         :graph="graph"
@@ -448,7 +496,16 @@ onBeforeUnmount(() => {
         @selected="selection = $event"
         @viewport="file.viewportChanged"
       />
+      <PanelBorder
+        class="editor__right-border"
+        panel="right"
+        :size="panels.right"
+        :label="$t('panels.right')"
+        @resize="resizePanel('right', $event)"
+        @settle="keepPanels"
+      />
       <PropertiesPanel
+        v-show="panels.right > 0"
         class="editor__properties"
         :inert="running"
         :editor="editor"
@@ -457,7 +514,16 @@ onBeforeUnmount(() => {
       />
     </main>
 
-    <BottomPanel v-model="bottomTab" class="editor__bottom">
+    <PanelBorder
+      v-show="!settingsOpen"
+      class="editor__bottom-border"
+      panel="bottom"
+      :size="panels.bottom"
+      :label="$t('panels.bottom')"
+      @resize="resizePanel('bottom', $event)"
+      @settle="keepPanels"
+    />
+    <BottomPanel v-show="!settingsOpen" v-model="bottomTab" class="editor__bottom">
       <template #problems>
         <ProblemsPanel
           :problems="problems"
@@ -499,22 +565,56 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* The bar; the left panel, its border and the graphs; the border of the bottom panel; the bottom
+   panel; the status bar. Every part has its place, so a hidden one moves no other. */
 .editor {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: var(--left-panel) auto minmax(0, 1fr);
   height: 100vh;
 }
 
 .editor__bar,
+.editor__bottom-border,
 .editor__bottom,
 .editor__status {
   grid-column: 1 / -1;
 }
 
+.editor__bar {
+  grid-row: 1;
+}
+
+.editor__left,
+.editor__left-border,
 .editor__page,
 .editor__graphs {
+  grid-row: 2;
+}
+
+.editor__left {
+  grid-column: 1;
+}
+
+.editor__left-border {
   grid-column: 2;
+}
+
+.editor__page,
+.editor__graphs {
+  grid-column: 3;
+}
+
+.editor__bottom-border {
+  grid-row: 3;
+}
+
+.editor__bottom {
+  grid-row: 4;
+}
+
+.editor__status {
+  grid-row: 5;
 }
 
 .editor__bar {
@@ -554,18 +654,30 @@ onBeforeUnmount(() => {
 .editor__graphs {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) 22rem;
+  grid-template-columns: minmax(0, 1fr) auto var(--right-panel);
 }
 
-/* The right panel goes from the tabs down to the status bar. */
-.editor__properties {
+/* The right panel and its border go from the tabs down to the bottom panel. */
+.editor__right-border {
   grid-row: 1 / 3;
   grid-column: 2;
 }
 
+.editor__properties {
+  grid-row: 1 / 3;
+  grid-column: 3;
+}
+
 .editor__tabs {
   display: flex;
+  grid-row: 1;
+  grid-column: 1;
   border-bottom: 1px solid var(--cds-ui-03);
+}
+
+.editor__canvas {
+  grid-row: 2;
+  grid-column: 1;
 }
 
 .editor__tab {

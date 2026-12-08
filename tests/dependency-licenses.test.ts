@@ -13,6 +13,9 @@ const allowedLicenses = new Set([
   "BSD-2-Clause",
   "BSD-3-Clause",
   "BlueOak-1.0.0",
+  // The license of Studio itself. The layout engine elkjs is taken under it: its other license,
+  // EPL-2.0, is not in this list.
+  "GPL-3.0-or-later",
   "ISC",
   "MIT",
   // Compatible with the GPL through its "secondary licenses" clause.

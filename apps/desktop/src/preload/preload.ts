@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import {
   DESKTOP_API_NAME,
+  SAVE_CHANNEL,
   SESSION_CHANNEL,
   SETTINGS_CHANNEL,
   type DesktopApi,
@@ -26,6 +27,11 @@ const api: DesktopApi = {
     const forward = (_event: IpcRendererEvent, changes: JsonObject): void => listener(changes);
     ipcRenderer.on(SETTINGS_CHANNEL, forward);
     return () => ipcRenderer.removeListener(SETTINGS_CHANNEL, forward);
+  },
+  onSaveRequested: (listener) => {
+    const forward = (): void => listener();
+    ipcRenderer.on(SAVE_CHANNEL, forward);
+    return () => ipcRenderer.removeListener(SAVE_CHANNEL, forward);
   },
 };
 

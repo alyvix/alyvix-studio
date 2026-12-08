@@ -168,6 +168,8 @@ export interface TestcaseFile {
   readonly busy: Ref<boolean>;
   /** Why the last opening or saving failed, as a sentence for the user; empty when it did not. */
   readonly failure: Ref<string>;
+  /** The code files of the test case, by their path in the archive. */
+  readonly code: ShallowRef<CodeFiles>;
   /** What the last validation found. */
   readonly problems: ShallowRef<readonly Problem[]>;
   /** Why the last validation could not be done; empty when it was done. */
@@ -203,7 +205,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
 
   let session: RuntimeSession | undefined;
   let location: FileLocation | null = null;
-  let code: CodeFiles = {};
+  const code = shallowRef<CodeFiles>({});
   const viewports = new Map<string, Viewport>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let keepTimer: ReturnType<typeof setTimeout> | undefined;
@@ -234,7 +236,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         ...(location === null ? {} : { location }),
         testcase: asJson(model.testcase),
         layout: asJson(layoutWithViewports(model, viewports)),
-        code: { ...code },
+        code: { ...code.value },
       });
       return true;
     } catch (error) {
@@ -256,7 +258,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     stopListening = next.onChange(changed);
     location = nextLocation;
     hasFile.value = nextLocation !== null;
-    code = nextCode;
+    code.value = nextCode;
     viewports.clear();
     followModified();
   }
@@ -273,7 +275,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     try {
       const answer = await runtime.request("validate", {
         testcase: asJson(editor.value.model.testcase),
-        code: { ...code },
+        code: { ...code.value },
       });
       if (mine !== validations) return;
       problems.value = problemsOf(answer["problems"]);
@@ -299,9 +301,22 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     }
   }
 
-  /** True when there is nothing to lose, or the user agrees to lose it. */
+  /** True when there is nothing to lose: no changes, or the user saved them or gave them up. */
   async function mayDiscard(): Promise<boolean> {
-    return !editor.value.isModified || (await host.testCases.confirmDiscard());
+    if (!editor.value.isModified) return true;
+    const answer = await host.testCases.askAboutChanges();
+    if (answer !== "save") return answer === "discard";
+    const target = location ?? (await host.testCases.pickToSave(name.value));
+    if (target?.kind !== "file") return false;
+    try {
+      await write(target);
+    } catch (error) {
+      if (!(error instanceof HostError)) throw error;
+      failure.value = saveFailed(error.message);
+      return false;
+    }
+    // Without a runtime nothing was written, and a change made meanwhile is not in the file.
+    return !editor.value.isModified;
   }
 
   /** Runs one file action at a time; a failure becomes a sentence for the user. */
@@ -369,7 +384,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       path: target.path,
       testcase: asJson(model.testcase),
       layout: asJson(layoutWithViewports(model, viewports)),
-      code: { ...code },
+      code: { ...code.value },
       // A new test case gets an identity of its own, not the one of the last file loaded.
       ...(location === null ? { new_identity: true } : {}),
     });
@@ -420,6 +435,12 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     return "restored";
   }
 
+  // The host asks for a save when the user chose it in a question of the host, before closing.
+  const saveRequests = host.testCases.onSaveRequested(async () => {
+    await save();
+    return !editor.value.isModified;
+  });
+
   function useSession(next: RuntimeSession | undefined): void {
     session = next;
     hasRuntime.value = next !== undefined;
@@ -434,6 +455,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     hasRuntime,
     busy,
     failure,
+    code,
     problems,
     validationFailure,
     newTestcase,
@@ -447,6 +469,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       clearTimeout(timer);
       clearTimeout(keepTimer);
       stopListening();
+      saveRequests.dispose();
     },
   };
 }

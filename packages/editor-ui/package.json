@@ -17,6 +17,7 @@
     "@alyvix/theme": "0.1.0",
     "@carbon/vue": "^3.0.32",
     "@xyflow/vue": "^2.0.3",
+    "elkjs": "^0.12.2",
     "i18next": "^27.2.11",
     "i18next-vue": "^5.4.0",
     "vue": "^3.5.47"

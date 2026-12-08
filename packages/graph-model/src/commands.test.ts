@@ -128,8 +128,34 @@ test("removing nodes takes their edges, their places and their group with them",
   expect(graph.layout?.groups).toEqual({});
   expect(graph.edges).toEqual([]);
 
-  expect(refused(editor, { type: "remove_nodes", graph: main, nodes: ["n1", "n9"] })).toBe(
+  expect(refused(editor, { type: "remove_nodes", graph: main, nodes: ["n9"] })).toBe(
     "unknown_node",
+  );
+});
+
+test("a graph keeps its Start node, and gets no second one; Return belongs in a function", () => {
+  const editor = portalLogin();
+  expect(graphOf(editor).node("n1")?.type).toBe("flow.start");
+  expect(refused(editor, { type: "remove_nodes", graph: main, nodes: ["n2", "n1"] })).toBe(
+    "fixed_node",
+  );
+  const add = (type: string, graph: GraphRef): Command => ({
+    type: "add_node",
+    graph,
+    node: { type },
+    position: { x: 0, y: 0 },
+  });
+  expect(refused(editor, add("flow.start", main))).toBe("fixed_node");
+  expect(refused(editor, add("flow.return", main))).toBe("fixed_node");
+
+  const made = editor.execute({ type: "add_function", function: { name: "Sign in" } });
+  if (!made.ok) throw new Error(made.message);
+  const inside: GraphRef = { kind: "function", id: made.created[0] ?? "" };
+  expect(refused(editor, add("flow.function_entry", inside))).toBe("fixed_node");
+  expect(editor.execute(add("flow.return", inside)).ok).toBe(true);
+  const entry = graphOf(editor, inside).nodes.find((node) => node.type === "flow.function_entry");
+  expect(refused(editor, { type: "remove_nodes", graph: inside, nodes: [entry?.id ?? ""] })).toBe(
+    "fixed_node",
   );
 });
 
@@ -622,6 +648,54 @@ test("the inputs and outputs of a function are the pins of its nodes and of its 
   TestcaseModel.load(editor.model.testcase, editor.model.layout);
   expect(editor.undo()).toBe(true);
   expect(graphOf(editor).edgesOfNode("call")).toHaveLength(1);
+});
+
+test("a pin of a function gets another id, and its edges and values follow it", () => {
+  const editor = withFunction();
+  const inside: GraphRef = { kind: "function", id: "fn1" };
+  // Inside the function the input goes to a node, and the output has a value.
+  expect(
+    editor.execute(
+      {
+        type: "add_node",
+        graph: inside,
+        node: { type: "web.goto", id: "go" },
+        position: { x: 0, y: 90 },
+      },
+      { type: "connect", graph: inside, from: ["n1", "user"], to: ["go", "url"] },
+      { type: "set_input", graph: inside, node: "n2", input: "ok", source: { value: true } },
+    ),
+  ).toMatchObject({ ok: true });
+
+  const rename = (side: "inputs" | "outputs", pin: string, id: string): Command => ({
+    type: "rename_function_pin",
+    function: "fn1",
+    side,
+    pin,
+    id,
+  });
+  expect(
+    editor.execute(rename("inputs", "user", "account"), rename("outputs", "ok", "done")),
+  ).toEqual({ ok: true, created: [] });
+  expect(editor.model.function("fn1")).toMatchObject({
+    inputs: [{ id: "account", type: "string" }],
+    outputs: [{ id: "done", type: "boolean" }],
+  });
+  expect(graphOf(editor).edgesOfNode("call")).toEqual([
+    { kind: "data", from: ["text", "value"], to: ["call", "account"] },
+  ]);
+  const body = graphOf(editor, inside);
+  expect(body.edges).toContainEqual({ kind: "data", from: ["n1", "account"], to: ["go", "url"] });
+  expect(body.node("n2")?.inputs).toEqual({ done: { value: true } });
+  TestcaseModel.load(editor.model.testcase, editor.model.layout);
+
+  expect(refused(editor, rename("inputs", "user", "x"))).toBe("unknown_input");
+  expect(refused(editor, rename("inputs", "account", "not an id"))).toBe("invalid_document");
+  expect(refused(editor, rename("outputs", "done", "measure"))).toBe("id_in_use");
+  expect(editor.undo()).toBe(true);
+  expect(graphOf(editor).edgesOfNode("call")).toEqual([
+    { kind: "data", from: ["text", "value"], to: ["call", "user"] },
+  ]);
 });
 
 test("a function refuses two pins with one id, and an output named as a pin of the call", () => {

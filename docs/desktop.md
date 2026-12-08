@@ -110,9 +110,24 @@ window gets is the one of a file the user chose; the window cannot make one up._
 
 **Unsaved changes.** The editor tells the main process whether its test case has unsaved changes
 (`testcases.set_unsaved`). While it has, closing the window, or quitting the application, first
-shows a question of the main process (`confirmDiscard` in `host.ts`); the runtimes are ended only
-after the user agreed to lose the changes. The editor asks the same question before New and Open
-(`testcases.confirm_discard`).
+shows a question of the main process (`askAboutChanges` in `host.ts`) with three answers: Save,
+Discard changes, Cancel. With Save the main process asks the window to save
+(`testcases.save_requested`) and closes it when the window answers that the test case is saved
+(`testcases.save_done`); a save that fails or is cancelled leaves the window open. The runtimes
+are ended only after the changes are saved or given up. The editor asks the same question before
+New and Open (`testcases.ask_about_changes`) and saves by itself when the answer is Save.
+
+**The interpreter of the runtime.** When a window changes the setting `runtime.python`, the main
+process first shows the new path and asks whether Studio may start that program
+(`confirmRuntime` in `host.ts`). Without a yes the setting stays as it was. A change made by hand
+in the settings file is not asked about: whoever can write that file can already start programs.
+
+**One process, several windows.** The main process takes the single-instance lock of Electron
+(`requestSingleInstanceLock` in `main.ts`). A second start of Studio with the same user data
+folder ends at once, and the first process opens one more window. Each window has its own test
+case, runtime and recovery copy; the settings are shared. Two processes on one folder would write
+the settings over each other, and each would take the recovery copy of the other for what a crash
+left.
 
 ## The clipboard
 

@@ -7,9 +7,10 @@ import { randomUUID } from "node:crypto";
 import { parse } from "node:path";
 import { Validator } from "@cfworker/json-schema";
 import { BrowserWindow, clipboard, dialog, ipcMain, type WebContents } from "electron";
-import { HostError, type TestCaseLocation } from "@alyvix/editor-ui/host";
+import { HostError, type TestCaseLocation, type UnsavedAnswer } from "@alyvix/editor-ui/host";
 import {
   HOST_PAYLOAD_SCHEMAS,
+  SAVE_CHANNEL,
   SESSION_CHANNEL,
   type HostChannel,
   type HostReply,
@@ -58,6 +59,9 @@ const chosenFiles = new WeakMap<WebContents, Set<string>>();
 /** The windows whose test case has changes that are not saved. */
 const unsavedWindows = new WeakSet<WebContents>();
 
+/** The windows that close once their test case is saved: the user chose Save before closing. */
+const closingAfterSave = new WeakSet<WebContents>();
+
 /**
  * Registers the handler of every channel. Only pages of `appOrigin` are answered. The reports of
  * runs are written into `reportFolder`, never into a folder that a window names.
@@ -86,9 +90,15 @@ export function registerHostHandlers(
 
   handle(appOrigin, "testcases.display_name", ({ path }) => Promise.resolve(parse(path).name));
 
-  handle(appOrigin, "testcases.confirm_discard", (_payload, sender) =>
-    confirmDiscard(windowOf(sender)),
+  handle(appOrigin, "testcases.ask_about_changes", (_payload, sender) =>
+    askAboutChanges(windowOf(sender)),
   );
+
+  handle(appOrigin, "testcases.save_done", ({ saved }, sender) => {
+    // Only the answer to a request of this process closes a window.
+    if (closingAfterSave.delete(sender) && saved) windowOf(sender).close();
+    return Promise.resolve(null);
+  });
 
   handle(appOrigin, "testcases.set_unsaved", async ({ unsaved }, sender) => {
     if (unsaved) {
@@ -193,7 +203,17 @@ export function registerHostHandlers(
     return null;
   });
 
-  handle(appOrigin, "settings.write", async ({ changes }) => {
+  handle(appOrigin, "settings.write", async ({ changes }, sender) => {
+    const python = changes["runtime.python"];
+    // Studio starts this program, so the user sees its path before a window changes it.
+    if (
+      typeof python === "string" &&
+      python !== "" &&
+      python !== settings.values["runtime.python"] &&
+      !(await confirmRuntime(windowOf(sender), python))
+    ) {
+      throw new HostError("cancelled", "The Python interpreter stays as it was.");
+    }
     await settings.write(changes);
     return null;
   });
@@ -213,17 +233,38 @@ export function hasUnsavedChanges(contents: WebContents): boolean {
   return unsavedWindows.has(contents);
 }
 
-/** Asks the user whether the changes that are not saved may be lost. True: they may. */
-export async function confirmDiscard(window: BrowserWindow): Promise<boolean> {
+const UNSAVED_ANSWERS: readonly UnsavedAnswer[] = ["save", "discard", "cancel"];
+
+/** Asks the user what to do with the changes that are not saved. */
+export async function askAboutChanges(window: BrowserWindow): Promise<UnsavedAnswer> {
   const { response } = await dialog.showMessageBox(window, {
     type: "warning",
     message: "The test case has changes that are not saved.",
-    detail: "If you continue, these changes are lost.",
-    buttons: ["Discard changes", "Cancel"],
+    detail: "Save them, or go on without them: then these changes are lost.",
+    buttons: ["Save", "Discard changes", "Cancel"],
+    defaultId: 0,
+    cancelId: 2,
+  });
+  return UNSAVED_ANSWERS[response] ?? "cancel";
+}
+
+/** Asks the user whether Studio may start this interpreter as the Alyvix runtime. */
+async function confirmRuntime(window: BrowserWindow, python: string): Promise<boolean> {
+  const { response } = await dialog.showMessageBox(window, {
+    type: "question",
+    message: "Use this Python interpreter for the Alyvix runtime?",
+    detail: `${python}\n\nStudio starts this program to open, check and run test cases. Choose only an interpreter that you trust.`,
+    buttons: ["Use this interpreter", "Cancel"],
     defaultId: 1,
     cancelId: 1,
   });
   return response === 0;
+}
+
+/** Asks a window to save its test case, and closes the window when it answers that it did. */
+export function saveThenClose(window: BrowserWindow): void {
+  closingAfterSave.add(window.webContents);
+  window.webContents.send(SAVE_CHANNEL);
 }
 
 function handle<Channel extends HostChannel>(

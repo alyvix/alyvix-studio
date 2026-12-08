@@ -51,8 +51,8 @@ const tabs: readonly { id: BottomTab; label: string }[] = [
 <style scoped>
 .bottom-panel {
   display: grid;
-  grid-template-rows: auto 12rem;
-  border-top: 1px solid var(--cds-ui-03);
+  /* The window sets the height; hidden, the tabs stay. */
+  grid-template-rows: auto var(--bottom-panel, 12rem);
 }
 
 .bottom-panel__tabs {

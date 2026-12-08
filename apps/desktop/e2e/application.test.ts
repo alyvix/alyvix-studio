@@ -5,8 +5,9 @@
 // `npm run test:e2e` does both.
 
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,8 +88,10 @@ interface DialogAnswers {
   readonly open?: string;
   /** The file the next dialogs to save give. */
   readonly save?: string;
-  /** The answer to "discard the changes that are not saved?". */
-  readonly discard?: boolean;
+  /** The answer to the question about changes that are not saved; false means Cancel. */
+  readonly discard?: boolean | "save";
+  /** The answer to "use this Python interpreter?"; no answer given means Cancel. */
+  readonly interpreter?: boolean;
 }
 
 /**
@@ -101,7 +104,7 @@ async function answerDialogs(
   application: ElectronApplication,
   answers: DialogAnswers,
 ): Promise<void> {
-  await application.evaluate(({ dialog }, { open, save, discard }) => {
+  await application.evaluate(({ dialog }, { open, save, discard, interpreter }) => {
     if (open !== undefined) {
       dialog.showOpenDialog = (() =>
         Promise.resolve({ canceled: false, filePaths: [open] })) as typeof dialog.showOpenDialog;
@@ -110,13 +113,25 @@ async function answerDialogs(
       dialog.showSaveDialog = (() =>
         Promise.resolve({ canceled: false, filePath: save })) as typeof dialog.showSaveDialog;
     }
-    if (discard !== undefined) {
-      dialog.showMessageBox = (() => {
-        const main = globalThis as { questions?: number };
+    const main = globalThis as {
+      questions?: number;
+      discard?: boolean | "save";
+      interpreter?: boolean;
+    };
+    if (discard !== undefined) main.discard = discard;
+    if (interpreter !== undefined) main.interpreter = interpreter;
+    dialog.showMessageBox = ((...given: unknown[]) => {
+      const { buttons = [] } = given.at(-1) as { buttons?: string[] };
+      let response: number;
+      if (buttons[0] === "Use this interpreter") {
+        response = main.interpreter === true ? 0 : 1;
+      } else {
         main.questions = (main.questions ?? 0) + 1;
-        return Promise.resolve({ response: discard ? 0 : 1, checkboxChecked: false });
-      }) as typeof dialog.showMessageBox;
-    }
+        // The buttons: Save, Discard changes, Cancel.
+        response = main.discard === "save" ? 0 : main.discard === true ? 1 : 2;
+      }
+      return Promise.resolve({ response, checkboxChecked: false });
+    }) as typeof dialog.showMessageBox;
   }, answers);
 }
 
@@ -131,6 +146,13 @@ async function crash(application: ElectronApplication): Promise<void> {
     setTimeout(() => app.exit(1), 0);
   });
   await closed;
+}
+
+/** Drags a Go to node from the palette to the canvas: a change of the test case. */
+async function addGoTo(page: Page): Promise<void> {
+  await page
+    .locator('aside [data-test="palette"] [data-type="web.goto"]')
+    .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 160 } });
 }
 
 /** How many times the main process asked whether changes may be lost. */
@@ -170,14 +192,31 @@ describe("the window", () => {
     expect(await page.getAttribute('[data-test="graph-fail"]', "aria-selected")).toBe("true");
     expect(await page.locator(".vue-flow__node").count()).toBe(1);
 
+    // A graph keeps its Start node, and the status bar says why.
     await page.click(`${canvasNode("f1")} .testcase-node__title`);
     await page.keyboard.press("Delete");
-    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(0);
+    await expect
+      .poll(() => page.textContent('[data-test="refusal"]'))
+      .toContain("cannot be without its Start node");
+    // Neither the palette nor the search menu offers a second one.
+    const palette = page.locator('aside [data-test="palette"]');
+    expect(await palette.locator('[data-type="web.goto"]').count()).toBe(1);
+    expect(
+      await palette.locator('[data-type="flow.start"], [data-type="flow.return"]').count(),
+    ).toBe(0);
+
+    const nodes = (): Promise<number> => page.locator(".vue-flow__node").count();
+    expect(await nodes()).toBe(1);
+    await addGoTo(page);
+    await expect.poll(nodes).toBe(2);
     await page.click('[data-test="undo"]');
-    await page.waitForSelector(canvasNode("f1"));
+    await expect.poll(nodes).toBe(1);
     await page.click('[data-test="redo"]');
-    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(0);
+    await expect.poll(nodes).toBe(2);
     expect(await page.isDisabled('[data-test="redo"]')).toBe(true);
+    // The tests after this one start from a Fail graph with its Start node alone.
+    await page.click('[data-test="undo"]');
+    await expect.poll(nodes).toBe(1);
   });
 
   test("the palette of the left panel adds a node where it is dropped, as one step", async () => {
@@ -231,7 +270,7 @@ describe("the window", () => {
     await page.click(`${panel} [data-test="add-inputs"]`);
     await page.waitForSelector(`${panel} [data-test="inputs"] [role="alert"]`);
     // A type that does not exist is refused; the pin keeps its type.
-    const typeOf = `${panel} [data-test="inputs-address"] input`;
+    const typeOf = `${panel} input[data-test="inputs-address-type"]`;
     await page.fill(typeOf, "text of many words");
     await page.press(typeOf, "Tab");
     await page.waitForSelector(`${panel} [data-test="inputs-address"] [role="alert"]`);
@@ -240,10 +279,15 @@ describe("the window", () => {
     await page.waitForSelector(`${panel} [data-test="inputs-address"] [role="alert"]`, {
       state: "detached",
     });
-    await page.click(`${panel} [data-test="remove-inputs-address"]`);
-    await entry.locator('[data-handleid="output:address"]').waitFor({ state: "detached" });
-    // Back to the function as it was made: four steps (name, pin, type, removal).
-    for (let step = 0; step < 4; step++) await page.click('[data-test="undo"]');
+    // Another id for the pin: the pin of the entry node follows.
+    await page.fill(`${panel} input[data-test="inputs-address-id"]`, "url");
+    await page.press(`${panel} input[data-test="inputs-address-id"]`, "Tab");
+    await entry.locator('[data-handleid="output:url"]').waitFor({ state: "attached" });
+    expect(await entry.locator('[data-handleid="output:address"]').count()).toBe(0);
+    await page.click(`${panel} [data-test="remove-inputs-url"]`);
+    await entry.locator('[data-handleid="output:url"]').waitFor({ state: "detached" });
+    // Back to the function as it was made: five steps (name, pin, type, id, removal).
+    for (let step = 0; step < 5; step++) await page.click('[data-test="undo"]');
     await expect.poll(() => tab.textContent()).toContain("Function");
     // A selected node of the function is shown in the place of the function.
     await entry.locator(".testcase-node__title").click();
@@ -406,7 +450,7 @@ describe("the window", () => {
   });
 
   test("asks before a window with unsaved changes is closed", async () => {
-    // The test before left a change: the start node of the Fail graph was deleted.
+    // An earlier test left a change: a node was added to the Exit graph.
     await page.waitForSelector('[data-test="unsaved"]');
     await answerDialogs(started.application, { discard: false });
     await started.application.evaluate(({ BrowserWindow }) => {
@@ -440,7 +484,7 @@ describe("the window", () => {
       require: "undefined",
       process: "undefined",
       module: "undefined",
-      api: ["invoke", "onSessionMessage", "onSettingsChanged"],
+      api: ["invoke", "onSaveRequested", "onSessionMessage", "onSettingsChanged"],
     });
   });
 
@@ -709,6 +753,80 @@ test("a page that is not the editor gets nothing from the main process", async (
   }
 });
 
+test("the borders of the panels resize and hide them, and the sizes are remembered", async () => {
+  const { page, settingsFile, stop } = await start();
+  try {
+    await page.waitForSelector(canvasNode("n1"));
+    const box = async (selector: string) => {
+      const found = await page.locator(selector).boundingBox();
+      if (found === null) throw new Error(`${selector} is not on the page`);
+      return found;
+    };
+    const canvas = await box(".graph-canvas");
+    expect((await box("aside.left-panel")).width).toBeCloseTo(256, 0);
+
+    // The border of the left panel, dragged 60 pixels to the left: the canvas gets them.
+    const border = await box('[data-test="border-left"]');
+    await page.mouse.move(border.x + 2, border.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(border.x - 58, border.y + 100, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await box("aside.left-panel")).width)).toBe(196);
+    expect((await box(".graph-canvas")).width).toBeCloseTo(canvas.width + 60, 0);
+    await expect
+      .poll(
+        async () =>
+          ((await settingsOnDisk(settingsFile)) as { editor?: { panels?: object } } | null)?.editor
+            ?.panels,
+      )
+      .toEqual({ left: 196, right: 352, bottom: 192 });
+
+    // A double click hides a panel, and one more brings it back as it was.
+    await page.dblclick('[data-test="border-right"]');
+    await expect.poll(() => page.isVisible('[data-test="properties"]')).toBe(false);
+    expect((await box(".graph-canvas")).width).toBeCloseTo(canvas.width + 60 + 352, 0);
+    await page.dblclick('[data-test="border-right"]');
+    await expect.poll(() => page.isVisible('[data-test="properties"]')).toBe(true);
+    expect((await box('[data-test="properties"]')).width).toBeCloseTo(352, 0);
+
+    // With the keyboard: Enter hides the bottom panel (its tabs stay), an arrow makes it larger.
+    const bottom = await box(".bottom-panel");
+    await page.focus('[data-test="border-bottom"]');
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(async () => Math.round((await box(".bottom-panel")).height))
+      .toBe(Math.round(bottom.height) - 192);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowUp");
+    await expect
+      .poll(async () => Math.round((await box(".bottom-panel")).height))
+      .toBe(Math.round(bottom.height) + 24);
+  } finally {
+    await stop();
+  }
+});
+
+test("a second start opens another window in the first process, and ends", async () => {
+  const userData = await mkdtemp(join(tmpdir(), "studio-second-"));
+  const { application, page, stop } = await start({ userData });
+  try {
+    await page.waitForSelector("h1");
+    // The package gives the path of the program when it is loaded outside Electron.
+    const program: unknown = createRequire(import.meta.url)("electron");
+    if (typeof program !== "string") throw new Error("the Electron program was not found");
+    // The second process ends by itself, and this call with it.
+    await promisify(execFile)(program, [applicationFolder, `--user-data-dir=${userData}`], {
+      timeout: 60_000,
+    });
+    await expect.poll(() => application.windows().length).toBe(2);
+    const second = application.windows().find((window) => window !== page);
+    expect(await second?.textContent("h1")).toBe("Alyvix Studio");
+  } finally {
+    await stop();
+    await rm(userData, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
 describe("the recovery copy", () => {
   let userData: string;
   beforeAll(async () => {
@@ -769,16 +887,14 @@ describe("the recovery copy", () => {
   });
 
   test("a copy that is discarded is not offered again", async () => {
-    await crashAfter(async (page) => {
-      await page.click(`${canvasNode("n1")} .testcase-node__title`);
-      await page.keyboard.press("Delete");
-    });
+    await crashAfter(addGoTo);
 
     const { page, stop } = await start({ userData });
     try {
       await page.click('[data-test="recovery-discard"]');
       await expect.poll(copies, kept).toEqual([]);
       await page.waitForSelector(canvasNode("n1"));
+      expect(await page.locator(".vue-flow__node").count()).toBe(1);
       expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
     } finally {
       await stop();
@@ -826,10 +942,21 @@ describe.skipIf(realPython === "")("with a runtime", () => {
   });
 
   test("a runtime chosen in the settings starts at once", async () => {
-    const { page, settingsFile, stop } = await start();
+    const { application, page, settingsFile, stop } = await start();
     try {
       await expect.poll(() => page.textContent(status)).toContain("In the settings");
       await openSettings(page);
+      // Studio asks before it takes an interpreter: without a yes nothing changes.
+      await answerDialogs(application, { interpreter: false });
+      await page.fill('[data-test="runtime-python"]', realPython);
+      await page.locator('[data-test="runtime-python"]').blur();
+      await expect
+        .poll(() => page.textContent('[data-test="settings"]'))
+        .toContain("The Python interpreter stays as it was.");
+      expect(await page.inputValue('[data-test="runtime-python"]')).toBe("");
+      expect(await settingsOnDisk(settingsFile)).toBeNull();
+
+      await answerDialogs(application, { interpreter: true });
       await page.fill('[data-test="runtime-python"]', realPython);
       await page.locator('[data-test="runtime-python"]').blur();
       await expect
@@ -838,6 +965,29 @@ describe.skipIf(realPython === "")("with a runtime", () => {
       expect(await settingsOnDisk(settingsFile)).toEqual({ runtime: { python: realPython } });
     } finally {
       await stop();
+    }
+  });
+
+  test("a window with unsaved changes saves them and then closes, when the user chooses Save", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "studio-close-"));
+    const userData = join(folder, "user-data");
+    const { application, page } = await start({ runtimePython: realPython, userData });
+    try {
+      await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+      await addGoTo(page);
+      await page.waitForSelector('[data-test="unsaved"]');
+      const file = join(folder, "kept.alyvix");
+      await answerDialogs(application, { discard: "save", save: file });
+      const closed = new Promise<void>((resolve) => application.once("close", () => resolve()));
+      await application.evaluate(({ BrowserWindow }) => {
+        for (const window of BrowserWindow.getAllWindows()) window.close();
+      });
+      await closed;
+      expect((await stat(file)).size).toBeGreaterThan(0);
+    } finally {
+      // Already closed when the test passed.
+      await application.close().catch(() => undefined);
+      await rm(folder, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 });
@@ -961,9 +1111,10 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
 
   test("a change is checked by the runtime after a short delay", async () => {
     await page.click('[data-test="graph-fail"]');
-    await page.click(`${canvasNode("f1")} .testcase-node__title`);
-    await page.keyboard.press("Delete");
-    await page.locator('[data-test="problem"]', { hasText: "exactly one" }).waitFor();
+    await page.waitForSelector(canvasNode("f1"));
+    // A Go to node without an address.
+    await addGoTo(page);
+    await page.locator('[data-test="problem"]', { hasText: "needs a value or an edge" }).waitFor();
   });
 
   test("the window cannot make the runtime read or write a file it did not get from a dialog", async () => {

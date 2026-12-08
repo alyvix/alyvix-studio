@@ -3,15 +3,20 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import type { NodeCatalog } from "@alyvix/graph-model";
+import { canBeAdded, type GraphRef, type NodeCatalog } from "@alyvix/graph-model";
 import { computed, ref, useId } from "vue";
 import NodeList from "./NodeList.vue";
 import { movedActive, nodeGroups, optionId } from "./palette.js";
 
-// The palette: every node type of the catalog by category, with a search box. A node type is
-// dragged to the canvas; with the keyboard, Enter adds the active one in the middle of the canvas.
+// The palette: the node types of the catalog that the graph on the canvas can take, by category,
+// with a search box. A node type is dragged to the canvas; with the keyboard, Enter adds the
+// active one in the middle of the canvas.
 
-const props = defineProps<{ catalog: NodeCatalog }>();
+const props = defineProps<{
+  catalog: NodeCatalog;
+  /** The graph on the canvas. */
+  graph: GraphRef;
+}>();
 
 const emit = defineEmits<{
   /** Add a node of this type where the user looks on the canvas. */
@@ -22,7 +27,9 @@ const prefix = useId();
 const query = ref("");
 const chosen = ref<string>();
 const root = ref<HTMLElement>();
-const groups = computed(() => nodeGroups(props.catalog, query.value));
+const groups = computed(() =>
+  nodeGroups(props.catalog, query.value, ({ id }) => canBeAdded(id, props.graph)),
+);
 const types = computed(() => groups.value.flatMap((group) => group.nodes.map((node) => node.id)));
 // The active item is the one the user chose, while the search still shows it.
 const active = computed(() =>

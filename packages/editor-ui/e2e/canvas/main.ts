@@ -155,8 +155,15 @@ function largeModel(count: number): TestcaseModel {
 const query = new URLSearchParams(location.search);
 const count = Number(query.get("nodes") ?? 0);
 applyTheme(document.body, query.get("theme") === "dark" ? "dark" : "light");
+// `unplaced`: the layout says nothing about where the nodes of the main graph are.
+const layout = query.has("unplaced")
+  ? {
+      ...portalLayout,
+      graphs: { ...portalLayout.graphs, main: { orientation: "vertical", nodes: {} } },
+    }
+  : portalLayout;
 const editor = new TestcaseEditor(
-  count > 0 ? largeModel(count) : TestcaseModel.load(portalTestcase, portalLayout),
+  count > 0 ? largeModel(count) : TestcaseModel.load(portalTestcase, layout),
 );
 const rendering = shallowRef(DEFAULT_RENDERING);
 const statuses = shallowRef<ReadonlyMap<string, NodeRunStatus>>(new Map());
@@ -329,6 +336,8 @@ createApp({
       h(LeftPanel, {
         editor,
         graph: shown.value,
+        // A code file that names a variable no fixture has: a test adds it to remove it.
+        code: { "code/n7.py": "print(ctx.variables['kept_in_code'])" },
         onAdd: (node: string | NewNode) => canvas.value?.addNode(node),
         onShow: (graph: GraphRef) => (shown.value = graph),
         onOpenFunction: (id: string) => {

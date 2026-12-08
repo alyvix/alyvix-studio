@@ -11,6 +11,7 @@ import {
   type RunSecret,
   type SessionCloseReason,
   type TestCaseLocation,
+  type UnsavedAnswer,
 } from "@alyvix/editor-ui/host";
 
 /** The requests of the window, by channel: what is sent and what comes back. */
@@ -18,7 +19,9 @@ export interface HostRequests {
   "testcases.pick_to_open": { payload: Record<string, never>; value: TestCaseLocation | null };
   "testcases.pick_to_save": { payload: { suggestedName: string }; value: TestCaseLocation | null };
   "testcases.display_name": { payload: { path: string }; value: string };
-  "testcases.confirm_discard": { payload: Record<string, never>; value: boolean };
+  "testcases.ask_about_changes": { payload: Record<string, never>; value: UnsavedAnswer };
+  /** The answer to a message on `SAVE_CHANNEL`: whether the test case is saved now. */
+  "testcases.save_done": { payload: { saved: boolean }; value: null };
   "testcases.set_unsaved": { payload: { unsaved: boolean }; value: null };
   "runtime.start": { payload: Record<string, never>; value: { session: string } };
   "runtime.request": {
@@ -92,7 +95,13 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     required: ["path"],
     additionalProperties: false,
   },
-  "testcases.confirm_discard": noProperties,
+  "testcases.ask_about_changes": noProperties,
+  "testcases.save_done": {
+    type: "object",
+    properties: { saved: { type: "boolean" } },
+    required: ["saved"],
+    additionalProperties: false,
+  },
   "testcases.set_unsaved": {
     type: "object",
     properties: { unsaved: { type: "boolean" } },
@@ -211,7 +220,15 @@ export interface DesktopApi {
   onSessionMessage(listener: (message: SessionMessage) => void): () => void;
   /** The new values of the settings that changed. Returns the function that ends the listening. */
   onSettingsChanged(listener: (changes: JsonObject) => void): () => void;
+  /** The main process asks for a save. Returns the function that ends the listening. */
+  onSaveRequested(listener: () => void): () => void;
 }
+
+/**
+ * The channel on which the main process asks the window to save its test case; the window
+ * answers with `testcases.save_done`.
+ */
+export const SAVE_CHANNEL = "testcases.save_requested";
 
 /** The channel on which the main process tells the window which settings changed. */
 export const SETTINGS_CHANNEL = "settings.changed";
