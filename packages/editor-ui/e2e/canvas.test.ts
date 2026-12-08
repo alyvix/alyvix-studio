@@ -442,7 +442,7 @@ describe("adding nodes", () => {
 
   test("the context menu of a node turns it, with the mouse or the keyboard", async () => {
     await page.click(`${node("n2")} .testcase-node__title`, { button: "right" });
-    const turn = page.locator('[data-test="node-menu"] [role="menuitem"]');
+    const turn = page.locator('[data-test="node-menu"] [data-test="turn"]');
     await expect
       .poll(() => turn.evaluate((element) => element === document.activeElement))
       .toBe(true);
@@ -463,6 +463,170 @@ describe("adding nodes", () => {
     expect((await graph(page)).nodes.n3).toEqual({ x: 0, y: 280, orientation: "horizontal" });
     expect(await undo(page)).toBe(true);
     expect((await graph(page)).nodes.n2).toEqual({ x: 0, y: 120, orientation: "horizontal" });
+    expect(started.errors).toEqual([]);
+  });
+});
+
+describe("groups and functions", () => {
+  let started: Started;
+  let page: Page;
+  beforeAll(async () => {
+    started = await start("");
+    page = started.page;
+  });
+  afterAll(() => started.application.close());
+  // The same fixture: Go to (n2) and Fill (n3) are the group Login (g1), which is not collapsed.
+  beforeEach(async () => {
+    await page.reload();
+    await page.waitForSelector(node("n3"));
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
+  });
+
+  const frame = (group: string): string => `.group-frame[data-group="${group}"]`;
+  const name = (group: string): string => `${frame(group)} .group-frame__title`;
+  const menuItem = (id: string): string => `[data-test="node-menu"] [data-test="${id}"]`;
+  const title = (id: string): string => `${node(id)} .testcase-node__title`;
+
+  /** How far the box of an element goes out of the frame of a group, in pixels: 0 or less is inside. */
+  async function outside(group: string, selector: string): Promise<number> {
+    const outer = await page.locator(frame(group)).boundingBox();
+    const inner = await page.locator(selector).boundingBox();
+    if (outer === null || inner === null)
+      throw new Error("the frame or its node is not on the page");
+    return Math.max(
+      outer.x - inner.x,
+      outer.y - inner.y,
+      inner.x + inner.width - (outer.x + outer.width),
+      inner.y + inner.height - (outer.y + outer.height),
+    );
+  }
+
+  test("a group has a frame with its name, which follows a node while it is dragged", async () => {
+    expect(await page.textContent(name("g1"))).toContain("Login");
+    expect(await outside("g1", node("n2"))).toBeLessThan(0);
+    expect(await outside("g1", node("n3"))).toBeLessThan(0);
+    // Start is in no group.
+    expect(await outside("g1", node("n1"))).toBeGreaterThan(0);
+
+    const from = await centerOf(page, title("n3"));
+    await dragTo(page, title("n3"), { x: from.x + 260, y: from.y + 40 });
+    // The mouse is still down: the test case has not changed, and the frame is around the node.
+    expect((await graph(page)).nodes.n3).toMatchObject({ x: 0, y: 280 });
+    await expect.poll(() => outside("g1", node("n3"))).toBeLessThan(0);
+    expect(await outside("g1", node("n2"))).toBeLessThan(0);
+    await page.mouse.up();
+    await expect.poll(async () => (await graph(page)).nodes.n3?.x).toBeGreaterThan(200);
+    expect(await outside("g1", node("n3"))).toBeLessThan(0);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the name of a group selects its nodes, and a double click collapses and opens it", async () => {
+    await page.click(title("n1"));
+    await page.click(name("g1"));
+    await expect
+      .poll(() => classesOf(page, `${node("n2")} .testcase-node`))
+      .toContain("testcase-node--selected");
+    expect(await classesOf(page, `${node("n3")} .testcase-node`)).toContain(
+      "testcase-node--selected",
+    );
+    expect(await classesOf(page, `${node("n1")} .testcase-node`)).not.toContain(
+      "testcase-node--selected",
+    );
+
+    await page.dblclick(name("g1"));
+    await page.waitForSelector(node("group:g1"));
+    expect((await graph(page)).groups.g1).toEqual({ nodes: ["n2", "n3"], collapsed: true });
+    expect(await page.textContent(title("group:g1"))).toBe("Login");
+    expect(await countOf(page, node("n2"))).toBe(0);
+    expect(await countOf(page, frame("g1"))).toBe(0);
+    // The edge from Start ends at the pin of the group that stands for the input of Go to.
+    await expect
+      .poll(() =>
+        gapAtTarget(
+          page,
+          '.vue-flow__edge[data-id="n1.then>n2.in"] path',
+          pin("group:g1", "input", "n2.in"),
+        ),
+      )
+      .toBeLessThan(8);
+    expect(await countOf(page, ".vue-flow__edge")).toBe(1);
+
+    // Dragged, the group takes its nodes with it.
+    const from = await centerOf(page, title("group:g1"));
+    await dragTo(page, title("group:g1"), { x: from.x + 100, y: from.y + 50 });
+    await page.mouse.up();
+    await expect.poll(async () => (await graph(page)).nodes.n2?.x).toBeGreaterThan(90);
+    const { n2, n3 } = (await graph(page)).nodes;
+    expect(n2?.y).toBeGreaterThan(160);
+    // Fill is as far from Go to as it was.
+    expect([(n3?.x ?? 0) - (n2?.x ?? 0), (n3?.y ?? 0) - (n2?.y ?? 0)]).toEqual([0, 160]);
+
+    await page.dblclick(title("group:g1"));
+    await page.waitForSelector(node("n2"));
+    expect((await graph(page)).groups.g1?.collapsed).toBe(false);
+    expect(await countOf(page, node("group:g1"))).toBe(0);
+    expect(await countOf(page, ".vue-flow__edge")).toBe(2);
+    // A double click on the empty canvas zooms in; these two did not.
+    expect((await page.evaluate(() => window.canvasTest?.viewport()))?.zoom).toBe(1);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("Control+G groups the selected nodes, and the menu of a group takes it away", async () => {
+    await page.click(title("n1"));
+    await page.keyboard.press("Control+g");
+    await page.waitForSelector(frame("g2"));
+    expect((await graph(page)).groups.g2).toEqual({ nodes: ["n1"], collapsed: false });
+    expect(await page.textContent(name("g2"))).toContain("Group");
+
+    // A node has one group at most: the model says so, and nothing changes.
+    await page.click(title("n2"));
+    await page.keyboard.press("Control+g");
+    await expect.poll(() => page.evaluate(() => window.canvasTest?.refusals.length)).toBe(1);
+    expect(await countOf(page, menuItem("group"))).toBe(0);
+    await page.click(title("n2"), { button: "right" });
+    await page.waitForSelector(menuItem("turn"));
+    expect(await countOf(page, menuItem("group"))).toBe(0);
+    await page.keyboard.press("Escape");
+
+    await page.click(name("g2"), { button: "right" });
+    await page.waitForSelector(menuItem("collapse"));
+    await page.click(menuItem("ungroup"));
+    await expect.poll(async () => Object.keys((await graph(page)).groups)).toEqual(["g1"]);
+    expect(await countOf(page, frame("g2"))).toBe(0);
+
+    // Without a group, the menu of the node offers one again.
+    await page.click(title("n1"), { button: "right" });
+    await page.click(menuItem("group"));
+    await page.waitForSelector(frame("g2"));
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the menu makes a function from the selected nodes, opens it and expands it again", async () => {
+    await page.click(name("g1"));
+    await page.click(title("n2"), { button: "right" });
+    await page.click(menuItem("create_function"));
+    await expect.poll(() => page.evaluate(() => window.canvasTest?.functions())).toHaveLength(1);
+    const made = await graph(page);
+    const call = Object.keys(made.types).find((id) => made.types[id] === "flow.call_function");
+    if (call === undefined) throw new Error("no node calls the function");
+    expect(Object.values(made.types).sort()).toEqual(["flow.call_function", "flow.start"]);
+    expect(await page.textContent(title(call))).toBe("Function");
+
+    await page.dblclick(title(call));
+    const functions = await page.evaluate(() => window.canvasTest?.functions());
+    await expect.poll(() => page.evaluate(() => window.canvasTest?.opened)).toEqual(functions);
+    await page.click(title(call), { button: "right" });
+    await page.click(menuItem("open_function"));
+    await expect
+      .poll(() => page.evaluate(() => window.canvasTest?.opened))
+      .toEqual([...(functions ?? []), ...(functions ?? [])]);
+
+    await page.click(title(call), { button: "right" });
+    await page.click(menuItem("expand_function"));
+    await expect
+      .poll(async () => Object.values((await graph(page)).types).sort())
+      .toEqual(["flow.start", "web.fill", "web.goto"]);
+    expect(await page.evaluate(() => window.canvasTest?.refusals)).toEqual([]);
     expect(started.errors).toEqual([]);
   });
 });

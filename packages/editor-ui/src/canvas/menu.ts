@@ -3,6 +3,14 @@
 
 import { computed, onMounted, shallowRef, type ComputedRef, type Ref } from "vue";
 
+/** One entry of a context menu of the canvas. */
+export interface MenuItem {
+  readonly id: string;
+  readonly label: string;
+  /** The key that does the same. */
+  readonly key?: string;
+}
+
 /**
  * Where a menu of the canvas stands: at the point it was opened for, moved in so that it stays
  * inside the canvas. Set as a style binding, which the content security policy of the window

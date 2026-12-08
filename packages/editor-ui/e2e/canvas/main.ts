@@ -45,7 +45,13 @@ export interface CanvasTest {
     edges: string[];
     /** The type of each node. */
     types: Record<string, string>;
+    /** The nodes of each group, and whether it is drawn as one node. */
+    groups: Record<string, { nodes: string[]; collapsed: boolean }>;
   };
+  /** The ids of the functions of the test case. */
+  functions(): string[];
+  /** The functions that the canvas asked to open. */
+  readonly opened: string[];
   /** The messages of the commands that were refused. */
   readonly refusals: string[];
   /** Messages of the browser about content that the security policy stopped. */
@@ -107,6 +113,7 @@ const editor = new TestcaseEditor(
 );
 const rendering = shallowRef(DEFAULT_RENDERING);
 const refusals: string[] = [];
+const opened: string[] = [];
 const blocked: string[] = [];
 document.addEventListener("securitypolicyviolation", (event) =>
   blocked.push(`${event.violatedDirective}: ${event.blockedURI}`),
@@ -174,8 +181,16 @@ const Probe = defineComponent({
             ({ from, to }) => `${from[0]}.${from[1]}>${to[0]}.${to[1]}`,
           ),
           types: Object.fromEntries((graph?.nodes ?? []).map(({ id, type }) => [id, type])),
+          groups: Object.fromEntries(
+            (graph?.groups ?? []).map(({ id, nodes }) => [
+              id,
+              { nodes: [...nodes], collapsed: graph?.layout?.groups?.[id]?.collapsed === true },
+            ]),
+          ),
         };
       },
+      functions: () => Object.keys(editor.model.testcase.functions ?? {}),
+      opened,
       refusals,
       blocked,
       undo: () => editor.undo(),
@@ -206,6 +221,7 @@ createApp({
         graph: main,
         rendering: rendering.value,
         onRefused: (message: string) => refusals.push(message),
+        onOpenFunction: (id: string) => opened.push(id),
       },
       { default: () => h(Probe) },
     ),

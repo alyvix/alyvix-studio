@@ -192,6 +192,13 @@ descriptor, so a new node type needs no new component. Nodes are added from the 
 left panel (`NodePalette`) or from the search menu of the canvas (`NodeSearchMenu`); both list the
 node types of the catalog with `NodeList`.
 
+A group is drawn in one of two ways. Open, it is a frame with its name around its nodes
+(`GroupFrames`), which follows them while they are dragged. Collapsed, it is one node
+(`collapsedGroups` of the model, drawn by `TestcaseNode` too): its nodes are not on the canvas,
+and it has a pin for each pin inside that an edge from outside ends at. An edge drawn to such a
+pin is an edge to the node inside. A function has a graph of its own, which the window shows in a
+tab.
+
 ```mermaid
 flowchart TB
     APP["EditorApp.vue (packages/editor-ui/src/app)"]
@@ -209,6 +216,7 @@ flowchart TB
         PINS["NodePins.vue"]
         SEARCH["NodeSearchMenu.vue"]
         MENU["NodeMenu.vue"]
+        FRAMES["GroupFrames.vue"]
     end
     LIBRARY["VueFlow (@xyflow/vue)"]
     APP -->|"the catalog of the test case"| LEFT
@@ -223,8 +231,11 @@ flowchart TB
     GRAPH -->|"right click, Tab, an edge dropped on the empty canvas"| SEARCH
     SEARCH -->|"choose: a node type"| GRAPH
     SEARCH -->|"draws the list with"| LIST
-    GRAPH -->|"right click on a node"| MENU
-    MENU -->|"turn"| GRAPH
+    GRAPH -->|"right click on a node or on the name of a group: the actions of actionsOf"| MENU
+    MENU -->|"choose: one of the actions"| GRAPH
+    GRAPH -->|"the groups that are not collapsed"| FRAMES
+    FRAMES -->|"select, collapse, menu: what the user did with the name of a group"| GRAPH
+    GRAPH -->|"openFunction: the function of the node that calls it"| APP
     EDITOR -->|"onChange: the model after every step"| GRAPH
     GRAPH -->|"execute: the commands of the user"| EDITOR
     GRAPH -->|"canvasNodes, canvasEdges, commands for what the user did"| ADAPTER
@@ -239,8 +250,9 @@ _The parts of the canvas and of the palette. `EditorApp`, the layout of the wind
 canvas the test case, the graph of the chosen tab and the settings of the user, and the left panel
 the catalog of node types. `GraphCanvas` is the only part that talks to the editor: a node type
 dragged from the palette, chosen in the search menu or added with the keyboard becomes commands
-there. The library draws and reports what the user does, and never changes the lists it is given
-by itself._
+there, and so does an action of the context menu. The library draws and reports what the user
+does, and never changes the lists it is given by itself. `EditorApp` opens a tab for a function
+when the canvas asks for it._
 
 | What             | How it is drawn (`canvas.css`)                                                      |
 | ---------------- | ----------------------------------------------------------------------------------- |
@@ -252,21 +264,33 @@ by itself._
 | Data edge        | Thin, in the color of the type it carries                                           |
 | Vertical node    | Execution input on top, execution outputs at the bottom, data on the left and right |
 | Horizontal node  | Every input on the left, every output on the right; the text is never turned        |
+| Open group       | A dashed frame around its nodes, with its name on top; it lies under the nodes      |
+| Collapsed group  | One node with the name of the group and a pin for each edge across its border       |
+| Calling node     | Has the name of its function, unless the user gave it a title                       |
 
-| The user                           | The canvas                                                                                                 |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| drags a node or a selection        | sends `move_nodes` when it is dropped                                                                      |
-| drags an edge from a pin           | lights up the pins that can take it and fades the others; on a drop it sends `connect`                     |
-| drops the edge on a full pin       | sends `disconnect` and `connect` as one step: an execution output has one edge, a data input one source    |
-| presses Delete or Backspace        | sends `remove_nodes` and `disconnect` for the selection, as one step                                       |
-| presses O                          | sends `orient_nodes`: the selected nodes take the direction the first of them does not have                |
-| zooms out below the far view level | draws the nodes as plain boxes with their execution edges: no pins, no data edges                          |
-| drops a node type of the palette   | sends `add_node` at the place of the drop                                                                  |
-| drops it on an execution edge      | sends `add_node`, `disconnect` and two `connect` as one step: the node goes between the two ends           |
-| right-clicks the empty canvas      | opens the search menu there; the chosen node type is added at that place                                   |
-| presses Tab or Shift+F10           | opens the search menu at the mouse, or in the middle of the canvas                                         |
-| drops an edge on the empty canvas  | opens the search menu with only the node types that have a pin for the edge; adds and connects in one step |
-| right-clicks a node, or Shift+F10  | opens the context menu of the node: Turn, the same command as O, for the node or the selection it is in    |
+| The user                                                     | The canvas                                                                                                 |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| drags a node or a selection                                  | sends `move_nodes` when it is dropped                                                                      |
+| drags an edge from a pin                                     | lights up the pins that can take it and fades the others; on a drop it sends `connect`                     |
+| drops the edge on a full pin                                 | sends `disconnect` and `connect` as one step: an execution output has one edge, a data input one source    |
+| presses Delete or Backspace                                  | sends `remove_nodes` and `disconnect` for the selection, as one step                                       |
+| presses O                                                    | sends `orient_nodes`: the selected nodes take the direction the first of them does not have                |
+| zooms out below the far view level                           | draws the nodes as plain boxes with their execution edges: no pins, no data edges                          |
+| drops a node type of the palette                             | sends `add_node` at the place of the drop                                                                  |
+| drops it on an execution edge                                | sends `add_node`, `disconnect` and two `connect` as one step: the node goes between the two ends           |
+| right-clicks the empty canvas                                | opens the search menu there; the chosen node type is added at that place                                   |
+| presses Tab or Shift+F10                                     | opens the search menu at the mouse, or in the middle of the canvas                                         |
+| drops an edge on the empty canvas                            | opens the search menu with only the node types that have a pin for the edge; adds and connects in one step |
+| right-clicks a node, or Shift+F10                            | opens the context menu of the node, for the node or the selection it is in                                 |
+| chooses Turn                                                 | sends the same command as O                                                                                |
+| chooses Group, or presses Control+G                          | sends `add_group` for the selected nodes; the menu leaves Group out when one of them is in a group         |
+| chooses Create a function                                    | sends `function_from_nodes`: a node that calls the new function takes the place of the nodes               |
+| chooses Expand the function here                             | sends `expand_function` for a node that calls a function                                                   |
+| chooses Open the function, or double-clicks the calling node | asks the window to show the graph of the function, in a tab                                                |
+| clicks the name of a group                                   | selects the nodes of the group                                                                             |
+| double-clicks the name of a group                            | sends `collapse_group`; a double click on the collapsed group opens it again                               |
+| right-clicks the name of a group or a collapsed group        | opens its menu: Collapse or Expand the group, Ungroup (`remove_group`)                                     |
+| drags or deletes a collapsed group                           | sends `move_nodes` or `remove_nodes` for the nodes of the group                                            |
 
 The palette, the search menu and the context menu work with the keyboard: the arrows, Home and End
 move in a list, Enter chooses, Escape closes a menu and gives the focus back to the canvas. In the
@@ -334,16 +358,18 @@ npm start
 
 builds the desktop application and starts it. The window opens on a new test case:
 
-| Area       | Content                                                                                      |
-| ---------- | -------------------------------------------------------------------------------------------- |
-| Top bar    | Undo and Redo for every change of the test case; Settings opens and closes the settings view |
-| Left panel | Nodes: the palette of node types by category, with a search box; drag a type to the canvas   |
-| Tabs       | The three graphs of a test case: Main, Fail, Exit                                            |
-| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)      |
-| Status bar | The version of the Alyvix runtime, or where to set its location; why a change was refused    |
+| Area       | Content                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| Top bar    | Undo and Redo for every change of the test case; Settings opens and closes the settings view                       |
+| Left panel | Nodes: the palette of node types by category, with a search box; drag a type to the canvas                         |
+| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function the user opened |
+| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                            |
+| Status bar | The version of the Alyvix runtime, or where to set its location; why a change was refused                          |
 
 A test case cannot be opened or saved yet: the window opens on the start node of each graph, and
-nodes are added from the palette or from the search menu of the canvas (right click or Tab).
+nodes are added from the palette or from the search menu of the canvas (right click or Tab). A new
+group is called Group and a new function Function: their names cannot be changed in the window
+yet.
 
 ### Moving to a newer specification
 
@@ -372,7 +398,7 @@ packages/editor-ui/         the editor
   src/app/                  mountEditor, the layout of the window (EditorApp), the left panel, the settings
                             view, the first command to a runtime
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
-                            the search menu and the context menu of a node
+                            the frames of groups, the search menu and the context menu of a node or a group
   src/palette/              the palette of node types, the list it shares with the search menu, the search
   e2e/                      the test page of the palette and the canvas, and the tests that use it in the
                             browser of Electron
@@ -413,7 +439,7 @@ package.json                workspaces, scripts, tool versions
 The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/alyvix/spec`, so they need
 the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
 its window the rules of [docs/desktop.md](docs/desktop.md), the new test case on the canvas with
-undo and redo, the theme and the settings (each start with a user data folder of its own); with
+undo and redo, the tab of a function, the theme and the settings (each start with a user data folder of its own); with
 `ALYVIX_STUDIO_PYTHON` set it also starts a real runtime.
 
 The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`: the palette
@@ -421,9 +447,9 @@ next to the canvas) and opens it in the browser of Electron, under the content s
 the application. The tests use the mouse and the keyboard as a user does (drag a node, draw an
 edge, delete, turn, zoom out, drag a node type from the palette onto the canvas or onto an edge,
 use the search menu with a right click, Tab and a dropped edge, turn a node from its context
-menu), then read the test case to see what changed and that one undo brings it back; one of them
-opens a graph of 2 000 nodes. To look at the
-canvas by hand:
+menu, group nodes, collapse and open a group, make a function of the selected nodes and expand it
+again), then read the test case to see what changed and that one undo brings it back; one of them
+opens a graph of 2 000 nodes. To look at the canvas by hand:
 
 ```sh
 npm run build:e2e --workspace @alyvix/editor-ui

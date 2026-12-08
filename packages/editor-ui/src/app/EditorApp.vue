@@ -41,6 +41,24 @@ const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "exit", label: t("graphs.exit") },
 ];
 const graph = ref<GraphRef>({ kind: "event", id: "main" });
+/** The functions that have a tab, in the order the user opened them. */
+const functionTabs = ref<{ id: string; label: string }[]>([]);
+
+function openFunction(id: string): void {
+  const opened = editor.model.function(id);
+  if (opened === undefined) return;
+  if (!functionTabs.value.some((tab) => tab.id === id)) {
+    functionTabs.value.push({ id, label: opened.name });
+  }
+  graph.value = { kind: "function", id };
+}
+
+function closeFunction(id: string): void {
+  functionTabs.value = functionTabs.value.filter((tab) => tab.id !== id);
+  if (graph.value.kind === "function" && graph.value.id === id) {
+    graph.value = { kind: "event", id: "main" };
+  }
+}
 const canvas = useTemplateRef("canvas");
 const canUndo = ref(false);
 const canRedo = ref(false);
@@ -50,6 +68,14 @@ const stopEdits = editor.onChange(() => {
   canUndo.value = editor.canUndo;
   canRedo.value = editor.canRedo;
   refusal.value = "";
+  // A function can get another name, and it can go away: with an undo, for example.
+  for (const { id } of functionTabs.value) {
+    if (editor.model.function(id) === undefined) closeFunction(id);
+  }
+  functionTabs.value = functionTabs.value.map(({ id }) => ({
+    id,
+    label: editor.model.function(id)?.name ?? id,
+  }));
 });
 
 let stopTheme = applyTheme(document.body, "system");
@@ -169,11 +195,37 @@ onBeforeUnmount(() => {
           role="tab"
           class="editor__tab"
           :data-test="`graph-${tab.id}`"
-          :aria-selected="graph.id === tab.id"
+          :aria-selected="graph.kind === 'event' && graph.id === tab.id"
           @click="graph = { kind: 'event', id: tab.id }"
         >
           {{ tab.label }}
         </button>
+        <span
+          v-for="tab in functionTabs"
+          :key="tab.id"
+          class="editor__closable"
+          role="presentation"
+        >
+          <button
+            type="button"
+            role="tab"
+            class="editor__tab"
+            :data-test="`function-${tab.id}`"
+            :aria-selected="graph.kind === 'function' && graph.id === tab.id"
+            @click="graph = { kind: 'function', id: tab.id }"
+          >
+            {{ tab.label }}
+          </button>
+          <button
+            type="button"
+            class="editor__close"
+            :data-test="`close-function-${tab.id}`"
+            :aria-label="$t('graphs.close', { name: tab.label })"
+            @click="closeFunction(tab.id)"
+          >
+            ×
+          </button>
+        </span>
       </div>
       <GraphCanvas
         ref="canvas"
@@ -182,6 +234,7 @@ onBeforeUnmount(() => {
         :graph="graph"
         :rendering="rendering"
         @refused="refusal = $event"
+        @open-function="openFunction"
       />
     </main>
 
@@ -258,9 +311,23 @@ onBeforeUnmount(() => {
   color: var(--cds-text-01);
 }
 
-.editor__tab:focus-visible {
+.editor__tab:focus-visible,
+.editor__close:focus-visible {
   outline: 2px solid var(--cds-focus);
   outline-offset: -2px;
+}
+
+.editor__closable {
+  display: flex;
+}
+
+.editor__close {
+  padding: 0 var(--cds-spacing-03);
+  border: 0;
+  background: none;
+  color: var(--cds-text-02);
+  font: inherit;
+  cursor: pointer;
 }
 
 .editor__status {

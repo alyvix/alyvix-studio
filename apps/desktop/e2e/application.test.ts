@@ -126,6 +126,44 @@ describe("the window", () => {
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
   });
 
+  test("a function has a tab of its own, which goes away with the function", async () => {
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n1"));
+    await page
+      .locator('aside [data-test="palette"] [data-type="web.goto"]')
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 60 } });
+    await page.click(`${canvasNode("n2")} .testcase-node__title`, { button: "right" });
+    await page.click('[data-test="node-menu"] [data-test="create_function"]');
+
+    // The node that calls the function has its name; a double click opens the function.
+    const titles = page.locator(".testcase-node__title");
+    await titles.getByText("Function", { exact: true }).dblclick();
+    const tab = page.locator('[role="tab"][data-test^="function-"]');
+    await expect.poll(() => tab.getAttribute("aria-selected")).toBe("true");
+    expect(await tab.textContent()).toContain("Function");
+    expect(await page.getAttribute('[data-test="graph-main"]', "aria-selected")).toBe("false");
+    await expect
+      .poll(async () => (await titles.allTextContents()).sort())
+      .toEqual(["Function entry", "Go to", "Return"]);
+
+    // Closed, the tab leaves the main graph in the window; the function is still there.
+    await page.click('[data-test^="close-function-"]');
+    expect(await tab.count()).toBe(0);
+    expect(await page.getAttribute('[data-test="graph-main"]', "aria-selected")).toBe("true");
+    await titles.getByText("Function", { exact: true }).dblclick();
+    await expect.poll(() => tab.count()).toBe(1);
+
+    // Without the function there is nothing to show in its tab.
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => tab.count()).toBe(0);
+    expect(await page.getAttribute('[data-test="graph-main"]', "aria-selected")).toBe("true");
+    await expect
+      .poll(async () => (await titles.allTextContents()).sort())
+      .toEqual(["Go to", "Start"]);
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
+  });
+
   test("says how to tell Studio where the runtime is, when it does not know", async () => {
     await expect.poll(() => page.textContent(status)).toContain("In the settings, under Runtime");
   });

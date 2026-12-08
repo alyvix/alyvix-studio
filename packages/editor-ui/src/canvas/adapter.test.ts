@@ -6,15 +6,19 @@ import { join } from "node:path";
 import { TestcaseEditor, TestcaseModel, type Command, type GraphRef } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
 import {
+  actionsOf,
   addConnectedCommands,
+  calledFunction,
   canConnect,
   canvasEdges,
   canvasNodes,
   connectCommands,
   dragStart,
   dropCommands,
+  groupOf,
   handleId,
   moveCommand,
+  nodesBehind,
   removeCommands,
   turnCommand,
 } from "./adapter.js";
@@ -73,7 +77,7 @@ test("a graph becomes the nodes of the canvas, with their place, title, pins and
     "horizontal",
   ]);
   expect(nodes[1]?.data).toMatchObject({ title: "Go to", category: "web" });
-  expect(nodes[1]?.data.node.type).toBe("web.goto");
+  expect(nodes[1]?.data).toHaveProperty("node.type", "web.goto");
   expect(nodes[1]?.data).not.toHaveProperty("problem");
 
   // The category comes from the catalog: the first part of a type id is not always its category.
@@ -181,7 +185,8 @@ test("what did not change stays the same object, and what changed keeps what the
   const nodes = canvasNodes(mainOf(editor)).map((node) => ({ ...node, selected: true, width: 80 }));
   const edges = canvasEdges(mainOf(editor)).map((edge) => ({ ...edge, selected: true }));
 
-  expect(editor.execute(moveCommand(main, [{ id: "n1", position: { x: 9, y: 9 } }])).ok).toBe(true);
+  const first = moveCommand(mainOf(editor), [{ id: "n1", position: { x: 9, y: 9 } }]);
+  expect(editor.execute(first).ok).toBe(true);
   const moved = canvasNodes(mainOf(editor), nodes);
   expect(moved[0]).not.toBe(nodes[0]);
   expect(moved[0]).toMatchObject({ position: { x: 9, y: 9 }, selected: true, width: 80 });
@@ -265,7 +270,7 @@ test("a connection that names no pins, or pins of the wrong side, becomes nothin
 
 test("dragged nodes become one move command", () => {
   const editor = portalLogin();
-  const command = moveCommand(main, [
+  const command = moveCommand(mainOf(editor), [
     { id: "n1", position: { x: 15, y: -4 } },
     { id: "n3", position: { x: 220, y: 300 } },
   ]);
@@ -305,7 +310,7 @@ test("deleted nodes and edges become commands that run as one step", () => {
   const editor = portalLogin();
   const edges = canvasEdges(mainOf(editor));
   // n3 goes with its edge n2 > n3; the edge n1 > n2 was selected by itself.
-  const commands = removeCommands(main, ["n3"], edges);
+  const commands = removeCommands(mainOf(editor), ["n3"], edges);
   expect(commands).toEqual([
     { type: "disconnect", graph: main, from: ["n1", "then"], to: ["n2", "in"] },
     { type: "remove_nodes", graph: main, nodes: ["n3"] },
@@ -314,7 +319,7 @@ test("deleted nodes and edges become commands that run as one step", () => {
   expect(canvasEdges(mainOf(editor))).toEqual([]);
   expect(editor.undo()).toBe(true);
   expect(canvasEdges(mainOf(editor))).toHaveLength(2);
-  expect(removeCommands(main, [], [])).toEqual([]);
+  expect(removeCommands(mainOf(editor), [], [])).toEqual([]);
 });
 
 const edgesOf = (editor: TestcaseEditor): string[] =>
@@ -438,4 +443,129 @@ test("the start of a dragged edge names its pin, or nothing", () => {
   });
   expect(dragStart({ nodeId: null, handleId: "input:in", handleType: "target" })).toBeUndefined();
   expect(dragStart({ nodeId: "n2", handleId: null, handleType: "source" })).toBeUndefined();
+});
+
+/** The login fixture with its group Login (g1: n2 and n3) collapsed. */
+function collapsedLogin(): TestcaseEditor {
+  const editor = portalLogin();
+  const collapse: Command = { type: "collapse_group", graph: main, group: "g1", collapsed: true };
+  expect(editor.execute(collapse).ok).toBe(true);
+  return editor;
+}
+
+test("a collapsed group is one node, with a pin where an edge crosses its border", () => {
+  const editor = collapsedLogin();
+  const nodes = canvasNodes(mainOf(editor));
+  expect(nodes.map(({ id, type, position }) => ({ id, type, position }))).toEqual([
+    { id: "n1", type: "testcase-node", position: { x: 0, y: 0 } },
+    // At the corner of its nodes.
+    { id: "group:g1", type: "testcase-group", position: { x: 0, y: 120 } },
+  ]);
+  expect(nodes[1]?.data).toMatchObject({
+    title: "Login",
+    category: "group",
+    orientation: "vertical",
+    pins: [{ kind: "exec", side: "input", id: "n2.in", label: "in", connected: true }],
+  });
+  expect(groupOf("group:g1")).toBe("g1");
+  expect(groupOf("n1")).toBeUndefined();
+
+  // The edge from outside ends at the group; the edge between its nodes is not drawn.
+  expect(canvasEdges(mainOf(editor))).toMatchObject([
+    {
+      id: "n1.then>n2.in",
+      source: "n1",
+      sourceHandle: "output:then",
+      target: "group:g1",
+      targetHandle: "input:n2.in",
+    },
+  ]);
+
+  // Opened again, the edge goes back to the node: it is not the edge the canvas had.
+  const before = canvasEdges(mainOf(editor));
+  expect(editor.undo()).toBe(true);
+  const after = canvasEdges(mainOf(editor), before);
+  expect(after).toHaveLength(2);
+  expect(after[0]).toMatchObject({ target: "n2", targetHandle: "input:in" });
+});
+
+test("a handle of a collapsed group stands for the pin of the node inside", () => {
+  const editor = collapsedLogin();
+  const graph = mainOf(editor);
+  const toGroup = {
+    source: "n1",
+    sourceHandle: "output:then",
+    target: "group:g1",
+    targetHandle: "input:n2.in",
+  };
+  expect(canConnect(graph, toGroup)).toBe(true);
+  // The edge is already there.
+  expect(connectCommands(graph, toGroup)).toEqual([]);
+  expect(canConnect(graph, { ...toGroup, targetHandle: "input:in" })).toBe(false);
+  expect(dragStart({ nodeId: "group:g1", handleId: "input:n2.in", handleType: "target" })).toEqual({
+    node: "n2",
+    pin: "in",
+    side: "input",
+  });
+});
+
+test("a collapsed group moves and goes away with its nodes, and does not turn", () => {
+  const editor = collapsedLogin();
+  const graph = mainOf(editor);
+  const boxes = canvasNodes(graph);
+  expect(turnCommand(graph, boxes)).toMatchObject({ nodes: ["n1"] });
+  expect(turnCommand(graph, boxes.slice(1))).toBeUndefined();
+
+  // Each node goes as far as the group did.
+  const move = moveCommand(graph, [{ id: "group:g1", position: { x: 50, y: 150 } }]);
+  expect(move).toMatchObject({
+    positions: { n2: { x: 50, y: 150 }, n3: { x: 50, y: 310 } },
+  });
+  expect(editor.execute(move).ok).toBe(true);
+  expect(canvasNodes(mainOf(editor))[1]?.position).toEqual({ x: 50, y: 150 });
+
+  expect(nodesBehind(graph, ["n1", "group:g1"])).toEqual(["n1", "n2", "n3"]);
+  expect(removeCommands(mainOf(editor), ["group:g1"], canvasEdges(mainOf(editor)))).toEqual([
+    { type: "remove_nodes", graph: main, nodes: ["n2", "n3"] },
+  ]);
+});
+
+test("the context menu offers what can be done with a node or a group", () => {
+  const editor = portalLogin();
+  expect(actionsOf(mainOf(editor), "n1", ["n1"])).toEqual(["turn", "group", "create_function"]);
+  // n2 is in a group already, and groups are not nested.
+  expect(actionsOf(mainOf(editor), "n1", ["n1", "n2"])).toEqual(["turn", "create_function"]);
+  expect(actionsOf(mainOf(editor), "group:g1", [])).toEqual(["collapse", "ungroup"]);
+  expect(actionsOf(mainOf(editor), "group:none", [])).toEqual([]);
+  expect(actionsOf(mainOf(editor), "none", [])).toEqual([]);
+  expect(actionsOf(mainOf(collapsedLogin()), "group:g1", [])).toEqual(["expand", "ungroup"]);
+
+  const toFunction: Command = {
+    type: "function_from_nodes",
+    graph: main,
+    nodes: ["n2", "n3"],
+    function: { id: "login", name: "Login" },
+  };
+  const made = editor.execute(toFunction);
+  const call = made.ok ? (made.created[1] ?? "") : "";
+  expect(actionsOf(mainOf(editor), call, [call])).toEqual([
+    "turn",
+    "group",
+    "create_function",
+    "open_function",
+    "expand_function",
+  ]);
+  const node = mainOf(editor).node(call);
+  expect(node !== undefined && calledFunction(node)).toBe("login");
+  // The node has the name of its function, until the user gives it a title of its own.
+  expect(canvasNodes(mainOf(editor)).at(-1)?.data.title).toBe("Login");
+  const rename: Command = {
+    type: "update_function",
+    function: "login",
+    changes: { name: "Sign in" },
+  };
+  expect(editor.execute(rename).ok).toBe(true);
+  expect(canvasNodes(mainOf(editor)).at(-1)?.data.title).toBe("Sign in");
+  const start = mainOf(editor).node("n1");
+  expect(start !== undefined && calledFunction(start)).toBeUndefined();
 });

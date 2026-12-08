@@ -4,32 +4,33 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { useMenuPlace } from "./menu.js";
+import { useMenuPlace, type MenuItem } from "./menu.js";
 
-// The context menu of a node. Its items are the commands that need no other input.
+// The context menu of a node or of a group. Its items are the commands that need no other input.
 
 const props = defineProps<{
   /** Where the menu opens, in pixels from the top left corner of the canvas. */
   x: number;
   y: number;
+  items: readonly MenuItem[];
 }>();
 
 const emit = defineEmits<{
-  turn: [];
+  choose: [item: string];
   close: [];
 }>();
 
 const root = ref<HTMLElement>();
 const place = useMenuPlace(root, () => props);
 
-function items(): HTMLElement[] {
+function buttons(): HTMLElement[] {
   return [...(root.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 }
 
-onMounted(() => items()[0]?.focus());
+onMounted(() => buttons()[0]?.focus());
 
 function keyPressed(event: KeyboardEvent): void {
-  const all = items();
+  const all = buttons();
   const index = all.findIndex((item) => item === document.activeElement);
   const next: Partial<Record<string, number>> = {
     ArrowDown: (index + 1) % all.length,
@@ -64,17 +65,17 @@ function focusLeft(event: FocusEvent): void {
     @focusout="focusLeft"
     @keydown.stop="keyPressed"
   >
-    <li role="none">
+    <li v-for="item in props.items" :key="item.id" role="none">
       <button
         type="button"
         role="menuitem"
         class="node-menu__item"
-        data-test="turn"
-        :aria-keyshortcuts="'O'"
-        @click="emit('turn')"
+        :data-test="item.id"
+        :aria-keyshortcuts="item.key"
+        @click="emit('choose', item.id)"
       >
-        <span>{{ $t("canvas.turn") }}</span>
-        <kbd>{{ $t("canvas.turn_key") }}</kbd>
+        <span>{{ item.label }}</span>
+        <kbd v-if="item.key !== undefined">{{ item.key }}</kbd>
       </button>
     </li>
   </ul>

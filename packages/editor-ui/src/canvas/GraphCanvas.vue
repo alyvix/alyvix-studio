@@ -28,25 +28,35 @@ import {
   type VueFlowProps,
   type XYPosition,
 } from "@xyflow/vue";
+import { useTranslation } from "i18next-vue";
 import { computed, markRaw, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from "vue";
 import { NODE_DRAG_TYPE } from "../palette/palette.js";
 import {
+  actionsOf,
   addConnectedCommands,
+  calledFunction,
   canConnect,
   canvasEdges,
   canvasNodes,
   connectCommands,
   dragStart,
   dropCommands,
+  GROUP_TYPE,
+  groupNodeId,
+  groupOf,
   handleId,
   moveCommand,
   NODE_TYPE,
+  nodesBehind,
   removeCommands,
   turnCommand,
+  type CanvasAction,
+  type CanvasBox,
   type CanvasPin,
   type TestcaseCanvasEdge,
-  type TestcaseCanvasNode,
 } from "./adapter.js";
+import GroupFrames from "./GroupFrames.vue";
+import type { MenuItem } from "./menu.js";
 import NodeMenu from "./NodeMenu.vue";
 import NodeSearchMenu from "./NodeSearchMenu.vue";
 import TestcaseNode from "./TestcaseNode.vue";
@@ -68,13 +78,18 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** A command of the user was refused; the message can be shown as it is. */
   refused: [message: string];
+  /** The user wants to see the graph of a function. */
+  openFunction: [id: string];
 }>();
 
-const nodeTypes = { [NODE_TYPE]: markRaw(TestcaseNode) };
+const { t } = useTranslation();
+
+// A collapsed group is drawn like a node: a title and pins.
+const nodeTypes = { [NODE_TYPE]: markRaw(TestcaseNode), [GROUP_TYPE]: markRaw(TestcaseNode) };
 
 // Shallow: the library gets plain objects, and a node that did not change is not drawn again.
 const view = shallowRef<GraphView>();
-const nodes = shallowRef<TestcaseCanvasNode[]>([]);
+const nodes = shallowRef<CanvasBox[]>([]);
 const edges = shallowRef<TestcaseCanvasEdge[]>([]);
 
 const zoom = ref(1);
@@ -151,7 +166,7 @@ onBeforeUnmount(() => cancelAnimationFrame(revealing));
 const drawing = ref(0);
 const start = shallowRef<
   Pick<
-    VueFlowProps<TestcaseCanvasNode, TestcaseCanvasEdge>,
+    VueFlowProps<CanvasBox, TestcaseCanvasEdge>,
     "defaultViewport" | "fitView" | "fitViewOptions"
   >
 >({});
@@ -225,27 +240,29 @@ function connected(connection: Connection): void {
   if (view.value !== undefined) run(connectCommands(view.value, connection));
 }
 
-function dropped({ nodes: moved }: NodeDragEvent<TestcaseCanvasNode>): void {
-  run([moveCommand(props.graph, moved)]);
+function dropped({ nodes: moved }: NodeDragEvent<CanvasBox>): void {
+  if (view.value !== undefined) run([moveCommand(view.value, moved)]);
 }
 
 // The model decides what goes away, so the library removes nothing by itself.
-const beforeDelete: OnBeforeDelete<TestcaseCanvasNode, TestcaseCanvasEdge> = ({
+const beforeDelete: OnBeforeDelete<CanvasBox, TestcaseCanvasEdge> = ({
   nodes: removed,
   edges: cut,
 }) => {
-  run(
-    removeCommands(
-      props.graph,
-      removed.map((node) => node.id),
-      cut,
-    ),
-  );
+  if (view.value !== undefined) {
+    run(
+      removeCommands(
+        view.value,
+        removed.map((node) => node.id),
+        cut,
+      ),
+    );
+  }
   return Promise.resolve(false);
 };
 
 /** The library, once it is ready: it turns points of the window into points of the graph. */
-const flow = shallowRef<VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>>();
+const flow = shallowRef<VueFlowInstance<CanvasBox, TestcaseCanvasEdge>>();
 
 interface Point {
   /** In pixels from the top left corner of the canvas. */
@@ -281,7 +298,8 @@ function middle(): { x: number; y: number } | undefined {
 
 /**
  * The menu that is open on the canvas: the search menu that adds a node (with the end of the
- * edge the user dropped, and the node types that can take it), or the context menu of a node.
+ * edge the user dropped, and the node types that can take it), or the context menu of a node or
+ * of a group (`target`: its id on the canvas).
  */
 type Menu =
   | (Point & {
@@ -289,7 +307,11 @@ type Menu =
       readonly end?: PinAddress;
       readonly fits?: ReadonlySet<string>;
     })
-  | (Point & { readonly kind: "node"; readonly node: string });
+  | (Point & {
+      readonly kind: "node";
+      readonly target: string;
+      readonly items: readonly (MenuItem & { readonly id: CanvasAction })[];
+    });
 
 const menu = shallowRef<Menu>();
 
@@ -341,30 +363,139 @@ function paneMenu(event: MouseEvent): void {
   openSearch(event.clientX, event.clientY);
 }
 
-function nodeMenu({ event, node }: NodeMouseEvent<TestcaseCanvasNode>): void {
-  event.preventDefault();
-  const at = pointOf(event);
-  const point = at === undefined ? undefined : pointAt(at.x, at.y);
-  if (point !== undefined) menu.value = { ...point, kind: "node", node: node.id };
+const actionItems: Record<CanvasAction, Omit<MenuItem, "id">> = {
+  turn: { label: t("canvas.turn"), key: t("canvas.turn_key") },
+  group: { label: t("canvas.group"), key: t("canvas.group_key") },
+  ungroup: { label: t("canvas.ungroup") },
+  collapse: { label: t("canvas.collapse_group") },
+  expand: { label: t("canvas.expand_group") },
+  create_function: { label: t("canvas.create_function") },
+  open_function: { label: t("canvas.open_function") },
+  expand_function: { label: t("canvas.expand_function") },
+};
+
+/**
+ * What a menu opened on a node acts on: the node, with the other selected nodes when it is one of
+ * them. The clicked node comes first: turned together, the others take the direction it gets.
+ */
+function affected(target: string): CanvasBox[] {
+  const clicked = nodes.value.find((node) => node.id === target);
+  if (clicked === undefined) return [];
+  const others = nodes.value.filter((node) => node.selected === true && node !== clicked);
+  return clicked.selected === true ? [clicked, ...others] : [clicked];
 }
 
-/** Turns the node of the context menu, with the other selected nodes when it is one of them. */
-function turnFromMenu(): void {
+/** The nodes of the test case behind nodes of the canvas. */
+function behind(graph: GraphView, boxes: readonly CanvasBox[]): string[] {
+  return nodesBehind(
+    graph,
+    boxes.map((box) => box.id),
+  );
+}
+
+/** Opens the context menu of a node of the canvas, or of a group from its frame. */
+function openActions(target: string, event: MouseEvent | TouchEvent): void {
+  const graph = view.value;
+  const at = pointOf(event);
+  const point = at === undefined ? undefined : pointAt(at.x, at.y);
+  if (graph === undefined || point === undefined) return;
+  const items = actionsOf(graph, target, behind(graph, affected(target))).map((id) => ({
+    id,
+    ...actionItems[id],
+  }));
+  if (items.length > 0) menu.value = { ...point, kind: "node", target, items };
+}
+
+function nodeMenu({ event, node }: NodeMouseEvent<CanvasBox>): void {
+  event.preventDefault();
+  openActions(node.id, event);
+}
+
+function openFunction(graph: GraphView, node: string): void {
+  const called = graph.node(node);
+  const id = called === undefined ? undefined : calledFunction(called);
+  if (id !== undefined) emit("openFunction", id);
+}
+
+/** Does what the user chose in the context menu. */
+function act(chosen: string): void {
   const open = menu.value;
   const graph = view.value;
   if (open?.kind !== "node" || graph === undefined) return;
+  const action = open.items.find((item) => item.id === chosen)?.id;
   closeMenu();
-  const clicked = nodes.value.find((node) => node.id === open.node);
-  if (clicked === undefined) return;
-  // The clicked node comes first: the others take the direction it does not have.
-  const others = nodes.value.filter((node) => node.selected === true && node !== clicked);
-  const turned = clicked.selected === true ? [clicked, ...others] : [clicked];
-  const command = turnCommand(graph, turned);
-  if (command !== undefined) run([command]);
+  if (action === undefined) return;
+  const boxes = affected(open.target);
+  const group = groupOf(open.target) ?? "";
+  switch (action) {
+    case "turn": {
+      const command = turnCommand(graph, boxes);
+      if (command !== undefined) run([command]);
+      return;
+    }
+    case "group":
+      addGroup(graph, behind(graph, boxes));
+      return;
+    case "ungroup":
+      run([{ type: "remove_group", graph: graph.ref, group }]);
+      return;
+    case "collapse":
+    case "expand":
+      collapse(group, action === "collapse");
+      return;
+    case "create_function":
+      run([
+        {
+          type: "function_from_nodes",
+          graph: graph.ref,
+          nodes: behind(graph, boxes),
+          function: { name: t("canvas.new_function") },
+        },
+      ]);
+      return;
+    case "open_function":
+      openFunction(graph, open.target);
+      return;
+    case "expand_function":
+      run([{ type: "expand_function", graph: graph.ref, node: open.target }]);
+  }
+}
+
+function addGroup(graph: GraphView, members: readonly string[]): void {
+  run([
+    { type: "add_group", graph: graph.ref, group: { name: t("canvas.new_group") }, nodes: members },
+  ]);
+}
+
+function collapse(group: string, collapsed: boolean): void {
+  run([{ type: "collapse_group", graph: props.graph, group, collapsed }]);
+}
+
+/** A double click opens: a collapsed group shows its nodes, a calling node its function. */
+function nodeOpened({ node }: NodeMouseEvent<CanvasBox>): void {
+  const group = groupOf(node.id);
+  if (group !== undefined) collapse(group, false);
+  else if (view.value !== undefined) openFunction(view.value, node.id);
+}
+
+/** The groups that are drawn as a frame around their nodes. */
+const frames = computed(() => {
+  const places = view.value?.layout?.groups ?? {};
+  return view.value?.groups.filter((group) => places[group.id]?.collapsed !== true) ?? [];
+});
+
+/** Selects the nodes of a group, and nothing else. */
+function selectGroup(id: string): void {
+  const members = new Set(view.value?.group(id)?.nodes);
+  nodes.value = nodes.value.map((node) =>
+    (node.selected === true) === members.has(node.id)
+      ? node
+      : { ...node, selected: members.has(node.id) },
+  );
 }
 
 /** An edge dropped on the empty canvas opens the search menu for a node that takes it. */
-function connectEnded({ event, connectionState }: ConnectEndEvent<TestcaseCanvasNode>): void {
+function connectEnded({ event, connectionState }: ConnectEndEvent<CanvasBox>): void {
   const start = dragged.value;
   dragged.value = undefined;
   const end = start === undefined ? undefined : dragStart(start);
@@ -422,19 +553,22 @@ function searchHere(): void {
 function keyPressed(event: KeyboardEvent): void {
   // A letter typed into a field of a node is text, not a shortcut.
   if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const graph = view.value;
+  if (graph === undefined || event.altKey) return;
+  const selected = nodes.value.filter((node) => node.selected === true);
+  if (event.ctrlKey || event.metaKey) {
+    if (event.key.toLowerCase() !== "g" || event.shiftKey) return;
+    event.preventDefault();
+    addGroup(graph, behind(graph, selected));
+    return;
+  }
   if (event.key === "Tab" && !event.shiftKey) {
     event.preventDefault();
     searchHere();
     return;
   }
   if (event.key.toLowerCase() !== "o") return;
-  const graph = view.value;
-  if (graph === undefined) return;
-  const command = turnCommand(
-    graph,
-    nodes.value.filter((node) => node.selected === true),
-  );
+  const command = turnCommand(graph, selected);
   if (command !== undefined) run([command]);
 }
 
@@ -442,7 +576,7 @@ function zoomOf(viewport: Viewport): void {
   zoom.value = viewport.zoom;
 }
 
-function ready(instance: VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>): void {
+function ready(instance: VueFlowInstance<CanvasBox, TestcaseCanvasEdge>): void {
   flow.value = instance;
   zoomOf(instance.getViewport());
 }
@@ -485,8 +619,15 @@ function ready(instance: VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>
       @selection-drag-stop="dropped"
       @pane-context-menu="paneMenu"
       @node-context-menu="nodeMenu"
+      @node-double-click="nodeOpened"
     >
       <Background />
+      <GroupFrames
+        :groups="frames"
+        @select="selectGroup"
+        @collapse="collapse($event, true)"
+        @menu="(group, event) => openActions(groupNodeId(group), event)"
+      />
       <!-- What is drawn over the graph, for example a minimap. -->
       <slot />
     </VueFlow>
@@ -503,7 +644,8 @@ function ready(instance: VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>
       v-else-if="menu?.kind === 'node'"
       :x="menu.x"
       :y="menu.y"
-      @turn="turnFromMenu"
+      :items="menu.items"
+      @choose="act"
       @close="closeMenu"
     />
   </div>

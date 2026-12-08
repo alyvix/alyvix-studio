@@ -5,13 +5,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import { Position, useVueFlow, type NodeProps } from "@xyflow/vue";
 import { computed, inject, nextTick, ref, watch } from "vue";
-import type { CanvasPin, TestcaseCanvasNode } from "./adapter.js";
+import type { CanvasBox, CanvasPin } from "./adapter.js";
 import NodePins from "./NodePins.vue";
 import { CANVAS_VIEW } from "./view.js";
 
-// One component draws every node type: what a node shows comes from its descriptor.
+// One component draws every node type, and a collapsed group: what it shows comes from the
+// descriptor of the node, or from the edges across the border of the group.
 
-const props = defineProps<NodeProps<TestcaseCanvasNode>>();
+const props = defineProps<NodeProps<CanvasBox>>();
 // Outside a canvas a node is drawn in full and no edge is being dragged.
 const { far, accepts } = inject(CANVAS_VIEW, { far: ref(false), accepts: () => undefined });
 const { updateNodeInternals } = useVueFlow();

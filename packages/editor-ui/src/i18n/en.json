@@ -4,13 +4,23 @@
     "failed": "The editor could not start."
   },
   "canvas": {
-    "title": "Graph canvas. Tab: add a node. O: turn the selected nodes.",
+    "title": "Graph canvas. Tab: add a node. O: turn the selected nodes. Control+G: group them.",
     "unknown_node": "This version of Alyvix Studio does not know this node.",
     "add_node": "Add a node",
     "search_node": "Search for a node type",
-    "node_menu": "Node",
+    "node_menu": "Actions",
     "turn": "Turn",
-    "turn_key": "O"
+    "turn_key": "O",
+    "group": "Group",
+    "group_key": "Control+G",
+    "ungroup": "Ungroup",
+    "collapse_group": "Collapse the group",
+    "expand_group": "Expand the group",
+    "create_function": "Create a function",
+    "open_function": "Open the function",
+    "expand_function": "Expand the function here",
+    "new_group": "Group",
+    "new_function": "Function"
   },
   "edit": {
     "undo": "Undo",
@@ -20,7 +30,8 @@
     "title": "Graphs of the test case",
     "main": "Main",
     "fail": "Fail",
-    "exit": "Exit"
+    "exit": "Exit",
+    "close": "Close {{name}}"
   },
   "palette": {
     "title": "Nodes",

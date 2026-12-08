@@ -136,6 +136,11 @@ export class GraphView {
     return this.nodesById.get(id);
   }
 
+  /** A function of the test case, which a node of this graph may call. */
+  function(id: string): TestcaseFunction | undefined {
+    return this.model.function(id);
+  }
+
   group(id: string): Group | undefined {
     return this.groupsById.get(id);
   }

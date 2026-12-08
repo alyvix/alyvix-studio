@@ -28,6 +28,8 @@
   --canvas-category-web: #0f62fe;
   --canvas-category-vision: #8a3ffc;
   --canvas-category-flow: #393939;
+  --canvas-category-group: #005d5d;
+  --canvas-group-background: light-dark(rgb(0 93 93 / 6%), rgb(61 219 217 / 8%));
   --canvas-category-code: #9f1853;
   --canvas-category-perf: #8a3800;
   --canvas-category-data: #007d79;
@@ -115,6 +117,44 @@
 
 .testcase-node[data-category="data"] .testcase-node__title {
   background: var(--canvas-category-data);
+}
+
+.testcase-node[data-category="group"] .testcase-node__title {
+  background: var(--canvas-category-group);
+}
+
+/*
+ * The frame of a group that is not collapsed. It lies under the nodes and lets the mouse through:
+ * only the name of the group takes clicks.
+ */
+.group-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed var(--canvas-category-group);
+  background: var(--canvas-group-background);
+}
+
+.group-frame__title {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  background: var(--canvas-category-group);
+  color: #ffffff;
+  font:
+    600 0.75rem / 1.34 "IBM Plex Sans",
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.group-frame__title:focus-visible {
+  outline: 2px solid var(--canvas-focus);
+  outline-offset: 1px;
 }
 
 .testcase-node__problem {

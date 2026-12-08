@@ -8,10 +8,14 @@
 import {
   applyCommand,
   checkConnection,
+  collapsedGroups,
   parseDataType,
+  type BuiltinNodeType,
+  type CollapsedGroup,
   type Command,
   type GraphRef,
   type GraphView,
+  type Group,
   type Node,
   type NodePin,
   type Orientation,
@@ -30,6 +34,71 @@ import type {
 
 /** The node type that the canvas registers its node component under. */
 export const NODE_TYPE = "testcase-node";
+/** The type of the one node that a collapsed group is drawn as. */
+export const GROUP_TYPE = "testcase-group";
+
+// A node id is an identifier, so no node can have the id of a group on the canvas.
+const GROUP_PREFIX = "group:";
+
+/** The id on the canvas of the node that a collapsed group is drawn as. */
+export function groupNodeId(group: string): string {
+  return `${GROUP_PREFIX}${group}`;
+}
+
+/** The id of the group that a node of the canvas stands for, when it stands for one. */
+export function groupOf(canvasNode: string): string | undefined {
+  return canvasNode.startsWith(GROUP_PREFIX) ? canvasNode.slice(GROUP_PREFIX.length) : undefined;
+}
+
+/** The nodes of the test case behind nodes of the canvas: a collapsed group stands for its own. */
+export function nodesBehind(graph: GraphView, boxes: readonly string[]): string[] {
+  return boxes.flatMap((id) => graph.group(groupOf(id) ?? "")?.nodes ?? [id]);
+}
+
+const CALL_FUNCTION: BuiltinNodeType = "flow.call_function";
+
+/** The id of the function that a node calls, when it is a node that calls one. */
+export function calledFunction(node: Node): string | undefined {
+  const called = node.type === CALL_FUNCTION ? node.config?.["function"] : undefined;
+  return typeof called === "string" ? called : undefined;
+}
+
+/** What the context menu of a node or of a group can do. */
+export type CanvasAction =
+  | "turn"
+  | "group"
+  | "ungroup"
+  | "collapse"
+  | "expand"
+  | "create_function"
+  | "open_function"
+  | "expand_function";
+
+/**
+ * What the context menu offers, in its order. `target` is the node of the canvas the menu was
+ * opened on, or `groupNodeId` of a group opened from its frame; `nodes` are the nodes of the test
+ * case the menu acts on.
+ */
+export function actionsOf(
+  graph: GraphView,
+  target: string,
+  nodes: readonly string[],
+): CanvasAction[] {
+  const group = graph.group(groupOf(target) ?? "");
+  if (group !== undefined) {
+    const collapsed = graph.layout?.groups?.[group.id]?.collapsed === true;
+    return [collapsed ? "expand" : "collapse", "ungroup"];
+  }
+  const node = graph.node(target);
+  if (node === undefined) return [];
+  // Groups are not nested: a node that is in one cannot go into another.
+  const grouped = new Set(graph.groups.flatMap((each) => each.nodes));
+  const actions: CanvasAction[] = ["turn"];
+  if (!nodes.some((id) => grouped.has(id))) actions.push("group");
+  actions.push("create_function");
+  if (calledFunction(node) !== undefined) actions.push("open_function", "expand_function");
+  return actions;
+}
 
 /** A pin as the canvas draws it. */
 export interface CanvasPin {
@@ -46,10 +115,9 @@ export interface CanvasPin {
   readonly connected: boolean;
 }
 
-export interface CanvasNodeData extends Record<string, unknown> {
-  /** The node as the test case has it. */
-  readonly node: Node;
-  /** Its own title, or the title of its type. */
+/** What the canvas draws as one box with a title and pins: a node, or a collapsed group. */
+interface CanvasBoxData extends Record<string, unknown> {
+  /** Its own title, or the name of the function it calls, or the title of its type. */
   readonly title: string;
   /** The category of its type in the catalog, for example `web`: it gives the header its color. */
   readonly category: string;
@@ -60,7 +128,20 @@ export interface CanvasNodeData extends Record<string, unknown> {
   readonly problem?: "unknown_type" | "unknown_version";
 }
 
+export interface CanvasNodeData extends CanvasBoxData {
+  /** The node as the test case has it. */
+  readonly node: Node;
+}
+
+export interface CanvasGroupData extends CanvasBoxData {
+  /** The collapsed group as the test case has it. */
+  readonly group: Group;
+}
+
 export type TestcaseCanvasNode = CanvasNode<CanvasNodeData, typeof NODE_TYPE>;
+export type GroupCanvasNode = CanvasNode<CanvasGroupData, typeof GROUP_TYPE>;
+/** Anything in the list of nodes of the canvas. */
+export type CanvasBox = TestcaseCanvasNode | GroupCanvasNode;
 
 export interface CanvasEdgeData extends Record<string, unknown> {
   readonly kind: "exec" | "data";
@@ -76,6 +157,27 @@ export function handleId(side: PinSide, pin: string): string {
 function pinOf(handle: string | null | undefined, side: PinSide): string | undefined {
   const prefix = `${side}:`;
   return handle?.startsWith(prefix) === true ? handle.slice(prefix.length) : undefined;
+}
+
+/** The id of a pin of a collapsed group: the node inside the group and its pin. */
+function groupPinId(node: string, pin: string): string {
+  return `${node}.${pin}`;
+}
+
+/**
+ * The pin of the test case behind a handle of the canvas. A handle of a collapsed group stands
+ * for the pin of a node inside the group.
+ */
+function pinBehind(
+  canvasNode: string,
+  handle: string | null | undefined,
+  side: PinSide,
+): PinRef | undefined {
+  const pin = pinOf(handle, side);
+  if (pin === undefined) return undefined;
+  if (groupOf(canvasNode) === undefined) return [canvasNode, pin];
+  const dot = pin.indexOf(".");
+  return dot < 0 ? undefined : [pin.slice(0, dot), pin.slice(dot + 1)];
 }
 
 /** The name of the color of a data type: its scalar type, also for a list or a map of it. */
@@ -103,9 +205,11 @@ function canvasPin(graph: GraphView, node: string, pin: NodePin): CanvasPin {
 function canvasNode(graph: GraphView, node: Node, fallback: Orientation): TestcaseCanvasNode {
   const place = graph.layout?.nodes[node.id];
   const pins = graph.pins(node.id);
+  // A node that calls a function has the name of the function.
+  const called = graph.function(calledFunction(node) ?? "")?.name;
   const shared = {
     node,
-    title: node.title ?? (pins.found ? pins.descriptor.title : node.type),
+    title: node.title ?? called ?? (pins.found ? pins.descriptor.title : node.type),
     category: graph.catalog.category(node.type) ?? "",
     orientation: place?.orientation ?? fallback,
   };
@@ -134,12 +238,55 @@ const pinProperties = [
   "connected",
 ] as const satisfies readonly (keyof CanvasPin)[];
 
-function sameNode(one: TestcaseCanvasNode, other: TestcaseCanvasNode): boolean {
+/** A collapsed group as one node: at the corner of its nodes, with the pins its border gives it. */
+function canvasGroup(graph: GraphView, { group, pins }: CollapsedGroup): GroupCanvasNode {
+  return {
+    id: groupNodeId(group.id),
+    type: GROUP_TYPE,
+    position: cornerOf(graph, group),
+    data: {
+      group,
+      title: group.name,
+      category: "group",
+      orientation: graph.layout?.orientation ?? "vertical",
+      pins: pins.map((pin): CanvasPin => {
+        const shared = {
+          kind: pin.kind,
+          side: pin.side,
+          id: groupPinId(pin.node, pin.pin),
+          label: pin.title.replaceAll("_", " "),
+          connected: true,
+        };
+        return pin.type === undefined
+          ? { ...shared, collection: false }
+          : {
+              ...shared,
+              element: colorOf(pin.type),
+              collection: parseDataType(pin.type).container !== undefined,
+            };
+      }),
+    },
+  };
+}
+
+/** The top left corner of the nodes of a group that have a place. */
+function cornerOf(graph: GraphView, group: Group): XYPosition {
+  const places = group.nodes.flatMap((id) => graph.layout?.nodes[id] ?? []);
+  if (places.length === 0) return { x: 0, y: 0 };
+  return {
+    x: Math.min(...places.map((place) => place.x)),
+    y: Math.min(...places.map((place) => place.y)),
+  };
+}
+
+function sameNode(one: CanvasBox, other: CanvasBox): boolean {
   const [a, b] = [one.data, other.data];
   return (
+    one.type === other.type &&
     one.position.x === other.position.x &&
     one.position.y === other.position.y &&
-    a.node === b.node &&
+    a["node"] === b["node"] &&
+    a["group"] === b["group"] &&
     a.title === b.title &&
     a.orientation === b.orientation &&
     a.problem === b.problem &&
@@ -151,55 +298,77 @@ function sameNode(one: TestcaseCanvasNode, other: TestcaseCanvasNode): boolean {
 }
 
 /**
- * The nodes of a graph for the canvas. A node without a place is drawn at the origin.
+ * The nodes of a graph for the canvas. A node without a place is drawn at the origin. A collapsed
+ * group is one node, and its own nodes are not drawn.
  *
  * `previous` are the nodes the canvas has now. A node that did not change stays the same object,
  * so the library does not draw it again; a node that changed keeps what the library knows about
  * it (its size, whether it is selected).
  */
-export function canvasNodes(
-  graph: GraphView,
-  previous: readonly TestcaseCanvasNode[] = [],
-): TestcaseCanvasNode[] {
+export function canvasNodes(graph: GraphView, previous: readonly CanvasBox[] = []): CanvasBox[] {
   const before = new Map(previous.map((node) => [node.id, node]));
   const fallback = graph.layout?.orientation ?? "vertical";
-  return graph.nodes.map((node) => {
-    const fresh = canvasNode(graph, node, fallback);
-    const old = before.get(node.id);
-    if (old === undefined) return fresh;
-    return sameNode(old, fresh) ? old : { ...old, position: fresh.position, data: fresh.data };
+  const collapsed = collapsedGroups(graph);
+  const hidden = new Set(collapsed.flatMap(({ group }) => group.nodes));
+  const fresh: CanvasBox[] = [
+    ...graph.nodes
+      .filter((node) => !hidden.has(node.id))
+      .map((node) => canvasNode(graph, node, fallback)),
+    ...collapsed.map((group) => canvasGroup(graph, group)),
+  ];
+  return fresh.map((box) => {
+    const old = before.get(box.id);
+    if (old === undefined) return box;
+    return sameNode(old, box) ? old : ({ ...old, ...box } as CanvasBox);
   });
 }
 
 /**
  * The edges of a graph for the canvas. As with the nodes, an edge of `previous` that did not
- * change stays the same object.
+ * change stays the same object. An edge to a node of a collapsed group ends at the group; an
+ * edge inside a collapsed group is not drawn.
  */
 export function canvasEdges(
   graph: GraphView,
   previous: readonly TestcaseCanvasEdge[] = [],
 ): TestcaseCanvasEdge[] {
   const before = new Map(previous.map((edge) => [edge.id, edge]));
-  return graph.edges.map(({ kind, from, to }) => {
+  const groupOfNode = new Map(
+    collapsedGroups(graph).flatMap(({ group }) => group.nodes.map((id) => [id, group.id])),
+  );
+  /** Where an end of an edge is drawn: at its node, or at the collapsed group of its node. */
+  const shown = ([node, pin]: PinRef, side: PinSide): { node: string; handle: string } => {
+    const group = groupOfNode.get(node);
+    return group === undefined
+      ? { node, handle: handleId(side, pin) }
+      : { node: groupNodeId(group), handle: handleId(side, groupPinId(node, pin)) };
+  };
+  return graph.edges.flatMap(({ kind, from, to }) => {
+    const source = shown(from, "output");
+    const target = shown(to, "input");
+    if (source.node === target.node && groupOf(source.node) !== undefined) return [];
     const id = `${from[0]}.${from[1]}>${to[0]}.${to[1]}`;
-    const source = graph.pin({ node: from[0], pin: from[1], side: "output" });
+    const pin = graph.pin({ node: from[0], pin: from[1], side: "output" });
     // A data edge has the color of the type it carries.
-    const look =
-      source?.kind === "data" ? `edge-data type-${colorOf(source.type)}` : `edge-${kind}`;
+    const look = pin?.kind === "data" ? `edge-data type-${colorOf(pin.type)}` : `edge-${kind}`;
     const old = before.get(id);
-    if (old?.class === look) return old;
-    return {
-      ...old,
-      id,
-      source: from[0],
-      sourceHandle: handleId("output", from[1]),
-      target: to[0],
-      targetHandle: handleId("input", to[1]),
-      class: look,
-      data: { kind },
-      // The arrow head says which way the execution goes.
-      ...(kind === "exec" ? { markerEnd: "arrowclosed" } : {}),
-    };
+    if (old?.class === look && old.source === source.node && old.target === target.node) {
+      return [old];
+    }
+    return [
+      {
+        ...old,
+        id,
+        source: source.node,
+        sourceHandle: source.handle,
+        target: target.node,
+        targetHandle: target.handle,
+        class: look,
+        data: { kind },
+        // The arrow head says which way the execution goes.
+        ...(kind === "exec" ? { markerEnd: "arrowclosed" } : {}),
+      },
+    ];
   });
 }
 
@@ -210,10 +379,9 @@ interface Ends {
 
 /** The two pins that a connection of the canvas names, or nothing when it names no pins. */
 function endsOf(link: Connection | CanvasEdge): Ends | undefined {
-  const output = pinOf(link.sourceHandle, "output");
-  const input = pinOf(link.targetHandle, "input");
-  if (output === undefined || input === undefined) return undefined;
-  return { from: [link.source, output], to: [link.target, input] };
+  const from = pinBehind(link.source, link.sourceHandle, "output");
+  const to = pinBehind(link.target, link.targetHandle, "input");
+  return from === undefined || to === undefined ? undefined : { from, to };
 }
 
 function addresses({ from, to }: Ends): [PinAddress, PinAddress] {
@@ -261,32 +429,47 @@ export function connectCommands(graph: GraphView, connection: Connection): Comma
   ];
 }
 
-/** The command for the nodes that the user dragged, with the places where they were dropped. */
+/**
+ * The command for what the user dragged, with the places where it was dropped. A collapsed group
+ * takes its nodes with it: each one moves as far as the group did.
+ */
 export function moveCommand(
-  graph: GraphRef,
+  graph: GraphView,
   moved: readonly { readonly id: string; readonly position: XYPosition }[],
 ): Command {
-  const positions = Object.fromEntries(
-    moved.map(({ id, position }) => [id, { x: position.x, y: position.y }]),
-  );
-  return { type: "move_nodes", graph, positions };
+  const positions: Record<string, XYPosition> = {};
+  for (const { id, position } of moved) {
+    const group = graph.group(groupOf(id) ?? "");
+    if (group === undefined) {
+      positions[id] = { x: position.x, y: position.y };
+      continue;
+    }
+    const corner = cornerOf(graph, group);
+    for (const member of group.nodes) {
+      const place = graph.layout?.nodes[member] ?? { x: 0, y: 0 };
+      positions[member] = {
+        x: place.x + position.x - corner.x,
+        y: place.y + position.y - corner.y,
+      };
+    }
+  }
+  return { type: "move_nodes", graph: graph.ref, positions };
 }
 
 /**
  * The command that turns the selected nodes: all of them take the direction that the first one
  * does not have. A node that ends up in the direction of its graph follows the graph again.
  */
-export function turnCommand(
-  graph: GraphView,
-  selected: readonly TestcaseCanvasNode[],
-): Command | undefined {
-  const first = selected[0];
+export function turnCommand(graph: GraphView, selected: readonly CanvasBox[]): Command | undefined {
+  // A collapsed group has no direction of its own: it follows its graph.
+  const nodes = selected.filter((box) => box.type === NODE_TYPE);
+  const first = nodes[0];
   if (first === undefined) return undefined;
   const turned: Orientation = first.data.orientation === "vertical" ? "horizontal" : "vertical";
   return {
     type: "orient_nodes",
     graph: graph.ref,
-    nodes: selected.map((node) => node.id),
+    nodes: nodes.map((node) => node.id),
     orientation: turned === graph.layout?.orientation ? null : turned,
   };
 }
@@ -294,9 +477,8 @@ export function turnCommand(
 /** The end of the edge the user drags, from what the library says about the start of the drag. */
 export function dragStart(start: OnConnectStartParams): PinAddress | undefined {
   const side: PinSide = start.handleType === "source" ? "output" : "input";
-  const pin = pinOf(start.handleId, side);
-  if (start.nodeId === null || pin === undefined) return undefined;
-  return { node: start.nodeId, pin, side };
+  const pin = start.nodeId === null ? undefined : pinBehind(start.nodeId, start.handleId, side);
+  return pin === undefined ? undefined : { node: pin[0], pin: pin[1], side };
 }
 
 function addCommand(graph: GraphRef, type: string, { x, y }: XYPosition, id?: string): Command {
@@ -394,17 +576,19 @@ export function addConnectedCommands(
  * node removes its edges too, so those edges get no command of their own.
  */
 export function removeCommands(
-  graph: GraphRef,
+  graph: GraphView,
   nodes: readonly string[],
   edges: readonly CanvasEdge[],
 ): Command[] {
-  const removed = new Set(nodes);
+  // Deleting a collapsed group deletes the nodes it is drawn for.
+  const removed = new Set(nodesBehind(graph, nodes));
   const commands: Command[] = [];
   for (const edge of edges) {
     const ends = endsOf(edge);
-    if (ends === undefined || removed.has(edge.source) || removed.has(edge.target)) continue;
-    commands.push({ type: "disconnect", graph, ...ends });
+    if (ends === undefined || removed.has(ends.from[0]) || removed.has(ends.to[0])) continue;
+    commands.push({ type: "disconnect", graph: graph.ref, ...ends });
   }
-  if (nodes.length > 0) commands.push({ type: "remove_nodes", graph, nodes });
+  if (removed.size > 0)
+    commands.push({ type: "remove_nodes", graph: graph.ref, nodes: [...removed] });
   return commands;
 }
