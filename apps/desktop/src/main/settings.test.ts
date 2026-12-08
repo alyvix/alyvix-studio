@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open as openFile, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import { effectiveSettings, SETTINGS_FILE_NAME, SettingsStore, withChanges } from "./settings.js";
@@ -118,4 +119,22 @@ test("a file that is not JSON gives the defaults and is not overwritten", async 
     code: "settings_file_invalid",
   });
   expect(await readFile(settingsFile(), "utf8")).toBe("{ appearance: ");
+});
+
+test("a write waits while another program has the file open", async () => {
+  const settings = await open();
+  await settings.write({ "appearance.theme": "dark" });
+  // Windows does not let a file be replaced while it is open; elsewhere this changes nothing.
+  const reader = await openFile(settingsFile(), "r");
+  const written = settings.write({ "advanced.far_view": false });
+  try {
+    await pause(60);
+  } finally {
+    await reader.close();
+  }
+  await written;
+  expect(JSON.parse(await readFile(settingsFile(), "utf8"))).toEqual({
+    appearance: { theme: "dark" },
+    advanced: { far_view: false },
+  });
 });

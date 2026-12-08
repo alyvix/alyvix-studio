@@ -56,7 +56,9 @@ set in the file wins over it.
   then refuses to save a setting from the window, so that nothing of the file is lost, and says
   that the file must be corrected or deleted first. The reason is written to the log of Studio.
 - **A save is atomic**: Studio writes a new file next to the old one and then puts it in its
-  place, so a crash leaves the old file or the new one, never half of one.
+  place, so a crash leaves the old file or the new one, never half of one. Windows does not let
+  a file be replaced while another program has it open (a virus scanner, an editor), so Studio
+  tries again for about a second before it says that the settings could not be saved.
 
 ## How a setting travels
 
