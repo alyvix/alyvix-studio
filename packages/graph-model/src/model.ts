@@ -103,7 +103,8 @@ export class GraphView {
 
   constructor(
     readonly ref: GraphRef,
-    content: Graph | TestcaseFunction,
+    /** The graph as the document has it. */
+    readonly content: Graph | TestcaseFunction,
     /** The function when this is a function graph. */
     readonly definition: TestcaseFunction | undefined,
     readonly layout: GraphLayout | undefined,
@@ -122,6 +123,10 @@ export class GraphView {
         else list.push(edge);
       }
     }
+  }
+
+  get catalog(): NodeCatalog {
+    return this.model.catalog;
   }
 
   node(id: string): Node | undefined {
@@ -338,6 +343,14 @@ export class TestcaseModel {
     if (issues.length === 0) issues.push(...duplicateIds(testcase as Testcase));
     if (issues.length > 0) throw new DocumentError(issues);
     return new TestcaseModel(testcase as Testcase, layout as Layout, catalog);
+  }
+
+  /**
+   * The model of documents that a command made from the ones of this model. They are not
+   * validated again: a command checks every part it changes (`applyCommand`).
+   */
+  changed(testcase: Testcase, layout: Layout): TestcaseModel {
+    return new TestcaseModel(testcase, layout, this.catalog);
   }
 
   graph(ref: GraphRef): GraphView | undefined {

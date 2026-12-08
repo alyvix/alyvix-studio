@@ -36,11 +36,11 @@ flowchart LR
     DESK -->|"JSON-RPC on standard input and output"| RUNTIME
 ```
 
-_The workspaces and how they depend on each other. Today `graph-model` (without its editing
-commands), the host part and the first component of `editor-ui`, and `desktop` exist;
+_The workspaces and how they depend on each other. Today `graph-model`, the host part, the canvas adapter and the first component of `editor-ui`,
+and `desktop` exist;
 `report-player`, `theme` and `mcp-server` are planned. The editor talks to the outside only through
 one interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a
-test case will be a command of `graph-model`, which is the only place where a test case is
+test case is a command of `graph-model`, which is the only place where a test case is
 modified._
 
 `HostBridge` and the pairing with the local companion are described, with their own diagrams, in
@@ -85,13 +85,68 @@ and sends the JSON documents. `TestcaseModel.load` checks them against the schem
 specification and refuses a document that does not follow them, with the place of every error.
 The model then answers the lookups of the editor (a node by id, the pins of a node from its
 descriptor, the edges of a pin, the event graphs, functions and groups), and `checkConnection`
-says whether an edge may be drawn from one pin to another, or why not. `editor-ui` does not use
-the model yet._
+says whether an edge may be drawn from one pin to another, or why not._
 
 The types, the schemas and the node descriptors in `src/generated` are written by
 `scripts/generate.ts` and kept in Git, so a change of the pinned specification shows up as a diff
 of the types in the same commit. A check fails when they differ from what the pinned
 specification gives.
+
+### Editing: commands, undo and redo
+
+Nothing changes a test case except a **command**: plain data such as
+`{ type: "connect", graph, from, to }`. The canvas, and later the recorder, the converter and the
+assistant tools, all send the same commands, so no change can go around the checks.
+
+```mermaid
+flowchart LR
+    subgraph ui ["packages/editor-ui"]
+        CANVAS["Canvas library: @xyflow/vue"]
+        ADAPTER["canvas/adapter.ts"]
+    end
+    subgraph gm ["packages/graph-model"]
+        EDITOR["TestcaseEditor: execute, undo, redo"]
+        APPLY["applyCommand"]
+        CHECK["checkConnection, partIssues"]
+        MODEL["TestcaseModel"]
+    end
+    CANVAS -->|"edge drawn, nodes dragged, selection deleted"| ADAPTER
+    ADAPTER -->|"connectCommand, moveCommand, removeCommands"| EDITOR
+    EDITOR -->|"each command of a step, in order"| APPLY
+    APPLY -->|"may these pins be connected? is this node valid?"| CHECK
+    APPLY -->|"a new model that shares what did not change"| EDITOR
+    EDITOR -->|"onChange: the current model"| MODEL
+    MODEL -->|"canvasNodes, canvasEdges"| ADAPTER
+    ADAPTER -->|"nodes and edges to draw"| CANVAS
+```
+
+_One turn of an edit. The canvas never changes a test case by itself: what the user does becomes
+commands, and what the canvas draws is always made from the model again._
+
+| Command        | What it does                                                                                               |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| `add_node`     | Adds a node of a known type at a place; without an id it gets the first free one                           |
+| `remove_nodes` | Takes nodes away with their edges, their places and their membership of groups; an empty group goes too    |
+| `move_nodes`   | Changes where nodes are                                                                                    |
+| `connect`      | Adds an edge from an output pin to an input pin, when `checkConnection` allows it                          |
+| `disconnect`   | Takes an edge away                                                                                         |
+| `set_input`    | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing |
+| `update_node`  | Changes the title, the configuration, the measure, the time limit and the other settings of a node         |
+
+- **A step is all or nothing.** `TestcaseEditor.execute` takes one command or several; they
+  become one step of the undo list, and when one of them is refused nothing changes. A refusal
+  is a code and a sentence that can be shown to the user.
+- **Undo is a walk through models, not a list of opposite commands.** A command never changes
+  the documents it starts from: it gives back new ones that share every part that did not
+  change. The editor keeps the last 200 models; undo and redo move between them.
+- **Checks.** A command checks what it changes: the node or the place against its part of the
+  schema, an edge with `checkConnection`. It does not read the whole document again, so a
+  command on a graph of 2 000 nodes takes a few milliseconds. The full validation of a test
+  case stays with the runtime (`validate`).
+- **Pins that go away.** When a change of a node takes pins away (fewer cases of a switch, a
+  name less in a template), the edges of those pins go with them in the same step.
+- The commands for variables, parameters, groups and functions come with the parts of the
+  editor that need them; each one is a function in `commands.ts`.
 
 ## Getting started
 
@@ -147,12 +202,14 @@ git add alyvix-alpha packages/graph-model/src/generated
 
 ```text
 alyvix-alpha/               the runtime repository as a submodule; Studio reads only its spec/
-packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility
+packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility,
+                            editing commands with undo and redo (commands.ts, editor.ts)
   scripts/generate.ts       writes src/generated from alyvix-alpha/spec; --check compares instead
   src/generated/            generated: types, schemas and node descriptors (do not edit)
 packages/editor-ui/         the editor
   src/host/                 HostBridge and the companion messages
   src/app/                  mountEditor, the first component, the first command to a runtime
+  src/canvas/               adapter between the model and the canvas library
 apps/desktop/               the desktop application (Electron)
   src/main/                 main process: window, its rules, requests of the window, runtime processes
   src/preload/              the object that the window gets from the main process

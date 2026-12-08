@@ -26,14 +26,21 @@ export class DocumentError extends Error {
 
 // The validator interprets the schemas; it never compiles code, so it also works under a
 // content security policy that forbids eval.
-function validatorFor(file: string): Validator {
+function validatorFor(file: string, part?: string): Validator {
   const isRoot = (schema: Schema): boolean => schema.$id?.endsWith(`/${file}`) === true;
   const root = specSchemas.find(isRoot);
-  if (root === undefined) throw new Error(`The schema ${file} is not part of the specification.`);
-  const validator = new Validator(root, "2020-12", false);
-  for (const schema of specSchemas) {
-    if (!isRoot(schema)) validator.addSchema(schema);
+  if (root?.$id === undefined) {
+    throw new Error(`The schema ${file} is not part of the specification.`);
   }
+  if (part === undefined) {
+    const validator = new Validator(root, "2020-12", false);
+    for (const schema of specSchemas) {
+      if (!isRoot(schema)) validator.addSchema(schema);
+    }
+    return validator;
+  }
+  const validator = new Validator({ $ref: `${root.$id}#${part}` }, "2020-12", false);
+  for (const schema of specSchemas) validator.addSchema(schema);
   return validator;
 }
 
@@ -60,6 +67,28 @@ function issuesOf(document: DocumentName, errors: readonly OutputUnit[]): Docume
     issues.push({ document, path, message: error.error });
   }
   return issues;
+}
+
+/** A part of a document that a command changes, and checks without reading the whole document. */
+export type DocumentPart = "node" | "node_place";
+
+const partsOf: Record<DocumentPart, DocumentName> = {
+  node: "testcase.json",
+  node_place: "layout.json",
+};
+
+const partValidators: Record<DocumentPart, Validator> = {
+  node: validatorFor("testcase.schema.json", "/$defs/node"),
+  node_place: validatorFor(
+    "layout.schema.json",
+    "/$defs/graphLayout/properties/nodes/additionalProperties",
+  ),
+};
+
+/** Validates one part of a document against its part of the schema. */
+export function partIssues(part: DocumentPart, value: unknown): DocumentIssue[] {
+  const result = partValidators[part].validate(value);
+  return result.valid ? [] : issuesOf(partsOf[part], result.errors);
 }
 
 /** Validates a document against its schema; returns the issues, empty when it is valid. */

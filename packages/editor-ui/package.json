@@ -10,6 +10,8 @@
     "./host": "./src/host/index.ts"
   },
   "dependencies": {
+    "@alyvix/graph-model": "^0.1.0",
+    "@xyflow/vue": "^2.0.3",
     "vue": "^3.5.47"
   }
 }

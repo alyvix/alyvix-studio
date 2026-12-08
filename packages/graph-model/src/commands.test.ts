@@ -1,0 +1,395 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { TestcaseEditor, TestcaseModel, type Command, type GraphRef } from "./index.js";
+
+const fixtures = join(
+  import.meta.dirname,
+  ...["..", "..", "..", "alyvix-alpha", "spec", "fixtures", "testcases"],
+);
+const fixture = (name: string, file: string): unknown =>
+  JSON.parse(readFileSync(join(fixtures, name, file), "utf8"));
+
+const main: GraphRef = { kind: "event", id: "main" };
+const fail: GraphRef = { kind: "event", id: "fail" };
+
+/** An editor on the fixture portal_login: Start (n1), Go to (n2), Fill (n3); n2 and n3 in g1. */
+function portalLogin(): TestcaseEditor {
+  return new TestcaseEditor(
+    TestcaseModel.load(
+      fixture("portal_login", "testcase.json"),
+      fixture("portal_login", "layout.json"),
+    ),
+  );
+}
+
+function graphOf(editor: TestcaseEditor, ref: GraphRef = main) {
+  const graph = editor.model.graph(ref);
+  if (graph === undefined) throw new Error("the graph is missing");
+  return graph;
+}
+
+function refused(editor: TestcaseEditor, ...commands: Command[]): string {
+  const before = editor.model;
+  const result = editor.execute(...commands);
+  expect(editor.model, "a refused command changed the model").toBe(before);
+  if (result.ok) throw new Error("the command was accepted");
+  return result.reason;
+}
+
+test("a node is added with the first free id, at its place", () => {
+  const editor = portalLogin();
+  const result = editor.execute({
+    type: "add_node",
+    graph: main,
+    node: { type: "web.click", inputs: { locator: { value: { strategy: "text", text: "OK" } } } },
+    position: { x: 40, y: 400 },
+  });
+  expect(result).toEqual({ ok: true, created: ["n4"] });
+  const graph = graphOf(editor);
+  expect(graph.node("n4")).toEqual({
+    id: "n4",
+    type: "web.click",
+    inputs: { locator: { value: { strategy: "text", text: "OK" } } },
+  });
+  expect(graph.layout?.nodes["n4"]).toEqual({ x: 40, y: 400 });
+  expect(graph.pins("n4").found).toBe(true);
+});
+
+test("a node of an unknown type, or with an id that is taken or not an id, is refused", () => {
+  const editor = portalLogin();
+  const add = (node: { type: string; id?: string }): Command => ({
+    type: "add_node",
+    graph: main,
+    node,
+    position: { x: 0, y: 0 },
+  });
+  expect(refused(editor, add({ type: "web.fly" }))).toBe("unknown_type");
+  expect(refused(editor, add({ type: "web.click", id: "n2" }))).toBe("id_in_use");
+  expect(refused(editor, add({ type: "web.click", id: "not an id" }))).toBe("invalid_document");
+  expect(
+    refused(editor, { ...add({ type: "web.click" }), graph: { kind: "function", id: "x" } }),
+  ).toBe("unknown_graph");
+});
+
+test("an edge is added only between pins that may be connected", () => {
+  const editor = portalLogin();
+  editor.execute({
+    type: "add_node",
+    graph: main,
+    node: { type: "web.click", id: "click" },
+    position: { x: 0, y: 400 },
+  });
+  expect(
+    editor.execute({ type: "connect", graph: main, from: ["n3", "then"], to: ["click", "in"] }).ok,
+  ).toBe(true);
+  expect(graphOf(editor).edges.at(-1)).toEqual({
+    kind: "exec",
+    from: ["n3", "then"],
+    to: ["click", "in"],
+  });
+
+  // n2.then already has its one edge; an execution output does not go into a data input.
+  expect(
+    refused(editor, { type: "connect", graph: main, from: ["n2", "then"], to: ["click", "in"] }),
+  ).toBe("connection_refused");
+  expect(
+    refused(editor, { type: "connect", graph: main, from: ["click", "then"], to: ["n2", "url"] }),
+  ).toBe("connection_refused");
+  expect(
+    refused(editor, { type: "connect", graph: main, from: ["ghost", "then"], to: ["n2", "in"] }),
+  ).toBe("connection_refused");
+});
+
+test("an edge is taken away, and one that does not exist is refused", () => {
+  const editor = portalLogin();
+  const edge = { graph: main, from: ["n2", "then"], to: ["n3", "in"] } as const;
+  expect(editor.execute({ type: "disconnect", ...edge }).ok).toBe(true);
+  expect(graphOf(editor).edges).toEqual([{ kind: "exec", from: ["n1", "then"], to: ["n2", "in"] }]);
+  expect(refused(editor, { type: "disconnect", ...edge })).toBe("unknown_edge");
+});
+
+test("removing nodes takes their edges, their places and their group with them", () => {
+  const editor = portalLogin();
+  expect(editor.execute({ type: "remove_nodes", graph: main, nodes: ["n3"] }).ok).toBe(true);
+  let graph = graphOf(editor);
+  expect(graph.nodes.map((node) => node.id)).toEqual(["n1", "n2"]);
+  expect(graph.edges).toEqual([{ kind: "exec", from: ["n1", "then"], to: ["n2", "in"] }]);
+  expect(graph.group("g1")?.nodes).toEqual(["n2"]);
+  expect(Object.keys(graph.layout?.nodes ?? {})).toEqual(["n1", "n2"]);
+
+  // The last node of a group takes the group away, in the layout too.
+  expect(editor.execute({ type: "remove_nodes", graph: main, nodes: ["n2"] }).ok).toBe(true);
+  graph = graphOf(editor);
+  expect(graph.groups).toEqual([]);
+  expect(graph.layout?.groups).toEqual({});
+  expect(graph.edges).toEqual([]);
+
+  expect(refused(editor, { type: "remove_nodes", graph: main, nodes: ["n1", "n9"] })).toBe(
+    "unknown_node",
+  );
+});
+
+test("moving nodes changes only where they are", () => {
+  const editor = portalLogin();
+  const testcase = editor.model.testcase;
+  const result = editor.execute({
+    type: "move_nodes",
+    graph: main,
+    positions: { n3: { x: 300, y: 10 }, n1: { x: -20, y: 5.5 } },
+  });
+  expect(result.ok).toBe(true);
+  expect(editor.model.testcase).toBe(testcase);
+  expect(graphOf(editor).layout?.nodes).toEqual({
+    n1: { x: -20, y: 5.5 },
+    n2: { x: 0, y: 120 },
+    n3: { x: 300, y: 10, orientation: "horizontal" },
+  });
+  expect(
+    refused(editor, { type: "move_nodes", graph: main, positions: { n9: { x: 0, y: 0 } } }),
+  ).toBe("unknown_node");
+  // A command can come as JSON from a tool: a place that is not two numbers is refused.
+  const nowhere = { n1: { x: "left", y: 0 } } as never;
+  expect(refused(editor, { type: "move_nodes", graph: main, positions: nowhere })).toBe(
+    "invalid_document",
+  );
+});
+
+test("an input gets its source, loses it, and must be an input of the node", () => {
+  const editor = portalLogin();
+  const set = (source: Command & { type: "set_input" }): Command => source;
+  expect(
+    editor.execute(
+      set({
+        type: "set_input",
+        graph: main,
+        node: "n2",
+        input: "url",
+        source: { value: "https://a.example" },
+      }),
+    ).ok,
+  ).toBe(true);
+  expect(graphOf(editor).node("n2")?.inputs).toEqual({ url: { value: "https://a.example" } });
+
+  expect(
+    editor.execute(set({ type: "set_input", graph: main, node: "n2", input: "url", source: null }))
+      .ok,
+  ).toBe(true);
+  expect(graphOf(editor).node("n2")?.inputs).toEqual({});
+
+  const wrong = { type: "set_input", graph: main, source: { value: 1 } } as const;
+  expect(refused(editor, { ...wrong, node: "n2", input: "no_such_input" })).toBe("unknown_input");
+  expect(refused(editor, { ...wrong, node: "n2", input: "in" })).toBe("unknown_input");
+  expect(refused(editor, { ...wrong, node: "n9", input: "url" })).toBe("unknown_node");
+  // Two sources at once are not a source.
+  expect(
+    refused(editor, {
+      type: "set_input",
+      graph: main,
+      node: "n2",
+      input: "url",
+      source: { value: "a", param: "base_url" } as never,
+    }),
+  ).toBe("invalid_document");
+});
+
+test("a node gets new properties, loses some, and keeps its id and its type", () => {
+  const editor = portalLogin();
+  expect(
+    editor.execute({
+      type: "update_node",
+      graph: main,
+      node: "n2",
+      changes: { title: "Open the portal", timeout_ms: 5000 },
+    }).ok,
+  ).toBe(true);
+  expect(graphOf(editor).node("n2")).toMatchObject({ title: "Open the portal", timeout_ms: 5000 });
+
+  const sneaky = { title: null, id: "other", type: "web.click" } as never;
+  expect(editor.execute({ type: "update_node", graph: main, node: "n2", changes: sneaky }).ok).toBe(
+    true,
+  );
+  const node = graphOf(editor).node("n2");
+  expect(node).toMatchObject({ id: "n2", type: "web.goto", timeout_ms: 5000 });
+  expect(node).not.toHaveProperty("title");
+
+  expect(
+    refused(editor, { type: "update_node", graph: main, node: "n2", changes: { timeout_ms: -1 } }),
+  ).toBe("invalid_document");
+});
+
+test("a pin that a change takes away takes its edges with it", () => {
+  const editor = portalLogin();
+  const built = editor.execute(
+    {
+      type: "add_node",
+      graph: fail,
+      node: { type: "flow.switch", id: "switch", config: { cases: ["a", "b"] } },
+      position: { x: 0, y: 100 },
+    },
+    {
+      type: "add_node",
+      graph: fail,
+      node: { type: "web.click", id: "on_a" },
+      position: { x: 0, y: 200 },
+    },
+    {
+      type: "add_node",
+      graph: fail,
+      node: { type: "web.click", id: "on_b" },
+      position: { x: 200, y: 200 },
+    },
+    { type: "connect", graph: fail, from: ["switch", "case_0"], to: ["on_a", "in"] },
+    { type: "connect", graph: fail, from: ["switch", "case_1"], to: ["on_b", "in"] },
+  );
+  expect(built).toEqual({ ok: true, created: ["switch", "on_a", "on_b"] });
+
+  const result = editor.execute({
+    type: "update_node",
+    graph: fail,
+    node: "switch",
+    changes: { config: { cases: ["a"] } },
+  });
+  expect(result.ok).toBe(true);
+  expect(graphOf(editor, fail).edges).toEqual([
+    { kind: "exec", from: ["switch", "case_0"], to: ["on_a", "in"] },
+  ]);
+});
+
+test("several commands are one step, or nothing when one of them is refused", () => {
+  const editor = portalLogin();
+  const add: Command = {
+    type: "add_node",
+    graph: main,
+    node: { type: "web.click", id: "click" },
+    position: { x: 0, y: 400 },
+  };
+  expect(
+    refused(editor, add, {
+      type: "connect",
+      graph: main,
+      from: ["n2", "then"],
+      to: ["click", "in"],
+    }),
+  ).toBe("connection_refused");
+  expect(graphOf(editor).node("click")).toBeUndefined();
+  expect(editor.canUndo).toBe(false);
+
+  expect(
+    editor.execute(add, { type: "connect", graph: main, from: ["n3", "then"], to: ["click", "in"] })
+      .ok,
+  ).toBe(true);
+  expect(editor.undo()).toBe(true);
+  expect(graphOf(editor).node("click")).toBeUndefined();
+  expect(graphOf(editor).edges).toHaveLength(2);
+});
+
+test("undo and redo walk the steps, and a new step empties what was undone", () => {
+  const editor = portalLogin();
+  const opened = editor.model;
+  const move = (x: number): Command => ({
+    type: "move_nodes",
+    graph: main,
+    positions: { n1: { x, y: 0 } },
+  });
+  const seen: number[] = [];
+  const stop = editor.onChange((model) => {
+    seen.push(model.graph(main)?.layout?.nodes["n1"]?.x ?? NaN);
+  });
+
+  editor.execute(move(10));
+  editor.execute(move(20));
+  expect(editor.undo()).toBe(true);
+  expect(editor.undo()).toBe(true);
+  expect(editor.model).toBe(opened);
+  expect(editor.undo()).toBe(false);
+  expect(editor.redo()).toBe(true);
+  expect(editor.canRedo).toBe(true);
+  editor.execute(move(30));
+  expect(editor.canRedo).toBe(false);
+  expect(editor.redo()).toBe(false);
+  expect(seen).toEqual([10, 20, 10, 0, 10, 30]);
+
+  stop();
+  editor.undo();
+  expect(seen).toHaveLength(6);
+});
+
+test("the editor knows whether the test case differs from the saved one", () => {
+  const editor = portalLogin();
+  expect(editor.isModified).toBe(false);
+  editor.execute({ type: "move_nodes", graph: main, positions: { n1: { x: 1, y: 1 } } });
+  expect(editor.isModified).toBe(true);
+  editor.markSaved();
+  expect(editor.isModified).toBe(false);
+  editor.undo();
+  expect(editor.isModified).toBe(true);
+  editor.redo();
+  expect(editor.isModified).toBe(false);
+});
+
+test("a graph without a layout gets one in the default direction with its first node", () => {
+  const testcase = fixture("minimal", "testcase.json");
+  const editor = new TestcaseEditor(
+    TestcaseModel.load(testcase, { format: 1, graphs: {}, functions: {} }),
+    {
+      defaultOrientation: "horizontal",
+    },
+  );
+  expect(
+    editor.execute({
+      type: "add_node",
+      graph: main,
+      node: { type: "web.click" },
+      position: { x: 5, y: 6 },
+    }).ok,
+  ).toBe(true);
+  const created = graphOf(editor).nodes.at(-1)?.id ?? "";
+  expect(graphOf(editor).layout).toEqual({
+    orientation: "horizontal",
+    nodes: { [created]: { x: 5, y: 6 } },
+  });
+});
+
+test("a command leaves the documents it started from untouched", () => {
+  const editor = portalLogin();
+  const before = JSON.stringify([editor.model.testcase, editor.model.layout]);
+  const opened = editor.model;
+  editor.execute(
+    { type: "remove_nodes", graph: main, nodes: ["n3"] },
+    { type: "update_node", graph: main, node: "n2", changes: { title: "x" } },
+    { type: "move_nodes", graph: main, positions: { n1: { x: 9, y: 9 } } },
+  );
+  expect(JSON.stringify([opened.testcase, opened.layout])).toBe(before);
+});
+
+test("what the commands leave is a test case that can be opened again", () => {
+  const editor = portalLogin();
+  const result = editor.execute(
+    {
+      type: "add_node",
+      graph: main,
+      node: { type: "flow.switch", id: "switch", config: { cases: ["a", "b"] } },
+      position: { x: 10, y: 400 },
+    },
+    { type: "connect", graph: main, from: ["n3", "then"], to: ["switch", "in"] },
+    {
+      type: "set_input",
+      graph: main,
+      node: "switch",
+      input: "value",
+      source: { param: "base_url" },
+    },
+    { type: "update_node", graph: main, node: "switch", changes: { title: "Which site" } },
+    { type: "move_nodes", graph: main, positions: { switch: { x: 50, y: 420 } } },
+    { type: "disconnect", graph: main, from: ["n1", "then"], to: ["n2", "in"] },
+    { type: "remove_nodes", graph: main, nodes: ["n2"] },
+  );
+  expect(result.ok).toBe(true);
+  // The commands check only the parts they change; a full load checks the whole documents.
+  const reopened = TestcaseModel.load(editor.model.testcase, editor.model.layout);
+  expect(reopened.graph(main)?.nodes.map((node) => node.id)).toEqual(["n1", "n3", "switch"]);
+});
