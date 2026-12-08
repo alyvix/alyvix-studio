@@ -581,6 +581,11 @@ describe("groups and functions", () => {
     await page.waitForSelector(frame("g2"));
     expect((await graph(page)).groups.g2).toEqual({ nodes: ["n1"], collapsed: false });
     expect(await page.textContent(name("g2"))).toContain("Group");
+    // One selected node is the node, also when it is the only node of its group.
+    await expect
+      .poll(() => page.textContent('[data-test="properties"] [data-test="node-type"]'))
+      .toContain("Start");
+    expect(await countOf(page, '[data-test="group-properties"]')).toBe(0);
 
     // A node has one group at most: the model says so, and nothing changes.
     await page.click(title("n2"));

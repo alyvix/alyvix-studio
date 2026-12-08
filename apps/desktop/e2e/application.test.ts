@@ -224,6 +224,12 @@ describe("the window", () => {
     // Back to the function as it was made: four steps (name, pin, type, removal).
     for (let step = 0; step < 4; step++) await page.click('[data-test="undo"]');
     await expect.poll(() => tab.textContent()).toContain("Function");
+    // A selected node of the function is shown in the place of the function.
+    await entry.locator(".testcase-node__title").click();
+    await expect
+      .poll(() => page.textContent(`${panel} [data-test="node-type"]`))
+      .toContain("Function entry");
+    expect(await page.locator(`${panel} [data-test="function-properties"]`).count()).toBe(0);
 
     // Closed, the tab leaves the main graph in the window; the function is still there.
     await page.click('[data-test^="close-function-"]');
