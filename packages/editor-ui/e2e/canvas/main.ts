@@ -87,6 +87,11 @@ export interface CanvasTest {
   setViewport(viewport: Viewport): Promise<number>;
   /** Moves the canvas in a circle for some seconds, one step per frame, and counts the frames. */
   pan(seconds: number): Promise<Frames>;
+  /**
+   * Zooms the canvas in and out by up to 15 % around the middle of the screen for some seconds,
+   * one step per frame, and counts the frames.
+   */
+  zoom(seconds: number): Promise<Frames>;
   /** Counts the frames of some seconds, while the page does what it has to do. */
   watch(seconds: number): Promise<Frames>;
   /** Shows the state of a run, as the window does from the events of the runtime. */
@@ -225,6 +230,25 @@ const Probe = defineComponent({
       return frames;
     }
 
+    async function zoom(seconds: number): Promise<Frames> {
+      const start = flow.getViewport();
+      const { width, height } = document.querySelector(".vue-flow")?.getBoundingClientRect() ?? {
+        width: 0,
+        height: 0,
+      };
+      const frames = await watch(seconds, (elapsed) => {
+        const scale = 1 + Math.sin(elapsed * 3) * 0.15;
+        // The point in the middle of the screen stays there.
+        void flow.setViewport({
+          x: width / 2 - (width / 2 - start.x) * scale,
+          y: height / 2 - (height / 2 - start.y) * scale,
+          zoom: start.zoom * scale,
+        });
+      });
+      await flow.setViewport(start);
+      return frames;
+    }
+
     window.canvasTest = {
       graph: () => {
         const graph = editor.model.graph(main);
@@ -256,6 +280,7 @@ const Probe = defineComponent({
       viewport: () => flow.getViewport(),
       setViewport,
       pan,
+      zoom,
       watch: (seconds) => watch(seconds),
       setRun: (states, isRunning) => {
         statuses.value = new Map(Object.entries(states));

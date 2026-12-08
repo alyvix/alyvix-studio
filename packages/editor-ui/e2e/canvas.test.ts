@@ -9,6 +9,7 @@ import type { Command } from "@alyvix/graph-model";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { CONTENT_SECURITY_POLICY } from "../../../apps/desktop/src/main/pages.js";
+import type { Frames } from "./canvas/main.js";
 
 const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
 
@@ -1600,4 +1601,169 @@ describe("comfort", () => {
     expect(await refusals()).toEqual([]);
     expect(started.errors).toEqual([]);
   });
+});
+
+// The acceptance test of the far view: with the default
+// settings, a graph of 2 000 nodes keeps a frame rate and a longest frame at three zoom levels,
+// while the canvas is panned, while it is zoomed and while a node is dragged.
+describe("the acceptance test of a graph of 2 000 nodes", () => {
+  const NODES = 2000;
+  // The test page places the nodes in columns of 25, 320 pixels apart, one every 190 pixels.
+  const COLUMN_LENGTH = 25;
+  const COLUMN_WIDTH = 320;
+  const ROW_HEIGHT = 190;
+  const SECONDS = 3;
+
+  interface Level {
+    readonly name: string;
+    /** The whole graph, about 400 nodes on screen (both in the far view), or the zoom 1. */
+    readonly kind: "whole" | "crowded" | "working";
+    /** The fewest frames per second, and the longest frame in milliseconds. */
+    readonly framesPerSecond: number;
+    readonly worstFrameMs: number;
+  }
+
+  // The three zoom levels of rule 4. The plan gives no numbers for the limits; these were set on
+  // 2026-12-08 on the Windows development machine: Windows Server 2019, no graphics processor
+  // (software rendering), the browser of Electron 45, a canvas of 816 x 735 pixels in the test
+  // window. Measured in five runs of this block alone, the lowest frame rate and the longest
+  // frame of each run, over panning, zooming and dragging:
+  //   whole graph (zoom 0.029, 2 000 nodes on screen):   42 to 43 fps, 111 to 158 ms
+  //   about 400 nodes (zoom 0.157, 384 nodes on screen): 35 to 37 fps, 64 to 97 ms
+  //   working zoom (zoom 1, 15 full nodes on screen):    60 to 63 fps, 33 to 114 ms
+  // The minimap is part of these numbers. Without it the middle level measured 39 to 44 fps:
+  // the map is drawn again at every step of a pan, and panning there went from about 60 to
+  // about 39 fps.
+  // The limits leave room for a busy computer: the tests of the application window run at the
+  // same time as these.
+  const LEVELS: readonly Level[] = [
+    { name: "the whole graph", kind: "whole", framesPerSecond: 30, worstFrameMs: 500 },
+    { name: "about 400 nodes on screen", kind: "crowded", framesPerSecond: 30, worstFrameMs: 500 },
+    { name: "a working zoom", kind: "working", framesPerSecond: 45, worstFrameMs: 250 },
+  ];
+
+  let started: Started;
+  let page: Page;
+  /** Where the canvas opens: on the whole graph. */
+  let whole: { x: number; y: number; zoom: number };
+  /** The size of the canvas. */
+  let size: { width: number; height: number };
+  beforeAll(async () => {
+    // A new window: every setting has its default value.
+    started = await start(`nodes=${NODES}`);
+    page = started.page;
+    await page.waitForSelector(".graph-canvas--far");
+    await page.waitForFunction(
+      (count) => document.querySelectorAll(".vue-flow__node").length === count,
+      NODES,
+      { timeout: 30_000 },
+    );
+    const opened = await page.evaluate(() => window.canvasTest?.viewport());
+    const box = await page.locator(".vue-flow").boundingBox();
+    if (opened === undefined || box === null) throw new Error("the canvas is not ready");
+    whole = opened;
+    size = box;
+  });
+  afterAll(() => started.application.close());
+
+  const nodesInPage = () => countOf(page, ".vue-flow__node");
+
+  /** The viewport of a level, on the middle of the graph. */
+  function viewportOf(level: Level): { x: number; y: number; zoom: number } {
+    if (level.kind === "whole") return whole;
+    // About 400 nodes on screen: the zoom is worked out from the size of the canvas.
+    const zoom =
+      level.kind === "working"
+        ? 1
+        : Math.sqrt((size.width * size.height) / (COLUMN_WIDTH * ROW_HEIGHT * 400));
+    const middle = {
+      x: (NODES / COLUMN_LENGTH / 2) * COLUMN_WIDTH,
+      y: (COLUMN_LENGTH / 2) * ROW_HEIGHT,
+    };
+    return {
+      x: size.width / 2 - middle.x * zoom,
+      y: size.height / 2 - middle.y * zoom,
+      zoom,
+    };
+  }
+
+  /** The nodes whose box is inside the canvas, at least in part. */
+  const nodesOnScreen = () =>
+    page.evaluate(() => {
+      const screen = document.querySelector(".vue-flow")?.getBoundingClientRect();
+      if (screen === undefined) return 0;
+      return [...document.querySelectorAll(".vue-flow__node")].filter((element) => {
+        const box = element.getBoundingClientRect();
+        return (
+          box.right > screen.left &&
+          box.left < screen.right &&
+          box.bottom > screen.top &&
+          box.top < screen.bottom
+        );
+      }).length;
+    });
+
+  /** The node nearest to the middle of the screen. */
+  function middleNode(viewport: { x: number; y: number; zoom: number }): string {
+    const x = (size.width / 2 - viewport.x) / viewport.zoom;
+    const y = (size.height / 2 - viewport.y) / viewport.zoom;
+    const column = Math.round(x / COLUMN_WIDTH);
+    const row = Math.min(Math.max(Math.round(y / ROW_HEIGHT), 1), COLUMN_LENGTH - 1);
+    return `n${column * COLUMN_LENGTH + row}`;
+  }
+
+  /** Drags a node in circles for some seconds, as a hand does, and counts the frames. */
+  async function dragFor(id: string): Promise<Frames> {
+    const title = `${node(id)} .testcase-node__title`;
+    const before = (await graph(page)).nodes[id];
+    const start = await centerOf(page, title);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 4, start.y + 4, { steps: 2 });
+    let done = false;
+    const watching = page
+      .evaluate((seconds) => window.canvasTest?.watch(seconds), SECONDS)
+      .finally(() => (done = true));
+    for (let step = 0; !done; step++) {
+      const angle = step / 10;
+      await page.mouse.move(start.x + Math.sin(angle) * 120, start.y + (1 - Math.cos(angle)) * 80);
+    }
+    const frames = await watching;
+    await page.mouse.up();
+    // The node moved in the test case: the drag really happened. Then it goes back.
+    await expect.poll(async () => (await graph(page)).nodes[id]).not.toEqual(before);
+    expect(await undo(page)).toBe(true);
+    if (frames === undefined) throw new Error("the test page is not ready");
+    return frames;
+  }
+
+  test.each(LEVELS)(
+    "holds its frames at $name, while panned, zoomed and while a node is dragged",
+    async (level) => {
+      const viewport = viewportOf(level);
+      await page.evaluate((each) => window.canvasTest?.setViewport(each), viewport);
+      // The default settings: every node in the page in the far view, else only those on screen.
+      if (level.kind === "working") {
+        await page.waitForSelector(".graph-canvas:not(.graph-canvas--far)");
+        await expect.poll(nodesInPage, { timeout: 30_000 }).toBeLessThan(100);
+      } else {
+        await page.waitForSelector(".graph-canvas--far");
+        await expect.poll(nodesInPage, { timeout: 30_000 }).toBe(NODES);
+      }
+      const onScreen = await nodesOnScreen();
+      if (level.kind === "whole") expect(onScreen).toBe(NODES);
+      if (level.kind === "crowded") expect(Math.abs(onScreen - 400)).toBeLessThan(100);
+
+      const panned = await page.evaluate((seconds) => window.canvasTest?.pan(seconds), SECONDS);
+      const zoomed = await page.evaluate((seconds) => window.canvasTest?.zoom(seconds), SECONDS);
+      const dragged = await dragFor(middleNode(viewport));
+      for (const [gesture, frames] of Object.entries({ panned, zoomed, dragged })) {
+        const measured = `${gesture}: ${JSON.stringify(frames)}`;
+        expect(frames?.framesPerSecond, measured).toBeGreaterThan(level.framesPerSecond);
+        expect(frames?.worstFrameMs, measured).toBeLessThan(level.worstFrameMs);
+      }
+      expect(started.errors).toEqual([]);
+    },
+    120_000,
+  );
 });
