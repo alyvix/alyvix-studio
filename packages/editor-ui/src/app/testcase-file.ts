@@ -1,0 +1,381 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The open test case: opening, saving and checking it through the runtime session. The editor
+// never reads or writes an archive itself; the runtime does (`load`, `save`, `validate`).
+
+import {
+  DocumentError,
+  TestcaseEditor,
+  TestcaseModel,
+  type GraphRef,
+  type Layout,
+} from "@alyvix/graph-model";
+import { ref, shallowRef, type Ref, type ShallowRef } from "vue";
+import {
+  HostError,
+  type HostBridge,
+  type JsonObject,
+  type JsonValue,
+  type RuntimeSession,
+  type TestCaseLocation,
+} from "../host/index.js";
+
+/** How long the editor waits after the last change before the runtime checks the test case. */
+export const VALIDATION_DELAY_MS = 500;
+
+/** The code files of a test case, by their path in the archive (for example `code/n7.py`). */
+export type CodeFiles = Readonly<Record<string, string>>;
+
+/** One finding of the validation of the runtime: `problem` of the session protocol. */
+export interface Problem {
+  readonly severity: "error" | "warning";
+  readonly code: string;
+  readonly message: string;
+  /** `main`, `fail`, `exit` or the id of a function. */
+  readonly graph?: string | undefined;
+  readonly node?: string | undefined;
+  readonly pin?: string | undefined;
+}
+
+/** The place and zoom of a canvas, as `layout.json` keeps them. */
+export interface Viewport {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+}
+
+/** A translated sentence by its key in `en.json`. */
+export type Translate = (key: string, values?: Record<string, string>) => string;
+
+type FileLocation = Extract<TestCaseLocation, { kind: "file" }>;
+
+function isObject(value: JsonValue | undefined): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(value: JsonValue | undefined): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+/** The problems in an answer of the runtime. An item of another shape is left out. */
+export function problemsOf(value: JsonValue | undefined): Problem[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): Problem[] => {
+    if (!isObject(item)) return [];
+    const { severity, code, message } = item;
+    if (severity !== "error" && severity !== "warning") return [];
+    if (typeof code !== "string" || typeof message !== "string") return [];
+    return [
+      {
+        severity,
+        code,
+        message,
+        graph: text(item["graph"]),
+        node: text(item["node"]),
+        pin: text(item["pin"]),
+      },
+    ];
+  });
+}
+
+/** The graph a problem names, when the test case has it. */
+export function graphOfProblem(problem: Problem, model: TestcaseModel): GraphRef | undefined {
+  const id = problem.graph;
+  if (id === undefined) return undefined;
+  const graph: GraphRef =
+    id === "main" || id === "fail" || id === "exit"
+      ? { kind: "event", id }
+      : { kind: "function", id };
+  return model.graph(graph) === undefined ? undefined : graph;
+}
+
+export function viewportKey(graph: GraphRef): string {
+  return `${graph.kind}:${graph.id}`;
+}
+
+/** The layout of a model with the place and zoom that the canvas had on each graph. */
+export function layoutWithViewports(
+  model: TestcaseModel,
+  viewports: ReadonlyMap<string, Viewport>,
+): Layout {
+  let { graphs, functions } = model.layout;
+  for (const graph of model.graphs) {
+    const viewport = viewports.get(viewportKey(graph.ref));
+    if (viewport === undefined) continue;
+    const placed = {
+      // A graph without a layout is drawn in the default direction of TestcaseEditor.
+      ...(graph.layout ?? { orientation: "vertical" as const, nodes: {} }),
+      viewport: { x: viewport.x, y: viewport.y, zoom: viewport.zoom },
+    };
+    if (graph.ref.kind === "event") graphs = { ...graphs, [graph.ref.id]: placed };
+    else functions = { ...functions, [graph.ref.id]: placed };
+  }
+  return { ...model.layout, graphs, functions };
+}
+
+function codeFilesOf(value: JsonValue | undefined): CodeFiles {
+  if (!isObject(value) || !Object.values(value).every((file) => typeof file === "string")) {
+    throw new HostError("protocol_error", "The Alyvix runtime sent code files Studio cannot read.");
+  }
+  return value as Record<string, string>;
+}
+
+/** The documents follow their schemas, so they are JSON. */
+function asJson(document: object): JsonObject {
+  return document as JsonObject;
+}
+
+export type Opened =
+  | {
+      readonly kind: "testcase";
+      readonly model: TestcaseModel;
+      readonly code: CodeFiles;
+      readonly problems: Problem[];
+    }
+  | { readonly kind: "report" };
+
+/** Asks the runtime to open a file. Throws a HostError, or a DocumentError for documents that are not valid. */
+export async function loadFile(session: RuntimeSession, path: string): Promise<Opened> {
+  const answer = await session.request("load", { path });
+  if (answer["kind"] === "report") return { kind: "report" };
+  return {
+    kind: "testcase",
+    model: TestcaseModel.load(answer["testcase"], answer["layout"]),
+    code: codeFilesOf(answer["code"]),
+    problems: problemsOf(answer["problems"]),
+  };
+}
+
+export interface TestcaseFile {
+  readonly editor: ShallowRef<TestcaseEditor>;
+  /** The name of the test case: its file name, or a name for a new one. */
+  readonly name: Ref<string>;
+  /** The test case has changes that are not saved. */
+  readonly modified: Ref<boolean>;
+  /** A runtime is there: files can be opened and saved, and the test case is checked. */
+  readonly hasRuntime: Ref<boolean>;
+  /** Opening or saving is going on. */
+  readonly busy: Ref<boolean>;
+  /** Why the last opening or saving failed, as a sentence for the user; empty when it did not. */
+  readonly failure: Ref<string>;
+  /** What the last validation found. */
+  readonly problems: ShallowRef<readonly Problem[]>;
+  /** Why the last validation could not be done; empty when it was done. */
+  readonly validationFailure: Ref<string>;
+  newTestcase(): Promise<void>;
+  open(): Promise<void>;
+  save(): Promise<void>;
+  saveAs(): Promise<void>;
+  /** The runtime to use from now on; undefined while there is none. */
+  useSession(session: RuntimeSession | undefined): void;
+  /** Remembers where the canvas of a graph is, to write it into `layout.json` when saving. */
+  viewportChanged(graph: GraphRef, viewport: Viewport): void;
+  dispose(): void;
+}
+
+/** The test case of the editor, on a new test case until the user opens a file. */
+export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
+  const editor = shallowRef(new TestcaseEditor(TestcaseModel.blank()));
+  const name = ref(t("file.untitled"));
+  const modified = ref(false);
+  const hasRuntime = ref(false);
+  const busy = ref(false);
+  const failure = ref("");
+  const problems = shallowRef<readonly Problem[]>([]);
+  const validationFailure = ref("");
+
+  let session: RuntimeSession | undefined;
+  let location: FileLocation | null = null;
+  let code: CodeFiles = {};
+  const viewports = new Map<string, Viewport>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let validations = 0;
+
+  function followModified(): void {
+    const unsaved = editor.value.isModified;
+    if (unsaved === modified.value) return;
+    modified.value = unsaved;
+    // The question before the window closes is a help: a host that cannot ask loses nothing else.
+    host.testCases.setUnsavedChanges(unsaved).catch(() => undefined);
+  }
+
+  function changed(): void {
+    followModified();
+    validateSoon();
+  }
+
+  let stopListening = editor.value.onChange(changed);
+
+  function replace(
+    next: TestcaseEditor,
+    nextLocation: FileLocation | null,
+    nextCode: CodeFiles,
+  ): void {
+    stopListening();
+    editor.value = next;
+    stopListening = next.onChange(changed);
+    location = nextLocation;
+    code = nextCode;
+    viewports.clear();
+    followModified();
+  }
+
+  function validateSoon(): void {
+    clearTimeout(timer);
+    timer = setTimeout(() => void validate(), VALIDATION_DELAY_MS);
+  }
+
+  async function validate(): Promise<void> {
+    const runtime = session;
+    if (runtime === undefined) return;
+    const mine = ++validations;
+    try {
+      const answer = await runtime.request("validate", {
+        testcase: asJson(editor.value.model.testcase),
+        code: { ...code },
+      });
+      if (mine !== validations) return;
+      problems.value = problemsOf(answer["problems"]);
+      validationFailure.value = "";
+    } catch (error) {
+      if (!(error instanceof HostError)) throw error;
+      if (mine === validations) validationFailure.value = error.message;
+    }
+  }
+
+  /**
+   * Gives the open file to the runtime again. A runtime keeps the archive it loaded last, and
+   * `save` takes from it what the JSON documents do not hold (screenshots, the identity of the
+   * test case): it must be the archive of the test case on screen.
+   */
+  async function reloadInRuntime(runtime: RuntimeSession): Promise<void> {
+    if (location === null) return;
+    try {
+      await runtime.request("load", { path: location.path });
+    } catch (error) {
+      // The file may be gone; saving still writes the documents of the editor.
+      if (!(error instanceof HostError)) throw error;
+    }
+  }
+
+  /** True when there is nothing to lose, or the user agrees to lose it. */
+  async function mayDiscard(): Promise<boolean> {
+    return !editor.value.isModified || (await host.testCases.confirmDiscard());
+  }
+
+  /** Runs one file action at a time; a failure becomes a sentence for the user. */
+  async function exclusive(
+    action: () => Promise<void>,
+    failed: (reason: string) => string,
+  ): Promise<void> {
+    if (busy.value) return;
+    busy.value = true;
+    failure.value = "";
+    try {
+      await action();
+    } catch (error) {
+      if (error instanceof DocumentError) failure.value = t("file.not_valid");
+      else if (error instanceof HostError) failure.value = failed(error.message);
+      else throw error;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  const openFailed = (reason: string): string => t("file.open_failed", { reason });
+  const saveFailed = (reason: string): string => t("file.save_failed", { reason });
+
+  const newTestcase = (): Promise<void> =>
+    exclusive(async () => {
+      if (!(await mayDiscard())) return;
+      replace(new TestcaseEditor(TestcaseModel.blank()), null, {});
+      name.value = t("file.untitled");
+      problems.value = [];
+      validateSoon();
+    }, openFailed);
+
+  const open = (): Promise<void> =>
+    exclusive(async () => {
+      const runtime = session;
+      // Asked before the file is chosen: loading changes the archive the runtime keeps.
+      if (runtime === undefined || !(await mayDiscard())) return;
+      const chosen = await host.testCases.pickToOpen();
+      if (chosen?.kind !== "file") return;
+      let opened: Opened;
+      try {
+        opened = await loadFile(runtime, chosen.path);
+      } catch (error) {
+        // The runtime keeps a file that the editor refused: it gets the open one back.
+        if (error instanceof DocumentError) await reloadInRuntime(runtime);
+        throw error;
+      }
+      if (opened.kind === "report") {
+        failure.value = t("file.is_report");
+        return;
+      }
+      const displayed = await host.testCases.displayName(chosen);
+      replace(new TestcaseEditor(opened.model), chosen, opened.code);
+      name.value = displayed;
+      problems.value = opened.problems;
+      validationFailure.value = "";
+    }, openFailed);
+
+  async function write(target: FileLocation): Promise<void> {
+    if (session === undefined) return;
+    const current = editor.value;
+    const model = current.model;
+    await session.request("save", {
+      path: target.path,
+      testcase: asJson(model.testcase),
+      layout: asJson(layoutWithViewports(model, viewports)),
+      code: { ...code },
+      // A new test case gets an identity of its own, not the one of the last file loaded.
+      ...(location === null ? { new_identity: true } : {}),
+    });
+    location = target;
+    name.value = await host.testCases.displayName(target);
+    // A change made while the file was written is not in the file.
+    if (current.model === model) current.markSaved();
+    followModified();
+  }
+
+  const saveAs = (): Promise<void> =>
+    exclusive(async () => {
+      if (session === undefined) return;
+      const chosen = await host.testCases.pickToSave(name.value);
+      if (chosen?.kind === "file") await write(chosen);
+    }, saveFailed);
+
+  const save = (): Promise<void> => {
+    const target = location;
+    return target === null ? saveAs() : exclusive(() => write(target), saveFailed);
+  };
+
+  function useSession(next: RuntimeSession | undefined): void {
+    session = next;
+    hasRuntime.value = next !== undefined;
+    if (next !== undefined) void reloadInRuntime(next).then(validate);
+  }
+
+  return {
+    editor,
+    name,
+    modified,
+    hasRuntime,
+    busy,
+    failure,
+    problems,
+    validationFailure,
+    newTestcase,
+    open,
+    save,
+    saveAs,
+    useSession,
+    viewportChanged: (graph, viewport) => viewports.set(viewportKey(graph), viewport),
+    dispose: () => {
+      clearTimeout(timer);
+      stopListening();
+    },
+  };
+}

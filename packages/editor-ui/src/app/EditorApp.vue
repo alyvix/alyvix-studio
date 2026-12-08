@@ -3,15 +3,10 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import {
-  TestcaseEditor,
-  TestcaseModel,
-  type EventGraphId,
-  type GraphRef,
-} from "@alyvix/graph-model";
+import type { EventGraphId, GraphRef } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import {
   HostError,
@@ -22,18 +17,21 @@ import {
 } from "../host/index.js";
 import { useHost } from "./host.js";
 import { canvasRendering } from "./rendering.js";
+import ProblemsPanel from "./ProblemsPanel.vue";
 import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
+import { graphOfProblem, useTestcaseFile, type Problem } from "./testcase-file.js";
 
 const host = useHost();
-const { t } = useTranslation();
+const { t, i18next } = useTranslation();
 const status = ref(t("runtime.starting"));
 const settings = ref<JsonObject | null>(null);
 const settingsOpen = ref(false);
 const rendering = computed(() => canvasRendering(settings.value));
 
-// A new test case: opening and saving a file are not built yet.
-const editor = new TestcaseEditor(TestcaseModel.blank());
+// The open test case; opening a file or a new one replaces its editor.
+const file = useTestcaseFile(host, (key, values = {}) => i18next.t(key, values));
+const { editor, name, modified, hasRuntime, busy, failure, problems, validationFailure } = file;
 const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "main", label: t("graphs.main") },
   { id: "fail", label: t("graphs.fail") },
@@ -44,11 +42,35 @@ const canUndo = ref(false);
 const canRedo = ref(false);
 /** Why the last thing the user did on the canvas was not accepted. */
 const refusal = ref("");
-const stopEdits = editor.onChange(() => {
-  canUndo.value = editor.canUndo;
-  canRedo.value = editor.canRedo;
-  refusal.value = "";
-});
+watch(
+  editor,
+  (current, before, onCleanup) => {
+    const follow = (): void => {
+      canUndo.value = current.canUndo;
+      canRedo.value = current.canRedo;
+      refusal.value = "";
+    };
+    follow();
+    // Another test case starts on its main graph.
+    if (before !== undefined) graph.value = { kind: "event", id: "main" };
+    onCleanup(current.onChange(follow));
+  },
+  { immediate: true },
+);
+
+const canvas = useTemplateRef("canvas");
+
+/** Shows the graph of a problem, and its node in the middle of the canvas. */
+async function showProblem(problem: Problem): Promise<void> {
+  const target = graphOfProblem(problem, editor.value.model);
+  const node = problem.node;
+  if (target === undefined || node === undefined) return;
+  settingsOpen.value = false;
+  graph.value = target;
+  // The canvas takes the new graph first.
+  await nextTick();
+  canvas.value?.focusNode(node);
+}
 
 let stopTheme = applyTheme(document.body, "system");
 function showTheme(choice: JsonValue | undefined): void {
@@ -65,6 +87,7 @@ async function startRuntime(): Promise<void> {
   const mine = ++attempt;
   const previous = runtime;
   runtime = undefined;
+  file.useSession(undefined);
   previous?.closed.dispose();
   await previous?.session.close().catch(() => undefined);
   if (host.capabilities.runtime !== "local") {
@@ -79,8 +102,12 @@ async function startRuntime(): Promise<void> {
       await opened.session.close();
       return;
     }
-    const closed = opened.session.onClosed(() => (status.value = t("runtime.stopped")));
+    const closed = opened.session.onClosed(() => {
+      status.value = t("runtime.stopped");
+      file.useSession(undefined);
+    });
     runtime = { session: opened.session, closed };
+    file.useSession(opened.session);
     status.value = t("runtime.version", { version: opened.runtimeVersion });
   } catch (error) {
     if (mine === attempt) {
@@ -107,7 +134,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-  stopEdits();
+  file.dispose();
   settingsListener.dispose();
   stopTheme();
   void runtime?.session.close();
@@ -118,6 +145,51 @@ onBeforeUnmount(() => {
   <div class="editor">
     <header class="editor__bar">
       <h1 class="editor__title">{{ $t("app.title") }}</h1>
+      <cv-button
+        kind="ghost"
+        size="sm"
+        data-test="file-new"
+        :disabled="busy"
+        @click="file.newTestcase()"
+      >
+        {{ $t("file.new") }}
+      </cv-button>
+      <template v-if="hasRuntime">
+        <cv-button
+          kind="ghost"
+          size="sm"
+          data-test="file-open"
+          :disabled="busy"
+          @click="file.open()"
+        >
+          {{ $t("file.open") }}
+        </cv-button>
+        <cv-button
+          kind="ghost"
+          size="sm"
+          data-test="file-save"
+          :disabled="busy"
+          @click="file.save()"
+        >
+          {{ $t("file.save") }}
+        </cv-button>
+        <cv-button
+          kind="ghost"
+          size="sm"
+          data-test="file-save-as"
+          :disabled="busy"
+          @click="file.saveAs()"
+        >
+          {{ $t("file.save_as") }}
+        </cv-button>
+      </template>
+      <span v-else class="editor__note" data-test="file-needs-runtime">
+        {{ $t("file.needs_runtime") }}
+      </span>
+      <span class="editor__name" data-test="testcase-name">{{ name }}</span>
+      <span v-if="modified" class="editor__unsaved" data-test="unsaved">
+        {{ $t("file.unsaved") }}
+      </span>
       <cv-button
         kind="ghost"
         size="sm"
@@ -169,16 +241,26 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <GraphCanvas
+        ref="canvas"
         role="tabpanel"
         :editor="editor"
         :graph="graph"
         :rendering="rendering"
         @refused="refusal = $event"
+        @viewport="file.viewportChanged"
       />
     </main>
 
+    <ProblemsPanel
+      :problems="problems"
+      :has-runtime="hasRuntime"
+      :failure="validationFailure"
+      @choose="showProblem"
+    />
+
     <footer class="editor__status">
       <span role="status" data-test="runtime-status">{{ status }}</span>
+      <span v-if="failure !== ''" role="alert" data-test="file-failure">{{ failure }}</span>
       <span v-if="refusal !== ''" role="alert" data-test="refusal">{{ refusal }}</span>
     </footer>
   </div>
@@ -187,7 +269,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .editor {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   height: 100vh;
 }
 
@@ -207,6 +289,17 @@ onBeforeUnmount(() => {
 
 .editor__settings-button {
   margin-left: auto;
+}
+
+.editor__note,
+.editor__unsaved {
+  color: var(--cds-text-02);
+  font-size: 0.75rem;
+}
+
+.editor__name {
+  margin-left: var(--cds-spacing-05);
+  font-weight: 600;
 }
 
 .editor__page {

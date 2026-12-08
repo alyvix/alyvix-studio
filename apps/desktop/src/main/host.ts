@@ -32,6 +32,15 @@ interface OwnedSession {
 
 const sessions = new Map<string, OwnedSession>();
 
+/** Session commands that read or write the file named by their `path`. */
+const FILE_COMMANDS = new Set(["load", "save"]);
+
+/** The files each window got from a dialog of this process: the only ones it may name. */
+const chosenFiles = new WeakMap<WebContents, Set<string>>();
+
+/** The windows whose test case has changes that are not saved. */
+const unsavedWindows = new WeakSet<WebContents>();
+
 /** Registers the handler of every channel. Only pages of `appOrigin` are answered. */
 export function registerHostHandlers(appOrigin: string, settings: SettingsStore): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
@@ -39,7 +48,7 @@ export function registerHostHandlers(appOrigin: string, settings: SettingsStore)
       properties: ["openFile"],
       filters: TEST_CASE_FILTERS,
     });
-    return fileLocation(filePaths[0]);
+    return fileLocation(filePaths[0], sender);
   });
 
   handle(appOrigin, "testcases.pick_to_save", async ({ suggestedName }, sender) => {
@@ -47,10 +56,20 @@ export function registerHostHandlers(appOrigin: string, settings: SettingsStore)
       defaultPath: `${suggestedName}.alyvix`,
       filters: TEST_CASE_FILTERS,
     });
-    return fileLocation(filePath);
+    return fileLocation(filePath, sender);
   });
 
   handle(appOrigin, "testcases.display_name", ({ path }) => Promise.resolve(parse(path).name));
+
+  handle(appOrigin, "testcases.confirm_discard", (_payload, sender) =>
+    confirmDiscard(windowOf(sender)),
+  );
+
+  handle(appOrigin, "testcases.set_unsaved", ({ unsaved }, sender) => {
+    if (unsaved) unsavedWindows.add(sender);
+    else unsavedWindows.delete(sender);
+    return Promise.resolve(null);
+  });
 
   handle(appOrigin, "runtime.start", async (_payload, sender) => {
     const session = randomUUID();
@@ -71,9 +90,20 @@ export function registerHostHandlers(appOrigin: string, settings: SettingsStore)
     return { session };
   });
 
-  handle(appOrigin, "runtime.request", ({ session, method, params }, sender) =>
-    sessionOf(session, sender).request(method, params),
-  );
+  handle(appOrigin, "runtime.request", ({ session, method, params }, sender) => {
+    const process = sessionOf(session, sender);
+    const path = params["path"];
+    if (
+      FILE_COMMANDS.has(method) &&
+      (typeof path !== "string" || chosenFiles.get(sender)?.has(path) !== true)
+    ) {
+      throw new HostError(
+        "not_allowed",
+        "Studio opens and saves only files chosen in its own dialogs.",
+      );
+    }
+    return process.request(method, params);
+  });
 
   handle(appOrigin, "runtime.start_run", ({ session, method, params, secrets }, sender) => {
     const process = sessionOf(session, sender);
@@ -106,6 +136,24 @@ export async function closeAllSessions(): Promise<void> {
 
 export function hasOpenSessions(): boolean {
   return sessions.size > 0;
+}
+
+/** Whether the test case of a window has changes that are not saved. */
+export function hasUnsavedChanges(contents: WebContents): boolean {
+  return unsavedWindows.has(contents);
+}
+
+/** Asks the user whether the changes that are not saved may be lost. True: they may. */
+export async function confirmDiscard(window: BrowserWindow): Promise<boolean> {
+  const { response } = await dialog.showMessageBox(window, {
+    type: "warning",
+    message: "The test case has changes that are not saved.",
+    detail: "If you continue, these changes are lost.",
+    buttons: ["Discard changes", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  return response === 0;
 }
 
 function handle<Channel extends HostChannel>(
@@ -164,8 +212,13 @@ function windowOf(sender: WebContents): BrowserWindow {
   return window;
 }
 
-function fileLocation(path: string | undefined): TestCaseLocation | null {
-  return path === undefined || path === "" ? null : { kind: "file", path };
+/** The answer of a dialog. A chosen file is one the window may name from now on. */
+function fileLocation(path: string | undefined, sender: WebContents): TestCaseLocation | null {
+  if (path === undefined || path === "") return null;
+  const chosen = chosenFiles.get(sender) ?? new Set<string>();
+  chosen.add(path);
+  chosenFiles.set(sender, chosen);
+  return { kind: "file", path };
 }
 
 function sessionOf(session: string, sender: WebContents): RuntimeProcess {

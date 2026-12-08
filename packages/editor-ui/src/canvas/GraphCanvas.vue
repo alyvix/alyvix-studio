@@ -52,6 +52,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** A command of the user was refused; the message can be shown as it is. */
   refused: [message: string];
+  /** The place or zoom of the canvas changed, by the user or by the program. */
+  viewport: [graph: GraphRef, viewport: Viewport];
 }>();
 
 const nodeTypes = { [NODE_TYPE]: markRaw(TestcaseNode) };
@@ -139,6 +141,10 @@ const start = shallowRef<
     "defaultViewport" | "fitView" | "fitViewOptions"
   >
 >({});
+/** The library of the graph on screen, once it is ready; a new graph starts without one. */
+let flow: VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge> | undefined;
+/** A node to show as soon as the library of a new graph is ready. */
+let focusLater: string | undefined;
 
 /** Draws the graph as the model has it now. `keep`: what the canvas knows about it stays. */
 function show(keep: boolean): void {
@@ -151,6 +157,7 @@ function show(keep: boolean): void {
         ? { fitView: true, fitViewOptions: { maxZoom: 1 } }
         : { defaultViewport: remembered };
     drawing.value++;
+    flow = undefined;
   }
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
   edges.value = graph === undefined ? [] : forView(canvasEdges(graph, keep ? edges.value : []));
@@ -243,11 +250,33 @@ function keyPressed(event: KeyboardEvent): void {
 
 function zoomOf(viewport: Viewport): void {
   zoom.value = viewport.zoom;
+  emit("viewport", props.graph, viewport);
 }
 
 function ready(instance: VueFlowInstance<TestcaseCanvasNode, TestcaseCanvasEdge>): void {
+  flow = instance;
   zoomOf(instance.getViewport());
+  if (focusLater !== undefined) focusNode(focusLater);
 }
+
+/** Selects one node of the graph and brings it to the middle of the canvas, at a working zoom. */
+function focusNode(id: string): void {
+  if (flow === undefined) {
+    focusLater = id;
+    return;
+  }
+  focusLater = undefined;
+  const node = flow.getInternalNode(id);
+  if (node === undefined) return;
+  nodes.value = nodes.value.map((item) =>
+    (item.selected === true) === (item.id === id) ? item : { ...item, selected: item.id === id },
+  );
+  const { x, y } = node.internals.positionAbsolute;
+  const { width = 0, height = 0 } = node.measured;
+  void flow.setCenter(x + width / 2, y + height / 2, { zoom: Math.max(zoom.value, 1) });
+}
+
+defineExpose({ focusNode });
 </script>
 
 <template>

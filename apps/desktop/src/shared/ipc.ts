@@ -17,6 +17,8 @@ export interface HostRequests {
   "testcases.pick_to_open": { payload: Record<string, never>; value: TestCaseLocation | null };
   "testcases.pick_to_save": { payload: { suggestedName: string }; value: TestCaseLocation | null };
   "testcases.display_name": { payload: { path: string }; value: string };
+  "testcases.confirm_discard": { payload: Record<string, never>; value: boolean };
+  "testcases.set_unsaved": { payload: { unsaved: boolean }; value: null };
   "runtime.start": { payload: Record<string, never>; value: { session: string } };
   "runtime.request": {
     payload: { session: string; method: string; params: JsonObject };
@@ -54,6 +56,13 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     type: "object",
     properties: { path: { type: "string", minLength: 1 } },
     required: ["path"],
+    additionalProperties: false,
+  },
+  "testcases.confirm_discard": noProperties,
+  "testcases.set_unsaved": {
+    type: "object",
+    properties: { unsaved: { type: "boolean" } },
+    required: ["unsaved"],
     additionalProperties: false,
   },
   "runtime.start": noProperties,

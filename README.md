@@ -9,9 +9,10 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 
 > **Status:** early development. The repository holds the shared tooling (formatting, linting, type
 > checking, tests, dependency checks), the interface between the editor and its host, the model of
-> a test case (`graph-model`), the look of the editor (`theme`) and the skeleton of the desktop
-> application: a window that starts the Alyvix runtime, shows its version and a small view of the
-> settings of the user. The other packages below are added step by step.
+> a test case (`graph-model`), the look of the editor (`theme`) and the desktop application: a
+> window that starts the Alyvix runtime, opens and saves test cases through it, shows a graph on
+> the canvas with the problems the runtime finds, and a small view of the settings of the user.
+> The other packages below are added step by step.
 
 ## Architecture
 
@@ -200,6 +201,8 @@ flowchart TB
     LIBRARY["VueFlow (@xyflow/vue)"]
     APP -->|"editor, graph of the chosen tab, rendering: canvasRendering of the advanced settings"| GRAPH
     GRAPH -->|"refused: why a change of the user was not accepted"| APP
+    GRAPH -->|"viewport: place and zoom, kept for saving"| APP
+    APP -->|"focusNode: the node of a chosen problem"| GRAPH
     EDITOR -->|"onChange: the model after every step"| GRAPH
     GRAPH -->|"execute: the commands of the user"| EDITOR
     GRAPH -->|"canvasNodes, canvasEdges, commands for what the user did"| ADAPTER
@@ -236,7 +239,8 @@ changes the lists it is given by itself._
 | zooms out below the far view level | draws the nodes as plain boxes with their execution edges: no pins, no data edges                       |
 
 A canvas opens at the place and zoom that `layout.json` remembers for its graph, or else on the
-whole graph.
+whole graph. Saving writes the place and zoom of each canvas into `layout.json`; moving the canvas
+is not a step of the undo list and does not mark the test case as changed.
 
 **Large graphs.** Four advanced settings of the user decide how much is in the page (see
 [docs/settings.md](docs/settings.md)); the defaults keep a graph of 2 000 nodes usable on a
@@ -248,6 +252,49 @@ machine without a graphics processor:
   2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.
 - A node that did not change stays the same object from one model to the next, so the library
   does not draw it again.
+
+### Opening, saving and checking a test case
+
+The editor never reads or writes an archive. `useTestcaseFile` (`packages/editor-ui/src/app/testcase-file.ts`)
+asks the host to let the user choose a file, and the runtime session to `load`, `save` and
+`validate` it (commands of `spec/session-protocol.md` in the runtime repository).
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant F as useTestcaseFile
+    participant H as HostBridge
+    participant R as Runtime session
+    U->>F: Open
+    F->>H: confirmDiscard() when there are unsaved changes
+    F->>H: testCases.pickToOpen()
+    H-->>F: file location chosen in a dialog
+    F->>R: load (path)
+    R-->>F: testcase, layout, code, problems
+    Note over F: TestcaseModel.load, then a new TestcaseEditor
+    U->>F: a change on the canvas
+    F->>H: setUnsavedChanges(true)
+    F->>R: validate (testcase, code), 500 ms after the last change
+    R-->>F: problems for the Problems panel
+    U->>F: Save
+    F->>R: save (path, testcase, layout with the viewports, code)
+    F->>H: setUnsavedChanges(false)
+```
+
+_From opening a file to saving it. A report file, a file that is not an archive, or documents
+that `TestcaseModel.load` refuses give a sentence in the status bar, and the test case that was
+open stays. A new test case is saved with `new_identity`, so it gets an identity of its own and
+not the one of the last file the runtime loaded._
+
+- **New** starts `TestcaseModel.blank()`. **Open**, **Save** and **Save as** are offered only while
+  a runtime is running; without one the top bar says so.
+- Before unsaved changes are lost (New, Open, closing the window or quitting) the host asks the
+  user.
+- The runtime keeps the archive it loaded last and takes from it what the JSON documents do not
+  hold, such as screenshots. A runtime started again (for example after its setting changed) gets
+  the open file again, and so does the runtime after a file that the editor refused.
+- The **Problems** panel at the bottom lists what `validate` found. A problem that names a node
+  shows the graph of that node, selects the node and brings it to the middle of the canvas.
 
 ## Getting started
 
@@ -292,15 +339,15 @@ npm start
 
 builds the desktop application and starts it. The window opens on a new test case:
 
-| Area       | Content                                                                                      |
-| ---------- | -------------------------------------------------------------------------------------------- |
-| Top bar    | Undo and Redo for every change of the test case; Settings opens and closes the settings view |
-| Tabs       | The three graphs of a test case: Main, Fail, Exit                                            |
-| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)      |
-| Status bar | The version of the Alyvix runtime, or where to set its location; why a change was refused    |
+| Area       | Content                                                                                 |
+| ---------- | --------------------------------------------------------------------------------------- |
+| Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Settings                 |
+| Tabs       | The three graphs of a test case: Main, Fail, Exit                                       |
+| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do) |
+| Problems   | What the runtime found in the test case; a problem that names a node leads to it        |
+| Status bar | The version of the runtime, or where to set it; why a file or a change was refused      |
 
-A test case cannot be opened or saved yet, and nodes cannot be added: the window shows the start
-node of each graph.
+Nodes cannot be added yet: a new test case shows the start node of each graph.
 
 ### Moving to a newer specification
 
@@ -327,7 +374,8 @@ packages/graph-model/       the test case model: generated types, validation, lo
 packages/editor-ui/         the editor
   src/host/                 HostBridge, the companion messages, the list of settings
   src/app/                  mountEditor, the layout of the window (EditorApp), the settings view,
-                            the first command to a runtime
+                            the first command to a runtime, opening and saving (testcase-file.ts),
+                            the Problems panel
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library
   e2e/                      the test page of the canvas and the tests that use it in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
@@ -368,7 +416,13 @@ The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/al
 the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
 its window the rules of [docs/desktop.md](docs/desktop.md), the new test case on the canvas with
 undo and redo, the theme and the settings (each start with a user data folder of its own); with
-`ALYVIX_STUDIO_PYTHON` set it also starts a real runtime.
+`ALYVIX_STUDIO_PYTHON` set it also starts a real runtime, and opens, changes, saves and opens
+again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder.
+
+A native file dialog cannot be driven by a test. The tests replace the functions of Electron that
+show the dialogs (`dialog.showOpenDialog`, `showSaveDialog`, `showMessageBox`) from inside the
+main process, through the test driver (`answerDialogs` in `apps/desktop/e2e/application.test.ts`).
+Nothing in the application lets its window do the same.
 
 The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`) and opens it
 in the browser of Electron, under the content security policy of the application. The tests use

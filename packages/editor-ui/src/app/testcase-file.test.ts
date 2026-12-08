@@ -1,0 +1,314 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { TestcaseModel } from "@alyvix/graph-model";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  HostError,
+  type HostBridge,
+  type JsonObject,
+  type RuntimeSession,
+  type TestCaseLocation,
+} from "../host/index.js";
+import { createTranslator } from "../i18n/index.js";
+import {
+  graphOfProblem,
+  layoutWithViewports,
+  problemsOf,
+  useTestcaseFile,
+  VALIDATION_DELAY_MS,
+  viewportKey,
+} from "./testcase-file.js";
+
+const fixtures = join(import.meta.dirname, "..", "..", "..", "..", "alyvix-alpha", "alyvix");
+const fixture = (file: string): JsonObject =>
+  JSON.parse(
+    readFileSync(join(fixtures, "spec", "fixtures", "testcases", "portal_login", file), "utf8"),
+  ) as JsonObject;
+
+const translator = createTranslator();
+const t = (key: string, values: Record<string, string> = {}): string => translator.t(key, values);
+
+const portalLogin = (): JsonObject => ({
+  kind: "testcase",
+  manifest: {},
+  testcase: fixture("testcase.json"),
+  layout: fixture("layout.json"),
+  code: { "code/n7.py": "print(1)\n" },
+  problems: [
+    { severity: "warning", code: "input_not_set", message: "Empty.", graph: "main", node: "n3" },
+  ],
+});
+
+describe("problemsOf", () => {
+  test("keeps the problems of the protocol and leaves out anything else", () => {
+    expect(
+      problemsOf([
+        { severity: "error", code: "no_start", message: "No start.", graph: "main" },
+        { severity: "fatal", code: "x", message: "y" },
+        { severity: "warning", code: 3, message: "y" },
+        "text",
+      ]),
+    ).toEqual([
+      {
+        severity: "error",
+        code: "no_start",
+        message: "No start.",
+        graph: "main",
+        node: undefined,
+        pin: undefined,
+      },
+    ]);
+    expect(problemsOf(undefined)).toEqual([]);
+  });
+});
+
+describe("graphOfProblem", () => {
+  const model = TestcaseModel.blank();
+  const problem = { severity: "error", code: "x", message: "y" } as const;
+
+  test("finds event graphs, and refuses a graph the test case does not have", () => {
+    expect(graphOfProblem({ ...problem, graph: "fail" }, model)).toEqual({
+      kind: "event",
+      id: "fail",
+    });
+    expect(graphOfProblem({ ...problem, graph: "login" }, model)).toBeUndefined();
+    expect(graphOfProblem(problem, model)).toBeUndefined();
+  });
+});
+
+describe("layoutWithViewports", () => {
+  test("writes the place of each canvas, keeps the rest, and gives a valid layout", () => {
+    const model = TestcaseModel.blank();
+    const viewports = new Map([
+      [viewportKey({ kind: "event", id: "fail" }), { x: 5, y: -3, zoom: 0.5 }],
+    ]);
+    const layout = layoutWithViewports(model, viewports);
+    expect(layout.graphs.fail).toEqual({
+      orientation: "vertical",
+      nodes: { f1: { x: 0, y: 0 } },
+      viewport: { x: 5, y: -3, zoom: 0.5 },
+    });
+    expect(layout.graphs.main).toBe(model.layout.graphs.main);
+    expect(model.layout.graphs.fail?.viewport).toBeUndefined();
+    expect(() => TestcaseModel.load(model.testcase, layout)).not.toThrow();
+  });
+});
+
+interface Fake {
+  readonly host: HostBridge;
+  readonly session: RuntimeSession;
+  readonly sent: { method: string; params: JsonObject }[];
+  readonly unsaved: boolean[];
+  answers: Record<string, (params: JsonObject) => JsonObject>;
+  openPick: TestCaseLocation | null;
+  savePick: TestCaseLocation | null;
+  discard: boolean;
+}
+
+function fake(): Fake {
+  const state: Fake = {
+    sent: [],
+    unsaved: [],
+    answers: {
+      load: () => portalLogin(),
+      save: () => ({ manifest: {} }),
+      validate: () => ({ problems: [], required_capabilities: [], declared_measures: [] }),
+    },
+    openPick: { kind: "file", path: "C:\\cases\\portal_login.alyvix" },
+    savePick: { kind: "file", path: "C:\\cases\\copy.alyvix" },
+    discard: false,
+    session: {} as RuntimeSession,
+    host: {} as HostBridge,
+  };
+  const session = {
+    request: (method: string, params: JsonObject) => {
+      state.sent.push({ method, params });
+      const answer = state.answers[method];
+      return answer === undefined
+        ? Promise.reject(new HostError("not_found", "No such command."))
+        : Promise.resolve(answer(params));
+    },
+  } as unknown as RuntimeSession;
+  const host = {
+    testCases: {
+      pickToOpen: () => Promise.resolve(state.openPick),
+      pickToSave: () => Promise.resolve(state.savePick),
+      displayName: (location: TestCaseLocation) =>
+        Promise.resolve(
+          location.kind === "file"
+            ? (location.path.split("\\").pop() ?? "").replace(".alyvix", "")
+            : "",
+        ),
+      confirmDiscard: () => Promise.resolve(state.discard),
+      setUnsavedChanges: (unsaved: boolean) => {
+        state.unsaved.push(unsaved);
+        return Promise.resolve();
+      },
+    },
+  } as unknown as HostBridge;
+  return Object.assign(state, { session, host });
+}
+
+/** A change of the test case: n1 of the main graph moves. */
+const moveStart = {
+  type: "move_nodes",
+  graph: { kind: "event", id: "main" },
+  positions: { n1: { x: 40, y: 0 } },
+} as const;
+
+describe("useTestcaseFile", () => {
+  let runtime: Fake;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    runtime = fake();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function opened(): Promise<ReturnType<typeof useTestcaseFile>> {
+    const file = useTestcaseFile(runtime.host, t);
+    file.useSession(runtime.session);
+    await file.open();
+    return file;
+  }
+
+  test("starts on a new test case, and offers no file without a runtime", async () => {
+    const file = useTestcaseFile(runtime.host, t);
+    expect(file.name.value).toBe("New test case");
+    expect(file.hasRuntime.value).toBe(false);
+    await file.open();
+    expect(runtime.sent).toEqual([]);
+  });
+
+  test("opens a file through the runtime, with its name, code and problems", async () => {
+    const file = await opened();
+    expect(runtime.sent.find(({ method }) => method === "load")?.params).toEqual({
+      path: "C:\\cases\\portal_login.alyvix",
+    });
+    expect(file.name.value).toBe("portal_login");
+    expect(file.editor.value.model.graph({ kind: "event", id: "main" })?.node("n3")).toBeDefined();
+    expect(file.problems.value.map((problem) => problem.node)).toEqual(["n3"]);
+    expect(file.modified.value).toBe(false);
+    expect(file.failure.value).toBe("");
+  });
+
+  test("a change is marked, told to the host, checked after a short delay, and saved with the place of the canvas", async () => {
+    const file = await opened();
+    expect(file.editor.value.execute(moveStart).ok).toBe(true);
+    expect(file.modified.value).toBe(true);
+    expect(runtime.unsaved).toEqual([true]);
+    runtime.sent.length = 0;
+
+    runtime.answers["validate"] = () => ({
+      problems: [{ severity: "error", code: "no_start", message: "No start." }],
+      required_capabilities: [],
+      declared_measures: [],
+    });
+    await vi.advanceTimersByTimeAsync(VALIDATION_DELAY_MS - 1);
+    expect(runtime.sent.filter(({ method }) => method === "validate")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    const validate = runtime.sent.find(({ method }) => method === "validate");
+    expect(validate?.params["code"]).toEqual({ "code/n7.py": "print(1)\n" });
+    expect(file.problems.value.map((problem) => problem.code)).toEqual(["no_start"]);
+
+    file.viewportChanged({ kind: "event", id: "main" }, { x: 7, y: 8, zoom: 0.75 });
+    await file.save();
+    const save = runtime.sent.find(({ method }) => method === "save");
+    expect(save?.params).toMatchObject({
+      path: "C:\\cases\\portal_login.alyvix",
+      code: { "code/n7.py": "print(1)\n" },
+      layout: {
+        graphs: { main: { viewport: { x: 7, y: 8, zoom: 0.75 }, nodes: { n1: { x: 40, y: 0 } } } },
+      },
+    });
+    expect(save?.params).not.toHaveProperty("new_identity");
+    // The viewport is not a step of the undo list.
+    expect(file.editor.value.model.layout.graphs.main?.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(file.modified.value).toBe(false);
+    expect(runtime.unsaved).toEqual([true, false]);
+  });
+
+  test("save as writes another file and takes its name", async () => {
+    const file = await opened();
+    await file.saveAs();
+    expect(runtime.sent.at(-1)).toMatchObject({
+      method: "save",
+      params: { path: "C:\\cases\\copy.alyvix" },
+    });
+    expect(file.name.value).toBe("copy");
+  });
+
+  test("a new test case is saved with an identity of its own, after a place is chosen", async () => {
+    const file = useTestcaseFile(runtime.host, t);
+    file.useSession(runtime.session);
+    await file.save();
+    expect(runtime.sent.at(-1)).toMatchObject({
+      method: "save",
+      params: { path: "C:\\cases\\copy.alyvix", new_identity: true, code: {} },
+    });
+  });
+
+  test("unsaved changes are kept when the user does not want to lose them", async () => {
+    const file = await opened();
+    file.editor.value.execute(moveStart);
+    const before = file.editor.value;
+    await file.newTestcase();
+    await file.open();
+    expect(file.editor.value).toBe(before);
+    expect(runtime.sent.filter(({ method }) => method === "load")).toHaveLength(1);
+
+    runtime.discard = true;
+    await file.newTestcase();
+    expect(file.editor.value).not.toBe(before);
+    expect(file.name.value).toBe("New test case");
+    expect(file.modified.value).toBe(false);
+  });
+
+  test("a report, a file the runtime refuses and a test case that is not valid leave the open one", async () => {
+    const file = await opened();
+    const before = file.editor.value;
+
+    runtime.answers["load"] = () => ({ ...portalLogin(), kind: "report" });
+    await file.open();
+    expect(file.failure.value).toBe(
+      "This file is the report of a run, not a test case. Open a test case file instead.",
+    );
+
+    runtime.answers["load"] = () => {
+      throw new HostError("archive_invalid", "The file is not an Alyvix archive.");
+    };
+    await file.open();
+    expect(file.failure.value).toBe("The file was not opened: The file is not an Alyvix archive.");
+
+    runtime.sent.length = 0;
+    let loads = 0;
+    runtime.answers["load"] = () =>
+      ++loads === 1 ? { ...portalLogin(), layout: { format: 1 } } : portalLogin();
+    runtime.openPick = { kind: "file", path: "C:\\cases\\broken.alyvix" };
+    await file.open();
+    expect(file.failure.value).toContain("is not valid");
+    // The runtime gets the open file back.
+    expect(runtime.sent.map(({ params }) => params["path"])).toEqual([
+      "C:\\cases\\broken.alyvix",
+      "C:\\cases\\portal_login.alyvix",
+    ]);
+    expect(file.editor.value).toBe(before);
+    expect(file.name.value).toBe("portal_login");
+  });
+
+  test("a new runtime gets the open file again, and the panel learns when checking fails", async () => {
+    const file = await opened();
+    runtime.sent.length = 0;
+    runtime.answers["validate"] = () => {
+      throw new HostError("runtime_closed", "The Alyvix runtime is not running any more.");
+    };
+    file.useSession(undefined);
+    expect(file.hasRuntime.value).toBe(false);
+    file.useSession(runtime.session);
+    await vi.runAllTimersAsync();
+    expect(runtime.sent.map(({ method }) => method)).toEqual(["load", "validate"]);
+    expect(file.validationFailure.value).toBe("The Alyvix runtime is not running any more.");
+  });
+});

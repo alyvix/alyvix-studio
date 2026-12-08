@@ -14,6 +14,8 @@ const session = "0b8f4e9e-3c1d-4d59-9d53-3f6d8f0f4a11";
 test("the payloads the window sends are accepted", () => {
   expect(accepts("testcases.pick_to_open", {})).toBe(true);
   expect(accepts("testcases.pick_to_save", { suggestedName: "login" })).toBe(true);
+  expect(accepts("testcases.confirm_discard", {})).toBe(true);
+  expect(accepts("testcases.set_unsaved", { unsaved: true })).toBe(true);
   expect(accepts("runtime.request", { session, method: "inspect.pick", params: { x: 1 } })).toBe(
     true,
   );
@@ -56,6 +58,7 @@ test.each<[string, HostChannel, unknown]>([
     "runtime.start_run",
     { session, method: "run", params: {}, secrets: { password: "hunter2" } },
   ],
+  ["an unsaved state that is not true or false", "testcases.set_unsaved", { unsaved: "yes" }],
   ["no setting to change", "settings.write", { changes: {} }],
   ["a setting that does not exist", "settings.write", { changes: { "editor.snap": true } }],
   ["a theme that does not exist", "settings.write", { changes: { "appearance.theme": "blue" } }],

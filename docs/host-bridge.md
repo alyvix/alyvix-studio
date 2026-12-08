@@ -33,7 +33,7 @@ _The editor depends only on the interface. Each host implements it with what it 
 | Part           | What the editor can ask                                                                         |
 | -------------- | ----------------------------------------------------------------------------------------------- |
 | `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not |
-| `testCases`    | Let the user choose what to open and where to save; the name shown for a location               |
+| `testCases`    | Choose a file to open or save; the name of a location; ask before unsaved changes are lost      |
 | `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one         |
 | `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes  |
 | `secrets`      | Store a secret, ask whether it exists, remove it. **There is no method to read one**            |
@@ -47,6 +47,8 @@ Rules that every implementation follows:
   values to the `run` or `debug` command itself.
 - **A session speaks the session protocol** of the Alyvix specification unchanged. `request` and
   `onEvent` carry its commands and events; the host only moves them.
+- **The editor names only locations its host gave it.** A path for `load` or `save` comes from
+  `pickToOpen` or `pickToSave`; the desktop host refuses any other one (`not_allowed`).
 - **Errors are `HostError`** with a stable `code` and a message that can be shown to the user. For
   a failed command of a session the code is the `data.code` of the protocol.
 - **Server calls go through the host**, which adds the token, checks the certificate and refuses
