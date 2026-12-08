@@ -9,16 +9,20 @@
     "node": "^22.12.0"
   },
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "generate:check": "npm run generate:check --workspace @alyvix/graph-model",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run generate:check && npm run test"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run generate:check && npm run test",
+    "build": "npm run build --workspace @alyvix/desktop",
+    "start": "npm run build && npm run start --workspace @alyvix/desktop",
+    "test:e2e": "npm run build && vitest run --config vitest.e2e.config.ts"
   },
   "prettier": {
     "printWidth": 100
@@ -26,11 +30,16 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@types/node": "^22.20.7",
+    "@vitejs/plugin-vue": "^6.1.1",
     "eslint": "^9.39.5",
+    "eslint-plugin-vue": "^10.13.0",
     "json-schema-to-typescript": "^16.0.0",
+    "playwright": "^1.65.2",
     "prettier": "3.10.1",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.1"
   }
 }

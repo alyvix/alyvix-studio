@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import js from "@eslint/js";
+import vue from "eslint-plugin-vue";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   { ignores: ["**/node_modules/", "**/dist/", "alyvix-alpha/"] },
   js.configs.recommended,
   tseslint.configs.strict,
+  // Only the rules of Vue that find errors: the layout of a template is the job of Prettier.
+  vue.configs["flat/essential"],
+  { files: ["**/*.vue"], languageOptions: { parserOptions: { parser: tseslint.parser } } },
   {
     rules: {
       eqeqeq: ["error", "always"],

@@ -8,8 +8,9 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 `alyvix`, in its own repository) and talks to it.
 
 > **Status:** early development. The repository holds the shared tooling (formatting, linting, type
-> checking, tests, dependency checks), the interface between the editor and its host, and the model
-> of a test case (`graph-model`). The other packages below are added step by step.
+> checking, tests, dependency checks), the interface between the editor and its host, the model of
+> a test case (`graph-model`) and the skeleton of the desktop application: a window that starts
+> the Alyvix runtime and shows its version. The other packages below are added step by step.
 
 ## Architecture
 
@@ -22,8 +23,8 @@ flowchart LR
         TH["theme: design tokens, light and dark themes"]
         MCP["mcp-server: editing commands as tools"]
     end
-    subgraph apps ["apps/ (planned)"]
-        DESK["desktop: Electron main process, packaging"]
+    subgraph apps ["apps/"]
+        DESK["desktop: Electron main process, preload script, window"]
     end
     RUNTIME["Alyvix runtime process (other repository)"]
     UI -->|"every edit is a command"| GM
@@ -36,12 +37,16 @@ flowchart LR
 ```
 
 _The workspaces and how they depend on each other. Today `graph-model` (without its editing
-commands) and the host part of `editor-ui` exist. The editor talks to the outside only through one
-interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a test
-case will be a command of `graph-model`, which is the only place where a test case is modified._
+commands), the host part and the first component of `editor-ui`, and `desktop` exist;
+`report-player`, `theme` and `mcp-server` are planned. The editor talks to the outside only through
+one interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a
+test case will be a command of `graph-model`, which is the only place where a test case is
+modified._
 
 `HostBridge` and the pairing with the local companion are described, with their own diagrams, in
-[docs/host-bridge.md](docs/host-bridge.md).
+[docs/host-bridge.md](docs/host-bridge.md). The desktop application (its processes, what its
+window may do, how it owns the runtime process) is described in
+[docs/desktop.md](docs/desktop.md).
 
 ### The model of a test case
 
@@ -95,6 +100,7 @@ specification gives.
 - Node.js 22.12 or newer in the 22 line
 - npm 10
 - Read access to the runtime repository `alyvix/alyvix-alpha`, which is private
+- To start the application: a Python environment where the `alyvix` package is installed
 
 ### Installation
 
@@ -108,9 +114,20 @@ npm ci
 
 In a clone made without `--recurse-submodules`, run `git submodule update --init` once.
 
+### Configuration
+
+| Environment variable   | Meaning                                                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `ALYVIX_STUDIO_PYTHON` | Full path of the Python interpreter of an environment where the `alyvix` package is installed. |
+
 ## Usage
 
-There is no application to start yet. The commands of the next section check the repository.
+```sh
+npm start
+```
+
+builds the desktop application and starts it. The window starts the Alyvix runtime and shows its
+version; without `ALYVIX_STUDIO_PYTHON` it says what to set. There is no editor in the window yet.
 
 ### Moving to a newer specification
 
@@ -133,11 +150,21 @@ alyvix-alpha/               the runtime repository as a submodule; Studio reads 
 packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility
   scripts/generate.ts       writes src/generated from alyvix-alpha/spec; --check compares instead
   src/generated/            generated: types, schemas and node descriptors (do not edit)
-packages/editor-ui/         the editor; today only src/host: HostBridge and the companion messages
+packages/editor-ui/         the editor
+  src/host/                 HostBridge and the companion messages
+  src/app/                  mountEditor, the first component, the first command to a runtime
+apps/desktop/               the desktop application (Electron)
+  src/main/                 main process: window, its rules, requests of the window, runtime processes
+  src/preload/              the object that the window gets from the main process
+  src/renderer/             the page: HostBridge of the desktop application, mounts the editor
+  src/shared/               the channels between the window and the main process
+  e2e/                      tests that start the built application
 docs/host-bridge.md         the interface between the editor and its host, the companion pairing
+docs/desktop.md             the desktop application: processes, rules of the window, runtime process
 tests/                      repository checks: SPDX headers, licenses of the dependencies
 eslint.config.js            lint rules
 tsconfig.json               strict TypeScript settings for the whole repository
+vitest.config.ts            unit tests; vitest.e2e.config.ts: the tests of apps/desktop/e2e
 package.json                workspaces, scripts, tool versions
 .github/workflows/ci.yml    checks on Windows and Linux
 ```
@@ -153,13 +180,17 @@ package.json                workspaces, scripts, tool versions
 | Tests (including SPDX headers and dependency licenses) | `npm test`               |
 | Advisories                                             | `npm audit`              |
 | All of the first five                                  | `npm run check`          |
+| The built desktop application, in its window           | `npm run test:e2e`       |
 
 The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/spec`, so they need
-the submodule.
+the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
+its window the rules of [docs/desktop.md](docs/desktop.md); with `ALYVIX_STUDIO_PYTHON` set it
+also starts a real runtime.
 
 ### Continuous integration
 
-The continuous integration runs the same commands on Windows and Linux. The token of a workflow
+The continuous integration runs the same commands on Windows and Linux, and then the tests of the
+built desktop application (on Linux inside a virtual display). The token of a workflow
 can read only this repository, so the submodule is checked out with a deploy key of the runtime
 repository, at the commit this repository pins. The key is set up once:
 

@@ -64,3 +64,18 @@ jobs:
         run: npm test
       - name: Advisories
         run: npm audit
+      - name: Download the Electron binary
+        run: npx electron --version
+      # The sandbox of the window needs user namespaces, which the Linux image gives only to
+      # programs with a profile of their own.
+      - name: Let the sandbox of the window start
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Test the built desktop application
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run --auto-servernum npm run test:e2e
+          else
+            npm run test:e2e
+          fi

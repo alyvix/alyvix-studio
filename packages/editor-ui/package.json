@@ -6,6 +6,10 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "exports": {
+    ".": "./src/index.ts",
     "./host": "./src/host/index.ts"
+  },
+  "dependencies": {
+    "vue": "^3.5.47"
   }
 }

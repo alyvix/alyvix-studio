@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { Validator } from "@cfworker/json-schema";
+import { expect, test } from "vitest";
+import { HOST_PAYLOAD_SCHEMAS, type HostChannel } from "./ipc.js";
+
+function accepts(channel: HostChannel, payload: unknown): boolean {
+  return new Validator(HOST_PAYLOAD_SCHEMAS[channel], "2020-12").validate(payload).valid;
+}
+
+const session = "0b8f4e9e-3c1d-4d59-9d53-3f6d8f0f4a11";
+
+test("the payloads the window sends are accepted", () => {
+  expect(accepts("testcases.pick_to_open", {})).toBe(true);
+  expect(accepts("testcases.pick_to_save", { suggestedName: "login" })).toBe(true);
+  expect(accepts("runtime.request", { session, method: "inspect.pick", params: { x: 1 } })).toBe(
+    true,
+  );
+  expect(
+    accepts("runtime.start_run", {
+      session,
+      method: "debug",
+      params: {},
+      secrets: { password: { scope: "parameter:t1", name: "password" } },
+    }),
+  ).toBe(true);
+});
+
+test.each<[string, HostChannel, unknown]>([
+  ["a property nobody asked for", "runtime.start", { file: "C:/x" }],
+  ["a session that is not an identifier", "runtime.close", { session: "../1" }],
+  ["a method with other characters", "runtime.request", { session, method: "load; x", params: {} }],
+  ["parameters that are not an object", "runtime.request", { session, method: "load", params: [] }],
+  [
+    "a start that is not run or debug",
+    "runtime.start_run",
+    { session, method: "shutdown", params: {}, secrets: {} },
+  ],
+  [
+    "a secret given by value",
+    "runtime.start_run",
+    { session, method: "run", params: {}, secrets: { password: "hunter2" } },
+  ],
+])("%s is refused", (_name, channel, payload) => {
+  expect(accepts(channel, payload)).toBe(false);
+});

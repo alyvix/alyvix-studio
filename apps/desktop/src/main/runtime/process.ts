@@ -1,0 +1,263 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { isAbsolute, join } from "node:path";
+import { Validator } from "@cfworker/json-schema";
+import { HostError, type JsonObject, type SessionCloseReason } from "@alyvix/editor-ui/host";
+import { encodeFrame, FrameDecoder } from "./framing.js";
+
+/** The program that speaks the session protocol on its standard input and output. */
+export interface RuntimeCommand {
+  readonly file: string;
+  readonly args: readonly string[];
+}
+
+export interface RuntimeListeners {
+  event(method: string, params: JsonObject): void;
+  /** Called once, when the process has ended. */
+  closed(reason: SessionCloseReason): void;
+}
+
+export interface RuntimeTimeouts {
+  /** A command without an answer for this long means a runtime that hangs. */
+  readonly commandMs: number;
+  /** How long `shutdown` may take before the process tree is killed. */
+  readonly shutdownMs: number;
+}
+
+const DEFAULT_TIMEOUTS: RuntimeTimeouts = { commandMs: 60_000, shutdownMs: 10_000 };
+
+/** The environment variable with the Python interpreter of an environment that has `alyvix`. */
+export const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
+
+/** How the runtime of this machine is started. */
+export function runtimeCommand(environment: NodeJS.ProcessEnv): RuntimeCommand {
+  const python = environment[RUNTIME_PYTHON_VARIABLE];
+  if (python === undefined || !isAbsolute(python)) {
+    throw new HostError(
+      "runtime_not_configured",
+      `Studio does not know where the Alyvix runtime is. Set the environment variable ${RUNTIME_PYTHON_VARIABLE} to the full path of the Python interpreter of an environment where the alyvix package is installed, then start Studio again.`,
+    );
+  }
+  return { file: python, args: ["-m", "alyvix", "session", "--stdio"] };
+}
+
+type RuntimeMessage =
+  | { readonly id: number; readonly result: JsonObject }
+  | { readonly id: number; readonly error: RuntimeFailure }
+  | { readonly method: string; readonly params: JsonObject };
+
+interface RuntimeFailure {
+  readonly message: string;
+  readonly data?: JsonObject & { readonly code: string };
+}
+
+const version = { const: "2.0" };
+const messageValidator = new Validator(
+  {
+    oneOf: [
+      {
+        type: "object",
+        properties: { jsonrpc: version, id: { type: "integer" }, result: { type: "object" } },
+        required: ["jsonrpc", "id", "result"],
+        additionalProperties: false,
+      },
+      {
+        type: "object",
+        properties: {
+          jsonrpc: version,
+          id: { type: "integer" },
+          error: {
+            type: "object",
+            properties: {
+              code: { type: "integer" },
+              message: { type: "string" },
+              data: {
+                type: "object",
+                properties: { code: { type: "string" } },
+                required: ["code"],
+              },
+            },
+            required: ["code", "message"],
+            additionalProperties: false,
+          },
+        },
+        required: ["jsonrpc", "id", "error"],
+        additionalProperties: false,
+      },
+      {
+        type: "object",
+        properties: { jsonrpc: version, method: { type: "string" }, params: { type: "object" } },
+        required: ["jsonrpc", "method", "params"],
+        additionalProperties: false,
+      },
+    ],
+  },
+  "2020-12",
+);
+
+interface PendingCommand {
+  resolve(result: JsonObject): void;
+  reject(error: HostError): void;
+  readonly timer: NodeJS.Timeout;
+}
+
+/** One runtime process and the conversation with it. */
+export class RuntimeProcess {
+  private readonly decoder = new FrameDecoder();
+  private readonly pending = new Map<number, PendingCommand>();
+  private lastId = 0;
+  private state: "open" | "closing" | "broken" | "ended" = "open";
+
+  private constructor(
+    private readonly child: ChildProcess,
+    private readonly listeners: RuntimeListeners,
+    private readonly timeouts: RuntimeTimeouts,
+  ) {
+    child.stdout?.on("data", (chunk: Buffer) => this.read(chunk));
+    // A write to a process that has just ended fails here. The exit event tells the story.
+    child.stdin?.on("error", () => undefined);
+    child.on("error", (cause) => console.error("The runtime process reported an error.", cause));
+    child.once("exit", () => this.ended());
+  }
+
+  /** Starts the process. Its diagnostics go to the standard error of this program. */
+  static async start(
+    command: RuntimeCommand,
+    listeners: RuntimeListeners,
+    timeouts: RuntimeTimeouts = DEFAULT_TIMEOUTS,
+  ): Promise<RuntimeProcess> {
+    const child = spawn(command.file, command.args, {
+      stdio: ["pipe", "pipe", "inherit"],
+      windowsHide: true,
+      // Elsewhere than on Windows the process leads a group of its own, so that the browsers it
+      // started can be ended with it.
+      detached: process.platform !== "win32",
+    });
+    try {
+      await once(child, "spawn");
+    } catch (cause) {
+      console.error("The runtime process could not be started.", cause);
+      throw new HostError(
+        "runtime_not_started",
+        "The Alyvix runtime could not be started. Check where Studio looks for it.",
+      );
+    }
+    return new RuntimeProcess(child, listeners, timeouts);
+  }
+
+  /** Sends a command and waits for its answer. */
+  request(
+    method: string,
+    params: JsonObject,
+    timeoutMs = this.timeouts.commandMs,
+  ): Promise<JsonObject> {
+    if (this.state !== "open" && this.state !== "closing") {
+      return Promise.reject(runtimeClosed());
+    }
+    const id = ++this.lastId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new HostError("runtime_timeout", "The Alyvix runtime did not answer in time."));
+        this.breakConnection();
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.child.stdin?.write(encodeFrame(JSON.stringify({ jsonrpc: "2.0", id, method, params })));
+    });
+  }
+
+  /** Sends `shutdown` and waits for the process to end; a process that stays is killed. */
+  async close(): Promise<void> {
+    if (this.state === "ended") return;
+    const exited = once(this.child, "exit");
+    if (this.state === "open") {
+      this.state = "closing";
+      const timer = setTimeout(() => this.killTree(), this.timeouts.shutdownMs);
+      // The answer does not matter: the wait is for the end of the process.
+      this.request("shutdown", {}, this.timeouts.shutdownMs).catch(() => undefined);
+      await exited;
+      clearTimeout(timer);
+    } else {
+      await exited;
+    }
+  }
+
+  private read(chunk: Buffer): void {
+    if (this.state === "broken" || this.state === "ended") return;
+    try {
+      for (const body of this.decoder.push(chunk)) this.dispatch(JSON.parse(body));
+    } catch (cause) {
+      console.error("The runtime process sent something that is not of the session protocol.");
+      console.error(cause);
+      this.breakConnection();
+    }
+  }
+
+  private dispatch(value: unknown): void {
+    if (!messageValidator.validate(value).valid) throw new Error("not a message of the protocol");
+    const message = value as RuntimeMessage;
+    if ("method" in message) {
+      this.listeners.event(message.method, message.params);
+      return;
+    }
+    const command = this.pending.get(message.id);
+    if (command === undefined) throw new Error("an answer to a command that was not sent");
+    this.pending.delete(message.id);
+    clearTimeout(command.timer);
+    if ("result" in message) {
+      command.resolve(message.result);
+    } else {
+      const { message: text, data } = message.error;
+      command.reject(new HostError(data?.code ?? "protocol_error", text, data));
+    }
+  }
+
+  /** The process cannot be talked to any more: it is ended with everything it started. */
+  private breakConnection(): void {
+    if (this.state === "ended") return;
+    if (this.state === "open") this.state = "broken";
+    this.killTree();
+  }
+
+  private killTree(): void {
+    const pid = this.child.pid;
+    if (pid === undefined) return;
+    if (process.platform === "win32") {
+      // Node.js can end one process, not its children, and Windows has no process groups to
+      // signal: the system tool is the only way without a native module.
+      const taskkill = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "taskkill.exe");
+      execFile(taskkill, ["/pid", String(pid), "/t", "/f"], { windowsHide: true }, (error) => {
+        if (error !== null) this.child.kill();
+      });
+      return;
+    }
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // The group is already gone.
+    }
+  }
+
+  private ended(): void {
+    const reason: SessionCloseReason =
+      this.state === "closing"
+        ? "closed_by_host"
+        : this.state === "broken"
+          ? "connection_lost"
+          : "process_ended";
+    this.state = "ended";
+    for (const command of this.pending.values()) {
+      clearTimeout(command.timer);
+      command.reject(runtimeClosed());
+    }
+    this.pending.clear();
+    this.listeners.closed(reason);
+  }
+}
+
+function runtimeClosed(): HostError {
+  return new HostError("runtime_closed", "The Alyvix runtime is not running any more.");
+}

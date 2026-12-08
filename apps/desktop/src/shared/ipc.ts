@@ -1,0 +1,128 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// What the window and the main process say to each other. The main process checks every request
+// against the schema of its channel before it does anything.
+
+import type {
+  JsonObject,
+  SecretKey,
+  SessionCloseReason,
+  TestCaseLocation,
+} from "@alyvix/editor-ui/host";
+
+/** The requests of the window, by channel: what is sent and what comes back. */
+export interface HostRequests {
+  "testcases.pick_to_open": { payload: Record<string, never>; value: TestCaseLocation | null };
+  "testcases.pick_to_save": { payload: { suggestedName: string }; value: TestCaseLocation | null };
+  "testcases.display_name": { payload: { path: string }; value: string };
+  "runtime.start": { payload: Record<string, never>; value: { session: string } };
+  "runtime.request": {
+    payload: { session: string; method: string; params: JsonObject };
+    value: JsonObject;
+  };
+  "runtime.start_run": {
+    payload: {
+      session: string;
+      method: "run" | "debug";
+      params: JsonObject;
+      secrets: Record<string, SecretKey>;
+    };
+    value: JsonObject;
+  };
+  "runtime.close": { payload: { session: string }; value: null };
+}
+
+export type HostChannel = keyof HostRequests;
+
+const sessionId = { type: "string", format: "uuid" } as const;
+const noProperties = { type: "object", additionalProperties: false } as const;
+
+/** The JSON schema of the payload of each channel. */
+export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
+  "testcases.pick_to_open": noProperties,
+  "testcases.pick_to_save": {
+    type: "object",
+    properties: { suggestedName: { type: "string", maxLength: 255 } },
+    required: ["suggestedName"],
+    additionalProperties: false,
+  },
+  "testcases.display_name": {
+    type: "object",
+    properties: { path: { type: "string", minLength: 1 } },
+    required: ["path"],
+    additionalProperties: false,
+  },
+  "runtime.start": noProperties,
+  "runtime.request": {
+    type: "object",
+    properties: {
+      session: sessionId,
+      method: { type: "string", pattern: "^[a-z_.]+$" },
+      params: { type: "object" },
+    },
+    required: ["session", "method", "params"],
+    additionalProperties: false,
+  },
+  "runtime.start_run": {
+    type: "object",
+    properties: {
+      session: sessionId,
+      method: { enum: ["run", "debug"] },
+      params: { type: "object" },
+      secrets: {
+        type: "object",
+        additionalProperties: {
+          type: "object",
+          properties: { scope: { type: "string" }, name: { type: "string" } },
+          required: ["scope", "name"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["session", "method", "params", "secrets"],
+    additionalProperties: false,
+  },
+  "runtime.close": {
+    type: "object",
+    properties: { session: sessionId },
+    required: ["session"],
+    additionalProperties: false,
+  },
+};
+
+/** The answer to a request. A failure is data, because an error loses its code between processes. */
+export type HostReply<Value> =
+  | { readonly ok: true; readonly value: Value }
+  | { readonly ok: false; readonly error: HostFailure };
+
+export interface HostFailure {
+  readonly code: string;
+  readonly message: string;
+  readonly data?: JsonObject;
+}
+
+/** The channel on which the main process tells the window what its sessions do. */
+export const SESSION_CHANNEL = "runtime.session";
+
+export type SessionMessage =
+  | {
+      readonly session: string;
+      readonly kind: "event";
+      readonly method: string;
+      readonly params: JsonObject;
+    }
+  | { readonly session: string; readonly kind: "closed"; readonly reason: SessionCloseReason };
+
+/** What the preload script gives to the window, as `window.alyvixDesktop`. */
+export interface DesktopApi {
+  invoke<Channel extends HostChannel>(
+    channel: Channel,
+    payload: HostRequests[Channel]["payload"],
+  ): Promise<HostReply<HostRequests[Channel]["value"]>>;
+  /** Returns the function that ends the listening. */
+  onSessionMessage(listener: (message: SessionMessage) => void): () => void;
+}
+
+/** The name of the object that the preload script adds to the window. */
+export const DESKTOP_API_NAME = "alyvixDesktop";

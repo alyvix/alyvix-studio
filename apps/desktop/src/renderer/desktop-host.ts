@@ -1,0 +1,107 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// HostBridge of the desktop application: every call is a request to the main process.
+
+import {
+  HostError,
+  type Disposable,
+  type HostBridge,
+  type RuntimeSession,
+  type SessionCloseReason,
+  type SessionEvent,
+} from "@alyvix/editor-ui/host";
+import type { DesktopApi, HostChannel, HostRequests } from "../shared/ipc.js";
+
+interface SessionListeners {
+  readonly event: Set<(event: SessionEvent) => void>;
+  readonly closed: Set<(reason: SessionCloseReason) => void>;
+}
+
+export function createDesktopHost(api: DesktopApi): HostBridge {
+  async function ask<Channel extends HostChannel>(
+    channel: Channel,
+    payload: HostRequests[Channel]["payload"],
+  ): Promise<HostRequests[Channel]["value"]> {
+    const reply = await api.invoke(channel, payload);
+    if (!reply.ok) throw new HostError(reply.error.code, reply.error.message, reply.error.data);
+    return reply.value;
+  }
+
+  const sessions = new Map<string, SessionListeners>();
+  api.onSessionMessage((message) => {
+    const listeners = sessions.get(message.session);
+    if (listeners === undefined) return;
+    if (message.kind === "event") {
+      const event = { method: message.method, params: message.params };
+      for (const listener of listeners.event) listener(event);
+    } else {
+      sessions.delete(message.session);
+      for (const listener of listeners.closed) listener(message.reason);
+    }
+  });
+
+  async function startSession(): Promise<RuntimeSession> {
+    const { session } = await ask("runtime.start", {});
+    const listeners: SessionListeners = { event: new Set(), closed: new Set() };
+    sessions.set(session, listeners);
+    return {
+      request: (method, params) => ask("runtime.request", { session, method, params }),
+      start: (method, params, secrets) =>
+        ask("runtime.start_run", { session, method, params, secrets: { ...secrets } }),
+      onEvent: (listener) => listening(listeners.event, listener),
+      onClosed: (listener) => listening(listeners.closed, listener),
+      close: async () => {
+        await ask("runtime.close", { session });
+      },
+    };
+  }
+
+  return {
+    capabilities: { localFiles: true, runtime: "local", externalIde: false },
+    testCases: {
+      pickToOpen: () => ask("testcases.pick_to_open", {}),
+      pickToSave: (suggestedName) => ask("testcases.pick_to_save", { suggestedName }),
+      displayName: (location) =>
+        location.kind === "file"
+          ? ask("testcases.display_name", { path: location.path })
+          : notBuilt("Servers"),
+    },
+    runtime: {
+      startSession,
+      pairCompanion: () =>
+        Promise.reject(
+          new HostError("not_available", "The desktop application needs no companion."),
+        ),
+    },
+    settings: {
+      read: () => notBuilt("Settings"),
+      write: () => notBuilt("Settings"),
+      onChanged: () => ({ dispose: () => undefined }),
+    },
+    secrets: {
+      store: () => notBuilt("Secrets"),
+      has: () => notBuilt("Secrets"),
+      remove: () => notBuilt("Secrets"),
+    },
+    ide: { openFile: () => notBuilt("The link to your IDE") },
+    servers: {
+      profiles: () => notBuilt("Servers"),
+      signIn: () => notBuilt("Servers"),
+      signOut: () => notBuilt("Servers"),
+      request: () => notBuilt("Servers"),
+    },
+  };
+}
+
+function listening<Listener>(listeners: Set<Listener>, listener: Listener): Disposable {
+  listeners.add(listener);
+  return { dispose: () => listeners.delete(listener) };
+}
+
+/** The answer of the parts of the host that later tasks of the plan build. */
+function notBuilt(part: string): Promise<never> {
+  return Promise.reject(
+    new HostError("not_available", `${part}: not available in this version of Studio.`),
+  );
+}

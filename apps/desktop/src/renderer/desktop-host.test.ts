@@ -1,0 +1,91 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { expect, test } from "vitest";
+import type { DesktopApi, HostChannel, HostReply, SessionMessage } from "../shared/ipc.js";
+import { createDesktopHost } from "./desktop-host.js";
+
+/** A main process that answers from a table and can talk about sessions. */
+function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
+  api: DesktopApi;
+  asked: [HostChannel, unknown][];
+  tell(message: SessionMessage): void;
+} {
+  const asked: [HostChannel, unknown][] = [];
+  let listener: (message: SessionMessage) => void = () => undefined;
+  return {
+    asked,
+    tell: (message) => listener(message),
+    api: {
+      invoke: ((channel: HostChannel, payload: unknown) => {
+        asked.push([channel, payload]);
+        return Promise.resolve(replies[channel] ?? { ok: true, value: null });
+      }) as DesktopApi["invoke"],
+      onSessionMessage: (given) => {
+        listener = given;
+        return () => undefined;
+      },
+    },
+  };
+}
+
+test("a failure of the main process comes back as a HostError with its code", async () => {
+  const { api } = fakeApi({
+    "runtime.start": {
+      ok: false,
+      error: { code: "runtime_not_configured", message: "Set it.", data: { hint: "x" } },
+    },
+  });
+  await expect(createDesktopHost(api).runtime.startSession()).rejects.toMatchObject({
+    name: "HostError",
+    code: "runtime_not_configured",
+    message: "Set it.",
+    data: { hint: "x" },
+  });
+});
+
+test("a session sends its commands with its identifier and hears only its own events", async () => {
+  const { api, asked, tell } = fakeApi({
+    "runtime.start": { ok: true, value: { session: "s1" } },
+    "runtime.request": { ok: true, value: { done: true } },
+  });
+  const session = await createDesktopHost(api).runtime.startSession();
+  const events: string[] = [];
+  const reasons: string[] = [];
+  const listening = session.onEvent((event) => events.push(event.method));
+  session.onClosed((reason) => reasons.push(reason));
+
+  expect(await session.request("load", { path: "a.alyvix" })).toEqual({ done: true });
+  expect(asked.at(-1)).toEqual([
+    "runtime.request",
+    { session: "s1", method: "load", params: { path: "a.alyvix" } },
+  ]);
+
+  tell({ session: "s1", kind: "event", method: "run.started", params: {} });
+  tell({ session: "other", kind: "event", method: "log", params: {} });
+  listening.dispose();
+  tell({ session: "s1", kind: "event", method: "run.finished", params: {} });
+  expect(events).toEqual(["run.started"]);
+
+  tell({ session: "s1", kind: "closed", reason: "process_ended" });
+  tell({ session: "s1", kind: "closed", reason: "process_ended" });
+  expect(reasons).toEqual(["process_ended"]);
+});
+
+test("the name of a file is asked to the main process, which knows the paths of the machine", async () => {
+  const { api, asked } = fakeApi({ "testcases.display_name": { ok: true, value: "login" } });
+  const host = createDesktopHost(api);
+  expect(await host.testCases.displayName({ kind: "file", path: "C:\\cases\\login.alyvix" })).toBe(
+    "login",
+  );
+  expect(asked).toEqual([["testcases.display_name", { path: "C:\\cases\\login.alyvix" }]]);
+});
+
+test("the parts that are not built yet say so", async () => {
+  const host = createDesktopHost(fakeApi({}).api);
+  await expect(host.settings.read()).rejects.toMatchObject({ code: "not_available" });
+  await expect(host.secrets.has({ scope: "s", name: "n" })).rejects.toMatchObject({
+    code: "not_available",
+  });
+  await expect(host.servers.profiles()).rejects.toMatchObject({ code: "not_available" });
+});
