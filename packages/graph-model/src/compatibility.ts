@@ -88,6 +88,16 @@ function limitsOf(graph: GraphView, nodeId: string, type: DataType): readonly st
   return pins.found ? pins.descriptor.type_variables?.[type.element] : undefined;
 }
 
+/**
+ * The type of a data pin as its graph decides it: a type variable is replaced when the pins
+ * connected to it fix it. Undefined for a pin that is not a data pin.
+ */
+export function dataTypeOfPin(graph: GraphView, address: PinAddress): string | undefined {
+  const pin = graph.pin(address);
+  if (pin?.kind !== "data") return undefined;
+  return formatDataType(resolvedType(graph, address.node, pin.type, new Set()));
+}
+
 export interface ConnectionOptions {
   /** True: the new edge takes the place of the edge that fills a pin, so a full pin is no refusal. */
   readonly replacing?: boolean;

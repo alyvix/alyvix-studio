@@ -6,12 +6,25 @@
 // command never changes the documents it starts from: it gives back new ones, which share
 // everything that did not change.
 
+import {
+  CALL_FUNCTION,
+  checked,
+  existingFunction,
+  existingNode,
+  freeId,
+  FUNCTION_ENTRY,
+  newFunctionId,
+  FUNCTION_RETURN,
+  Refused,
+  withGraph,
+  without,
+  type GraphChange,
+  type GraphContent,
+} from "./command-support.js";
 import { checkConnection } from "./compatibility.js";
-import { partIssues, type DocumentPart } from "./documents.js";
-import type { BuiltinNodeType } from "./generated/spec-data.js";
+import { expandFunction, functionFromNodes } from "./functions.js";
 import type {
   Edge,
-  Graph,
   GraphLayout,
   Group,
   InputSource,
@@ -169,6 +182,23 @@ export type Command =
       readonly type: "update_function";
       readonly function: string;
       readonly changes: FunctionChanges;
+    }
+  | {
+      /**
+       * Moves nodes into a new function and puts a node that calls it in their place. The
+       * edges that crossed the border of the nodes become the pins of the function. `created`
+       * is the id of the function, then the id of the calling node.
+       */
+      readonly type: "function_from_nodes";
+      readonly graph: GraphRef;
+      readonly nodes: readonly string[];
+      readonly function: { readonly id?: string; readonly name: string };
+    }
+  | {
+      /** Puts a copy of the nodes of a function in the place of a node that calls it. */
+      readonly type: "expand_function";
+      readonly graph: GraphRef;
+      readonly node: string;
     };
 
 export type CommandRefusal =
@@ -183,6 +213,12 @@ export type CommandRefusal =
   | "no_nodes"
   | "node_in_group"
   | "function_in_use"
+  | "fixed_node"
+  | "uses_function_variable"
+  | "several_entries"
+  | "several_exits"
+  | "not_a_call"
+  | "cannot_expand"
   | "connection_refused"
   | "invalid_document";
 
@@ -205,31 +241,10 @@ export interface CommandOptions {
   readonly defaultOrientation: Orientation;
 }
 
-type GraphContent = Graph | TestcaseFunction;
 type GraphCommand = Extract<Command, { graph: GraphRef }>;
 type TestcaseCommand = Exclude<Command, GraphCommand>;
-
-const FUNCTION_ENTRY: BuiltinNodeType = "flow.function_entry";
-const FUNCTION_RETURN: BuiltinNodeType = "flow.return";
-const CALL_FUNCTION: BuiltinNodeType = "flow.call_function";
-
-/** What a command changes in its graph. A part that is missing stays as it is. */
-interface GraphChange {
-  readonly content?: GraphContent;
-  readonly layout?: GraphLayout;
-  readonly created?: readonly string[];
-  /** A node whose pins may have changed: edges to pins it has no more are taken away. */
-  readonly repinned?: string;
-}
-
-class Refused extends Error {
-  constructor(
-    readonly reason: CommandRefusal,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+/** A command that changes its graph and nothing else. */
+type OneGraphCommand = Exclude<GraphCommand, { type: "function_from_nodes" | "expand_function" }>;
 
 /** Applies one command to a model and gives back the new model, or why the command is refused. */
 export function applyCommand(
@@ -243,8 +258,15 @@ export function applyCommand(
     }
     const graph = model.graph(command.graph);
     if (graph === undefined) throw new Refused("unknown_graph", "This graph does not exist.");
+    if (command.type === "function_from_nodes") {
+      const moved = functionFromNodes(model, graph, command.nodes, command.function, options);
+      return { ok: true, ...moved };
+    }
+    if (command.type === "expand_function") {
+      return { ok: true, ...expandFunction(model, graph, command.node) };
+    }
     const change = changeOf(graph, command, options);
-    let next = rebuilt(model, graph, change);
+    let next = withGraph(model, graph, change);
     if (change.repinned !== undefined) next = withoutLostPins(next, command.graph, change.repinned);
     return { ok: true, model: next, created: change.created ?? [] };
   } catch (error) {
@@ -254,7 +276,11 @@ export function applyCommand(
   }
 }
 
-function changeOf(graph: GraphView, command: GraphCommand, options: CommandOptions): GraphChange {
+function changeOf(
+  graph: GraphView,
+  command: OneGraphCommand,
+  options: CommandOptions,
+): GraphChange {
   switch (command.type) {
     case "add_node":
       return addNode(graph, command, options);
@@ -494,18 +520,7 @@ function addFunction(
   options: CommandOptions,
 ): { model: TestcaseModel; created: readonly string[] } {
   const { testcase, layout } = model;
-  const id = checked(
-    "identifier",
-    given.id ??
-      freeId(
-        "fn",
-        Object.keys(testcase.functions).length,
-        (taken) => model.function(taken) !== undefined,
-      ),
-  );
-  if (model.function(id) !== undefined) {
-    throw new Refused("id_in_use", `The test case already has a function with the id ${id}.`);
-  }
+  const id = newFunctionId(model, given.id);
   const added = checked("function", {
     name: given.name,
     inputs: [],
@@ -596,28 +611,6 @@ function callsFunction(node: Node, id: string): boolean {
   return node.type === CALL_FUNCTION && node.config?.["function"] === id;
 }
 
-/** The model with the change of one graph. */
-function rebuilt(model: TestcaseModel, graph: GraphView, change: GraphChange): TestcaseModel {
-  const { ref } = graph;
-  let { testcase, layout } = model;
-  if (change.content !== undefined) {
-    testcase =
-      ref.kind === "event"
-        ? { ...testcase, graphs: { ...testcase.graphs, [ref.id]: change.content } }
-        : {
-            ...testcase,
-            functions: { ...testcase.functions, [ref.id]: change.content as TestcaseFunction },
-          };
-  }
-  if (change.layout !== undefined) {
-    layout =
-      ref.kind === "event"
-        ? { ...layout, graphs: { ...layout.graphs, [ref.id]: change.layout } }
-        : { ...layout, functions: { ...layout.functions, [ref.id]: change.layout } };
-  }
-  return model.changed(testcase, layout);
-}
-
 /** Takes away the edges that end at a pin the node does not have any more. */
 function withoutLostPins(model: TestcaseModel, ref: GraphRef, nodeId: string): TestcaseModel {
   const graph = model.graph(ref);
@@ -627,48 +620,13 @@ function withoutLostPins(model: TestcaseModel, ref: GraphRef, nodeId: string): T
     node !== nodeId || pins.pins.some((known) => known.side === side && known.id === pin);
   const edges = graph.edges.filter((edge) => has("output", edge.from) && has("input", edge.to));
   if (edges.length === graph.edges.length) return model;
-  return rebuilt(model, graph, { content: { ...graph.content, edges } });
-}
-
-interface Parts {
-  node: Node;
-  node_place: GraphLayout["nodes"][string];
-  group: Group;
-  group_place: NonNullable<GraphLayout["groups"]>[string];
-  function: TestcaseFunction;
-  identifier: string;
-}
-
-/** The value as the part of a document it must be; the schema of the part decides. */
-function checked<Part extends DocumentPart>(part: Part, value: unknown): Parts[Part] {
-  const issue = partIssues(part, value)[0];
-  if (issue !== undefined) {
-    throw new Refused(
-      "invalid_document",
-      `The change would make the test case invalid (${issue.path}: ${issue.message}).`,
-    );
-  }
-  return value as Parts[Part];
-}
-
-function existingNode(graph: GraphView, id: string): Node {
-  const node = graph.node(id);
-  if (node === undefined) throw new Refused("unknown_node", `This graph has no node ${id}.`);
-  return node;
+  return withGraph(model, graph, { content: { ...graph.content, edges } });
 }
 
 function existingGroup(graph: GraphView, id: string): Group {
   const group = graph.group(id);
   if (group === undefined) throw new Refused("unknown_group", `This graph has no group ${id}.`);
   return group;
-}
-
-function existingFunction(model: TestcaseModel, id: string): TestcaseFunction {
-  const definition = model.function(id);
-  if (definition === undefined) {
-    throw new Refused("unknown_function", `The test case has no function ${id}.`);
-  }
-  return definition;
 }
 
 /** The object with its changes: null takes a property away, a property that is not named stays. */
@@ -699,20 +657,6 @@ function layoutOf(graph: GraphView, options: CommandOptions): GraphLayout {
   return graph.layout ?? { orientation: options.defaultOrientation, nodes: {} };
 }
 
-/** The first id that is not taken, counting on from the number of things that exist. */
-function freeId(prefix: string, count: number, taken: (id: string) => boolean): string {
-  for (let number = count + 1; ; number++) {
-    if (!taken(`${prefix}${number}`)) return `${prefix}${number}`;
-  }
-}
-
 function samePin(one: PinRef, other: PinRef): boolean {
   return one[0] === other[0] && one[1] === other[1];
-}
-
-function without<Value>(
-  record: Readonly<Record<string, Value>>,
-  leftOut: (key: string) => boolean,
-): Record<string, Value> {
-  return Object.fromEntries(Object.entries(record).filter(([key]) => !leftOut(key)));
 }

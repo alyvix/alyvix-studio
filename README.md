@@ -135,23 +135,25 @@ flowchart LR
 _One turn of an edit. The canvas never changes a test case by itself: what the user does becomes
 commands, and what the canvas draws is always made from the model again._
 
-| Command           | What it does                                                                                               |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| `add_node`        | Adds a node of a known type at a place; without an id it gets the first free one                           |
-| `remove_nodes`    | Takes nodes away with their edges, their places and their membership of groups; an empty group goes too    |
-| `move_nodes`      | Changes where nodes are                                                                                    |
-| `orient_nodes`    | Turns nodes alone, vertical or horizontal, or gives them the direction of their graph again                |
-| `connect`         | Adds an edge from an output pin to an input pin, when `checkConnection` allows it                          |
-| `disconnect`      | Takes an edge away                                                                                         |
-| `set_input`       | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing |
-| `update_node`     | Changes the title, the configuration, the measure, the time limit and the other settings of a node         |
-| `add_group`       | Puts a box with a name around nodes of one graph that are in no group yet                                  |
-| `remove_group`    | Takes the box away; its nodes stay                                                                         |
-| `update_group`    | Changes the name, the nodes, the measure or the time budget of a group                                     |
-| `collapse_group`  | Draws a group as one node, or as its nodes again (only `layout.json` changes)                              |
-| `add_function`    | Adds a function with an entry node and a return node, connected                                            |
-| `remove_function` | Takes a function away; refused while a `Call function` node calls it                                       |
-| `update_function` | Changes the name, the description, the inputs, the outputs or the measure of a function                    |
+| Command               | What it does                                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `add_node`            | Adds a node of a known type at a place; without an id it gets the first free one                           |
+| `remove_nodes`        | Takes nodes away with their edges, their places and their membership of groups; an empty group goes too    |
+| `move_nodes`          | Changes where nodes are                                                                                    |
+| `orient_nodes`        | Turns nodes alone, vertical or horizontal, or gives them the direction of their graph again                |
+| `connect`             | Adds an edge from an output pin to an input pin, when `checkConnection` allows it                          |
+| `disconnect`          | Takes an edge away                                                                                         |
+| `set_input`           | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing |
+| `update_node`         | Changes the title, the configuration, the measure, the time limit and the other settings of a node         |
+| `add_group`           | Puts a box with a name around nodes of one graph that are in no group yet                                  |
+| `remove_group`        | Takes the box away; its nodes stay                                                                         |
+| `update_group`        | Changes the name, the nodes, the measure or the time budget of a group                                     |
+| `collapse_group`      | Draws a group as one node, or as its nodes again (only `layout.json` changes)                              |
+| `add_function`        | Adds a function with an entry node and a return node, connected                                            |
+| `remove_function`     | Takes a function away; refused while a `Call function` node calls it                                       |
+| `update_function`     | Changes the name, the description, the inputs, the outputs or the measure of a function                    |
+| `function_from_nodes` | Moves nodes into a new function and puts a node that calls it in their place                               |
+| `expand_function`     | Puts a copy of the nodes of a function in the place of a node that calls it                                |
 
 - **A step is all or nothing.** `TestcaseEditor.execute` takes one command or several; they
   become one step of the undo list, and when one of them is refused nothing changes. A refusal
@@ -167,6 +169,13 @@ commands, and what the canvas draws is always made from the model again._
   name less in a template), the edges of those pins go with them in the same step. The inputs
   and outputs of a function are the pins of its entry node, of its return nodes and of every
   node that calls it, in any graph: `update_function` does the same for all of them.
+- **Nodes become a function, and a call becomes nodes again** (`functions.ts`). The data edges
+  that cross the border of the moved nodes become the inputs and outputs of the function, named
+  after the pins of the moved nodes; the execution must enter at one pin and leave towards one
+  pin, or the command is refused. Expanding is refused when the copy would not do what the call
+  does: the failure output of the call is connected, the function has several Return nodes
+  whose outputs are used, or a group would have to hold another group. A measure or a time
+  limit of the call lives on as a group around the copies.
 - **A command is about one graph or about the test case.** The commands of nodes, edges and
   groups name their graph; the commands of functions do not.
 - The commands for variables and parameters come with the parts of the editor that need them;
@@ -312,7 +321,7 @@ git add alyvix-alpha packages/graph-model/src/generated
 ```text
 alyvix-alpha/               the runtime repository as a submodule; Studio reads only its alyvix/spec/
 packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility,
-                            editing commands with undo and redo (commands.ts, editor.ts)
+                            editing commands with undo and redo (commands.ts, functions.ts, editor.ts)
   scripts/generate.ts       writes src/generated from alyvix-alpha/alyvix/spec; --check compares instead
   src/generated/            generated: types, schemas, node descriptors, the blank test case (do not edit)
 packages/editor-ui/         the editor
