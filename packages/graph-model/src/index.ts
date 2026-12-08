@@ -8,6 +8,8 @@ export type {
   CommandOptions,
   CommandOutcome,
   CommandRefusal,
+  FunctionChanges,
+  GroupChanges,
   NodeChanges,
   PinRef,
   Position,

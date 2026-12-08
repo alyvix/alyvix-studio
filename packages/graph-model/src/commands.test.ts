@@ -61,7 +61,7 @@ test("a node is added with the first free id, at its place", () => {
 
 test("a node of an unknown type, or with an id that is taken or not an id, is refused", () => {
   const editor = portalLogin();
-  const add = (node: { type: string; id?: string }): Command => ({
+  const add = (node: { type: string; id?: string }): Extract<Command, { type: "add_node" }> => ({
     type: "add_node",
     graph: main,
     node,
@@ -415,4 +415,176 @@ test("what the commands leave is a test case that can be opened again", () => {
   // The commands check only the parts they change; a full load checks the whole documents.
   const reopened = TestcaseModel.load(editor.model.testcase, editor.model.layout);
   expect(reopened.graph(main)?.nodes.map((node) => node.id)).toEqual(["n1", "n3", "switch"]);
+});
+
+test("a group is put around nodes, renamed, collapsed and taken away again", () => {
+  const editor = portalLogin();
+  expect(
+    editor.execute({ type: "add_group", graph: main, group: { name: "Begin" }, nodes: ["n1"] }),
+  ).toEqual({ ok: true, created: ["g2"] });
+  expect(graphOf(editor).group("g2")).toEqual({ id: "g2", name: "Begin", nodes: ["n1"] });
+
+  editor.execute(
+    { type: "update_group", graph: main, group: "g2", changes: { name: "First", budget_ms: 500 } },
+    { type: "collapse_group", graph: main, group: "g2", collapsed: true },
+  );
+  expect(graphOf(editor).group("g2")).toEqual({
+    id: "g2",
+    name: "First",
+    nodes: ["n1"],
+    budget_ms: 500,
+  });
+  expect(graphOf(editor).layout?.groups?.["g2"]).toEqual({ collapsed: true });
+
+  editor.execute({ type: "update_group", graph: main, group: "g2", changes: { budget_ms: null } });
+  expect(graphOf(editor).group("g2")).toEqual({ id: "g2", name: "First", nodes: ["n1"] });
+
+  editor.execute({ type: "remove_group", graph: main, group: "g2" });
+  expect(graphOf(editor).group("g2")).toBeUndefined();
+  expect(graphOf(editor).layout?.groups?.["g2"]).toBeUndefined();
+  expect(graphOf(editor).node("n1")).toBeDefined();
+  // The documents are still valid as a whole.
+  TestcaseModel.load(editor.model.testcase, editor.model.layout);
+});
+
+test("a group needs nodes of its graph that are in no other group", () => {
+  const editor = portalLogin();
+  const add = (nodes: string[], id?: string): Command => ({
+    type: "add_group",
+    graph: main,
+    group: { name: "Box", ...(id === undefined ? {} : { id }) },
+    nodes,
+  });
+  expect(refused(editor, add([]))).toBe("no_nodes");
+  expect(refused(editor, add(["n9"]))).toBe("unknown_node");
+  expect(refused(editor, add(["n1", "n2"]))).toBe("node_in_group");
+  expect(refused(editor, add(["n1"], "g1"))).toBe("id_in_use");
+  expect(refused(editor, add(["n1"], "not an id"))).toBe("invalid_document");
+  const update = (changes: object): Extract<Command, { type: "update_group" }> => ({
+    type: "update_group",
+    graph: main,
+    group: "g1",
+    changes,
+  });
+  expect(refused(editor, update({ nodes: [] }))).toBe("no_nodes");
+  expect(refused(editor, update({ name: "" }))).toBe("invalid_document");
+  expect(refused(editor, { ...update({}), group: "g9" })).toBe("unknown_group");
+  // A group may keep its own nodes and take a free one.
+  expect(editor.execute(update({ nodes: ["n3", "n1"] })).ok).toBe(true);
+  expect(graphOf(editor).group("g1")?.nodes).toEqual(["n3", "n1"]);
+});
+
+/** An editor on a test case with the function `fn1` (one input, one output) called by main. */
+function withFunction(): TestcaseEditor {
+  const editor = portalLogin();
+  const result = editor.execute(
+    { type: "add_function", function: { name: "Sign in" } },
+    {
+      type: "update_function",
+      function: "fn1",
+      changes: {
+        inputs: [{ id: "user", type: "string" }],
+        outputs: [{ id: "ok", type: "boolean" }],
+      },
+    },
+    {
+      type: "add_node",
+      graph: main,
+      node: { type: "flow.call_function", id: "call", config: { function: "fn1" } },
+      position: { x: 0, y: 500 },
+    },
+    {
+      type: "add_node",
+      graph: main,
+      node: { type: "data.literal", id: "text", config: { type: "string" } },
+      position: { x: -200, y: 500 },
+    },
+    { type: "connect", graph: main, from: ["text", "value"], to: ["call", "user"] },
+  );
+  expect(result).toMatchObject({ ok: true });
+  return editor;
+}
+
+test("a new function has an entry and a return node, connected, with a place each", () => {
+  const editor = portalLogin();
+  expect(editor.execute({ type: "add_function", function: { name: "Sign in" } })).toEqual({
+    ok: true,
+    created: ["fn1"],
+  });
+  const graph = graphOf(editor, { kind: "function", id: "fn1" });
+  expect(graph.nodes.map((node) => node.type)).toEqual(["flow.function_entry", "flow.return"]);
+  expect(graph.edges).toEqual([{ kind: "exec", from: ["n1", "then"], to: ["n2", "in"] }]);
+  expect(graph.layout).toEqual({
+    orientation: "vertical",
+    nodes: { n1: { x: 0, y: 0 }, n2: { x: 0, y: 200 } },
+  });
+  TestcaseModel.load(editor.model.testcase, editor.model.layout);
+
+  expect(refused(editor, { type: "add_function", function: { name: "x", id: "fn1" } })).toBe(
+    "id_in_use",
+  );
+  expect(refused(editor, { type: "add_function", function: { name: "x", id: "a b" } })).toBe(
+    "invalid_document",
+  );
+  expect(refused(editor, { type: "add_function", function: { name: "" } })).toBe(
+    "invalid_document",
+  );
+});
+
+test("the inputs and outputs of a function are the pins of its nodes and of its calls", () => {
+  const editor = withFunction();
+  const inside = graphOf(editor, { kind: "function", id: "fn1" });
+  expect(inside.pin({ node: "n1", pin: "user", side: "output" })).toMatchObject({ type: "string" });
+  expect(inside.pin({ node: "n2", pin: "ok", side: "input" })).toMatchObject({ type: "boolean" });
+  expect(graphOf(editor).pin({ node: "call", pin: "user", side: "input" })).toBeDefined();
+  expect(graphOf(editor).edgesOfNode("call")).toHaveLength(1);
+
+  // An input that is taken away takes the edges of its pin with it, in every graph.
+  editor.execute({
+    type: "update_function",
+    function: "fn1",
+    changes: { name: "Log in", description: "Opens the portal.", inputs: [] },
+  });
+  expect(editor.model.function("fn1")).toMatchObject({
+    name: "Log in",
+    description: "Opens the portal.",
+    inputs: [],
+    outputs: [{ id: "ok", type: "boolean" }],
+  });
+  expect(graphOf(editor).edgesOfNode("call")).toEqual([]);
+  expect(graphOf(editor, { kind: "function", id: "fn1" }).nodes).toHaveLength(2);
+  TestcaseModel.load(editor.model.testcase, editor.model.layout);
+  expect(editor.undo()).toBe(true);
+  expect(graphOf(editor).edgesOfNode("call")).toHaveLength(1);
+});
+
+test("a function refuses two pins with one id, and an output named as a pin of the call", () => {
+  const editor = withFunction();
+  const update = (changes: object): Extract<Command, { type: "update_function" }> => ({
+    type: "update_function",
+    function: "fn1",
+    changes,
+  });
+  const text = { id: "a", type: "string" };
+  expect(refused(editor, update({ inputs: [text, text] }))).toBe("id_in_use");
+  expect(refused(editor, update({ outputs: [{ id: "measure", type: "measure" }] }))).toBe(
+    "id_in_use",
+  );
+  expect(refused(editor, update({ inputs: [{ id: "a", type: "no type" }] }))).toBe(
+    "invalid_document",
+  );
+  expect(refused(editor, { ...update({}), function: "fn9" })).toBe("unknown_function");
+});
+
+test("a function that is called cannot be removed; without calls it goes with its layout", () => {
+  const editor = withFunction();
+  expect(refused(editor, { type: "remove_function", function: "fn1" })).toBe("function_in_use");
+  expect(refused(editor, { type: "remove_function", function: "fn9" })).toBe("unknown_function");
+  editor.execute(
+    { type: "remove_nodes", graph: main, nodes: ["call"] },
+    { type: "remove_function", function: "fn1" },
+  );
+  expect(editor.model.function("fn1")).toBeUndefined();
+  expect(editor.model.layout.functions).toEqual({});
+  TestcaseModel.load(editor.model.testcase, editor.model.layout);
 });

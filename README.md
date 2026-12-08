@@ -135,16 +135,23 @@ flowchart LR
 _One turn of an edit. The canvas never changes a test case by itself: what the user does becomes
 commands, and what the canvas draws is always made from the model again._
 
-| Command        | What it does                                                                                               |
-| -------------- | ---------------------------------------------------------------------------------------------------------- |
-| `add_node`     | Adds a node of a known type at a place; without an id it gets the first free one                           |
-| `remove_nodes` | Takes nodes away with their edges, their places and their membership of groups; an empty group goes too    |
-| `move_nodes`   | Changes where nodes are                                                                                    |
-| `orient_nodes` | Turns nodes alone, vertical or horizontal, or gives them the direction of their graph again                |
-| `connect`      | Adds an edge from an output pin to an input pin, when `checkConnection` allows it                          |
-| `disconnect`   | Takes an edge away                                                                                         |
-| `set_input`    | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing |
-| `update_node`  | Changes the title, the configuration, the measure, the time limit and the other settings of a node         |
+| Command           | What it does                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `add_node`        | Adds a node of a known type at a place; without an id it gets the first free one                           |
+| `remove_nodes`    | Takes nodes away with their edges, their places and their membership of groups; an empty group goes too    |
+| `move_nodes`      | Changes where nodes are                                                                                    |
+| `orient_nodes`    | Turns nodes alone, vertical or horizontal, or gives them the direction of their graph again                |
+| `connect`         | Adds an edge from an output pin to an input pin, when `checkConnection` allows it                          |
+| `disconnect`      | Takes an edge away                                                                                         |
+| `set_input`       | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing |
+| `update_node`     | Changes the title, the configuration, the measure, the time limit and the other settings of a node         |
+| `add_group`       | Puts a box with a name around nodes of one graph that are in no group yet                                  |
+| `remove_group`    | Takes the box away; its nodes stay                                                                         |
+| `update_group`    | Changes the name, the nodes, the measure or the time budget of a group                                     |
+| `collapse_group`  | Draws a group as one node, or as its nodes again (only `layout.json` changes)                              |
+| `add_function`    | Adds a function with an entry node and a return node, connected                                            |
+| `remove_function` | Takes a function away; refused while a `Call function` node calls it                                       |
+| `update_function` | Changes the name, the description, the inputs, the outputs or the measure of a function                    |
 
 - **A step is all or nothing.** `TestcaseEditor.execute` takes one command or several; they
   become one step of the undo list, and when one of them is refused nothing changes. A refusal
@@ -157,9 +164,13 @@ commands, and what the canvas draws is always made from the model again._
   command on a graph of 2 000 nodes takes a few milliseconds. The full validation of a test
   case stays with the runtime (`validate`).
 - **Pins that go away.** When a change of a node takes pins away (fewer cases of a switch, a
-  name less in a template), the edges of those pins go with them in the same step.
-- The commands for variables, parameters, groups and functions come with the parts of the
-  editor that need them; each one is a function in `commands.ts`.
+  name less in a template), the edges of those pins go with them in the same step. The inputs
+  and outputs of a function are the pins of its entry node, of its return nodes and of every
+  node that calls it, in any graph: `update_function` does the same for all of them.
+- **A command is about one graph or about the test case.** The commands of nodes, edges and
+  groups name their graph; the commands of functions do not.
+- The commands for variables and parameters come with the parts of the editor that need them;
+  each one is a function in `commands.ts`.
 
 ### The canvas
 

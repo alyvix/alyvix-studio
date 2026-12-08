@@ -70,11 +70,16 @@ function issuesOf(document: DocumentName, errors: readonly OutputUnit[]): Docume
 }
 
 /** A part of a document that a command changes, and checks without reading the whole document. */
-export type DocumentPart = "node" | "node_place";
+export type DocumentPart =
+  "node" | "node_place" | "group" | "group_place" | "function" | "identifier";
 
 const partsOf: Record<DocumentPart, DocumentName> = {
   node: "testcase.json",
   node_place: "layout.json",
+  group: "testcase.json",
+  group_place: "layout.json",
+  function: "testcase.json",
+  identifier: "testcase.json",
 };
 
 const partValidators: Record<DocumentPart, Validator> = {
@@ -83,6 +88,13 @@ const partValidators: Record<DocumentPart, Validator> = {
     "layout.schema.json",
     "/$defs/graphLayout/properties/nodes/additionalProperties",
   ),
+  group: validatorFor("testcase.schema.json", "/$defs/group"),
+  group_place: validatorFor(
+    "layout.schema.json",
+    "/$defs/graphLayout/properties/groups/additionalProperties",
+  ),
+  function: validatorFor("testcase.schema.json", "/$defs/function"),
+  identifier: validatorFor("common.schema.json", "/$defs/identifier"),
 };
 
 /** Validates one part of a document against its part of the schema. */
