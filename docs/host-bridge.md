@@ -35,7 +35,7 @@ _The editor depends only on the interface. Each host implements it with what it 
 | `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not |
 | `testCases`    | Let the user choose what to open and where to save; the name shown for a location               |
 | `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one         |
-| `settings`     | Read and write the settings of the user; be told when they change                               |
+| `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes  |
 | `secrets`      | Store a secret, ask whether it exists, remove it. **There is no method to read one**            |
 | `ide`          | Open a code file in the IDE of the user                                                         |
 | `servers`      | List the profiles, sign in and out, call the API of a server                                    |

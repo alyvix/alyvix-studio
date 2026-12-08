@@ -121,10 +121,16 @@ export type SessionCloseReason = "closed_by_host" | "process_ended" | "connectio
 
 // ------------------------------------------------------------------------------------ settings
 
+/**
+ * The settings of the user (`SETTINGS` in `settings.ts`), by dotted name, for example
+ * `appearance.theme`. A value that is missing or not valid is read as its default.
+ */
 export interface SettingsAccess {
-  /** All settings of the user, by dotted name, for example `editor.default_orientation`. */
+  /** The value of every setting. */
   read(): Promise<JsonObject>;
+  /** Changes some settings. A value of null brings a setting back to its default. */
   write(changes: JsonObject): Promise<void>;
+  /** The new values of the settings that changed, whoever changed them. */
   onChanged(listener: (changes: JsonObject) => void): Disposable;
 }
 

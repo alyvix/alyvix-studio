@@ -17,6 +17,7 @@ import {
   type SessionMessage,
 } from "../shared/ipc.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
+import type { SettingsStore } from "./settings.js";
 
 const TEST_CASE_FILTERS = [
   { name: "Alyvix test cases and reports", extensions: ["alyvix"] },
@@ -32,7 +33,7 @@ interface OwnedSession {
 const sessions = new Map<string, OwnedSession>();
 
 /** Registers the handler of every channel. Only pages of `appOrigin` are answered. */
-export function registerHostHandlers(appOrigin: string): void {
+export function registerHostHandlers(appOrigin: string, settings: SettingsStore): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
       properties: ["openFile"],
@@ -56,7 +57,8 @@ export function registerHostHandlers(appOrigin: string): void {
     const tell = (message: SessionMessage): void => {
       if (!sender.isDestroyed()) sender.send(SESSION_CHANNEL, message);
     };
-    const process = await RuntimeProcess.start(runtimeCommand(globalThis.process.env), {
+    const python = String(settings.values["runtime.python"]);
+    const process = await RuntimeProcess.start(runtimeCommand(python, globalThis.process.env), {
       event: (method, params) => tell({ session, kind: "event", method, params }),
       closed: (reason) => {
         sessions.delete(session);
@@ -86,6 +88,13 @@ export function registerHostHandlers(appOrigin: string): void {
 
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {
     await sessionOf(session, sender).close();
+    return null;
+  });
+
+  handle(appOrigin, "settings.read", () => Promise.resolve(settings.values));
+
+  handle(appOrigin, "settings.write", async ({ changes }) => {
+    await settings.write(changes);
     return null;
   });
 }

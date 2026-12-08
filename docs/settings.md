@@ -1,0 +1,102 @@
+# The settings file
+
+The settings of a user are kept in one JSON file, `settings.json`, in the user data folder of
+Studio. Studio changes it when the user changes a setting in the window, and the user may also
+change it by hand with any text editor: Studio notices the change and the window follows it at
+once.
+
+| System  | File                                                        |
+| ------- | ----------------------------------------------------------- |
+| Windows | `%APPDATA%\Alyvix Studio\settings.json`                     |
+| macOS   | `~/Library/Application Support/Alyvix Studio/settings.json` |
+| Linux   | `~/.config/Alyvix Studio/settings.json`                     |
+
+The file exists only after a first change. Without it every setting has its default.
+
+## Sections
+
+The file has one object per section. A setting that is not in the file has its default.
+
+```json
+{
+  "appearance": { "theme": "dark" },
+  "runtime": { "python": "C:\\envs\\alyvix\\Scripts\\python.exe" },
+  "advanced": { "far_view_zoom": 0.4 }
+}
+```
+
+| Setting                             | Values                          | Default    | Meaning                                                                                                                                  |
+| ----------------------------------- | ------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `appearance.theme`                  | `"light"`, `"dark"`, `"system"` | `"system"` | The theme of the window; `system` follows the operating system                                                                           |
+| `runtime.python`                    | `""` or a full path             | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the environment variable `ALYVIX_STUDIO_PYTHON` |
+| `advanced.far_view`                 | `true`, `false`                 | `true`     | Below the zoom level of the far view, nodes are drawn as plain boxes                                                                     |
+| `advanced.far_view_zoom`            | a number above 0, at most 1     | `0.35`     | The zoom level below which the far view starts                                                                                           |
+| `advanced.only_visible_nodes`       | `true`, `false`                 | `true`     | At a working zoom, only the nodes on screen are in the page                                                                              |
+| `advanced.far_view_keeps_all_nodes` | `true`, `false`                 | `true`     | In the far view, every node stays in the page                                                                                            |
+
+The four settings of `advanced` decide how large graphs are drawn. Their defaults come from
+measures with 2 000 nodes: with other values a large graph can become slow, and "Restore
+defaults" in the window removes the four of them from the file. The default zoom level of the far
+view is the one of the first prototype of the canvas; it will be measured again when the canvas
+is built. The canvas does not exist yet, so today these settings are only stored.
+
+The environment variable `ALYVIX_STUDIO_PYTHON` is only for development and tests: an interpreter
+set in the file wins over it.
+
+## Wrong values and keys of your own
+
+- **A value that is not valid** (a theme that does not exist, a zoom level of 5, a path that is
+  not a full path, a section that is not an object) is read as its default. The other values of
+  the file are still used, and the wrong value stays in the file until it is corrected or the
+  setting is changed in the window.
+- **A key that Studio does not know** stays in the file: Studio never removes it.
+- **A file that is not JSON**, or not a JSON object, gives the defaults for every setting. Studio
+  then refuses to save a setting from the window, so that nothing of the file is lost, and says
+  that the file must be corrected or deleted first. The reason is written to the log of Studio.
+- **A save is atomic**: Studio writes a new file next to the old one and then puts it in its
+  place, so a crash leaves the old file or the new one, never half of one.
+
+## How a setting travels
+
+```mermaid
+flowchart LR
+    FILE[("settings.json in the user data folder")]
+    subgraph main ["Main process"]
+        STORE["main/settings.ts: SettingsStore"]
+        HOST["main/host.ts: settings.read, settings.write"]
+        THEME["nativeTheme.themeSource"]
+        RUN["runtime.start: runtimeCommand"]
+    end
+    subgraph window ["Window"]
+        DH["renderer/desktop-host.ts: HostBridge.settings"]
+        APP["EditorApp.vue: theme class, runtime"]
+        VIEW["SettingsView.vue"]
+    end
+    USER["The user with a text editor"]
+    USER -->|"edits"| FILE
+    FILE -->|"read and checked against SETTINGS"| STORE
+    STORE -->|"atomic write of the changed keys"| FILE
+    FILE -->|"change seen by fs.watch"| STORE
+    HOST -->|"values, changes"| STORE
+    STORE -->|"new values of the changed settings, settings.changed"| DH
+    STORE -->|"appearance.theme"| THEME
+    RUN -->|"runtime.python"| STORE
+    DH -->|"invoke settings.read, settings.write"| HOST
+    DH -->|"onChanged"| APP
+    APP -->|"values"| VIEW
+    VIEW -->|"write, null for a default"| DH
+```
+
+_The settings file and the code that reads and writes it. `SettingsStore` reads the file at the
+start and again whenever it changes on disk, checks every value against the JSON schema of its
+setting, and sends the new values of the settings that changed to every page of the application.
+A request of the window to change a setting is checked against the same schemas before anything
+is written. The window never learns where the file is._
+
+## Adding a setting
+
+Every setting is one entry of `SETTINGS` in `packages/editor-ui/src/host/settings.ts`: its section,
+its name, the JSON schema of its value and its default. The check of the file, the check of the
+requests of the window and the reading of a default all come from that list, so a new setting
+needs nothing else in the host. Its label and help go to the translation file
+`packages/editor-ui/src/i18n/en.json`.

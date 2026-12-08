@@ -25,6 +25,20 @@ test("the payloads the window sends are accepted", () => {
       secrets: { password: { scope: "parameter:t1", name: "password" } },
     }),
   ).toBe(true);
+  expect(accepts("settings.read", {})).toBe(true);
+  expect(
+    accepts("settings.write", {
+      changes: {
+        "appearance.theme": "dark",
+        "runtime.python": "C:\\envs\\alyvix\\Scripts\\python.exe",
+        "advanced.far_view_zoom": 0.5,
+        "advanced.far_view": null,
+      },
+    }),
+  ).toBe(true);
+  expect(accepts("settings.write", { changes: { "runtime.python": "/usr/bin/python3" } })).toBe(
+    true,
+  );
 });
 
 test.each<[string, HostChannel, unknown]>([
@@ -41,6 +55,16 @@ test.each<[string, HostChannel, unknown]>([
     "a secret given by value",
     "runtime.start_run",
     { session, method: "run", params: {}, secrets: { password: "hunter2" } },
+  ],
+  ["no setting to change", "settings.write", { changes: {} }],
+  ["a setting that does not exist", "settings.write", { changes: { "editor.snap": true } }],
+  ["a theme that does not exist", "settings.write", { changes: { "appearance.theme": "blue" } }],
+  ["a zoom level of zero", "settings.write", { changes: { "advanced.far_view_zoom": 0 } }],
+  ["a toggle that is not on or off", "settings.write", { changes: { "advanced.far_view": "yes" } }],
+  [
+    "an interpreter without a full path",
+    "settings.write",
+    { changes: { "runtime.python": "python" } },
   ],
 ])("%s is refused", (_name, channel, payload) => {
   expect(accepts(channel, payload)).toBe(false);

@@ -1,0 +1,141 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The overrides of Carbon components of the Alyvix module for NetEye
+// (src/alyvix-ui/src/styles/scss/customized-components), one file of that folder per section. Not
+// taken: `sidepanel.scss` and `icons.scss`, which style pages and status icons of NetEye.
+
+// cv-tabs.scss
+.cv-tabs {
+  .cv-tab.bx--tabs--container {
+    border-bottom: solid 2px var(--cds-ui-03);
+    padding-left: var(--cds-spacing-05);
+    padding-right: var(--cds-spacing-05);
+
+    & > ul {
+      position: relative;
+      bottom: -2px;
+      width: 100%;
+    }
+  }
+
+  .cv-tabs__panels {
+    margin: var(--cds-spacing-05);
+  }
+
+  div.cv-tab.bx--tabs--scrollable[role="navigation"] {
+    width: 100% !important;
+
+    ul.bx--tabs--scrollable__nav[role="tablist"] {
+      width: 100% !important;
+
+      li.cv-tabs-button.bx--tabs--scrollable__nav-item[role="presentation"] {
+        flex-grow: 1;
+
+        button.bx--tabs--scrollable__nav-link[role="tab"] {
+          width: 100%;
+        }
+      }
+    }
+  }
+
+  .bx--tabs--scrollable .bx--tabs--scrollable__nav-link:focus,
+  .bx--tabs--scrollable .bx--tabs--scrollable__nav-link:focus-visible,
+  .bx--tabs--scrollable .bx--tabs--scrollable__nav-link:focus-within,
+  .bx--tabs--scrollable .bx--tabs--scrollable__nav-link:active,
+  .bx--tabs--scrollable .bx--tabs--scrollable__nav-link:hover {
+    outline: none;
+  }
+}
+
+// cv-toggle.scss: no "On" and "Off" text next to a toggle.
+.bx--toggle__text--off,
+.bx--toggle__text--on {
+  display: none !important;
+}
+.bx--toggle-input__label .bx--toggle__switch {
+  margin-top: 0px !important;
+}
+
+// cv-tooltip.scss
+.bx--tooltip__label .bx--tooltip__trigger {
+  margin-left: 0px !important;
+}
+
+// scrollbars.scss (`#app` there is `#editor` here)
+::-webkit-scrollbar {
+  width: 22px !important;
+  height: 18px !important;
+  background-color: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 100px;
+  border-width: 4px 6px 4px 6px;
+  border-style: solid;
+  border-color: rgba(0, 0, 0, 0);
+  background-clip: padding-box !important;
+  background: var(--scrollbar-background);
+
+  &:hover {
+    background-color: var(--scrollbar-background-hover);
+  }
+}
+
+::-webkit-scrollbar-corner {
+  background-color: $ui-background;
+}
+
+#editor {
+  scrollbar-width: none;
+  scrollbar-color: var(--scrollbar-color) rgba(0, 0, 0, 0);
+}
+
+// cv-modal.scss: no outline on the scrolled content; less padding in number fields.
+.cv-modal {
+  .bx--modal-content:focus {
+    outline: none !important;
+  }
+  div.bx--number input[type="number"] {
+    padding-right: 6rem !important;
+  }
+}
+
+// cv-dropdown.scss
+div.bx--dropdown.bx--dropdown--invalid {
+  outline-color: var(--cds-error-light) !important;
+
+  .bx--form-requirement {
+    color: var(--cds-error-light) !important;
+  }
+
+  .bx--list-box__invalid-icon {
+    fill: var(--cds-error-light) !important;
+  }
+}
+
+// cv-input.scss
+.bx--text-input__field-wrapper {
+  .bx--text-input__invalid-icon {
+    fill: var(--cds-error-light) !important;
+  }
+
+  input.bx--text-input.bx--text-input--invalid {
+    outline-color: var(--cds-error-light) !important;
+
+    .bx--form-requirement {
+      color: var(--cds-error-light) !important;
+    }
+  }
+}
+
+// cv-data-table.scss
+.cv-data-table .bx--data-table-container {
+  .bx--table-toolbar {
+    z-index: 2;
+    .bx--batch-actions:not(.bx--batch-actions--active) ~ .bx--toolbar-content {
+      clip-path: none;
+      -webkit-clip-path: none;
+    }
+  }
+}

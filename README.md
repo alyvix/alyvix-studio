@@ -9,8 +9,9 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 
 > **Status:** early development. The repository holds the shared tooling (formatting, linting, type
 > checking, tests, dependency checks), the interface between the editor and its host, the model of
-> a test case (`graph-model`) and the skeleton of the desktop application: a window that starts
-> the Alyvix runtime and shows its version. The other packages below are added step by step.
+> a test case (`graph-model`), the look of the editor (`theme`) and the skeleton of the desktop
+> application: a window that starts the Alyvix runtime, shows its version and a small view of the
+> settings of the user. The other packages below are added step by step.
 
 ## Architecture
 
@@ -20,7 +21,7 @@ flowchart LR
         GM["graph-model: test case model, editing commands, undo"]
         UI["editor-ui: canvas, nodes, panels"]
         RP["report-player: replay of a run on the graph"]
-        TH["theme: design tokens, light and dark themes"]
+        TH["theme: Carbon tokens, light and dark themes, fonts"]
         MCP["mcp-server: editing commands as tools"]
     end
     subgraph apps ["apps/"]
@@ -37,8 +38,8 @@ flowchart LR
 ```
 
 _The workspaces and how they depend on each other. Today `graph-model` (without its editing
-commands), the host part and the first component of `editor-ui`, and `desktop` exist;
-`report-player`, `theme` and `mcp-server` are planned. The editor talks to the outside only through
+commands), the host part and the first components of `editor-ui`, `theme` and `desktop` exist;
+`report-player` and `mcp-server` are planned. The editor talks to the outside only through
 one interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a
 test case will be a command of `graph-model`, which is the only place where a test case is
 modified._
@@ -46,7 +47,18 @@ modified._
 `HostBridge` and the pairing with the local companion are described, with their own diagrams, in
 [docs/host-bridge.md](docs/host-bridge.md). The desktop application (its processes, what its
 window may do, how it owns the runtime process) is described in
-[docs/desktop.md](docs/desktop.md).
+[docs/desktop.md](docs/desktop.md), and the settings file of the user in
+[docs/settings.md](docs/settings.md).
+
+### Look and language
+
+`packages/theme` holds the look of the editor, the same as the Alyvix module for NetEye: Carbon 10
+(`carbon-components`, with `@carbon/vue` for the components), its tokens with the `light` and
+`dark` classes and the accent `#0A9D81`, and the IBM Plex fonts, which are files of the
+application and never come from the network. Every sentence of the editor is a key of
+`packages/editor-ui/src/i18n/en.json`, shown through `i18next` and `i18next-vue`; English is the
+first language. A test fails when a component holds a sentence of its own or uses a key that the
+English file does not have.
 
 ### The model of a test case
 
@@ -114,11 +126,19 @@ npm ci
 
 In a clone made without `--recurse-submodules`, run `git submodule update --init` once.
 
+Some Carbon and IBM Plex packages run a script at installation that sends a report of their use to
+IBM, but only on a server of continuous integration. The workflow of this repository turns it off
+with `IBM_TELEMETRY_DISABLED=true`; set the same variable on any other such server.
+
 ### Configuration
 
-| Environment variable   | Meaning                                                                                        |
-| ---------------------- | ---------------------------------------------------------------------------------------------- |
-| `ALYVIX_STUDIO_PYTHON` | Full path of the Python interpreter of an environment where the `alyvix` package is installed. |
+The settings of a user (theme, where the runtime is, rendering of large graphs) are in the file
+`settings.json` in the user data folder of Studio, which can be changed in the window or by hand:
+see [docs/settings.md](docs/settings.md).
+
+| Environment variable   | Meaning                                                                                                                                                               |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ALYVIX_STUDIO_PYTHON` | For development and tests: full path of the Python interpreter of an environment where the `alyvix` package is installed, when the setting `runtime.python` is empty. |
 
 ## Usage
 
@@ -127,7 +147,8 @@ npm start
 ```
 
 builds the desktop application and starts it. The window starts the Alyvix runtime and shows its
-version; without `ALYVIX_STUDIO_PYTHON` it says what to set. There is no editor in the window yet.
+version, and below it a small view of the settings; without a runtime location it says where to
+set it. There is no editor in the window yet.
 
 ### Moving to a newer specification
 
@@ -151,16 +172,21 @@ packages/graph-model/       the test case model: generated types, validation, lo
   scripts/generate.ts       writes src/generated from alyvix-alpha/spec; --check compares instead
   src/generated/            generated: types, schemas and node descriptors (do not edit)
 packages/editor-ui/         the editor
-  src/host/                 HostBridge and the companion messages
-  src/app/                  mountEditor, the first component, the first command to a runtime
+  src/host/                 HostBridge, the companion messages, the list of settings
+  src/app/                  mountEditor, the first components, the first command to a runtime
+  src/i18n/                 the translator and en.json, the sentences of the editor
+packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
+  scss/                     styles.scss and the overrides of Carbon components
+  src/                      applyTheme: the class of the chosen theme on an element
 apps/desktop/               the desktop application (Electron)
-  src/main/                 main process: window, its rules, requests of the window, runtime processes
+  src/main/                 main process: window, its rules, requests of the window, runtime processes, settings file
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process
   e2e/                      tests that start the built application
 docs/host-bridge.md         the interface between the editor and its host, the companion pairing
 docs/desktop.md             the desktop application: processes, rules of the window, runtime process
+docs/settings.md            the settings file of the user: where it is, its sections, wrong values
 tests/                      repository checks: SPDX headers, licenses of the dependencies
 eslint.config.js            lint rules
 tsconfig.json               strict TypeScript settings for the whole repository
@@ -184,8 +210,13 @@ package.json                workspaces, scripts, tool versions
 
 The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/spec`, so they need
 the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
-its window the rules of [docs/desktop.md](docs/desktop.md); with `ALYVIX_STUDIO_PYTHON` set it
-also starts a real runtime.
+its window the rules of [docs/desktop.md](docs/desktop.md), the theme and the settings (each start
+with a user data folder of its own); with `ALYVIX_STUDIO_PYTHON` set it also starts a real
+runtime.
+
+The licenses allowed for dependencies are listed in `tests/dependency-licenses.test.ts`. The IBM
+Plex fonts are under the SIL Open Font License, which that test allows for the two font packages
+only: the fonts are shipped as files of their own, never linked into the program.
 
 ### Continuous integration
 

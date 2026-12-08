@@ -3,6 +3,7 @@
 
 export type { JsonObject, JsonValue } from "./json.js";
 export { HostError } from "./host-bridge.js";
+export { SETTING_DEFINITIONS, SETTINGS } from "./settings.js";
 export type {
   Disposable,
   HostBridge,

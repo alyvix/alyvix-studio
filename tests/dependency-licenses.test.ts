@@ -22,6 +22,12 @@ const allowedLicenses = new Set([
   "Python-2.0",
 ]);
 
+// The IBM Plex fonts of the window are under the SIL Open Font License, a free license for fonts
+// (on the GNU list). The fonts are shipped next to the program as files of their own, never linked
+// into it, so this license is allowed for these packages and for nothing else.
+const fontPackages = /^node_modules\/@ibm\/plex-(sans|mono)$/;
+const fontLicense = "OFL-1.1";
+
 interface LockedPackage {
   license?: string;
   link?: boolean;
@@ -49,7 +55,10 @@ test("every installed dependency has an allowed license", () => {
   expect(dependencies.length, "the lock file lists no dependency").toBeGreaterThan(0);
 
   const refused = dependencies
-    .filter(([, entry]) => entry.license === undefined || !isAllowed(entry.license))
+    .filter(([path, { license }]) => {
+      if (license === undefined) return true;
+      return !isAllowed(license) && !(fontPackages.test(path) && license === fontLicense);
+    })
     .map(([path, entry]) => `${path}: ${entry.license ?? "no license field"}`);
   expect(refused, "dependencies with a license that is not allowed").toEqual([]);
 });

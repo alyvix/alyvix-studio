@@ -11,7 +11,12 @@ export default tseslint.config(
   tseslint.configs.strict,
   // Only the rules of Vue that find errors: the layout of a template is the job of Prettier.
   vue.configs["flat/essential"],
-  { files: ["**/*.vue"], languageOptions: { parserOptions: { parser: tseslint.parser } } },
+  {
+    files: ["**/*.vue"],
+    languageOptions: { parserOptions: { parser: tseslint.parser } },
+    // The type checker finds undefined names, and knows the names of the browser.
+    rules: { "no-undef": "off" },
+  },
   {
     rules: {
       eqeqeq: ["error", "always"],

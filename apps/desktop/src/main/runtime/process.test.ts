@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import type { JsonObject, SessionCloseReason } from "@alyvix/editor-ui/host";
@@ -122,13 +123,23 @@ test("a program that does not exist is reported with a safe message", async () =
   ).rejects.toMatchObject({ code: "runtime_not_started" });
 });
 
-test("the runtime is the alyvix package of the interpreter that the variable names", () => {
-  expect(runtimeCommand({ [RUNTIME_PYTHON_VARIABLE]: process.execPath })).toEqual({
+test("the runtime is the alyvix package of the interpreter of the setting, else of the variable", () => {
+  const args = ["-m", "alyvix", "session", "--stdio"];
+  const other = join(dirname(process.execPath), "other-python");
+  expect(runtimeCommand(process.execPath, { [RUNTIME_PYTHON_VARIABLE]: other })).toEqual({
     file: process.execPath,
-    args: ["-m", "alyvix", "session", "--stdio"],
+    args,
   });
-  for (const environment of [{}, { [RUNTIME_PYTHON_VARIABLE]: "python" }]) {
-    expect(() => runtimeCommand(environment)).toThrowError(
+  expect(runtimeCommand("", { [RUNTIME_PYTHON_VARIABLE]: process.execPath })).toEqual({
+    file: process.execPath,
+    args,
+  });
+  for (const [setting, environment] of [
+    ["", {}],
+    ["", { [RUNTIME_PYTHON_VARIABLE]: "python" }],
+    ["python", {}],
+  ] as const) {
+    expect(() => runtimeCommand(setting, environment)).toThrowError(
       expect.objectContaining({ code: "runtime_not_configured" }),
     );
   }

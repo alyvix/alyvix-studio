@@ -2,20 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test } from "vitest";
+import type { JsonObject } from "@alyvix/editor-ui/host";
 import type { DesktopApi, HostChannel, HostReply, SessionMessage } from "../shared/ipc.js";
 import { createDesktopHost } from "./desktop-host.js";
 
-/** A main process that answers from a table and can talk about sessions. */
+/** A main process that answers from a table and can talk about sessions and settings. */
 function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
   api: DesktopApi;
   asked: [HostChannel, unknown][];
   tell(message: SessionMessage): void;
+  settingsChanged(changes: JsonObject): void;
 } {
   const asked: [HostChannel, unknown][] = [];
   let listener: (message: SessionMessage) => void = () => undefined;
+  let settingsListener: (changes: JsonObject) => void = () => undefined;
   return {
     asked,
     tell: (message) => listener(message),
+    settingsChanged: (changes) => settingsListener(changes),
     api: {
       invoke: ((channel: HostChannel, payload: unknown) => {
         asked.push([channel, payload]);
@@ -23,6 +27,10 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
       }) as DesktopApi["invoke"],
       onSessionMessage: (given) => {
         listener = given;
+        return () => undefined;
+      },
+      onSettingsChanged: (given) => {
+        settingsListener = given;
         return () => undefined;
       },
     },
@@ -83,9 +91,25 @@ test("the name of a file is asked to the main process, which knows the paths of 
 
 test("the parts that are not built yet say so", async () => {
   const host = createDesktopHost(fakeApi({}).api);
-  await expect(host.settings.read()).rejects.toMatchObject({ code: "not_available" });
   await expect(host.secrets.has({ scope: "s", name: "n" })).rejects.toMatchObject({
     code: "not_available",
   });
   await expect(host.servers.profiles()).rejects.toMatchObject({ code: "not_available" });
+});
+
+test("settings are read and written by dotted name, and their changes are heard until disposed", async () => {
+  const { api, asked, settingsChanged } = fakeApi({
+    "settings.read": { ok: true, value: { "appearance.theme": "dark" } },
+  });
+  const host = createDesktopHost(api);
+  expect(await host.settings.read()).toEqual({ "appearance.theme": "dark" });
+  await host.settings.write({ "advanced.far_view": null });
+  expect(asked.at(-1)).toEqual(["settings.write", { changes: { "advanced.far_view": null } }]);
+
+  const heard: JsonObject[] = [];
+  const listening = host.settings.onChanged((changes) => heard.push(changes));
+  settingsChanged({ "appearance.theme": "light" });
+  listening.dispose();
+  settingsChanged({ "appearance.theme": "system" });
+  expect(heard).toEqual([{ "appearance.theme": "light" }]);
 });

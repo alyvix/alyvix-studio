@@ -29,16 +29,19 @@ export interface RuntimeTimeouts {
 
 const DEFAULT_TIMEOUTS: RuntimeTimeouts = { commandMs: 60_000, shutdownMs: 10_000 };
 
-/** The environment variable with the Python interpreter of an environment that has `alyvix`. */
+/**
+ * The environment variable with the Python interpreter of an environment that has `alyvix`, used
+ * when the setting `runtime.python` is empty: for development and tests.
+ */
 export const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
 
-/** How the runtime of this machine is started. */
-export function runtimeCommand(environment: NodeJS.ProcessEnv): RuntimeCommand {
-  const python = environment[RUNTIME_PYTHON_VARIABLE];
+/** How the runtime of this machine is started: the interpreter of the setting, else the variable's. */
+export function runtimeCommand(setting: string, environment: NodeJS.ProcessEnv): RuntimeCommand {
+  const python = setting !== "" ? setting : environment[RUNTIME_PYTHON_VARIABLE];
   if (python === undefined || !isAbsolute(python)) {
     throw new HostError(
       "runtime_not_configured",
-      `Studio does not know where the Alyvix runtime is. Set the environment variable ${RUNTIME_PYTHON_VARIABLE} to the full path of the Python interpreter of an environment where the alyvix package is installed, then start Studio again.`,
+      "Studio does not know where the Alyvix runtime is. In the settings, under Runtime, enter the full path of the Python interpreter of an environment where the alyvix package is installed.",
     );
   }
   return { file: python, args: ["-m", "alyvix", "session", "--stdio"] };
