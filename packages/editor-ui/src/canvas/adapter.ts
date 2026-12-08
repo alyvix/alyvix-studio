@@ -17,6 +17,7 @@ import {
   type GraphView,
   type Group,
   type Node,
+  type NodeDescriptor,
   type NodePin,
   type Orientation,
   type PinAddress,
@@ -31,6 +32,7 @@ import type {
   OnConnectStartParams,
   XYPosition,
 } from "@xyflow/vue";
+import { inlineLiteral, type InlineLiteral } from "../properties/editors.js";
 
 /** The node type that the canvas registers its node component under. */
 export const NODE_TYPE = "testcase-node";
@@ -113,6 +115,8 @@ export interface CanvasPin {
   readonly collection: boolean;
   /** A pin with an edge is drawn filled, a pin without one as an outline. */
   readonly connected: boolean;
+  /** The editor of a data input that has no edge, when its type has a small one. */
+  readonly literal?: InlineLiteral;
 }
 
 /** What the canvas draws as one box with a title and pins: a node, or a collapsed group. */
@@ -186,19 +190,34 @@ function colorOf(type: string): string {
   return /^[A-Z]$/.test(element) ? "variable" : element;
 }
 
-function canvasPin(graph: GraphView, node: string, pin: NodePin): CanvasPin {
+function canvasPin(
+  graph: GraphView,
+  node: Node,
+  descriptor: NodeDescriptor,
+  pin: NodePin,
+): CanvasPin {
   const shared = {
     kind: pin.kind,
     side: pin.side,
     id: pin.id,
     label: pin.title ?? pin.id.replaceAll("_", " "),
-    connected: graph.edgesOf({ node, pin: pin.id, side: pin.side }).length > 0,
+    connected: graph.edgesOf({ node: node.id, pin: pin.id, side: pin.side }).length > 0,
   };
   if (pin.kind === "exec") return { ...shared, collection: false };
+  const literal =
+    pin.side === "input" && !shared.connected
+      ? inlineLiteral(
+          descriptor.data_inputs.find((listed) => listed.id === pin.id),
+          pin.type,
+          descriptor.type_variables,
+          node.inputs?.[pin.id],
+        )
+      : undefined;
   return {
     ...shared,
     element: colorOf(pin.type),
     collection: parseDataType(pin.type).container !== undefined,
+    ...(literal === undefined ? {} : { literal }),
   };
 }
 
@@ -214,7 +233,7 @@ function canvasNode(graph: GraphView, node: Node, fallback: Orientation): Testca
     orientation: place?.orientation ?? fallback,
   };
   const data: CanvasNodeData = pins.found
-    ? { ...shared, pins: pins.pins.map((pin) => canvasPin(graph, node.id, pin)) }
+    ? { ...shared, pins: pins.pins.map((pin) => canvasPin(graph, node, pins.descriptor, pin)) }
     : {
         ...shared,
         pins: [],
@@ -228,6 +247,7 @@ function canvasNode(graph: GraphView, node: Node, fallback: Orientation): Testca
   };
 }
 
+// `literal` is left out: it comes from the node and the pin, which are compared.
 const pinProperties = [
   "kind",
   "side",

@@ -13,6 +13,7 @@ const page = join(import.meta.dirname, "..", "..", "dist", "e2e-canvas", "index.
 app.on("window-all-closed", () => app.quit());
 
 void app.whenReady().then(() => {
-  const window = new BrowserWindow({ width: 1280, height: 800 });
+  // Wide enough for the palette, a canvas of about 1 000 pixels and the properties panel.
+  const window = new BrowserWindow({ width: 1632, height: 800 });
   return window.loadFile(page, { search: process.env.CANVAS_TEST_QUERY ?? "" });
 });

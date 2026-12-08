@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { InputSource } from "@alyvix/graph-model";
 import type { InjectionKey, Ref } from "vue";
 import { SETTINGS } from "../host/settings.js";
 import type { CanvasPin } from "./adapter.js";
@@ -34,6 +35,10 @@ export interface CanvasView {
    * dragged.
    */
   accepts(node: string, pin: CanvasPin): boolean | undefined;
+  /** Writes where a data input of a node takes its value, as one step that can be undone. */
+  setInput(node: string, input: string, source: InputSource | null): void;
+  /** Says why a value typed into a node was not written. */
+  refuse(message: string): void;
 }
 
 export const CANVAS_VIEW: InjectionKey<CanvasView> = Symbol("canvas view");

@@ -1,31 +1,37 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The test page of the canvas: the palette next to one graph on the canvas, and an object on the
-// window that the tests use to read the test case and to measure. The query chooses the graph:
+// The test page of the canvas: the palette, one graph on the canvas and the properties panel,
+// and an object on the window that the tests use to read the test case and to measure. The
+// query chooses the graph:
 //   (nothing)      the fixture portal_login
 //   ?nodes=2000    a generated graph with that many nodes
+// and `theme=dark` the dark theme instead of the light one.
 
 import "@alyvix/theme/styles.scss";
 import {
   TestcaseEditor,
   TestcaseModel,
+  type Command,
   type GraphRef,
+  type Node,
   type Orientation,
 } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import CarbonVue from "@carbon/vue";
 import { useVueFlow, type Viewport } from "@xyflow/vue";
 import I18NextVue from "i18next-vue";
-import { createApp, defineComponent, h, shallowRef } from "vue";
+import { createApp, defineComponent, h, ref, shallowRef } from "vue";
 import minimalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/minimal/layout.json" with { type: "json" };
 import minimalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/minimal/testcase.json" with { type: "json" };
 import portalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/layout.json" with { type: "json" };
 import portalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/testcase.json" with { type: "json" };
+import { CARBON_COMPONENTS } from "../../src/app/mount.js";
 import GraphCanvas from "../../src/canvas/GraphCanvas.vue";
 import { DEFAULT_RENDERING, type CanvasRendering } from "../../src/canvas/view.js";
 import { createTranslator } from "../../src/i18n/index.js";
 import NodePalette from "../../src/palette/NodePalette.vue";
+import PropertiesPanel from "../../src/properties/PropertiesPanel.vue";
 
 /** The frames of a stretch of time. */
 export interface Frames {
@@ -52,11 +58,15 @@ export interface CanvasTest {
   functions(): string[];
   /** The functions that the canvas asked to open. */
   readonly opened: string[];
+  /** A node of the main graph as the test case has it now. */
+  node(id: string): Node | undefined;
   /** The messages of the commands that were refused. */
   readonly refusals: string[];
   /** Messages of the browser about content that the security policy stopped. */
   readonly blocked: string[];
   undo(): boolean;
+  /** Runs commands as one step, as the parts of the editor do; false when they are refused. */
+  execute(...commands: Command[]): boolean;
   setRendering(changes: Partial<CanvasRendering>): void;
   viewport(): Viewport;
   /** Moves and zooms the canvas, then waits for the page to be drawn: the time it took. */
@@ -107,11 +117,14 @@ function largeModel(count: number): TestcaseModel {
   );
 }
 
-const count = Number(new URLSearchParams(location.search).get("nodes") ?? 0);
+const query = new URLSearchParams(location.search);
+const count = Number(query.get("nodes") ?? 0);
+applyTheme(document.body, query.get("theme") === "dark" ? "dark" : "light");
 const editor = new TestcaseEditor(
   count > 0 ? largeModel(count) : TestcaseModel.load(portalTestcase, portalLayout),
 );
 const rendering = shallowRef(DEFAULT_RENDERING);
+const selection = ref<readonly string[]>([]);
 const refusals: string[] = [];
 const opened: string[] = [];
 const blocked: string[] = [];
@@ -191,9 +204,11 @@ const Probe = defineComponent({
       },
       functions: () => Object.keys(editor.model.testcase.functions ?? {}),
       opened,
+      node: (id) => editor.model.graph(main)?.node(id),
       refusals,
       blocked,
       undo: () => editor.undo(),
+      execute: (...commands) => editor.execute(...commands).ok,
       setRendering: (changes) => (rendering.value = { ...rendering.value, ...changes }),
       viewport: () => flow.getViewport(),
       setViewport,
@@ -204,30 +219,32 @@ const Probe = defineComponent({
   },
 });
 
-applyTheme(document.body, "light");
 const canvas = shallowRef<InstanceType<typeof GraphCanvas>>();
 
 createApp({
-  render: () => [
-    h(NodePalette, {
-      catalog: editor.model.catalog,
-      onAdd: (type: string) => canvas.value?.addNode(type),
-    }),
-    h(
-      GraphCanvas,
-      {
-        ref: canvas,
-        editor,
-        graph: main,
-        rendering: rendering.value,
-        onRefused: (message: string) => refusals.push(message),
-        onOpenFunction: (id: string) => opened.push(id),
-      },
-      { default: () => h(Probe) },
-    ),
-  ],
+  render: () =>
+    h("div", { class: "test-page" }, [
+      h(NodePalette, {
+        catalog: editor.model.catalog,
+        onAdd: (type: string) => canvas.value?.addNode(type),
+      }),
+      h(
+        GraphCanvas,
+        {
+          ref: canvas,
+          editor,
+          graph: main,
+          rendering: rendering.value,
+          onRefused: (message: string) => refusals.push(message),
+          onOpenFunction: (id: string) => opened.push(id),
+          onSelected: (nodes: string[]) => (selection.value = nodes),
+        },
+        { default: () => h(Probe) },
+      ),
+      h(PropertiesPanel, { editor, graph: main, nodes: selection.value }),
+    ]),
 })
   .use(I18NextVue, { i18next: createTranslator() })
   // A CommonJS package: as in Node.js, its default export is the whole module.
-  .use(CarbonVue.default, ["CvSearch"])
+  .use(CarbonVue.default, CARBON_COMPONENTS)
   .mount("#canvas");

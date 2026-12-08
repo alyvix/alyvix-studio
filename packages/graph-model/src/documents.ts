@@ -103,6 +103,30 @@ export function partIssues(part: DocumentPart, value: unknown): DocumentIssue[] 
   return result.valid ? [] : issuesOf(partsOf[part], result.errors);
 }
 
+const locatorValidator = validatorFor("common.schema.json", "/$defs/locator");
+
+/** Whether a value is a locator as the specification defines it. */
+export function isLocator(value: unknown): boolean {
+  return locatorValidator.validate(value).valid;
+}
+
+// A descriptor never changes, so the validator of its config schema is made once.
+const configValidators = new WeakMap<object, Validator>();
+
+/** Validates the config of a node against the config schema of its node type. */
+export function configIssues(
+  schema: Readonly<Record<string, unknown>>,
+  config: unknown,
+): DocumentIssue[] {
+  let validator = configValidators.get(schema);
+  if (validator === undefined) {
+    validator = new Validator(schema as Schema, "2020-12", false);
+    configValidators.set(schema, validator);
+  }
+  const result = validator.validate(config);
+  return result.valid ? [] : issuesOf("testcase.json", result.errors);
+}
+
 /** Validates a document against its schema; returns the issues, empty when it is valid. */
 export function documentIssues(document: DocumentName, value: unknown): DocumentIssue[] {
   const result = validators[document].validate(value);

@@ -22,6 +22,7 @@ import {
   type GraphContent,
 } from "./command-support.js";
 import { checkConnection } from "./compatibility.js";
+import { configIssues } from "./documents.js";
 import { expandFunction, functionFromNodes } from "./functions.js";
 import type {
   Edge,
@@ -34,6 +35,7 @@ import type {
   TestcaseFunction,
 } from "./generated/spec-types.js";
 import type { GraphRef, GraphView, TestcaseModel } from "./model.js";
+import { literalProblem, type LiteralProblem } from "./values.js";
 
 /** A node and one of its pins, as an edge names them. */
 export type PinRef = readonly [node: string, pin: string];
@@ -437,19 +439,46 @@ function setInput(
   source: InputSource | null,
 ): GraphChange {
   const node = existingNode(graph, nodeId);
-  if (graph.pin({ node: nodeId, pin: input, side: "input" })?.kind !== "data") {
+  const pin = graph.pin({ node: nodeId, pin: input, side: "input" });
+  if (pin?.kind !== "data") {
     throw new Refused("unknown_input", `This node has no data input with the id ${input}.`);
   }
   const inputs =
     source === null
       ? without(node.inputs ?? {}, (id) => id === input)
       : { ...node.inputs, [input]: source };
-  return { content: withNode(graph, checked("node", { ...node, inputs })), repinned: nodeId };
+  const updated = checked("node", { ...node, inputs });
+  if (source !== null && "value" in source) {
+    const pins = graph.pins(nodeId);
+    const listed = pins.found
+      ? pins.descriptor.data_inputs.find((listedPin) => listedPin.id === input)?.values
+      : undefined;
+    const problem = literalProblem(pin.type, source.value, listed);
+    if (problem !== undefined) throw new Refused("invalid_document", literalRefusals[problem]);
+  }
+  return { content: withNode(graph, updated), repinned: nodeId };
 }
 
+const literalRefusals: Readonly<Record<LiteralProblem, string>> = {
+  secret: "A secret is never written into the test case: it can only come from a parameter.",
+  not_listed: "This input takes only the values its node type lists.",
+  wrong_type: "The value does not have the type of this input.",
+};
+
 function updateNode(graph: GraphView, nodeId: string, changes: NodeChanges): GraphChange {
-  const updated = withChanges(existingNode(graph, nodeId), editableNodeProperties, changes);
-  return { content: withNode(graph, checked("node", updated)), repinned: nodeId };
+  const node = existingNode(graph, nodeId);
+  const updated = checked("node", withChanges(node, editableNodeProperties, changes));
+  const schema = graph.catalog.get(node.type)?.config_schema;
+  if (changes.config !== undefined && schema !== undefined) {
+    const issue = configIssues(schema, changes.config ?? {})[0];
+    if (issue !== undefined) {
+      throw new Refused(
+        "invalid_document",
+        `The settings do not fit the node type (${issue.path}: ${issue.message}).`,
+      );
+    }
+  }
+  return { content: withNode(graph, updated), repinned: nodeId };
 }
 
 function addGroup(

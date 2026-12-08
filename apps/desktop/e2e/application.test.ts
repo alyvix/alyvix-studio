@@ -164,6 +164,23 @@ describe("the window", () => {
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
   });
 
+  test("shows the properties of the selected node on the right of the canvas", async () => {
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n1"));
+    const panel = '[data-test="properties"]';
+    expect(await page.textContent(panel)).toContain("Select a node on the canvas");
+    await page.click(`${canvasNode("n1")} .testcase-node__title`);
+    await expect
+      .poll(() => page.textContent(`${panel} [data-test="node-type"]`))
+      .toContain("Start");
+    const canvas = await page.locator(".graph-canvas").boundingBox();
+    const properties = await page.locator(panel).boundingBox();
+    expect(properties?.x).toBeGreaterThanOrEqual((canvas?.x ?? 0) + (canvas?.width ?? 0));
+    // Another graph starts with nothing selected.
+    await page.click('[data-test="graph-exit"]');
+    await expect.poll(() => page.textContent(panel)).toContain("Select a node on the canvas");
+  });
+
   test("says how to tell Studio where the runtime is, when it does not know", async () => {
     await expect.poll(() => page.textContent(status)).toContain("In the settings, under Runtime");
   });

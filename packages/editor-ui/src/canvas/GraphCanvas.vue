@@ -80,6 +80,8 @@ const emit = defineEmits<{
   refused: [message: string];
   /** The user wants to see the graph of a function. */
   openFunction: [id: string];
+  /** The ids of the selected nodes, after every change of the selection. */
+  selected: [nodes: string[]];
 }>();
 
 const { t } = useTranslation();
@@ -187,6 +189,8 @@ function show(keep: boolean): void {
   edges.value = graph === undefined ? [] : forView(canvasEdges(graph, keep ? edges.value : []));
   // Another graph, opened in the far view: none of its nodes is in the page yet.
   if (!keep && everyNode.value) stage(new Set());
+  // A new drawing starts with nothing selected.
+  if (!keep) emit("selected", []);
 }
 
 watch(
@@ -225,7 +229,13 @@ function accepts(node: string, pin: CanvasPin): boolean | undefined {
   return canConnect(graph, link);
 }
 
-provide(CANVAS_VIEW, { far, accepts });
+provide(CANVAS_VIEW, {
+  far,
+  accepts,
+  setInput: (node, input, source) =>
+    run([{ type: "set_input", graph: props.graph, node, input, source }]),
+  refuse: (message) => emit("refused", message),
+});
 
 const isValidConnection: IsValidConnection = ({ source, sourceHandle, target, targetHandle }) =>
   view.value !== undefined &&
@@ -620,6 +630,12 @@ function ready(instance: VueFlowInstance<CanvasBox, TestcaseCanvasEdge>): void {
       @pane-context-menu="paneMenu"
       @node-context-menu="nodeMenu"
       @node-double-click="nodeOpened"
+      @selection-change="
+        emit(
+          'selected',
+          $event.nodes.map((node: CanvasBox) => node.id),
+        )
+      "
     >
       <Background />
       <GroupFrames

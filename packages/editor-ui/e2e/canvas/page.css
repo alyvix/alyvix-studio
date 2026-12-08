@@ -11,8 +11,10 @@ body,
   margin: 0;
 }
 
-/* The palette on the left, the canvas next to it, as in the window of the application. */
-#canvas {
+/* The palette, the canvas and the properties panel, as in the window of the application. */
+.test-page {
   display: grid;
-  grid-template-columns: 16rem minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 16rem minmax(0, 1fr) 22rem;
+  height: 100%;
 }

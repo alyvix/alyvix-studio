@@ -13,8 +13,13 @@ import { CANVAS_VIEW } from "./view.js";
 // descriptor of the node, or from the edges across the border of the group.
 
 const props = defineProps<NodeProps<CanvasBox>>();
-// Outside a canvas a node is drawn in full and no edge is being dragged.
-const { far, accepts } = inject(CANVAS_VIEW, { far: ref(false), accepts: () => undefined });
+// Outside a canvas a node is drawn in full, no edge is being dragged and nothing is written.
+const { far, accepts } = inject(CANVAS_VIEW, {
+  far: ref(false),
+  accepts: () => undefined,
+  setInput: () => undefined,
+  refuse: () => undefined,
+});
 const { updateNodeInternals } = useVueFlow();
 
 const vertical = computed(() => props.data.orientation === "vertical");

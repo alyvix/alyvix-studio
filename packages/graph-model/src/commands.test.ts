@@ -219,6 +219,67 @@ test("an input gets its source, loses it, and must be an input of the node", () 
   ).toBe("invalid_document");
 });
 
+test("a literal that does not fit its input is refused, and a secret is never a literal", () => {
+  const editor = portalLogin();
+  const set = (node: string, input: string, value: unknown): Command => ({
+    type: "set_input",
+    graph: main,
+    node,
+    input,
+    source: { value },
+  });
+  expect(editor.execute(set("n2", "wait_until", "load")).ok).toBe(true);
+  expect(editor.execute(set("n3", "locator", { strategy: "css", value: "#password" })).ok).toBe(
+    true,
+  );
+  expect(refused(editor, set("n2", "wait_until", "soon"))).toBe("invalid_document");
+  expect(refused(editor, set("n2", "url", 42))).toBe("invalid_document");
+  expect(refused(editor, set("n3", "locator", { strategy: "role" }))).toBe("invalid_document");
+  editor.execute({
+    type: "add_node",
+    graph: main,
+    node: { type: "web.totp", id: "code" },
+    position: { x: 0, y: 400 },
+  });
+  expect(refused(editor, set("code", "secret", "JBSWY3DPEHPK3PXP"))).toBe("invalid_document");
+  // A parameter may give a secret.
+  expect(
+    editor.execute({
+      type: "set_input",
+      graph: main,
+      node: "code",
+      input: "secret",
+      source: { param: "password" },
+    }).ok,
+  ).toBe(true);
+});
+
+test("a config that does not follow the config schema of the node type is refused", () => {
+  const editor = portalLogin();
+  const add: Command = {
+    type: "add_node",
+    graph: fail,
+    node: { type: "string.concat", id: "join", config: { count: 2 } },
+    position: { x: 0, y: 100 },
+  };
+  expect(editor.execute(add).ok).toBe(true);
+  const config = (value: unknown): Command => ({
+    type: "update_node",
+    graph: fail,
+    node: "join",
+    changes: { config: value as Record<string, unknown> },
+  });
+  expect(editor.execute(config({ count: 3 })).ok).toBe(true);
+  expect(refused(editor, config({ count: 1 }))).toBe("invalid_document");
+  expect(refused(editor, config({ count: "3" }))).toBe("invalid_document");
+  expect(refused(editor, config({ count: 3, other: true }))).toBe("invalid_document");
+  // Other changes do not check a config that is already there.
+  expect(
+    editor.execute({ type: "update_node", graph: fail, node: "join", changes: { title: "Join" } })
+      .ok,
+  ).toBe(true);
+});
+
 test("a node gets new properties, loses some, and keeps its id and its type", () => {
   const editor = portalLogin();
   expect(

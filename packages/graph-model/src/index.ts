@@ -16,7 +16,7 @@ export type {
 } from "./commands.js";
 export { checkConnection } from "./compatibility.js";
 export type { ConnectionCheck, ConnectionOptions, ConnectionRefusal } from "./compatibility.js";
-export { parseDataType } from "./data-types.js";
+export { parseDataType, typeFits } from "./data-types.js";
 export type { DataType, TypeFit } from "./data-types.js";
 export { DocumentError } from "./documents.js";
 export { collapsedGroups } from "./groups.js";
@@ -34,6 +34,7 @@ export type {
   Group,
   InputSource,
   Layout,
+  MeasureSettings,
   Node,
   NodeDescriptor,
   NodeDescriptorFile,
@@ -44,3 +45,5 @@ export type {
 } from "./generated/spec-types.js";
 export { GraphView, TestcaseModel } from "./model.js";
 export type { EventGraphId, GraphRef, NodePin, NodePins, PinAddress, PinSide } from "./model.js";
+export { literalProblem } from "./values.js";
+export type { LiteralProblem } from "./values.js";
