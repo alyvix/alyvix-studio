@@ -139,6 +139,13 @@ export function runEvent(state: RunState, event: SessionEvent): RunState {
       const span = spanOf(params, event.method === "span.finished");
       return span === undefined ? state : withSpan(state, span);
     }
+    case "node.started":
+    case "node.finished": {
+      const reached = nodeOf(params, event.method === "node.finished");
+      return reached === undefined
+        ? state
+        : withNodeStatus(state, reached.graph, reached.node, reached.status);
+    }
     case "log": {
       const line = logLineOf(params);
       return line === undefined
@@ -225,6 +232,26 @@ function spanOf(params: JsonObject, finished: boolean): ReportedSpan | undefined
   };
 }
 
+const NODE_ENDS: readonly SpanStatus[] = ["ok", "failed", "timed_out"];
+
+/**
+ * The node of a `node.started` or `node.finished` event and its state. The runtime sends them for
+ * every node that runs, also one without a span. The span of a measured node ends after its
+ * `node.finished`, so the status of the span, which knows the limits, is the one that stays.
+ */
+function nodeOf(
+  params: JsonObject,
+  finished: boolean,
+): { graph: string; node: string; status: NodeRunStatus } | undefined {
+  const ref = params["ref"];
+  if (!isObject(ref)) return undefined;
+  const graph = text(ref["graph"]);
+  const node = text(ref["node"]);
+  const status = finished ? oneOf(NODE_ENDS, params["status"]) : "running";
+  if (graph === undefined || node === undefined || status === undefined) return undefined;
+  return { graph, node, status: displayStatus(status) };
+}
+
 function logLineOf(params: JsonObject): RunLogLine | undefined {
   const level = oneOf(LOG_LEVELS, params["level"]);
   const source = oneOf(LOG_SOURCES, params["source"]);
@@ -269,9 +296,18 @@ function withSpan(state: RunState, { parent, ...span }: ReportedSpan): RunState 
   }
   const node = canvasNodeOf({ parent, ...span });
   if (node === undefined || span.graph === undefined) return { ...state, spans };
-  const statuses = new Map(state.nodes.get(span.graph));
-  statuses.set(node, displayStatus(span.status));
-  return { ...state, spans, nodes: new Map(state.nodes).set(span.graph, statuses) };
+  return withNodeStatus({ ...state, spans }, span.graph, node, displayStatus(span.status));
+}
+
+function withNodeStatus(
+  state: RunState,
+  graph: string,
+  node: string,
+  status: NodeRunStatus,
+): RunState {
+  const statuses = new Map(state.nodes.get(graph));
+  statuses.set(node, status);
+  return { ...state, nodes: new Map(state.nodes).set(graph, statuses) };
 }
 
 function finished(state: RunState, params: JsonObject): RunState {

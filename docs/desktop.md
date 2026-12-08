@@ -232,8 +232,8 @@ sequenceDiagram
     H->>X: run { ...params, secrets: values, report_dir: userData/reports/window id }
     X-->>H: { run_id }
     H-->>U: { run_id }
-    X--)U: run.started, span.started, span.finished, log (through host.ts and desktop-host.ts)
-    Note over U: runEvent (run-record.ts) builds the run:<br/>node states for the canvas, spans, log
+    X--)U: run.started, node.started, node.finished, span.started, span.finished, log (through host.ts and desktop-host.ts)
+    Note over U: runEvent (run-record.ts) builds the run:<br/>node states for the canvas (every node that runs), spans, log
     A->>U: stop()
     U->>H: invoke("runtime.request", { method: "stop" })
     H->>X: stop

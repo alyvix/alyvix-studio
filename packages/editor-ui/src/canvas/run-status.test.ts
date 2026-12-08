@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { TestcaseModel } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
 import { canvasEdges, type TestcaseCanvasEdge } from "./adapter.js";
-import { statusLabel, withAnimation, type NodeRunStatus } from "./run-status.js";
+import { statusLabel, withAnimation, withGroups, type NodeRunStatus } from "./run-status.js";
 
 const fixtures = join(
   import.meta.dirname,
@@ -82,4 +82,34 @@ test("every status has its word", () => {
   expect(statuses.map((status) => statusLabel(status, (key) => key))).toEqual(
     statuses.map((status) => `run.status.${status}`),
   );
+});
+
+test("a collapsed group without a status of its own takes it from its nodes", () => {
+  const groups = new Map([["group:g1", ["n2", "n3"]]]);
+  const none = statuses([["n1", "ok"]]);
+  expect(withGroups(none, groups)).toBe(none);
+
+  const during = withGroups(
+    statuses([
+      ["n2", "failed"],
+      ["n3", "running"],
+    ]),
+    groups,
+  );
+  expect(during.get("group:g1")).toBe("running");
+  const after = withGroups(
+    statuses([
+      ["n2", "ok"],
+      ["n3", "warning"],
+    ]),
+    groups,
+  );
+  expect(after.get("group:g1")).toBe("warning");
+
+  // A measured group has a span, and so a status that knows its limits.
+  const measured = statuses([
+    ["n2", "ok"],
+    ["group:g1", "critical"],
+  ]);
+  expect(withGroups(measured, groups)).toBe(measured);
 });

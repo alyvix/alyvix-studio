@@ -1266,6 +1266,8 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
     expect(await finished()).toBe("Passed");
     expect(await page.textContent('[data-test="run-exit"]')).toContain("Exit state 0");
+    // The start node is not measured and has no span: its state comes from the node events.
+    expect(await nodeStatus("n1")).toBe("ok");
     expect(await nodeStatus("n2")).toBe("ok");
     expect(await nodeStatus("n3")).toBe("ok");
     expect(await page.locator('[data-test="run-failure"]').count()).toBe(0);

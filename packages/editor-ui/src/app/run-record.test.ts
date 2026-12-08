@@ -68,6 +68,52 @@ const play = (events: readonly SessionEvent[], from: RunState = newRun()): RunSt
 
 const main = (node: string): JsonObject => ({ graph: "main", node });
 
+/** A `node.started` event, or `node.finished` with a status. */
+const reached = (node: string, status?: string): SessionEvent =>
+  status === undefined
+    ? event("node.started", { ref: main(node), iteration: [] })
+    : event("node.finished", { ref: main(node), iteration: [], status });
+
+test("every node that runs shows its state, also one without a span", () => {
+  let state = play([reached("start"), reached("start", "ok"), reached("n2")]);
+  expect(statusesOf(state, "main")).toEqual(
+    new Map([
+      ["start", "ok"],
+      ["n2", "running"],
+    ]),
+  );
+  // The span of a measured node ends after the node and knows its limits: it has the last word.
+  state = play(
+    [
+      started(3, null, main("n2")),
+      reached("n2", "ok"),
+      finished(3, null, main("n2"), "warning"),
+      reached("n3"),
+      reached("n3", "timed_out"),
+    ],
+    state,
+  );
+  expect(statusesOf(state, "main")).toEqual(
+    new Map([
+      ["start", "ok"],
+      ["n2", "warning"],
+      ["n3", "failed"],
+    ]),
+  );
+  expect(state.spans.map(({ id }) => id)).toEqual([3]);
+
+  // Events of another shape are left out.
+  const same = play(
+    [
+      event("node.started", { ref: { graph: "main" }, iteration: [] }),
+      event("node.finished", { ref: main("n4"), iteration: [], status: "warning" }),
+      event("node.finished", { ref: "n4", iteration: [], status: "ok" }),
+    ],
+    state,
+  );
+  expect(same).toBe(state);
+});
+
 test("a run that passes: the states of its nodes, its spans with their durations, its log", () => {
   let state = play([
     event("run.started", {

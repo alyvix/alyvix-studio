@@ -18,6 +18,8 @@ import {
   watch,
 } from "vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
+import { groupNodeId } from "../canvas/adapter.js";
+import { withGroups } from "../canvas/run-status.js";
 import { RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import {
@@ -154,10 +156,17 @@ watch(
   { immediate: true },
 );
 
-// The nodes of the canvas read their state in the run from here.
+// The nodes of the canvas read their state in the run from here. The test case does not change
+// during a run, and a change after it clears the states, so the groups are read when they do.
 provide(
   RUN_STATUSES,
-  computed(() => statusesOf(runState.value, graph.value.id)),
+  computed(() => {
+    const view = editor.value.model.graph(graph.value);
+    const collapsed = (view?.groups ?? [])
+      .filter((group) => view?.layout?.groups?.[group.id]?.collapsed === true)
+      .map((group) => [groupNodeId(group.id), group.nodes] as const);
+    return withGroups(statusesOf(runState.value, graph.value.id), new Map(collapsed));
+  }),
 );
 
 /**

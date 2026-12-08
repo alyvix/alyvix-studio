@@ -31,6 +31,35 @@ export function statusLabel(status: NodeRunStatus, t: (key: string) => string): 
   }
 }
 
+// What a box that stands for several nodes shows: the first of these that one of them has.
+const BY_WEIGHT: readonly NodeRunStatus[] = [
+  "running",
+  "failed",
+  "critical",
+  "warning",
+  "ok",
+  "skipped",
+];
+
+/**
+ * The statuses, with one for each collapsed group that has none of its own (a group that is not
+ * measured has no span): `running` while one of its nodes runs, then the worst of its nodes.
+ * `groups` are the collapsed groups of the graph, by their id on the canvas.
+ */
+export function withGroups(
+  statuses: ReadonlyMap<string, NodeRunStatus>,
+  groups: ReadonlyMap<string, readonly string[]>,
+): ReadonlyMap<string, NodeRunStatus> {
+  let all: Map<string, NodeRunStatus> | undefined;
+  for (const [group, nodes] of groups) {
+    if (statuses.has(group)) continue;
+    const inside = new Set(nodes.map((node) => statuses.get(node)));
+    const status = BY_WEIGHT.find((known) => inside.has(known));
+    if (status !== undefined) (all ??= new Map(statuses)).set(group, status);
+  }
+  return all ?? statuses;
+}
+
 /**
  * The edges, with the execution edges into a running node animated. When a node can be reached
  * from several nodes, only the edges from nodes that already ran are the way the execution took;
