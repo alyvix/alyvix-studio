@@ -138,6 +138,12 @@ test("a pin that is full accepts no more edges", () => {
   // An execution output has one edge; a data input has one source.
   expect(reason(output("n1.then"), input("text.in"))).toBe("pin_full");
   expect(reason(output("text.text"), input("append.item"))).toBe("pin_full");
+  // An edge that takes the place of the other one is no refusal, as long as the types fit.
+  const replace = (from: PinAddress, to: PinAddress): boolean =>
+    checkConnection(graph("main"), from, to, { replacing: true }).allowed;
+  expect(replace(output("n1.then"), input("text.in"))).toBe(true);
+  expect(replace(output("text.text"), input("append.item"))).toBe(true);
+  expect(replace(output("count.count"), input("append.item"))).toBe(false);
   // An execution input and a data output take many.
   expect(check(output("text.then"), input("count.in")).allowed).toBe(true);
   expect(check(output("text.text"), input("log.message")).allowed).toBe(true);

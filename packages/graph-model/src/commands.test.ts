@@ -158,6 +158,29 @@ test("moving nodes changes only where they are", () => {
   );
 });
 
+test("turning nodes changes only their own direction", () => {
+  const editor = portalLogin();
+  const testcase = editor.model.testcase;
+  const turn = (nodes: string[], orientation: "vertical" | "horizontal" | null): Command => ({
+    type: "orient_nodes",
+    graph: main,
+    nodes,
+    orientation,
+  });
+  expect(editor.execute(turn(["n1", "n3"], "vertical")).ok).toBe(true);
+  expect(editor.model.testcase).toBe(testcase);
+  expect(graphOf(editor).layout?.nodes).toEqual({
+    n1: { x: 0, y: 0, orientation: "vertical" },
+    n2: { x: 0, y: 120 },
+    n3: { x: 0, y: 280, orientation: "vertical" },
+  });
+  // Null gives the node the direction of its graph again.
+  expect(editor.execute(turn(["n3"], null)).ok).toBe(true);
+  expect(graphOf(editor).layout?.nodes.n3).toEqual({ x: 0, y: 280 });
+  expect(refused(editor, turn(["n9"], "vertical"))).toBe("unknown_node");
+  expect(refused(editor, turn(["n1"], "diagonal" as never))).toBe("invalid_document");
+});
+
 test("an input gets its source, loses it, and must be an input of the node", () => {
   const editor = portalLogin();
   const set = (source: Command & { type: "set_input" }): Command => source;

@@ -100,6 +100,8 @@ export class GraphView {
   private readonly nodesById = new Map<string, Node>();
   private readonly groupsById = new Map<string, Group>();
   private readonly edgesByNode = new Map<string, Edge[]>();
+  // A view never changes, so the pins of a node are worked out once.
+  private readonly pinsByNode = new Map<string, NodePins>();
 
   constructor(
     readonly ref: GraphRef,
@@ -152,6 +154,15 @@ export class GraphView {
 
   /** The pins of a node: those its descriptor lists and those its rules give. */
   pins(nodeId: string): NodePins {
+    let pins = this.pinsByNode.get(nodeId);
+    if (pins === undefined) {
+      pins = this.pinsOf(nodeId);
+      this.pinsByNode.set(nodeId, pins);
+    }
+    return pins;
+  }
+
+  private pinsOf(nodeId: string): NodePins {
     const node = this.node(nodeId);
     if (node === undefined) return { found: false, reason: "unknown_node" };
     const descriptor = this.model.catalog.get(node.type);

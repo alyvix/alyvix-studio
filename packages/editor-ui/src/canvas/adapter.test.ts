@@ -3,16 +3,17 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TestcaseEditor, TestcaseModel, type GraphRef } from "@alyvix/graph-model";
+import { TestcaseEditor, TestcaseModel, type Command, type GraphRef } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
 import {
   canConnect,
   canvasEdges,
   canvasNodes,
-  connectCommand,
+  connectCommands,
   handleId,
   moveCommand,
   removeCommands,
+  turnCommand,
 } from "./adapter.js";
 
 const fixtures = join(
@@ -35,6 +36,27 @@ function mainOf(editor: TestcaseEditor) {
   return graph;
 }
 
+function add(editor: TestcaseEditor, id: string, type: string): void {
+  const node: Command = {
+    type: "add_node",
+    graph: main,
+    node: { type, id },
+    position: { x: 0, y: 0 },
+  };
+  expect(editor.execute(node).ok).toBe(true);
+}
+
+const link = (from: string, to: string) => {
+  const [source = "", output = ""] = from.split(".");
+  const [target = "", input = ""] = to.split(".");
+  return {
+    source,
+    sourceHandle: handleId("output", output),
+    target,
+    targetHandle: handleId("input", input),
+  };
+};
+
 test("a graph becomes the nodes of the canvas, with their place, title, pins and direction", () => {
   const nodes = canvasNodes(mainOf(portalLogin()));
   expect(nodes.map(({ id, type, position }) => ({ id, type, position }))).toEqual([
@@ -47,15 +69,52 @@ test("a graph becomes the nodes of the canvas, with their place, title, pins and
     "vertical",
     "horizontal",
   ]);
-  expect(nodes[1]?.data.title).toBe("Go to");
+  expect(nodes[1]?.data).toMatchObject({ title: "Go to", category: "web" });
   expect(nodes[1]?.data.node.type).toBe("web.goto");
-  expect(nodes[1]?.data.pins).toContainEqual({
+  expect(nodes[1]?.data).not.toHaveProperty("problem");
+});
+
+test("a pin says how it is drawn: label, color, shape, and whether it has an edge", () => {
+  const editor = portalLogin();
+  add(editor, "append", "list.append");
+  const pinsOf = (id: string) =>
+    canvasNodes(mainOf(editor)).find((node) => node.id === id)?.data.pins;
+  const goTo = pinsOf("n2");
+  expect(goTo).toContainEqual({
+    kind: "exec",
+    side: "input",
+    id: "in",
+    label: "in",
+    collection: false,
+    connected: true,
+  });
+  expect(goTo).toContainEqual({
+    kind: "exec",
+    side: "output",
+    id: "on_failure",
+    label: "on failure",
+    collection: false,
+    connected: false,
+  });
+  expect(goTo).toContainEqual({
     kind: "data",
     side: "input",
     id: "url",
-    type: "string",
+    label: "url",
+    element: "string",
+    collection: false,
+    connected: false,
   });
-  expect(nodes[1]?.data).not.toHaveProperty("problem");
+  // The type of list.append is free until an edge decides it; its list is drawn as a square.
+  expect(pinsOf("append")).toContainEqual({
+    kind: "data",
+    side: "input",
+    id: "list",
+    label: "list",
+    element: "variable",
+    collection: true,
+    connected: false,
+  });
 });
 
 test("a node of a type the editor does not know is drawn without pins, with the reason", () => {
@@ -67,14 +126,17 @@ test("a node of a type the editor does not know is drawn without pins, with the 
   expect(node?.data).toMatchObject({ title: "web.teleport", pins: [], problem: "unknown_type" });
 });
 
-test("an edge of the graph names the handles of its two pins", () => {
-  expect(canvasEdges(mainOf(portalLogin()))).toEqual([
+test("an edge of the graph names the handles of its two pins and says how it is drawn", () => {
+  const editor = portalLogin();
+  expect(canvasEdges(mainOf(editor))).toEqual([
     {
       id: "n1.then>n2.in",
       source: "n1",
       sourceHandle: "output:then",
       target: "n2",
       targetHandle: "input:in",
+      class: "edge-exec",
+      markerEnd: "arrowclosed",
       data: { kind: "exec" },
     },
     {
@@ -83,39 +145,99 @@ test("an edge of the graph names the handles of its two pins", () => {
       sourceHandle: "output:then",
       target: "n3",
       targetHandle: "input:in",
+      class: "edge-exec",
+      markerEnd: "arrowclosed",
       data: { kind: "exec" },
     },
   ]);
+
+  add(editor, "text", "web.get_text");
+  add(editor, "log", "util.log");
+  expect(
+    editor.execute(...connectCommands(mainOf(editor), link("text.text", "log.message"))).ok,
+  ).toBe(true);
+  // A data edge has the color of its type and no arrow head.
+  expect(canvasEdges(mainOf(editor))[2]).toEqual({
+    id: "text.text>log.message",
+    source: "text",
+    sourceHandle: "output:text",
+    target: "log",
+    targetHandle: "input:message",
+    class: "edge-data type-string",
+    data: { kind: "data" },
+  });
+});
+
+test("what did not change stays the same object, and what changed keeps what the canvas knows", () => {
+  const editor = portalLogin();
+  const nodes = canvasNodes(mainOf(editor)).map((node) => ({ ...node, selected: true, width: 80 }));
+  const edges = canvasEdges(mainOf(editor)).map((edge) => ({ ...edge, selected: true }));
+
+  expect(editor.execute(moveCommand(main, [{ id: "n1", position: { x: 9, y: 9 } }])).ok).toBe(true);
+  const moved = canvasNodes(mainOf(editor), nodes);
+  expect(moved[0]).not.toBe(nodes[0]);
+  expect(moved[0]).toMatchObject({ position: { x: 9, y: 9 }, selected: true, width: 80 });
+  expect(moved[1]).toBe(nodes[1]);
+  expect(moved[2]).toBe(nodes[2]);
+  expect(canvasEdges(mainOf(editor), edges)).toEqual(edges);
+  expect(canvasEdges(mainOf(editor), edges)[0]).toBe(edges[0]);
+
+  // Without its edge, the pins of n2 and n3 are drawn in another way; n1 is as before.
+  const cut: Command = { type: "disconnect", graph: main, from: ["n2", "then"], to: ["n3", "in"] };
+  expect(editor.execute(cut).ok).toBe(true);
+  const after = canvasNodes(mainOf(editor), moved);
+  expect(after[0]).toBe(moved[0]);
+  expect(after[1]).not.toBe(moved[1]);
+  expect(after[2]).not.toBe(moved[2]);
+  expect(canvasEdges(mainOf(editor), edges)).toEqual([edges[0]]);
 });
 
 test("an edge drawn on the canvas becomes a connect command, which the model checks", () => {
   const editor = portalLogin();
-  const drawn = {
-    source: "n3",
-    sourceHandle: handleId("output", "then"),
-    target: "n1",
-    targetHandle: handleId("input", "in"),
-  };
   // Start has no execution input.
-  expect(canConnect(mainOf(editor), drawn)).toBe(false);
+  expect(canConnect(mainOf(editor), link("n3.then", "n1.in"))).toBe(false);
 
-  editor.execute({
-    type: "add_node",
-    graph: main,
-    node: { type: "web.click", id: "click" },
-    position: { x: 0, y: 0 },
-  });
-  const good = { ...drawn, target: "click" };
+  add(editor, "click", "web.click");
+  const good = link("n3.then", "click.in");
   expect(canConnect(mainOf(editor), good)).toBe(true);
-  const command = connectCommand(main, good);
-  expect(command).toEqual({
-    type: "connect",
-    graph: main,
-    from: ["n3", "then"],
-    to: ["click", "in"],
-  });
-  expect(command !== undefined && editor.execute(command).ok).toBe(true);
-  expect(canConnect(mainOf(editor), good)).toBe(false);
+  const commands = connectCommands(mainOf(editor), good);
+  expect(commands).toEqual([
+    { type: "connect", graph: main, from: ["n3", "then"], to: ["click", "in"] },
+  ]);
+  expect(editor.execute(...commands).ok).toBe(true);
+  // The same edge again is nothing to do.
+  expect(connectCommands(mainOf(editor), good)).toEqual([]);
+});
+
+test("an edge drawn to a full pin takes the place of the edge that is there, in one step", () => {
+  const editor = portalLogin();
+  add(editor, "click", "web.click");
+  // An execution output has one edge: n2.then goes to n3 now.
+  const exec = link("n2.then", "click.in");
+  expect(canConnect(mainOf(editor), exec)).toBe(true);
+  const commands = connectCommands(mainOf(editor), exec);
+  expect(commands).toEqual([
+    { type: "disconnect", graph: main, from: ["n2", "then"], to: ["n3", "in"] },
+    { type: "connect", graph: main, from: ["n2", "then"], to: ["click", "in"] },
+  ]);
+  expect(editor.execute(...commands).ok).toBe(true);
+  expect(mainOf(editor).edges.map((edge) => edge.to[0])).toEqual(["n2", "click"]);
+  expect(editor.undo()).toBe(true);
+  expect(mainOf(editor).edges.map((edge) => edge.to[0])).toEqual(["n2", "n3"]);
+
+  // A data input has one source.
+  add(editor, "text", "web.get_text");
+  add(editor, "other", "web.get_text");
+  add(editor, "log", "util.log");
+  expect(
+    editor.execute(...connectCommands(mainOf(editor), link("text.text", "log.message"))).ok,
+  ).toBe(true);
+  const data = connectCommands(mainOf(editor), link("other.text", "log.message"));
+  expect(data.map((command) => command.type)).toEqual(["disconnect", "connect"]);
+  expect(editor.execute(...data).ok).toBe(true);
+  expect(mainOf(editor).edgesOf({ node: "log", pin: "message", side: "input" })).toEqual([
+    { kind: "data", from: ["other", "text"], to: ["log", "message"] },
+  ]);
 });
 
 test("a connection that names no pins, or pins of the wrong side, becomes nothing", () => {
@@ -129,7 +251,7 @@ test("a connection that names no pins, or pins of the wrong side, becomes nothin
   };
   for (const connection of [none, backwards]) {
     expect(canConnect(graph, connection)).toBe(false);
-    expect(connectCommand(main, connection)).toBeUndefined();
+    expect(connectCommands(graph, connection)).toEqual([]);
   }
 });
 
@@ -145,6 +267,30 @@ test("dragged nodes become one move command", () => {
     { x: 0, y: 120 },
     { x: 220, y: 300 },
   ]);
+});
+
+test("the selected nodes turn together, and follow their graph again when they agree with it", () => {
+  const editor = portalLogin();
+  const directions = () => canvasNodes(mainOf(editor)).map((node) => node.data.orientation);
+  const turn = (...ids: string[]): Command | undefined =>
+    turnCommand(
+      mainOf(editor),
+      canvasNodes(mainOf(editor)).filter((node) => ids.includes(node.id)),
+    );
+  expect(turn()).toBeUndefined();
+
+  // n2 is vertical, so both become horizontal: n3 already is.
+  const first = turn("n2", "n3");
+  expect(first).toMatchObject({ nodes: ["n2", "n3"], orientation: "horizontal" });
+  expect(first !== undefined && editor.execute(first).ok).toBe(true);
+  expect(directions()).toEqual(["vertical", "horizontal", "horizontal"]);
+
+  // Back to the direction of the graph: the node keeps no direction of its own.
+  const back = turn("n3");
+  expect(back).toMatchObject({ nodes: ["n3"], orientation: null });
+  expect(back !== undefined && editor.execute(back).ok).toBe(true);
+  expect(directions()).toEqual(["vertical", "horizontal", "vertical"]);
+  expect(mainOf(editor).layout?.nodes.n3).toEqual({ x: 0, y: 280 });
 });
 
 test("deleted nodes and edges become commands that run as one step", () => {

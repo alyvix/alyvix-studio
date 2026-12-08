@@ -65,6 +65,13 @@ export type Command =
       readonly positions: Readonly<Record<string, Position>>;
     }
   | {
+      /** Turns nodes alone; null gives them the direction of their graph again. */
+      readonly type: "orient_nodes";
+      readonly graph: GraphRef;
+      readonly nodes: readonly string[];
+      readonly orientation: Orientation | null;
+    }
+  | {
       /** Adds an edge from an output pin to an input pin, when `checkConnection` allows it. */
       readonly type: "connect";
       readonly graph: GraphRef;
@@ -169,6 +176,8 @@ function changeOf(graph: GraphView, command: Command, options: CommandOptions): 
       return removeNodes(graph, command.nodes);
     case "move_nodes":
       return moveNodes(graph, command.positions, options);
+    case "orient_nodes":
+      return orientNodes(graph, command.nodes, command.orientation, options);
     case "connect":
       return connect(graph, command.from, command.to);
     case "disconnect":
@@ -245,6 +254,23 @@ function moveNodes(
   for (const [id, { x, y }] of Object.entries(positions)) {
     existingNode(graph, id);
     nodes[id] = checked("node_place", { ...nodes[id], x, y });
+  }
+  return { layout: { ...layout, nodes } };
+}
+
+function orientNodes(
+  graph: GraphView,
+  ids: readonly string[],
+  orientation: Orientation | null,
+  options: CommandOptions,
+): GraphChange {
+  const layout = layoutOf(graph, options);
+  const nodes = { ...layout.nodes };
+  for (const id of ids) {
+    existingNode(graph, id);
+    // A node without a place is drawn at the origin, so that is where it is turned.
+    const { x, y } = nodes[id] ?? { x: 0, y: 0 };
+    nodes[id] = checked("node_place", { x, y, ...(orientation === null ? {} : { orientation }) });
   }
   return { layout: { ...layout, nodes } };
 }

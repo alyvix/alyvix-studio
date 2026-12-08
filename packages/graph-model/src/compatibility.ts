@@ -88,6 +88,11 @@ function limitsOf(graph: GraphView, nodeId: string, type: DataType): readonly st
   return pins.found ? pins.descriptor.type_variables?.[type.element] : undefined;
 }
 
+export interface ConnectionOptions {
+  /** True: the new edge takes the place of the edge that fills a pin, so a full pin is no refusal. */
+  readonly replacing?: boolean;
+}
+
 /**
  * Whether an edge from the pin `from` to the pin `to` may be added to the graph, and when not, why,
  * in words the editor can show while the user drags the edge.
@@ -96,6 +101,7 @@ export function checkConnection(
   graph: GraphView,
   from: PinAddress,
   to: PinAddress,
+  { replacing = false }: ConnectionOptions = {},
 ): ConnectionCheck {
   const source = graph.pin(from);
   const target = graph.pin(to);
@@ -106,7 +112,7 @@ export function checkConnection(
     return refuse("wrong_direction", "An edge goes from an output to an input.");
   }
   if (source.kind === "exec" && target.kind === "exec") {
-    if (graph.edgesOf(from).length > 0) {
+    if (!replacing && graph.edgesOf(from).length > 0) {
       return refuse("pin_full", "An execution output can have only one edge.");
     }
     return { allowed: true, kind: "exec" };
@@ -117,7 +123,7 @@ export function checkConnection(
       "An execution pin connects only to an execution pin, and a data pin only to a data pin.",
     );
   }
-  if (graph.edgesOf(to).length > 0) {
+  if (!replacing && graph.edgesOf(to).length > 0) {
     return refuse("pin_full", "A data input can have only one source.");
   }
 

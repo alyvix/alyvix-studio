@@ -13,8 +13,9 @@ export type {
   Position,
 } from "./commands.js";
 export { checkConnection } from "./compatibility.js";
-export type { ConnectionCheck, ConnectionRefusal } from "./compatibility.js";
-export type { TypeFit } from "./data-types.js";
+export type { ConnectionCheck, ConnectionOptions, ConnectionRefusal } from "./compatibility.js";
+export { parseDataType } from "./data-types.js";
+export type { DataType, TypeFit } from "./data-types.js";
 export { DocumentError } from "./documents.js";
 export { TestcaseEditor } from "./editor.js";
 export type { EditResult } from "./editor.js";
