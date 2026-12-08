@@ -51,7 +51,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   readonly node: Node;
   /** Its own title, or the title of its type. */
   readonly title: string;
-  /** The first part of its type, for example `web`: it gives the header its color. */
+  /** The category of its type in the catalog, for example `web`: it gives the header its color. */
   readonly category: string;
   /** In the order of the specification; empty when the editor cannot know them. */
   readonly pins: readonly CanvasPin[];
@@ -106,7 +106,7 @@ function canvasNode(graph: GraphView, node: Node, fallback: Orientation): Testca
   const shared = {
     node,
     title: node.title ?? (pins.found ? pins.descriptor.title : node.type),
-    category: node.type.split(".", 1)[0] ?? "",
+    category: graph.catalog.category(node.type) ?? "",
     orientation: place?.orientation ?? fallback,
   };
   const data: CanvasNodeData = pins.found

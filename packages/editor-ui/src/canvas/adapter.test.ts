@@ -75,6 +75,11 @@ test("a graph becomes the nodes of the canvas, with their place, title, pins and
   expect(nodes[1]?.data).toMatchObject({ title: "Go to", category: "web" });
   expect(nodes[1]?.data.node.type).toBe("web.goto");
   expect(nodes[1]?.data).not.toHaveProperty("problem");
+
+  // The category comes from the catalog: the first part of a type id is not always its category.
+  const editor = portalLogin();
+  add(editor, "count", "string.length");
+  expect(canvasNodes(mainOf(editor)).at(-1)?.data.category).toBe("data");
 });
 
 test("a pin says how it is drawn: label, color, shape, and whether it has an edge", () => {
