@@ -6,11 +6,9 @@
 // read; a value that is missing or not valid is read as its default, and the rest of the file is
 // still used.
 
-import { randomUUID } from "node:crypto";
 import { watch, type FSWatcher } from "node:fs";
-import { open, readFile, rename, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as pause } from "node:timers/promises";
 import { Validator } from "@cfworker/json-schema";
 import {
   HostError,
@@ -18,6 +16,7 @@ import {
   type JsonObject,
   type JsonValue,
 } from "@alyvix/editor-ui/host";
+import { writeAtomically } from "./files.js";
 
 export const SETTINGS_FILE_NAME = "settings.json";
 
@@ -86,47 +85,6 @@ async function readSettingsFile(file: string): Promise<JsonObject | null> {
   }
   console.error("The settings file does not hold a JSON object; the defaults are used.");
   return null;
-}
-
-/** Writes the whole file or nothing: a crash leaves the old file or the new one, never half. */
-async function writeAtomically(file: string, text: string): Promise<void> {
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  try {
-    const handle = await open(temporary, "wx");
-    try {
-      await handle.writeFile(text, "utf8");
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await replace(temporary, file);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
-}
-
-/** How often a file is tried again, and the first pause in milliseconds; each pause is longer. */
-const REPLACE_TRIES = 10;
-const REPLACE_PAUSE_MS = 20;
-
-/**
- * Puts one file in the place of another. Windows refuses this while another program has the old
- * file open (a virus scanner, an editor, Studio itself reading it after a change), so it is tried
- * again for about a second.
- */
-async function replace(source: string, target: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(source, target);
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const inUse = code === "EPERM" || code === "EACCES" || code === "EBUSY";
-      if (!inUse || attempt === REPLACE_TRIES) throw error;
-      await pause(attempt * REPLACE_PAUSE_MS);
-    }
-  }
 }
 
 export class SettingsStore {

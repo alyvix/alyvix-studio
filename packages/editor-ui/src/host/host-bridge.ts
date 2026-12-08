@@ -18,6 +18,8 @@ export interface HostBridge {
   readonly testCases: TestCaseAccess;
   readonly runtime: RuntimeAccess;
   readonly settings: SettingsAccess;
+  readonly clipboard: ClipboardAccess;
+  readonly recovery: RecoveryAccess;
   readonly secrets: SecretAccess;
   readonly ide: IdeAccess;
   readonly servers: ServerAccess;
@@ -75,9 +77,53 @@ export interface TestCaseAccess {
 
   /**
    * Tells the host whether the open test case has changes that are not saved, so that the host
-   * asks the user before the editor is closed.
+   * asks the user before the editor is closed. With false the host also drops the recovery copy
+   * of this editor.
    */
   setUnsavedChanges(unsaved: boolean): Promise<void>;
+}
+
+// ----------------------------------------------------------------------------------- clipboard
+
+/** The clipboard of the system, so that nodes can be copied between windows. */
+export interface ClipboardAccess {
+  /** The text on the clipboard; empty when it holds none. */
+  readText(): Promise<string>;
+  writeText(text: string): Promise<void>;
+}
+
+// ------------------------------------------------------------------------------------ recovery
+
+/** A test case with changes that are not saved, as the host keeps it in case Studio stops. */
+export interface RecoveryCopy {
+  /** The name the test case had in the editor. */
+  readonly name: string;
+  /** Where it was opened from or last saved to; missing for a new test case. */
+  readonly location?: TestCaseLocation;
+  readonly testcase: JsonObject;
+  readonly layout: JsonObject;
+  /** The code files, by their path in the archive. */
+  readonly code: Readonly<Record<string, string>>;
+}
+
+/** A copy that an earlier session of the editor left behind, with the time it was written. */
+export interface FoundRecoveryCopy extends RecoveryCopy {
+  /** ISO 8601. */
+  readonly savedAt: string;
+}
+
+/**
+ * Copies of test cases with changes that are not saved. The host chooses where they are kept,
+ * never next to the file of the user; the copy of an editor goes away when the editor tells the
+ * host that nothing is unsaved any more, or when the user discards the changes.
+ */
+export interface RecoveryAccess {
+  /** Keeps the copy of this editor, in the place of its copy before. */
+  keep(copy: RecoveryCopy): Promise<void>;
+  /** A copy that an earlier session left, or null when there is none. */
+  find(): Promise<FoundRecoveryCopy | null>;
+  /** Deletes the copy that `find` gave. */
+  discard(): Promise<void>;
 }
 
 // ------------------------------------------------------------------------------------- runtime

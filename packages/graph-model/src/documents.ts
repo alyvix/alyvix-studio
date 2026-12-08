@@ -73,6 +73,7 @@ function issuesOf(document: DocumentName, errors: readonly OutputUnit[]): Docume
 export type DocumentPart =
   | "node"
   | "node_place"
+  | "edge"
   | "group"
   | "group_place"
   | "function"
@@ -83,6 +84,7 @@ export type DocumentPart =
 const partsOf: Record<DocumentPart, DocumentName> = {
   node: "testcase.json",
   node_place: "layout.json",
+  edge: "testcase.json",
   group: "testcase.json",
   group_place: "layout.json",
   function: "testcase.json",
@@ -97,6 +99,7 @@ const partValidators: Record<DocumentPart, Validator> = {
     "layout.schema.json",
     "/$defs/graphLayout/properties/nodes/additionalProperties",
   ),
+  edge: validatorFor("testcase.schema.json", "/$defs/edge"),
   group: validatorFor("testcase.schema.json", "/$defs/group"),
   group_place: validatorFor(
     "layout.schema.json",

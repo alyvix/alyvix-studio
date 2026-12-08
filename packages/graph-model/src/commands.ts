@@ -55,6 +55,10 @@ export interface Position {
   readonly y: number;
 }
 
+/** Where a new node stands, with what else `layout.json` keeps of it. */
+export type Placement = Position &
+  Partial<Pick<GraphLayout["nodes"][string], "orientation" | "width" | "height">>;
+
 /** The properties of a node that `update_node` may change. Its id and its type are not among them. */
 const editableNodeProperties = [
   "title",
@@ -120,9 +124,12 @@ export type Command =
   | {
       readonly type: "add_node";
       readonly graph: GraphRef;
-      /** Without an id the node gets the first free one of its graph. */
-      readonly node: Pick<Node, "type"> & Partial<Pick<Node, "id" | "title" | "inputs" | "config">>;
-      readonly position: Position;
+      /**
+       * Without an id the node gets the first free one of its graph. The version is always the
+       * one of its node type.
+       */
+      readonly node: Pick<Node, "type"> & Partial<Omit<Node, "type" | "version">>;
+      readonly position: Placement;
     }
   | {
       /** Takes the nodes away with their edges, their places and their membership of groups. */
@@ -134,6 +141,15 @@ export type Command =
       readonly type: "move_nodes";
       readonly graph: GraphRef;
       readonly positions: Readonly<Record<string, Position>>;
+    }
+  | {
+      /** Gives a node a size of its own, such as a comment box; `position` is its new corner. */
+      readonly type: "resize_node";
+      readonly graph: GraphRef;
+      readonly node: string;
+      readonly position: Position;
+      readonly width: number;
+      readonly height: number;
     }
   | {
       /** Turns nodes alone; null gives them the direction of their graph again. */
@@ -174,7 +190,7 @@ export type Command =
       readonly type: "add_group";
       readonly graph: GraphRef;
       /** Without an id the group gets the first free one of its graph. */
-      readonly group: Pick<Group, "name"> & Partial<Pick<Group, "id">>;
+      readonly group: Pick<Group, "name"> & Partial<Omit<Group, "name" | "nodes">>;
       readonly nodes: readonly string[];
     }
   | {
@@ -353,6 +369,8 @@ function changeOf(
       return removeNodes(graph, command.nodes);
     case "move_nodes":
       return moveNodes(graph, command.positions, options);
+    case "resize_node":
+      return resizeNode(graph, command, options);
     case "orient_nodes":
       return orientNodes(graph, command.nodes, command.orientation, options);
     case "connect":
@@ -417,7 +435,7 @@ function addNode(
     // A node without a version is of version 1.
     ...(descriptor.version === 1 ? {} : { version: descriptor.version }),
   });
-  const place = checked("node_place", { x: position.x, y: position.y });
+  const place = checked("node_place", { ...position });
   const layout = layoutOf(graph, options);
   return {
     content: { ...graph.content, nodes: [...graph.nodes, added] },
@@ -465,6 +483,23 @@ function moveNodes(
     nodes[id] = checked("node_place", { ...nodes[id], x, y });
   }
   return { layout: { ...layout, nodes } };
+}
+
+function resizeNode(
+  graph: GraphView,
+  { node, position, width, height }: Extract<Command, { type: "resize_node" }>,
+  options: CommandOptions,
+): GraphChange {
+  existingNode(graph, node);
+  const layout = layoutOf(graph, options);
+  const place = checked("node_place", {
+    ...layout.nodes[node],
+    x: position.x,
+    y: position.y,
+    width,
+    height,
+  });
+  return { layout: { ...layout, nodes: { ...layout.nodes, [node]: place } } };
 }
 
 function orientNodes(
@@ -561,7 +596,7 @@ function addGroup(
   if (graph.group(id) !== undefined) {
     throw new Refused("id_in_use", `This graph already has a group with the id ${id}.`);
   }
-  const added = checked("group", { id, name: group.name, nodes: members(graph, nodes) });
+  const added = checked("group", { ...group, id, nodes: members(graph, nodes) });
   return { content: { ...graph.content, groups: [...graph.groups, added] }, created: [id] };
 }
 

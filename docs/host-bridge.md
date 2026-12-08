@@ -18,7 +18,7 @@ flowchart LR
     end
     RT["Alyvix runtime process"]
     SRV["Alyvix Server"]
-    UI -->|"testCases, runtime, settings, secrets, ide, servers"| HB
+    UI -->|"testCases, runtime, settings, clipboard, recovery, secrets, ide, servers"| HB
     DESK -->|"implements"| HB
     WEB -->|"implements"| HB
     IDE -->|"implements"| HB
@@ -36,6 +36,8 @@ _The editor depends only on the interface. Each host implements it with what it 
 | `testCases`    | Choose a file to open or save; the name of a location; ask before unsaved changes are lost      |
 | `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one         |
 | `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes  |
+| `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes      |
+| `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used          |
 | `secrets`      | Store a secret, ask whether it exists, remove it. **There is no method to read one**            |
 | `ide`          | Open a code file in the IDE of the user                                                         |
 | `servers`      | List the profiles, sign in and out, call the API of a server                                    |

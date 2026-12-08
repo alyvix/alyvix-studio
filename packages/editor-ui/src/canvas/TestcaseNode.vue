@@ -3,24 +3,33 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { Position, useVueFlow, type NodeProps } from "@xyflow/vue";
+import { NodeResizer, Position, useVueFlow, type NodeProps, type OnResizeEnd } from "@xyflow/vue";
 import { useTranslation } from "i18next-vue";
 import { computed, inject, nextTick, ref, watch } from "vue";
-import type { CanvasBox, CanvasPin } from "./adapter.js";
+import {
+  COMMENT_TYPE,
+  NODE_TYPE,
+  REROUTE_TYPES,
+  type CanvasBox,
+  type CanvasNodeData,
+  type CanvasPin,
+} from "./adapter.js";
 import NodePins from "./NodePins.vue";
 import { statusLabel, type NodeRunStatus } from "./run-status.js";
 import { CANVAS_VIEW, RUN_STATUSES } from "./view.js";
 
 // One component draws every node type, and a collapsed group: what it shows comes from the
-// descriptor of the node, or from the edges across the border of the group.
+// descriptor of the node, or from the edges across the border of the group. A comment is a box
+// with its text that can be resized; a reroute point is a dot with its two pins.
 
 const props = defineProps<NodeProps<CanvasBox>>();
 // Outside a canvas a node is drawn in full, no edge is being dragged and nothing is written.
-const { far, accepts } = inject(CANVAS_VIEW, {
+const { far, accepts, resize } = inject(CANVAS_VIEW, {
   far: ref(false),
   accepts: () => undefined,
   setInput: () => undefined,
   refuse: () => undefined,
+  resize: () => undefined,
 });
 const { updateNodeInternals } = useVueFlow();
 const { t } = useTranslation();
@@ -30,6 +39,24 @@ const vertical = computed(() => props.data.orientation === "vertical");
 /** What the run that is going on, or the last one, did with this node. */
 const statuses = inject(RUN_STATUSES, ref<ReadonlyMap<string, NodeRunStatus>>(new Map()));
 const status = computed(() => statuses.value.get(props.id));
+
+/** The node of the test case; a collapsed group has none. */
+const node = computed(() =>
+  props.type === NODE_TYPE ? (props.data as CanvasNodeData).node : undefined,
+);
+const reroute = computed(() => REROUTE_TYPES.has(node.value?.type ?? ""));
+/** The text of a comment box; undefined for any other node. */
+const comment = computed(() => {
+  if (node.value?.type !== COMMENT_TYPE) return undefined;
+  const text = node.value.config?.["text"];
+  return typeof text === "string" ? text : "";
+});
+/** A reroute point shows no names: it is only a point on an edge. */
+const labels = computed(() => !far.value && !reroute.value);
+
+function resized({ params }: OnResizeEnd): void {
+  resize(props.id, params);
+}
 
 /**
  * Where the pins are. Vertical node: execution on top and at the bottom, data on the left and on
@@ -66,25 +93,35 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       'testcase-node--selected': selected,
       'testcase-node--problem': data.problem !== undefined,
       'testcase-node--far': far,
+      'testcase-node--comment': comment !== undefined,
+      'testcase-node--reroute': reroute,
     }"
     :data-category="data.category"
     :data-status="status"
   >
+    <NodeResizer
+      v-if="comment !== undefined && !far"
+      :is-visible="selected"
+      :min-width="120"
+      :min-height="60"
+      @resize-end="resized"
+    />
     <NodePins
       v-if="sides.top.length > 0"
       :node="id"
       :pins="sides.top"
       :position="Position.Top"
-      :labels="!far"
+      :labels="labels"
       :accepts="accepts"
     />
-    <header class="testcase-node__title">
+    <header v-if="!reroute" class="testcase-node__title">
       <span>{{ data.title }}</span>
       <!-- The icon of the status comes from the style sheet, next to the word. -->
       <span v-if="status !== undefined" class="testcase-node__status" data-test="node-status">
         {{ statusLabel(status, t) }}
       </span>
     </header>
+    <p v-if="comment !== undefined && !far" class="testcase-node__comment">{{ comment }}</p>
     <p v-if="data.problem !== undefined && !far" class="testcase-node__problem">
       {{ $t("canvas.unknown_node") }}
     </p>
@@ -93,14 +130,14 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
         :node="id"
         :pins="sides.left"
         :position="Position.Left"
-        :labels="!far"
+        :labels="labels"
         :accepts="accepts"
       />
       <NodePins
         :node="id"
         :pins="sides.right"
         :position="Position.Right"
-        :labels="!far"
+        :labels="labels"
         :accepts="accepts"
       />
     </div>
@@ -109,7 +146,7 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       :node="id"
       :pins="sides.bottom"
       :position="Position.Bottom"
-      :labels="!far"
+      :labels="labels"
       :accepts="accepts"
     />
   </div>

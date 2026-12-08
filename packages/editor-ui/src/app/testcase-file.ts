@@ -14,6 +14,7 @@ import {
 import { ref, shallowRef, type Ref, type ShallowRef } from "vue";
 import {
   HostError,
+  type FoundRecoveryCopy,
   type HostBridge,
   type JsonObject,
   type JsonValue,
@@ -23,6 +24,9 @@ import {
 
 /** How long the editor waits after the last change before the runtime checks the test case. */
 export const VALIDATION_DELAY_MS = 500;
+
+/** How long the editor waits after the last change before the host keeps a recovery copy. */
+export const RECOVERY_DELAY_MS = 1000;
 
 /** The code files of a test case, by their path in the archive (for example `code/n7.py`). */
 export type CodeFiles = Readonly<Record<string, string>>;
@@ -176,6 +180,12 @@ export interface TestcaseFile {
   useSession(session: RuntimeSession | undefined): void;
   /** Remembers where the canvas of a graph is, to write it into `layout.json` when saving. */
   viewportChanged(graph: GraphRef, viewport: Viewport): void;
+  /**
+   * Opens the changes that an earlier session did not save, as changes that are not saved yet.
+   * The host then keeps them as the copy of this editor and forgets the old copy. `cancelled`:
+   * the user kept the open test case; `not_valid`: the changes do not form a valid test case.
+   */
+  restore(copy: FoundRecoveryCopy): Promise<"restored" | "cancelled" | "not_valid">;
   dispose(): void;
 }
 
@@ -196,6 +206,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   let code: CodeFiles = {};
   const viewports = new Map<string, Viewport>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let keepTimer: ReturnType<typeof setTimeout> | undefined;
   let validations = 0;
 
   function followModified(): void {
@@ -209,6 +220,28 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   function changed(): void {
     followModified();
     validateSoon();
+    clearTimeout(keepTimer);
+    keepTimer = setTimeout(() => void keep(), RECOVERY_DELAY_MS);
+  }
+
+  /** Gives the host a copy of the test case while it has changes; true when the host kept it. */
+  async function keep(): Promise<boolean> {
+    if (!editor.value.isModified) return false;
+    const model = editor.value.model;
+    try {
+      await host.recovery.keep({
+        name: name.value,
+        ...(location === null ? {} : { location }),
+        testcase: asJson(model.testcase),
+        layout: asJson(layoutWithViewports(model, viewports)),
+        code: { ...code },
+      });
+      return true;
+    } catch (error) {
+      // The copy is a safety net: without it the test case on screen is still there.
+      if (!(error instanceof HostError)) throw error;
+      return false;
+    }
   }
 
   let stopListening = editor.value.onChange(changed);
@@ -360,6 +393,33 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     return target === null ? saveAs() : exclusive(() => write(target), saveFailed);
   };
 
+  async function restore(copy: FoundRecoveryCopy): Promise<"restored" | "cancelled" | "not_valid"> {
+    if (busy.value || !(await mayDiscard())) return "cancelled";
+    let model: TestcaseModel;
+    try {
+      model = TestcaseModel.load(copy.testcase, copy.layout);
+    } catch (error) {
+      if (error instanceof DocumentError) return "not_valid";
+      throw error;
+    }
+    const restored = new TestcaseEditor(model);
+    restored.markUnsaved();
+    replace(restored, copy.location?.kind === "file" ? copy.location : null, copy.code);
+    name.value = copy.name;
+    problems.value = [];
+    failure.value = "";
+    // The runtime takes what the documents do not hold (the screenshots) from the file.
+    if (session !== undefined) await reloadInRuntime(session);
+    validateSoon();
+    // The old copy goes only once the new one is kept. One that stays is offered again later.
+    if (await keep()) {
+      await host.recovery.discard().catch((error: unknown) => {
+        if (!(error instanceof HostError)) throw error;
+      });
+    }
+    return "restored";
+  }
+
   function useSession(next: RuntimeSession | undefined): void {
     session = next;
     hasRuntime.value = next !== undefined;
@@ -382,8 +442,10 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     saveAs,
     useSession,
     viewportChanged: (graph, viewport) => viewports.set(viewportKey(graph), viewport),
+    restore,
     dispose: () => {
       clearTimeout(timer);
+      clearTimeout(keepTimer);
       stopListening();
     },
   };

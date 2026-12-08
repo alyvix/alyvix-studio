@@ -140,31 +140,32 @@ flowchart LR
 _One turn of an edit. The canvas never changes a test case by itself: what the user does becomes
 commands, and what the canvas draws is always made from the model again._
 
-| Command               | What it does                                                                                               |
-| --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `add_node`            | Adds a node of a known type at a place; without an id it gets the first free one                           |
-| `remove_nodes`        | Takes nodes away with their edges, their places and their membership of groups; an empty group goes too    |
-| `move_nodes`          | Changes where nodes are                                                                                    |
-| `orient_nodes`        | Turns nodes alone, vertical or horizontal, or gives them the direction of their graph again                |
-| `connect`             | Adds an edge from an output pin to an input pin, when `checkConnection` allows it                          |
-| `disconnect`          | Takes an edge away                                                                                         |
-| `set_input`           | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing |
-| `update_node`         | Changes the title, the configuration, the measure, the time limit and the other settings of a node         |
-| `add_group`           | Puts a box with a name around nodes of one graph that are in no group yet                                  |
-| `remove_group`        | Takes the box away; its nodes stay                                                                         |
-| `update_group`        | Changes the name, the nodes, the measure or the time budget of a group                                     |
-| `collapse_group`      | Draws a group as one node, or as its nodes again (only `layout.json` changes)                              |
-| `add_function`        | Adds a function with an entry node and a return node, connected                                            |
-| `remove_function`     | Takes a function away; refused while a `Call function` node calls it                                       |
-| `update_function`     | Changes the name, the description, the inputs, the outputs or the measure of a function                    |
-| `function_from_nodes` | Moves nodes into a new function and puts a node that calls it in their place                               |
-| `expand_function`     | Puts a copy of the nodes of a function in the place of a node that calls it                                |
-| `add_variable`        | Adds a variable to the test case, or to a function                                                         |
-| `update_variable`     | Changes the name, the type, the default or the description of a variable; a new name follows into its uses |
-| `remove_variable`     | Takes a variable away; refused while a node uses it                                                        |
-| `add_parameter`       | Adds a parameter to the test case                                                                          |
-| `update_parameter`    | Changes the name, the type, the default or the description of a parameter, as `update_variable` does       |
-| `remove_parameter`    | Takes a parameter away; refused while a node or the settings use it                                        |
+| Command               | What it does                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `add_node`            | Adds a node of a known type at a place (with its size, for a comment); without an id it gets the first free one |
+| `remove_nodes`        | Takes nodes away with their edges, their places and their membership of groups; an empty group goes too         |
+| `move_nodes`          | Changes where nodes are                                                                                         |
+| `resize_node`         | Changes the place and the size of a node that the user can resize, such as a comment box                        |
+| `orient_nodes`        | Turns nodes alone, vertical or horizontal, or gives them the direction of their graph again                     |
+| `connect`             | Adds an edge from an output pin to an input pin, when `checkConnection` allows it                               |
+| `disconnect`          | Takes an edge away                                                                                              |
+| `set_input`           | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing      |
+| `update_node`         | Changes the title, the configuration, the measure, the time limit and the other settings of a node              |
+| `add_group`           | Puts a box with a name around nodes of one graph that are in no group yet                                       |
+| `remove_group`        | Takes the box away; its nodes stay                                                                              |
+| `update_group`        | Changes the name, the nodes, the measure or the time budget of a group                                          |
+| `collapse_group`      | Draws a group as one node, or as its nodes again (only `layout.json` changes)                                   |
+| `add_function`        | Adds a function with an entry node and a return node, connected                                                 |
+| `remove_function`     | Takes a function away; refused while a `Call function` node calls it                                            |
+| `update_function`     | Changes the name, the description, the inputs, the outputs or the measure of a function                         |
+| `function_from_nodes` | Moves nodes into a new function and puts a node that calls it in their place                                    |
+| `expand_function`     | Puts a copy of the nodes of a function in the place of a node that calls it                                     |
+| `add_variable`        | Adds a variable to the test case, or to a function                                                              |
+| `update_variable`     | Changes the name, the type, the default or the description of a variable; a new name follows into its uses      |
+| `remove_variable`     | Takes a variable away; refused while a node uses it                                                             |
+| `add_parameter`       | Adds a parameter to the test case                                                                               |
+| `update_parameter`    | Changes the name, the type, the default or the description of a parameter, as `update_variable` does            |
+| `remove_parameter`    | Takes a parameter away; refused while a node or the settings use it                                             |
 
 - **A step is all or nothing.** `TestcaseEditor.execute` takes one command or several; they
   become one step of the undo list, and when one of them is refused nothing changes. A refusal
@@ -191,6 +192,13 @@ commands, and what the canvas draws is always made from the model again._
   does: the failure output of the call is connected, the function has several Return nodes
   whose outputs are used, or a group would have to hold another group. A measure or a time
   limit of the call lives on as a group around the copies.
+- **Copy and paste** (`clipboard.ts`). `copyNodes` writes the selected nodes as JSON text: the
+  nodes, their places, the edges between them and the groups whose nodes are all copied. Start and
+  Function entry are never copied, so a cut never takes them away. `pasteCommands` reads such a
+  text back, checks every node, place, edge and group against its part of the schema, and gives
+  the commands of one step: new ids, the top left corner of the nodes at the place of the paste,
+  the edges, and the groups with a new id. A Return node is pasted only into a function. A text
+  that is not such a copy, or that does not pass the checks, gives no command at all.
 - **A command is about one graph or about the test case.** The commands of nodes, edges and
   groups name their graph; the commands of functions do not.
 - **Names of variables and parameters** (`references.ts`). A node names a variable or a
@@ -288,6 +296,8 @@ when the canvas asks for it._
 | Open group       | A dashed frame around its nodes, with its name on top; it lies under the nodes      |
 | Collapsed group  | One node with the name of the group and a pin for each edge across its border       |
 | Calling node     | Has the name of its function, unless the user gave it a title                       |
+| Comment          | A box with its text and no pins, in the size the user gave it                       |
+| Reroute point    | A small dot with one input and one output, without a title                          |
 
 | The user                                                     | The canvas                                                                                                 |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
@@ -314,6 +324,62 @@ when the canvas asks for it._
 | double-clicks the name of a group                            | sends `collapse_group`; a double click on the collapsed group opens it again                               |
 | right-clicks the name of a group or a collapsed group        | opens its menu: Collapse or Expand the group, Ungroup (`remove_group`)                                     |
 | drags or deletes a collapsed group                           | sends `move_nodes` or `remove_nodes` for the nodes of the group                                            |
+| presses Control+C, Control+X                                 | copies the selection to the clipboard of the system; a cut also sends `remove_nodes`                       |
+| presses Control+V                                            | sends the commands of `pasteCommands`, at the mouse or in the middle; the pasted nodes are selected        |
+| chooses an Align or Spread action, or presses Shift+A ...    | sends one `move_nodes` for the selected nodes (align: two or more; spread: three or more)                  |
+| double-clicks an edge                                        | puts a reroute point on it where the click was: `add_node`, `disconnect` and two `connect` as one step     |
+| drags the corner of a selected comment                       | sends `resize_node` when the corner is dropped                                                             |
+| presses Home or F, or uses the buttons at the top right      | shows the whole graph, or the selected nodes                                                               |
+| drags or clicks in the minimap at the bottom left            | moves the canvas to that part of the graph; the wheel zooms                                                |
+
+The keys of the canvas and of the window are in one table, `DEFAULT_SHORTCUTS` in
+`packages/editor-ui/src/app/shortcuts.ts`, and the user changes them in the settings view (setting
+`editor.shortcuts`, see [docs/settings.md](docs/settings.md)). The Delete key belongs to the canvas
+library and the arrow keys to the lists, so they are not in the table.
+
+```mermaid
+flowchart LR
+    KEY["a key pressed"]
+    subgraph app ["packages/editor-ui/src/app"]
+        APP["EditorApp.vue: keyPressed on the window"]
+        TABLE["shortcuts.ts: shortcutsOf, actionOf"]
+        FINDER["NodeFinder.vue"]
+        FIND["find.ts: findNodes"]
+        FILE["testcase-file.ts: useTestcaseFile"]
+        NOTICE["RecoveryNotice.vue"]
+    end
+    subgraph canvas ["packages/editor-ui/src/canvas"]
+        GRAPH["GraphCanvas.vue: keyPressed"]
+        ARRANGE["arrange.ts: arranged"]
+    end
+    subgraph gm ["packages/graph-model"]
+        CLIP["clipboard.ts: copyNodes, pasteCommands"]
+        EDITOR["TestcaseEditor"]
+    end
+    HOST["HostBridge: clipboard, recovery"]
+    KEY -->|"keyOf, then the action of the table"| TABLE
+    TABLE -->|"find, undo, redo"| APP
+    TABLE -->|"copy, cut, paste, align, spread, zoom"| GRAPH
+    APP -->|"focus"| FINDER
+    FINDER -->|"the query"| FIND
+    FINDER -->|"choose: graph and node"| APP
+    APP -->|"showNode: the tab of the graph, focusNode"| GRAPH
+    GRAPH -->|"the selected nodes"| CLIP
+    CLIP -->|"text"| HOST
+    HOST -->|"text of the clipboard"| CLIP
+    CLIP -->|"commands of one step"| EDITOR
+    GRAPH -->|"sizes of the selected nodes"| ARRANGE
+    ARRANGE -->|"new places: one move_nodes"| EDITOR
+    EDITOR -->|"onChange"| FILE
+    FILE -->|"keep: a copy one second after the last change"| HOST
+    HOST -->|"find: the copy that a crash left"| NOTICE
+    NOTICE -->|"Restore or Discard"| FILE
+```
+
+_The keys of the window, the search, the clipboard and the recovery copy. The window listens for
+the keys of the whole editor (find, undo, redo), the canvas for its own ones; both look the key up
+in the same table. The search goes through every graph of the test case, by title, type, measure
+name and the text of a locator, and shows the node it leads to as the Problems panel does._
 
 The palette, the search menu and the context menu work with the keyboard: the arrows, Home and End
 move in a list, Enter chooses, Escape closes a menu and gives the focus back to the canvas. In the
@@ -528,6 +594,11 @@ not the one of the last file the runtime loaded._
 - The runtime keeps the archive it loaded last and takes from it what the JSON documents do not
   hold, such as screenshots. A runtime started again (for example after its setting changed) gets
   the open file again, and so does the runtime after a file that the editor refused.
+- **Recovery copy.** While there are unsaved changes, a copy of them goes to the host one second
+  after the last change (`host.recovery.keep`); the desktop application keeps it in its user data
+  folder ([docs/desktop.md](docs/desktop.md)). A save, or changes given up, removes it. After a
+  crash the next start offers the copy (`RecoveryNotice`): Restore makes it the unsaved changes of
+  the window, which save to the file they came from; Discard deletes it.
 - The **Problems** panel at the bottom lists what `validate` found. A problem that names a node
   shows the graph of that node, selects the node and brings it to the middle of the canvas.
 
@@ -660,10 +731,11 @@ packages/editor-ui/         the editor
   src/app/                  mountEditor, the layout of the window (EditorApp), the left panel, the settings
                             view, the first command to a runtime, opening and saving (testcase-file.ts),
                             the bottom panel with Problems, Run and Measures, running a test case
-                            (testcase-run.ts, run-record.ts, RunForm)
+                            (testcase-run.ts, run-record.ts, RunForm), the search for a node,
+                            the recovery notice, the keys
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
-                            the states of a run on the nodes (run-status.ts)
+                            the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts)
   src/palette/              the palette of node types, the list it shares with the search menu, the search
   src/outline/              the outline of the left panel: its sections, what its items add to the canvas
   src/properties/           the properties panel, the editors of values (locator, keys, JSON), their rules
@@ -674,7 +746,8 @@ packages/theme/             the look: Carbon 10 with the light and dark themes, 
   scss/                     styles.scss and the overrides of Carbon components
   src/                      applyTheme: the class of the chosen theme on an element
 apps/desktop/               the desktop application (Electron)
-  src/main/                 main process: window, its rules, requests of the window, runtime processes, settings file
+  src/main/                 main process: window, its rules, requests of the window, runtime processes, settings file,
+                            recovery copies, atomic writes (files.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process
@@ -706,7 +779,9 @@ package.json                workspaces, scripts, tool versions
 The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/alyvix/spec`, so they need
 the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
 its window the rules of [docs/desktop.md](docs/desktop.md), the new test case on the canvas with
-undo and redo, the tab of a function, the outline, the theme and the settings (each start with a user data folder of its own); with
+undo and redo, the tab of a function, the outline, the search for a node, copy and paste through
+the clipboard of the system, the keys in the settings, the recovery copy after a crash, the theme
+and the settings (each start with a user data folder of its own); with
 `ALYVIX_STUDIO_PYTHON` set it also starts a real runtime, and opens, changes, saves and opens
 again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder. It also
 runs that fixture against a login page served on this computer (never a site of the internet):
@@ -726,10 +801,11 @@ onto the canvas or onto an edge, use the search menu with a right click, Tab and
 turn a node from its context menu, group nodes, collapse and open a group, make a function of the
 selected nodes and expand it again, change a property in the panel or in a node, add, rename and
 remove a variable in the outline, drag a variable, a parameter and a function to the canvas, use
-the outline with the keyboard), then read the test case to see what changed and that one undo
-brings it back; others show the states of a run on the nodes and check their contrast in both
-themes; one of them opens a graph of 2 000 nodes and walks a run through it. To look at the
-canvas by hand:
+the outline with the keyboard, copy, cut and paste, align and spread, the minimap and the zoom
+buttons, resize a comment, put a reroute point on an edge), then read the test case to see what
+changed and that one undo brings it back; others show the states of a run on the nodes and check
+their contrast in both themes; one of them opens a graph of 2 000 nodes and walks a run through
+it. To look at the canvas by hand:
 
 ```sh
 npm run build:e2e --workspace @alyvix/editor-ui

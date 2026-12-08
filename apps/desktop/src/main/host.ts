@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { parse } from "node:path";
 import { Validator } from "@cfworker/json-schema";
-import { BrowserWindow, dialog, ipcMain, type WebContents } from "electron";
+import { BrowserWindow, clipboard, dialog, ipcMain, type WebContents } from "electron";
 import { HostError, type TestCaseLocation } from "@alyvix/editor-ui/host";
 import {
   HOST_PAYLOAD_SCHEMAS,
@@ -16,6 +16,7 @@ import {
   type HostRequests,
   type SessionMessage,
 } from "../shared/ipc.js";
+import type { RecoveryStore } from "./recovery.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
 import type { SettingsStore } from "./settings.js";
 
@@ -65,6 +66,7 @@ export function registerHostHandlers(
   appOrigin: string,
   settings: SettingsStore,
   reportFolder: string,
+  recovery: RecoveryStore,
 ): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
@@ -88,10 +90,15 @@ export function registerHostHandlers(
     confirmDiscard(windowOf(sender)),
   );
 
-  handle(appOrigin, "testcases.set_unsaved", ({ unsaved }, sender) => {
-    if (unsaved) unsavedWindows.add(sender);
-    else unsavedWindows.delete(sender);
-    return Promise.resolve(null);
+  handle(appOrigin, "testcases.set_unsaved", async ({ unsaved }, sender) => {
+    if (unsaved) {
+      unsavedWindows.add(sender);
+      return null;
+    }
+    unsavedWindows.delete(sender);
+    // Saved or discarded: the recovery copy is not needed any more.
+    await recovery.forget(sender);
+    return null;
   });
 
   handle(appOrigin, "runtime.start", async (_payload, sender) => {
@@ -155,6 +162,36 @@ export function registerHostHandlers(
   });
 
   handle(appOrigin, "settings.read", () => Promise.resolve(settings.values));
+
+  handle(appOrigin, "clipboard.read_text", () => Promise.resolve(clipboard.readText()));
+
+  handle(appOrigin, "clipboard.write_text", ({ text }) => {
+    clipboard.writeText(text);
+    return Promise.resolve(null);
+  });
+
+  handle(appOrigin, "recovery.keep", async (copy, sender) => {
+    if (copy.path !== undefined && chosenFiles.get(sender)?.has(copy.path) !== true) {
+      throw new HostError(
+        "not_allowed",
+        "Studio keeps copies only of files chosen in its dialogs.",
+      );
+    }
+    await recovery.keep(sender, copy);
+    return null;
+  });
+
+  handle(appOrigin, "recovery.find", async (_payload, sender) => {
+    const found = await recovery.find(sender);
+    // The file of a restored copy can be saved again, as if it had been opened.
+    if (found?.location?.kind === "file") fileLocation(found.location.path, sender);
+    return found;
+  });
+
+  handle(appOrigin, "recovery.discard", async (_payload, sender) => {
+    await recovery.discard(sender);
+    return null;
+  });
 
   handle(appOrigin, "settings.write", async ({ changes }) => {
     await settings.write(changes);

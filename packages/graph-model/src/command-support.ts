@@ -8,6 +8,7 @@ import type { CommandRefusal } from "./commands.js";
 import { partIssues, type DocumentPart } from "./documents.js";
 import type { BuiltinNodeType } from "./generated/spec-data.js";
 import type {
+  Edge,
   Graph,
   GraphLayout,
   Group,
@@ -72,6 +73,7 @@ export function withGraph(
 export interface Parts {
   node: Node;
   node_place: GraphLayout["nodes"][string];
+  edge: Edge;
   group: Group;
   group_place: NonNullable<GraphLayout["groups"]>[string];
   function: TestcaseFunction;

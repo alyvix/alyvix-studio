@@ -91,6 +91,23 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       },
       onChanged: (listener) => listening(settingsListeners, listener),
     },
+    clipboard: {
+      readText: () => ask("clipboard.read_text", {}),
+      writeText: async (text) => {
+        await ask("clipboard.write_text", { text });
+      },
+    },
+    recovery: {
+      keep: async ({ location, ...copy }) => {
+        // Only a file can be named here; the main process checks that a dialog gave it.
+        const path = location?.kind === "file" ? { path: location.path } : {};
+        await ask("recovery.keep", { ...copy, code: { ...copy.code }, ...path });
+      },
+      find: () => ask("recovery.find", {}),
+      discard: async () => {
+        await ask("recovery.discard", {});
+      },
+    },
     secrets: {
       store: () => notBuilt("Secrets"),
       has: () => notBuilt("Secrets"),

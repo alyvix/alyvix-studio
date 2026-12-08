@@ -22,6 +22,7 @@ import {
   registerHostHandlers,
 } from "./host.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
+import { RecoveryStore } from "./recovery.js";
 import { SettingsStore } from "./settings.js";
 
 const builtFiles = join(import.meta.dirname, "..");
@@ -62,7 +63,7 @@ app.on("before-quit", (event) => {
   });
 });
 
-function openWindow(): void {
+function openWindow(recovery: RecoveryStore): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -80,9 +81,16 @@ function openWindow(): void {
     if (!hasUnsavedChanges(window.webContents)) return;
     event.preventDefault();
     confirmDiscard(window).then(
-      (discard) => {
+      async (discard) => {
+        if (!discard) return;
+        // The user gave the changes up: their recovery copy goes too.
+        await recovery
+          .forget(window.webContents)
+          .catch((error: unknown) =>
+            console.error("The recovery copy could not be removed.", error),
+          );
         // Destroying skips this handler: the user has already answered.
-        if (discard) window.destroy();
+        window.destroy();
       },
       (error: unknown) => console.error("The question before closing failed.", error),
     );
@@ -111,9 +119,11 @@ async function start(): Promise<void> {
     }
   });
   followTheme(settings.values);
+  const userData = app.getPath("userData");
+  const recovery = await RecoveryStore.open(userData);
   // The reports of runs started from Studio stay in its user data folder.
-  registerHostHandlers(APP_ORIGIN, settings, join(app.getPath("userData"), "reports"));
-  openWindow();
+  registerHostHandlers(APP_ORIGIN, settings, join(userData, "reports"), recovery);
+  openWindow(recovery);
 }
 
 // No top-level await here: Electron finishes loading this module before it becomes ready.

@@ -11,6 +11,7 @@ import { effectiveSettings, SETTINGS_FILE_NAME, SettingsStore, withChanges } fro
 
 const DEFAULTS = {
   "appearance.theme": "system",
+  "editor.shortcuts": {},
   "runtime.python": "",
   "advanced.far_view": true,
   "advanced.far_view_zoom": 0.35,

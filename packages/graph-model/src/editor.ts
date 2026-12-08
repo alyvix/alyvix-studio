@@ -22,7 +22,8 @@ const MAX_UNDO_STEPS = 200;
  */
 export class TestcaseEditor {
   private current: TestcaseModel;
-  private saved: TestcaseModel;
+  /** Undefined when the test case was never saved as it is now, nor as it was at any step. */
+  private saved: TestcaseModel | undefined;
   private readonly undone: TestcaseModel[] = [];
   private readonly earlier: TestcaseModel[] = [];
   private readonly listeners = new Set<(model: TestcaseModel) => void>();
@@ -54,6 +55,11 @@ export class TestcaseEditor {
 
   markSaved(): void {
     this.saved = this.current;
+  }
+
+  /** The test case counts as changed until it is saved: for example, changes brought back after a crash. */
+  markUnsaved(): void {
+    this.saved = undefined;
   }
 
   /** Applies the commands in order, as one step. A refused command leaves everything as it was. */

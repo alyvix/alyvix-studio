@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import { ref, watch } from "vue";
 import { HostError, SETTINGS, type JsonObject } from "../host/index.js";
 import { useHost } from "./host.js";
+import ShortcutSettings from "./ShortcutSettings.vue";
 
 const props = defineProps<{ settings: JsonObject }>();
 const host = useHost();
@@ -100,6 +101,8 @@ function restoreAdvanced(): void {
       :invalid-message="pythonValid ? undefined : $t('settings.runtime.python_invalid')"
       @change="savePython"
     />
+
+    <ShortcutSettings :settings="settings" @save="save" />
 
     <h3>{{ $t("settings.advanced.title") }}</h3>
     <p class="bx--form__helper-text">{{ $t("settings.advanced.help") }}</p>

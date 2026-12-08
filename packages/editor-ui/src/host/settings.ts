@@ -20,6 +20,20 @@ export const SETTINGS = {
   appearance: {
     theme: { schema: { enum: ["light", "dark", "system"] }, default: "system" },
   },
+  editor: {
+    /**
+     * Keys the user chose for actions of the editor, by action; an action that is not here has
+     * its default key (`DEFAULT_SHORTCUTS` of the editor).
+     */
+    shortcuts: {
+      schema: {
+        type: "object",
+        maxProperties: 100,
+        additionalProperties: { type: "string", minLength: 1, maxLength: 64 },
+      },
+      default: {},
+    },
+  },
   runtime: {
     /** The Python interpreter of an environment where the alyvix package is installed. */
     python: {

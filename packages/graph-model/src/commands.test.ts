@@ -413,6 +413,11 @@ test("the editor knows whether the test case differs from the saved one", () => 
   expect(editor.isModified).toBe(true);
   editor.redo();
   expect(editor.isModified).toBe(false);
+  // Changes brought back after a crash count as changed at every step, until they are saved.
+  editor.markUnsaved();
+  expect(editor.isModified).toBe(true);
+  editor.undo();
+  expect(editor.isModified).toBe(true);
 });
 
 test("a graph without a layout gets one in the default direction with its first node", () => {
@@ -648,4 +653,80 @@ test("a function that is called cannot be removed; without calls it goes with it
   expect(editor.model.function("fn1")).toBeUndefined();
   expect(editor.model.layout.functions).toEqual({});
   TestcaseModel.load(editor.model.testcase, editor.model.layout);
+});
+
+test("a node is added with everything a copy keeps: settings, measure, direction and size", () => {
+  const editor = portalLogin();
+  const result = editor.execute({
+    type: "add_node",
+    graph: main,
+    node: { type: "flow.comment", config: { text: "Log in" }, title: "Note", timeout_ms: 5 },
+    position: { x: 10, y: 20, orientation: "horizontal", width: 300, height: 120 },
+  });
+  expect(result).toEqual({ ok: true, created: ["n4"] });
+  const graph = graphOf(editor);
+  expect(graph.node("n4")).toEqual({
+    id: "n4",
+    type: "flow.comment",
+    config: { text: "Log in" },
+    title: "Note",
+    timeout_ms: 5,
+  });
+  expect(graph.layout?.nodes["n4"]).toEqual({
+    x: 10,
+    y: 20,
+    orientation: "horizontal",
+    width: 300,
+    height: 120,
+  });
+  expect(
+    refused(editor, {
+      type: "add_node",
+      graph: main,
+      node: { type: "flow.comment", config: { text: "" } },
+      position: { x: 0, y: 0, width: 0 },
+    }),
+  ).toBe("invalid_document");
+});
+
+test("a group is added with its measure and its time budget", () => {
+  const editor = portalLogin();
+  const result = editor.execute({
+    type: "add_group",
+    graph: main,
+    group: { name: "Box", budget_ms: 3000, measure: { enabled: true } },
+    nodes: ["n1"],
+  });
+  expect(result).toEqual({ ok: true, created: ["g2"] });
+  expect(graphOf(editor).group("g2")).toEqual({
+    id: "g2",
+    name: "Box",
+    budget_ms: 3000,
+    measure: { enabled: true },
+    nodes: ["n1"],
+  });
+});
+
+test("a node is resized and moved in one step; its direction stays", () => {
+  const editor = portalLogin();
+  const resize = (width: number, node = "n3"): Command => ({
+    type: "resize_node",
+    graph: main,
+    node,
+    position: { x: -20, y: 260 },
+    width,
+    height: 90,
+  });
+  expect(editor.execute(resize(250)).ok).toBe(true);
+  expect(graphOf(editor).layout?.nodes["n3"]).toEqual({
+    x: -20,
+    y: 260,
+    orientation: "horizontal",
+    width: 250,
+    height: 90,
+  });
+  expect(refused(editor, resize(0))).toBe("invalid_document");
+  expect(refused(editor, resize(10, "n9"))).toBe("unknown_node");
+  editor.undo();
+  expect(graphOf(editor).layout?.nodes["n3"]).toEqual({ x: 0, y: 280, orientation: "horizontal" });
 });

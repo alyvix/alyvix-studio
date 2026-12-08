@@ -6,6 +6,7 @@
 
 import {
   SETTING_DEFINITIONS,
+  type FoundRecoveryCopy,
   type JsonObject,
   type RunSecret,
   type SessionCloseReason,
@@ -36,11 +37,44 @@ export interface HostRequests {
   "runtime.close": { payload: { session: string }; value: null };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
+  "clipboard.read_text": { payload: Record<string, never>; value: string };
+  "clipboard.write_text": { payload: { text: string }; value: null };
+  "recovery.keep": {
+    payload: {
+      name: string;
+      /** A file that a dialog of the main process gave to this window. */
+      path?: string;
+      testcase: JsonObject;
+      layout: JsonObject;
+      code: Record<string, string>;
+    };
+    value: null;
+  };
+  "recovery.find": { payload: Record<string, never>; value: FoundRecoveryCopy | null };
+  "recovery.discard": { payload: Record<string, never>; value: null };
 }
 
 export type HostChannel = keyof HostRequests;
 
 const sessionId = { type: "string", format: "uuid" } as const;
+
+/** The longest text that goes to the clipboard: far more than any copied graph. */
+const MAX_CLIPBOARD_TEXT = 20_000_000;
+
+/** A recovery copy as the window sends it; the main process adds when it was written. */
+export const RECOVERY_COPY_SCHEMA = {
+  type: "object",
+  properties: {
+    name: { type: "string", maxLength: 255 },
+    path: { type: "string", minLength: 1 },
+    testcase: { type: "object" },
+    layout: { type: "object" },
+    code: { type: "object", additionalProperties: { type: "string" } },
+  },
+  required: ["name", "testcase", "layout", "code"],
+  additionalProperties: false,
+} as const;
+
 const noProperties = { type: "object", additionalProperties: false } as const;
 
 /** The JSON schema of the payload of each channel. */
@@ -132,6 +166,16 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     required: ["changes"],
     additionalProperties: false,
   },
+  "clipboard.read_text": noProperties,
+  "clipboard.write_text": {
+    type: "object",
+    properties: { text: { type: "string", maxLength: MAX_CLIPBOARD_TEXT } },
+    required: ["text"],
+    additionalProperties: false,
+  },
+  "recovery.keep": RECOVERY_COPY_SCHEMA,
+  "recovery.find": noProperties,
+  "recovery.discard": noProperties,
 };
 
 /** The answer to a request. A failure is data, because an error loses its code between processes. */

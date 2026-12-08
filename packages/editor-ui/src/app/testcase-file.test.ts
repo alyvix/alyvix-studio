@@ -7,8 +7,10 @@ import { TestcaseModel } from "@alyvix/graph-model";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   HostError,
+  type FoundRecoveryCopy,
   type HostBridge,
   type JsonObject,
+  type RecoveryCopy,
   type RuntimeSession,
   type TestCaseLocation,
 } from "../host/index.js";
@@ -17,6 +19,7 @@ import {
   graphOfProblem,
   layoutWithViewports,
   problemsOf,
+  RECOVERY_DELAY_MS,
   useTestcaseFile,
   VALIDATION_DELAY_MS,
   viewportKey,
@@ -102,6 +105,9 @@ interface Fake {
   readonly session: RuntimeSession;
   readonly sent: { method: string; params: JsonObject }[];
   readonly unsaved: boolean[];
+  /** The recovery copies the host was given, and how often it was told to discard one. */
+  readonly kept: RecoveryCopy[];
+  discarded: number;
   answers: Record<string, (params: JsonObject) => JsonObject>;
   openPick: TestCaseLocation | null;
   savePick: TestCaseLocation | null;
@@ -112,6 +118,8 @@ function fake(): Fake {
   const state: Fake = {
     sent: [],
     unsaved: [],
+    kept: [],
+    discarded: 0,
     answers: {
       load: () => portalLogin(),
       save: () => ({ manifest: {} }),
@@ -145,6 +153,16 @@ function fake(): Fake {
       confirmDiscard: () => Promise.resolve(state.discard),
       setUnsavedChanges: (unsaved: boolean) => {
         state.unsaved.push(unsaved);
+        return Promise.resolve();
+      },
+    },
+    recovery: {
+      keep: (copy: RecoveryCopy) => {
+        state.kept.push(copy);
+        return Promise.resolve();
+      },
+      discard: () => {
+        state.discarded++;
         return Promise.resolve();
       },
     },
@@ -310,5 +328,57 @@ describe("useTestcaseFile", () => {
     await vi.runAllTimersAsync();
     expect(runtime.sent.map(({ method }) => method)).toEqual(["load", "validate"]);
     expect(file.validationFailure.value).toBe("The Alyvix runtime is not running any more.");
+  });
+
+  test("a change is kept as a recovery copy a little later, unless it was saved first", async () => {
+    const file = await opened();
+    file.editor.value.execute(moveStart);
+    await vi.advanceTimersByTimeAsync(RECOVERY_DELAY_MS - 1);
+    expect(runtime.kept).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runtime.kept).toHaveLength(1);
+    expect(runtime.kept[0]).toMatchObject({
+      name: "portal_login",
+      location: { kind: "file", path: "C:\\cases\\portal_login.alyvix" },
+      code: { "code/n7.py": "print(1)\n" },
+      layout: { graphs: { main: { nodes: { n1: { x: 40, y: 0 } } } } },
+    });
+
+    file.editor.value.undo();
+    await file.save();
+    await vi.advanceTimersByTimeAsync(RECOVERY_DELAY_MS);
+    expect(runtime.kept).toHaveLength(1);
+  });
+
+  test("restored changes count as not saved, save to their file, and take the place of the old copy", async () => {
+    const file = useTestcaseFile(runtime.host, t);
+    file.useSession(runtime.session);
+    const found: FoundRecoveryCopy = {
+      name: "portal_login",
+      location: { kind: "file", path: "C:\\cases\\portal_login.alyvix" },
+      testcase: fixture("testcase.json"),
+      layout: fixture("layout.json"),
+      code: { "code/n7.py": "print(2)\n" },
+      savedAt: "2026-12-08T09:30:00.000Z",
+    };
+    expect(await file.restore({ ...found, layout: { format: 1 } })).toBe("not_valid");
+    expect(file.name.value).toBe("New test case");
+
+    expect(await file.restore(found)).toBe("restored");
+    expect(file.name.value).toBe("portal_login");
+    expect(file.modified.value).toBe(true);
+    expect(runtime.kept).toHaveLength(1);
+    expect(runtime.discarded).toBe(1);
+    // The runtime gets the file, for what the documents do not hold.
+    expect(runtime.sent.filter(({ method }) => method === "load").at(-1)?.params).toEqual({
+      path: "C:\\cases\\portal_login.alyvix",
+    });
+
+    await file.save();
+    expect(runtime.sent.at(-1)).toMatchObject({
+      method: "save",
+      params: { path: "C:\\cases\\portal_login.alyvix", code: { "code/n7.py": "print(2)\n" } },
+    });
+    expect(file.modified.value).toBe(false);
   });
 });

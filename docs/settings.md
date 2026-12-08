@@ -21,6 +21,7 @@ The file has one object per section. A setting that is not in the file has its d
 {
   "appearance": { "theme": "dark" },
   "runtime": { "python": "C:\\envs\\alyvix\\Scripts\\python.exe" },
+  "editor": { "shortcuts": { "find": "Control+K" } },
   "advanced": { "far_view_zoom": 0.4 }
 }
 ```
@@ -29,6 +30,7 @@ The file has one object per section. A setting that is not in the file has its d
 | ----------------------------------- | ------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `appearance.theme`                  | `"light"`, `"dark"`, `"system"` | `"system"` | The theme of the window; `system` follows the operating system                                                                           |
 | `runtime.python`                    | `""` or a full path             | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the environment variable `ALYVIX_STUDIO_PYTHON` |
+| `editor.shortcuts`                  | an object of action and key     | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                |
 | `advanced.far_view`                 | `true`, `false`                 | `true`     | Below the zoom level of the far view, nodes are drawn as plain boxes                                                                     |
 | `advanced.far_view_zoom`            | a number above 0, at most 1     | `0.35`     | The zoom level below which the far view starts                                                                                           |
 | `advanced.only_visible_nodes`       | `true`, `false`                 | `true`     | At a working zoom, only the nodes on screen are in the page                                                                              |
@@ -41,6 +43,29 @@ view was measured again with the canvas and kept: just above it, a full HD windo
 about 270 full nodes of a dense graph. The window gives these four values to the canvas as its
 `rendering` property (`canvasRendering` in `packages/editor-ui/src/app/rendering.ts`), so the
 canvas follows a change at once.
+
+`editor.shortcuts` holds only the keys that differ from the defaults, which are in
+`DEFAULT_SHORTCUTS` of `packages/editor-ui/src/app/shortcuts.ts`. A key is written as its
+modifiers in the order `Control`, `Alt`, `Shift`, `Meta`, then the key: `Control+Shift+Z`, `F`,
+`Home`, `Space`. The Keyboard shortcuts section of the settings view changes them: the user clicks
+the key of an action and presses the new one. A key that another action already has is refused
+with a sentence that names that action. In a file changed by hand, a key that clashes with another
+one is not used: that action keeps its default key. An action that Studio does not know is
+ignored. "Restore the default keys" removes the setting.
+
+| Action                                                   | Default key                                |
+| -------------------------------------------------------- | ------------------------------------------ |
+| `undo`, `redo`                                           | `Control+Z`, `Control+Y`                   |
+| `find` (the search for a node in every graph)            | `Control+F`                                |
+| `copy`, `cut`, `paste`                                   | `Control+C`, `Control+X`, `Control+V`      |
+| `add_node` (the search menu), `turn`, `group`            | `Tab`, `O`, `Control+G`                    |
+| `zoom_to_fit`, `zoom_to_selection`                       | `Home`, `F`                                |
+| `align_left`, `align_right`, `align_top`, `align_bottom` | `Shift+A`, `Shift+D`, `Shift+W`, `Shift+S` |
+| `align_centers`, `align_middles`                         | `Shift+C`, `Shift+M`                       |
+| `distribute_horizontally`, `distribute_vertically`       | `Shift+H`, `Shift+V`                       |
+
+The Delete key of the canvas and the arrow keys of the lists (palette, outline, search) are not in
+the table: they are the keys of those widgets.
 
 The environment variable `ALYVIX_STUDIO_PYTHON` is only for development and tests: an interpreter
 set in the file wins over it.

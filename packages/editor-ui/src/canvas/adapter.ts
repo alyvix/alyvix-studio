@@ -58,6 +58,13 @@ export function nodesBehind(graph: GraphView, boxes: readonly string[]): string[
 }
 
 const CALL_FUNCTION: BuiltinNodeType = "flow.call_function";
+export const COMMENT_TYPE: BuiltinNodeType = "flow.comment";
+const REROUTE: BuiltinNodeType = "flow.reroute";
+const REROUTE_EXEC: BuiltinNodeType = "flow.reroute_exec";
+export const REROUTE_TYPES: ReadonlySet<string> = new Set([REROUTE, REROUTE_EXEC]);
+
+/** The size of a comment box that the user has not resized yet. */
+const COMMENT_SIZE = { width: 240, height: 120 };
 
 /** The id of the function that a node calls, when it is a node that calls one. */
 export function calledFunction(node: Node): string | undefined {
@@ -243,6 +250,13 @@ function canvasNode(graph: GraphView, node: Node, fallback: Orientation): Testca
     id: node.id,
     type: NODE_TYPE,
     position: { x: place?.x ?? 0, y: place?.y ?? 0 },
+    // A comment box has the size the user gave it; every other node is as large as its content.
+    ...(node.type === COMMENT_TYPE
+      ? {
+          width: place?.width ?? COMMENT_SIZE.width,
+          height: place?.height ?? COMMENT_SIZE.height,
+        }
+      : {}),
     data,
   };
 }
@@ -305,6 +319,9 @@ function sameNode(one: CanvasBox, other: CanvasBox): boolean {
     one.type === other.type &&
     one.position.x === other.position.x &&
     one.position.y === other.position.y &&
+    // Only a comment box has a size of its own; the library may give one to the others.
+    (other.width === undefined || one.width === other.width) &&
+    (other.height === undefined || one.height === other.height) &&
     a["node"] === b["node"] &&
     a["group"] === b["group"] &&
     a.title === b.title &&
@@ -594,6 +611,32 @@ export function addConnectedCommands(
     .find((candidate) => canConnect(added.graph, candidate));
   if (link === undefined) return undefined;
   return [addCommand(graph, { type }, position, added.id), ...connectCommands(added.graph, link)];
+}
+
+/**
+ * The commands that put a reroute point on an edge, with its top left corner at `position`, as one
+ * step: the edge then goes through the point.
+ */
+export function rerouteCommands(
+  model: TestcaseModel,
+  graph: GraphRef,
+  edge: TestcaseCanvasEdge,
+  position: XYPosition,
+): Command[] {
+  const ends = endsOf(edge);
+  const type = edge.data?.kind === "exec" ? REROUTE_EXEC : REROUTE;
+  const added = ends === undefined ? undefined : trial(model, graph, { type });
+  const input = added?.pins.find((pin) => pin.side === "input");
+  const output = added?.pins.find((pin) => pin.side === "output");
+  if (ends === undefined || added === undefined || input === undefined || output === undefined) {
+    return [];
+  }
+  return [
+    addCommand(graph, { type }, position, added.id),
+    { type: "disconnect", graph, ...ends },
+    { type: "connect", graph, from: ends.from, to: [added.id, input.id] },
+    { type: "connect", graph, from: [added.id, output.id], to: ends.to },
+  ];
 }
 
 /**
