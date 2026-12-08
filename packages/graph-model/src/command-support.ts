@@ -7,7 +7,15 @@
 import type { CommandRefusal } from "./commands.js";
 import { partIssues, type DocumentPart } from "./documents.js";
 import type { BuiltinNodeType } from "./generated/spec-data.js";
-import type { Graph, GraphLayout, Group, Node, TestcaseFunction } from "./generated/spec-types.js";
+import type {
+  Graph,
+  GraphLayout,
+  Group,
+  Node,
+  Parameter,
+  TestcaseFunction,
+  Variable,
+} from "./generated/spec-types.js";
 import type { GraphView, TestcaseModel } from "./model.js";
 
 export type GraphContent = Graph | TestcaseFunction;
@@ -60,12 +68,15 @@ export function withGraph(
   return model.changed(testcase, layout);
 }
 
-interface Parts {
+/** Each part of a document that a command checks, with its type. */
+export interface Parts {
   node: Node;
   node_place: GraphLayout["nodes"][string];
   group: Group;
   group_place: NonNullable<GraphLayout["groups"]>[string];
   function: TestcaseFunction;
+  variable: Variable;
+  parameter: Parameter;
   identifier: string;
 }
 

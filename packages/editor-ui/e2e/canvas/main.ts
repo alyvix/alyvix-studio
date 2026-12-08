@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The test page of the canvas: the palette, one graph on the canvas and the properties panel,
-// and an object on the window that the tests use to read the test case and to measure. The
-// query chooses the graph:
+// The test page of the canvas: the left panel (palette and outline), one graph on the canvas and
+// the properties panel, and an object on the window that the tests use to read the test case and
+// to measure. The query chooses the graph:
 //   (nothing)      the fixture portal_login
 //   ?nodes=2000    a generated graph with that many nodes
 // and `theme=dark` the dark theme instead of the light one.
@@ -17,6 +17,7 @@ import {
   type Group,
   type Node,
   type Orientation,
+  type Variable,
 } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import CarbonVue from "@carbon/vue";
@@ -27,11 +28,12 @@ import minimalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcas
 import minimalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/minimal/testcase.json" with { type: "json" };
 import portalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/layout.json" with { type: "json" };
 import portalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/testcase.json" with { type: "json" };
+import LeftPanel from "../../src/app/LeftPanel.vue";
 import { CARBON_COMPONENTS } from "../../src/app/mount.js";
+import type { NewNode } from "../../src/canvas/adapter.js";
 import GraphCanvas from "../../src/canvas/GraphCanvas.vue";
 import { DEFAULT_RENDERING, type CanvasRendering } from "../../src/canvas/view.js";
 import { createTranslator } from "../../src/i18n/index.js";
-import NodePalette from "../../src/palette/NodePalette.vue";
 import PropertiesPanel from "../../src/properties/PropertiesPanel.vue";
 
 /** The frames of a stretch of time. */
@@ -57,6 +59,8 @@ export interface CanvasTest {
   };
   /** The ids of the functions of the test case. */
   functions(): string[];
+  /** The variables of the test case. */
+  variables(): Variable[];
   /** The functions that the canvas asked to open. */
   readonly opened: string[];
   /** A node of the main graph as the test case has it now. */
@@ -206,6 +210,7 @@ const Probe = defineComponent({
         };
       },
       functions: () => Object.keys(editor.model.testcase.functions ?? {}),
+      variables: () => editor.model.testcase.variables,
       opened,
       node: (id) => editor.model.graph(main)?.node(id),
       group: (id) => editor.model.graph(main)?.group(id),
@@ -224,20 +229,28 @@ const Probe = defineComponent({
 });
 
 const canvas = shallowRef<InstanceType<typeof GraphCanvas>>();
+/** The graph on the canvas: the outline can show another one. */
+const shown = shallowRef<GraphRef>(main);
 
 createApp({
   render: () =>
     h("div", { class: "test-page" }, [
-      h(NodePalette, {
-        catalog: editor.model.catalog,
-        onAdd: (type: string) => canvas.value?.addNode(type),
+      h(LeftPanel, {
+        editor,
+        graph: shown.value,
+        onAdd: (node: string | NewNode) => canvas.value?.addNode(node),
+        onShow: (graph: GraphRef) => (shown.value = graph),
+        onOpenFunction: (id: string) => {
+          opened.push(id);
+          shown.value = { kind: "function", id };
+        },
       }),
       h(
         GraphCanvas,
         {
           ref: canvas,
           editor,
-          graph: main,
+          graph: shown.value,
           rendering: rendering.value,
           onRefused: (message: string) => refusals.push(message),
           onOpenFunction: (id: string) => opened.push(id),
@@ -245,7 +258,7 @@ createApp({
         },
         { default: () => h(Probe) },
       ),
-      h(PropertiesPanel, { editor, graph: main, nodes: selection.value }),
+      h(PropertiesPanel, { editor, graph: shown.value, nodes: selection.value }),
     ]),
 })
   .use(I18NextVue, { i18next: createTranslator() })

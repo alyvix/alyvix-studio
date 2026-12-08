@@ -1024,3 +1024,244 @@ describe("the properties panel", () => {
     expect(started.errors).toEqual([]);
   });
 });
+
+describe("the outline", () => {
+  let started: Started;
+  let page: Page;
+  beforeAll(async () => {
+    started = await start("");
+    page = started.page;
+  });
+  afterAll(() => started.application.close());
+  // The fixture (variable order_total, parameters base_url and password), with the outline shown.
+  beforeEach(async () => {
+    await page.reload();
+    await page.waitForSelector(node("n3"));
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
+    await page.click('[data-test="left-outline"]');
+  });
+
+  const outline = '[data-test="outline"]';
+  const item = (key: string): string => `${outline} [data-key="${key}"]`;
+  const list = `${outline} [data-test="outline-list"]`;
+  const variables = () => page.evaluate(() => window.canvasTest?.variables());
+  const nodeOf = (id: string) => page.evaluate((nodeId) => window.canvasTest?.node(nodeId), id);
+  const refusals = () => page.evaluate(() => window.canvasTest?.refusals);
+  /** Types into a field of the outline and leaves it, as a user does. */
+  async function type(field: string, text: string): Promise<void> {
+    await page.fill(`${outline} input[data-test="${field}"]`, text);
+    await page.press(`${outline} input[data-test="${field}"]`, "Tab");
+  }
+  const activeKey = () =>
+    page.evaluate((selector) => {
+      const id = document.querySelector(selector)?.getAttribute("aria-activedescendant") ?? "";
+      return document.getElementById(id)?.dataset["key"];
+    }, list);
+  /** A point of the graph as a point of the canvas element, at the viewport of the tests. */
+  const onCanvas = (x: number, y: number) => ({ x: 300 + x, y: 100 + y });
+
+  test("a variable is added, renamed, given a type and a default, and removed", async () => {
+    expect(await page.locator(`${outline} .outline__name`).allTextContents()).toEqual([
+      "Main",
+      "Fail",
+      "Exit",
+      "order_total",
+      "base_url",
+      "password",
+    ]);
+    expect(await page.locator(`${outline} .outline__type`).allTextContents()).toEqual([
+      "float",
+      "string",
+      "secret",
+    ]);
+    await page.click(`${outline} [data-test="outline-add-variable"]`);
+    await expect.poll(variables).toContainEqual({ name: "variable2", type: "string" });
+    // The name field takes the focus, for a name of the user.
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-test")))
+      .toBe("outline-name");
+    await type("outline-name", "count");
+    await expect.poll(async () => (await variables())?.[1]?.name).toBe("count");
+    expect(await activeKey()).toBe("variable::count");
+
+    await page.selectOption(`${outline} select[data-test="outline-type"]`, "integer");
+    await expect.poll(async () => (await variables())?.[1]?.type).toBe("integer");
+    await type("outline-default", "7");
+    await expect
+      .poll(async () => (await variables())?.[1])
+      .toEqual({
+        name: "count",
+        type: "integer",
+        default: 7,
+      });
+    // A wrong value is not written, and the field says why.
+    await type("outline-default", "7.5");
+    await expect
+      .poll(() => page.textContent(`${outline} [data-test="outline-details"]`))
+      .toContain("Enter a whole number.");
+    await type("outline-name", "not a name");
+    await expect
+      .poll(() => page.textContent(`${outline} [data-test="outline-details"]`))
+      .toContain("A name starts with a letter");
+    expect((await variables())?.[1]).toEqual({ name: "count", type: "integer", default: 7 });
+
+    await page.click(`${outline} [data-test="outline-remove"]`);
+    await expect.poll(async () => (await variables())?.length).toBe(1);
+    // Each change was one step.
+    for (const expected of [
+      { name: "count", type: "integer", default: 7 },
+      { name: "count", type: "integer" },
+      { name: "count", type: "string" },
+      { name: "variable2", type: "string" },
+    ]) {
+      expect(await undo(page)).toBe(true);
+      expect((await variables())?.[1]).toEqual(expected);
+    }
+    expect(await undo(page)).toBe(true);
+    expect(await variables()).toHaveLength(1);
+
+    // A secret parameter never shows a value.
+    await page.click(item("parameter:password"));
+    await expect
+      .poll(() => page.textContent(`${outline} [data-test="outline-details"]`))
+      .toContain("A secret has no default value");
+    expect(await page.locator(`${outline} [data-test="outline-default"]`).count()).toBe(0);
+    expect(started.errors).toEqual([]);
+    expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
+  });
+
+  test("a variable dragged to the canvas is read, and with Alt written, one step each", async () => {
+    const canvas = page.locator(".graph-canvas");
+    await page
+      .locator(item("variable::order_total"))
+      .dragTo(canvas, { targetPosition: onCanvas(400, 50) });
+    await expect.poll(async () => (await graph(page)).types.n4).toBe("data.get_variable");
+    expect(await nodeOf("n4")).toEqual({
+      id: "n4",
+      type: "data.get_variable",
+      config: { variable: "order_total" },
+    });
+    expect((await graph(page)).nodes.n4).toEqual({ x: 400, y: 50 });
+
+    await page.keyboard.down("Alt");
+    await page
+      .locator(item("variable::order_total"))
+      .dragTo(canvas, { targetPosition: onCanvas(400, 250) });
+    await page.keyboard.up("Alt");
+    await expect.poll(async () => (await graph(page)).types.n5).toBe("data.set_variable");
+    expect((await nodeOf("n5"))?.config).toEqual({ variable: "order_total" });
+    await page.waitForSelector(node("n5"));
+    expect(await page.textContent(`${node("n5")} .testcase-node__title`)).toBe("Set variable");
+
+    // A variable that is used cannot be removed: the outline says why.
+    await page.click(item("variable::order_total"));
+    await page.click(`${outline} [data-test="outline-remove"]`);
+    await expect
+      .poll(() => page.textContent(`${outline} [data-test="outline-details"] [role="alert"]`))
+      .toContain("The variable order_total is still used by the node n4 of Main.");
+    expect(await variables()).toHaveLength(1);
+
+    // A new name follows into both nodes, in one step.
+    await type("outline-name", "total");
+    await expect.poll(async () => (await nodeOf("n5"))?.config).toEqual({ variable: "total" });
+    expect((await nodeOf("n4"))?.config).toEqual({ variable: "total" });
+    expect(await undo(page)).toBe(true);
+    expect((await nodeOf("n4"))?.config).toEqual({ variable: "order_total" });
+    expect((await nodeOf("n5"))?.config).toEqual({ variable: "order_total" });
+
+    expect(await undo(page)).toBe(true);
+    expect((await graph(page)).types.n5).toBeUndefined();
+    expect(await undo(page)).toBe(true);
+    expect((await graph(page)).types.n4).toBeUndefined();
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a function dragged to the canvas is called; a click opens it, or shows a graph", async () => {
+    await page.click(`${outline} [data-test="outline-add-function"]`);
+    await expect.poll(() => page.evaluate(() => window.canvasTest?.functions())).toEqual(["fn1"]);
+    await page
+      .locator(item("function:fn1"))
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: onCanvas(400, 50) });
+    await expect.poll(async () => (await nodeOf("n4"))?.config).toEqual({ function: "fn1" });
+    expect((await nodeOf("n4"))?.type).toBe("flow.call_function");
+    await page.waitForSelector(node("n4"));
+    expect(await page.textContent(`${node("n4")} .testcase-node__title`)).toBe("Function");
+
+    // The function is called: it cannot be removed, and the outline says why.
+    await page.click(`${outline} [data-test="outline-remove"]`);
+    await expect
+      .poll(() => page.textContent(`${outline} [data-test="outline-details"] [role="alert"]`))
+      .toContain("This function is still called.");
+
+    // A click opens the function: its graph is on the canvas.
+    await page.click(item("function:fn1"));
+    expect(await page.evaluate(() => window.canvasTest?.opened)).toEqual(["fn1"]);
+    await expect
+      .poll(async () => (await page.locator(".testcase-node__title").allTextContents()).sort())
+      .toEqual(["Function entry", "Return"]);
+    // The graph of a function lists its own variables.
+    await page.click(`${outline} [data-test="outline-add-function-variable"]`);
+    await page.waitForSelector(item("variable:fn1:variable1"));
+
+    await page.click(item("graph:fail"));
+    await page.waitForSelector(node("f1"));
+    expect(await page.locator(item("variable:fn1:variable1")).count()).toBe(0);
+    await page.click(item("graph:main"));
+    await page.waitForSelector(node("n4"));
+    expect(started.errors).toEqual([]);
+  });
+
+  test("works with the keyboard: arrows, Enter, Alt+Enter, Space, F2 and Delete", async () => {
+    await page.focus(list);
+    expect(await activeKey()).toBe("graph:main");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press(" ");
+    await page.waitForSelector(node("f1"));
+    await page.click(item("graph:main"));
+    await page.waitForSelector(node("n3"));
+
+    // Enter reads the variable in the middle of the canvas, Alt+Enter writes it.
+    await page.focus(list);
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    expect(await activeKey()).toBe("variable::order_total");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await graph(page)).types.n4).toBe("data.get_variable");
+    await page.keyboard.press("Alt+Enter");
+    await expect.poll(async () => (await graph(page)).types.n5).toBe("data.set_variable");
+    // The parameter, read.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await nodeOf("n6"))?.config).toEqual({ parameter: "base_url" });
+
+    // F2 renames: the name field takes the focus.
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("F2");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-test")))
+      .toBe("outline-name");
+    await page.keyboard.type("sum");
+    await page.keyboard.press("Tab");
+    await expect.poll(async () => (await nodeOf("n4"))?.config).toEqual({ variable: "sum" });
+
+    // Delete is refused while the variable is used: the outline says why.
+    await page.focus(list);
+    expect(await activeKey()).toBe("variable::sum");
+    await page.keyboard.press("Delete");
+    await expect
+      .poll(() => page.textContent(`${outline} [data-test="outline-details"] [role="alert"]`))
+      .toContain("still used");
+    expect((await variables())?.map(({ name }) => name)).toEqual(["sum"]);
+    expect(await refusals()).toEqual([]);
+
+    // One undo for each step: the name, then the three nodes.
+    expect(await undo(page)).toBe(true);
+    expect((await variables())?.map(({ name }) => name)).toEqual(["order_total"]);
+    for (const id of ["n6", "n5", "n4"]) {
+      expect(await undo(page)).toBe(true);
+      expect((await graph(page)).types[id]).toBeUndefined();
+    }
+    expect(started.errors).toEqual([]);
+  });
+});

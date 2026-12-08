@@ -11,8 +11,10 @@ export type {
   FunctionChanges,
   GroupChanges,
   NodeChanges,
+  ParameterChanges,
   PinRef,
   Position,
+  VariableChanges,
 } from "./commands.js";
 export { checkConnection } from "./compatibility.js";
 export type { ConnectionCheck, ConnectionOptions, ConnectionRefusal } from "./compatibility.js";
@@ -25,6 +27,7 @@ export { TestcaseEditor } from "./editor.js";
 export type { EditResult } from "./editor.js";
 export type { DocumentIssue, DocumentName } from "./documents.js";
 export type { BuiltinNodeType } from "./generated/spec-data.js";
+export { scalarTypes } from "./generated/spec-data.js";
 export type {
   Category,
   DataPin,
@@ -39,9 +42,11 @@ export type {
   NodeDescriptor,
   NodeDescriptorFile,
   Orientation,
+  Parameter,
   PinDefinition,
   Testcase,
   TestcaseFunction,
+  Variable,
 } from "./generated/spec-types.js";
 export { GraphView, TestcaseModel } from "./model.js";
 export type { EventGraphId, GraphRef, NodePin, NodePins, PinAddress, PinSide } from "./model.js";

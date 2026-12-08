@@ -3,23 +3,71 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import type { NodeCatalog } from "@alyvix/graph-model";
+import type { GraphRef, TestcaseEditor } from "@alyvix/graph-model";
+import { ref } from "vue";
+import type { NewNode } from "../canvas/adapter.js";
+import OutlinePanel from "../outline/OutlinePanel.vue";
 import NodePalette from "../palette/NodePalette.vue";
 
-// The left panel of the window. For now it holds the palette of node types.
+// The left panel of the window, with two tabs: the palette of node types and the outline of the
+// test case. A tab that is not shown keeps its state.
 
-defineProps<{ catalog: NodeCatalog }>();
+defineProps<{
+  editor: TestcaseEditor;
+  /** The graph on the canvas. */
+  graph: GraphRef;
+}>();
 
 const emit = defineEmits<{
-  /** Add a node of this type where the user looks on the canvas. */
-  add: [type: string];
+  /** Add a node of this type, or this node, where the user looks on the canvas. */
+  add: [node: string | NewNode];
+  /** Show an event graph on the canvas. */
+  show: [graph: GraphRef];
+  openFunction: [id: string];
 }>();
+
+const tab = ref<"nodes" | "outline">("nodes");
 </script>
 
 <template>
-  <aside class="left-panel" :aria-label="$t('palette.title')">
-    <h2 class="left-panel__title">{{ $t("palette.title") }}</h2>
-    <NodePalette :catalog="catalog" @add="emit('add', $event)" />
+  <aside class="left-panel">
+    <div class="left-panel__tabs" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        class="left-panel__tab"
+        data-test="left-nodes"
+        :aria-selected="tab === 'nodes'"
+        @click="tab = 'nodes'"
+      >
+        {{ $t("palette.title") }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="left-panel__tab"
+        data-test="left-outline"
+        :aria-selected="tab === 'outline'"
+        @click="tab = 'outline'"
+      >
+        {{ $t("outline.title") }}
+      </button>
+    </div>
+    <NodePalette
+      v-show="tab === 'nodes'"
+      role="tabpanel"
+      :catalog="editor.model.catalog"
+      @add="emit('add', $event)"
+    />
+    <OutlinePanel
+      v-show="tab === 'outline'"
+      role="tabpanel"
+      :editor="editor"
+      :graph="graph"
+      @add="emit('add', $event)"
+      @show="emit('show', $event)"
+      @open-function="emit('openFunction', $event)"
+    />
   </aside>
 </template>
 
@@ -32,9 +80,31 @@ const emit = defineEmits<{
   border-right: 1px solid var(--cds-ui-03);
 }
 
-.left-panel__title {
-  padding: var(--cds-spacing-04) var(--cds-spacing-05) 0;
+.left-panel__tabs {
+  display: flex;
+  border-bottom: 1px solid var(--cds-ui-03);
+}
+
+.left-panel__tab {
+  flex: 1;
+  padding: var(--cds-spacing-03) var(--cds-spacing-05);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--cds-text-02);
+  font: inherit;
   font-size: 0.875rem;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.left-panel__tab[aria-selected="true"] {
+  border-bottom-color: var(--cds-interactive-01);
+  color: var(--cds-text-01);
+}
+
+.left-panel__tab:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
 }
 </style>
