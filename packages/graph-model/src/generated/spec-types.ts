@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Generated from alyvix-alpha/spec by packages/graph-model/scripts/generate.ts. Do not edit:
+// Generated from alyvix-alpha/alyvix/spec by packages/graph-model/scripts/generate.ts. Do not edit:
 // run `npm run generate --workspace @alyvix/graph-model` after the specification changes.
 export type ArtifactPolicy = "off" | "on_failure" | "always";
 /**
@@ -72,6 +72,32 @@ export interface Settings {
     locale: string;
     timezone?: string;
     color_scheme?: "light" | "dark";
+    /**
+     * True: the certificates of the sites are not checked, for sites with a private authority. Missing: false.
+     */
+    ignore_certificate_errors?: boolean;
+    /**
+     * The user agent the browser sends. Missing: the one of the browser, or of the device that web.emulate chooses.
+     */
+    user_agent?: string;
+    /**
+     * A user name and a password for the sites that ask for HTTP authentication. The password is the value of a secret parameter of the test case, never written here.
+     */
+    http_credentials?: {
+      username: string;
+      /**
+       * The name of a parameter of type secret.
+       */
+      password_parameter: string;
+      /**
+       * Only this origin (scheme, host and port) gets the credentials. Missing: every site that asks.
+       */
+      origin?: string;
+    };
+    /**
+     * True: the console messages and the errors of the pages are lines of the log of the run, up to a limit. Missing: false.
+     */
+    log_page_messages?: boolean;
   };
   screenshots: {
     on_success: boolean;
@@ -421,7 +447,7 @@ export type DynamicPinRule = {
 };
 
 /**
- * A file of spec/nodes holds the descriptors of one category. The editor palette and property panel, the dispatch table of the runtime, the graph validation, the script converter and the assistant tools all read these descriptors, so a new node type needs no new editor code.
+ * A file of alyvix/spec/nodes holds the descriptors of one category. The editor palette and property panel, the dispatch table of the runtime, the graph validation, the script converter and the assistant tools all read these descriptors, so a new node type needs no new editor code.
  */
 export interface NodeDescriptorFile {
   category: Category;

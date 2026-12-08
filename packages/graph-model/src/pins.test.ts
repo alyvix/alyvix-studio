@@ -13,7 +13,16 @@ import { TestcaseModel, type GraphRef, type NodePin } from "./index.js";
 type ExpectedPin = [side: string, id: string, type?: string];
 type ExpectedGraphs = Record<string, Record<string, ExpectedPin[]>>;
 
-const fixtures = join(import.meta.dirname, "..", "..", "..", "alyvix-alpha", "spec", "fixtures");
+const fixtures = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "..",
+  "alyvix-alpha",
+  "alyvix",
+  "spec",
+  "fixtures",
+);
 const read = (...path: string[]): unknown =>
   JSON.parse(readFileSync(join(fixtures, ...path), "utf8"));
 

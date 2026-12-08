@@ -50,15 +50,15 @@ window may do, how it owns the runtime process) is described in
 
 ### The model of a test case
 
-The format of a test case is defined once, in the folder `spec/` of the runtime repository. Studio
+The format of a test case is defined once, in the folder `alyvix/spec/` of the runtime repository. Studio
 has that repository as the Git submodule `alyvix-alpha`, pinned to one commit, and builds
 `graph-model` from it.
 
 ```mermaid
 flowchart LR
     subgraph submodule ["alyvix-alpha: submodule, pinned commit"]
-        SCHEMAS["spec/schemas/*.schema.json"]
-        NODES["spec/nodes/*.json: node descriptors"]
+        SCHEMAS["alyvix/spec/schemas/*.schema.json"]
+        NODES["alyvix/spec/nodes/*.json: node descriptors"]
     end
     subgraph gm ["packages/graph-model"]
         GEN["scripts/generate.ts"]
@@ -201,10 +201,10 @@ git add alyvix-alpha packages/graph-model/src/generated
 ## Project structure
 
 ```text
-alyvix-alpha/               the runtime repository as a submodule; Studio reads only its spec/
+alyvix-alpha/               the runtime repository as a submodule; Studio reads only its alyvix/spec/
 packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility,
                             editing commands with undo and redo (commands.ts, editor.ts)
-  scripts/generate.ts       writes src/generated from alyvix-alpha/spec; --check compares instead
+  scripts/generate.ts       writes src/generated from alyvix-alpha/alyvix/spec; --check compares instead
   src/generated/            generated: types, schemas and node descriptors (do not edit)
 packages/editor-ui/         the editor
   src/host/                 HostBridge and the companion messages
@@ -239,7 +239,7 @@ package.json                workspaces, scripts, tool versions
 | All of the first five                                  | `npm run check`          |
 | The built desktop application, in its window           | `npm run test:e2e`       |
 
-The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/spec`, so they need
+The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/alyvix/spec`, so they need
 the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
 its window the rules of [docs/desktop.md](docs/desktop.md); with `ALYVIX_STUDIO_PYTHON` set it
 also starts a real runtime.

@@ -12,6 +12,7 @@ const minimal = join(
   "..",
   "..",
   "alyvix-alpha",
+  "alyvix",
   "spec",
   "fixtures",
   "testcases",

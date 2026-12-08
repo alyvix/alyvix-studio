@@ -8,7 +8,7 @@ import { TestcaseEditor, TestcaseModel, type Command, type GraphRef } from "./in
 
 const fixtures = join(
   import.meta.dirname,
-  ...["..", "..", "..", "alyvix-alpha", "spec", "fixtures", "testcases"],
+  ...["..", "..", "..", "alyvix-alpha", "alyvix", "spec", "fixtures", "testcases"],
 );
 const fixture = (name: string, file: string): unknown =>
   JSON.parse(readFileSync(join(fixtures, name, file), "utf8"));

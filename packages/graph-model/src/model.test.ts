@@ -8,7 +8,7 @@ import { describe, expect, test } from "vitest";
 import { specSchemas } from "./generated/spec-data.js";
 import { builtinCatalog, DocumentError, TestcaseModel, type DocumentIssue } from "./index.js";
 
-const spec = join(import.meta.dirname, "..", "..", "..", "alyvix-alpha", "spec");
+const spec = join(import.meta.dirname, "..", "..", "..", "alyvix-alpha", "alyvix", "spec");
 const readSpec = (...path: string[]): unknown =>
   JSON.parse(readFileSync(join(spec, ...path), "utf8"));
 const fixture = (name: string, file: string): unknown =>
@@ -86,6 +86,10 @@ describe("invalid documents", () => {
       { ...minimal, variables: [document] },
       layout,
     ],
+    "testcase.schema.json#/$defs/settings/properties/browser": (document) => [
+      { ...minimal, settings: { ...(minimal.settings as object), browser: document } },
+      layout,
+    ],
     "testcase.schema.json#/$defs/node": (document) => [
       withMain((main) => main.nodes.push(document)),
       layout,
@@ -111,6 +115,13 @@ describe("invalid documents", () => {
     // The locator cases concern common.schema.json: in testcase.json a locator is a literal input,
     // which the schema of the test case does not check.
     .filter((item) => /^(testcase|layout)\.schema\.json/.test(item.schema));
+
+  test("a correct value in the place of the browser settings is accepted", () => {
+    const place = placed["testcase.schema.json#/$defs/settings/properties/browser"];
+    const browser = (minimal.settings as { browser: unknown }).browser;
+    expect(place).toBeDefined();
+    if (place !== undefined) TestcaseModel.load(...place(browser));
+  });
 
   test("the fixture has cases for both documents", () => {
     expect(cases.length).toBeGreaterThan(0);

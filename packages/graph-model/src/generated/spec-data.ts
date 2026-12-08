@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Generated from alyvix-alpha/spec by packages/graph-model/scripts/generate.ts. Do not edit:
+// Generated from alyvix-alpha/alyvix/spec by packages/graph-model/scripts/generate.ts. Do not edit:
 // run `npm run generate --workspace @alyvix/graph-model` after the specification changes.
 
 import type { Schema } from "@cfworker/json-schema";
@@ -261,6 +261,42 @@ export const specSchemas: readonly Schema[] = [
               locale: { type: "string", minLength: 2 },
               timezone: { type: "string", minLength: 1 },
               color_scheme: { enum: ["light", "dark"] },
+              ignore_certificate_errors: {
+                description:
+                  "True: the certificates of the sites are not checked, for sites with a private authority. Missing: false.",
+                type: "boolean",
+              },
+              user_agent: {
+                description:
+                  "The user agent the browser sends. Missing: the one of the browser, or of the device that web.emulate chooses.",
+                type: "string",
+                minLength: 1,
+              },
+              http_credentials: {
+                description:
+                  "A user name and a password for the sites that ask for HTTP authentication. The password is the value of a secret parameter of the test case, never written here.",
+                type: "object",
+                properties: {
+                  username: { type: "string", minLength: 1 },
+                  password_parameter: {
+                    description: "The name of a parameter of type secret.",
+                    $ref: "common.schema.json#/$defs/identifier",
+                  },
+                  origin: {
+                    description:
+                      "Only this origin (scheme, host and port) gets the credentials. Missing: every site that asks.",
+                    type: "string",
+                    minLength: 1,
+                  },
+                },
+                required: ["username", "password_parameter"],
+                additionalProperties: false,
+              },
+              log_page_messages: {
+                description:
+                  "True: the console messages and the errors of the pages are lines of the log of the run, up to a limit. Missing: false.",
+                type: "boolean",
+              },
             },
             required: ["engine", "viewport", "device_scale_factor", "locale"],
             additionalProperties: false,
@@ -609,7 +645,7 @@ export const specSchemas: readonly Schema[] = [
     $id: "https://alyvix.com/spec/1/node-descriptor.schema.json",
     title: "Descriptors of Alyvix node types",
     description:
-      "A file of spec/nodes holds the descriptors of one category. The editor palette and property panel, the dispatch table of the runtime, the graph validation, the script converter and the assistant tools all read these descriptors, so a new node type needs no new editor code.",
+      "A file of alyvix/spec/nodes holds the descriptors of one category. The editor palette and property panel, the dispatch table of the runtime, the graph validation, the script converter and the assistant tools all read these descriptors, so a new node type needs no new editor code.",
     type: "object",
     properties: {
       category: { $ref: "#/$defs/category" },
@@ -1025,7 +1061,56 @@ export type BuiltinNodeType =
   | "web.scroll"
   | "web.focus"
   | "web.request"
-  | "web.totp";
+  | "web.totp"
+  | "web.assert_state"
+  | "web.assert_count"
+  | "web.assert_property"
+  | "web.assert_js_property"
+  | "web.assert_values"
+  | "web.assert_page"
+  | "web.get_state"
+  | "web.get_html"
+  | "web.get_page"
+  | "web.get_box"
+  | "web.get_texts"
+  | "web.tap"
+  | "web.clear"
+  | "web.blur"
+  | "web.select_text"
+  | "web.dispatch_event"
+  | "web.set_checked"
+  | "web.drop"
+  | "web.key"
+  | "web.insert_text"
+  | "web.mouse"
+  | "web.wait_for_load"
+  | "web.wait_for_function"
+  | "web.wait_for_request"
+  | "web.wait_for_message"
+  | "web.wait_for_event"
+  | "web.get_cookies"
+  | "web.add_cookie"
+  | "web.clear_cookies"
+  | "web.save_storage_state"
+  | "web.load_storage_state"
+  | "web.get_storage"
+  | "web.set_storage"
+  | "web.clear_storage"
+  | "web.set_geolocation"
+  | "web.set_permissions"
+  | "web.set_offline"
+  | "web.set_headers"
+  | "web.emulate_media"
+  | "web.route"
+  | "web.unroute"
+  | "web.route_from_har"
+  | "web.route_web_socket"
+  | "web.add_script"
+  | "web.add_style"
+  | "web.set_content"
+  | "web.pdf"
+  | "web.clock"
+  | "web.handle_overlay";
 
 /** Every descriptor of spec/nodes, in the order of the files and of their lists. */
 export const builtinDescriptors: readonly NodeDescriptor[] = [
@@ -1249,7 +1334,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "map.get",
     version: 1,
     title: "Map value",
-    description: "Gives the value of a key, or the default when the key is missing.",
+    description:
+      "Gives the value of a key, or the default when the key is missing. Without a default, the value of a missing key has no value and a node that reads it fails; found can always be read.",
     capabilities: [],
     data_inputs: [
       { id: "map", type: "map<string,T>" },
@@ -1309,7 +1395,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "string.replace",
     version: 1,
     title: "Replace",
-    description: "Replaces every match of a text, or of a regular expression, with another text.",
+    description:
+      "Replaces every match of a text, or of a regular expression, with another text. An empty search text replaces nothing. With a regular expression, the replacement can name its groups as Python does.",
     capabilities: [],
     data_inputs: [
       { id: "text", type: "string" },
@@ -1323,7 +1410,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "string.split",
     version: 1,
     title: "Split",
-    description: "Cuts a text at every separator.",
+    description:
+      "Cuts a text at every separator. An empty separator cuts between every two characters.",
     capabilities: [],
     data_inputs: [
       { id: "text", type: "string" },
@@ -1348,7 +1436,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "string.regex_extract",
     version: 1,
     title: "Extract by pattern",
-    description: "Gives the first match of a regular expression, or one of its groups.",
+    description:
+      "Gives the first match of a regular expression, or one of its groups. When nothing is found, or the group took no part in the match, the value is an empty text and found is false.",
     capabilities: [],
     data_inputs: [
       { id: "text", type: "string" },
@@ -1365,7 +1454,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "string.length",
     version: 1,
     title: "Text length",
-    description: "Gives the number of characters of a text.",
+    description: "Gives the number of characters (Unicode code points) of a text.",
     capabilities: [],
     data_inputs: [{ id: "text", type: "string" }],
     data_outputs: [{ id: "length", type: "integer" }],
@@ -1374,7 +1463,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "math.add",
     version: 1,
     title: "Add",
-    description: "Adds two numbers.",
+    description:
+      "Adds two numbers. Two whole numbers give a whole number, otherwise the result is a float.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "T" },
@@ -1387,7 +1477,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "math.sub",
     version: 1,
     title: "Subtract",
-    description: "Subtracts the second number from the first.",
+    description:
+      "Subtracts the second number from the first. Two whole numbers give a whole number, otherwise the result is a float.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "T" },
@@ -1400,7 +1491,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "math.mul",
     version: 1,
     title: "Multiply",
-    description: "Multiplies two numbers.",
+    description:
+      "Multiplies two numbers. Two whole numbers give a whole number, otherwise the result is a float.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "T" },
@@ -1413,7 +1505,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "math.min",
     version: 1,
     title: "Minimum",
-    description: "Gives the smaller of two numbers.",
+    description:
+      "Gives the smaller of two numbers. Two whole numbers give a whole number, otherwise the result is a float.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "T" },
@@ -1426,7 +1519,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "math.max",
     version: 1,
     title: "Maximum",
-    description: "Gives the larger of two numbers.",
+    description:
+      "Gives the larger of two numbers. Two whole numbers give a whole number, otherwise the result is a float.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "T" },
@@ -1452,7 +1546,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "math.mod",
     version: 1,
     title: "Remainder",
-    description: "Gives the remainder of a whole division.",
+    description:
+      "Gives the remainder of a whole division. It has the sign of the divisor: -7 mod 3 is 2. The consumer fails on a division by zero.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "integer" },
@@ -1464,7 +1559,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "math.round",
     version: 1,
     title: "Round",
-    description: "Rounds a number to a number of decimal digits.",
+    description:
+      "Rounds a number to a number of decimal digits, half away from zero: 2.5 gives 3. Negative digits round to tens, hundreds and so on.",
     capabilities: [],
     data_inputs: [
       { id: "value", type: "float" },
@@ -1476,7 +1572,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "compare.eq",
     version: 1,
     title: "Equal",
-    description: "True when the two values are equal.",
+    description:
+      "True when the two values are equal. Values of different types are not equal, except a whole number and a float.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "T" },
@@ -1488,7 +1585,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "compare.ne",
     version: 1,
     title: "Not equal",
-    description: "True when the two values differ.",
+    description:
+      "True when the two values differ. Values of different types differ, except a whole number and a float.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "T" },
@@ -1552,7 +1650,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "logic.and",
     version: 1,
     title: "And",
-    description: "True when both inputs are true.",
+    description: "True when both inputs are true. When the first is false, the second is not read.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "boolean" },
@@ -1564,7 +1662,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "logic.or",
     version: 1,
     title: "Or",
-    description: "True when at least one input is true.",
+    description:
+      "True when at least one input is true. When the first is true, the second is not read.",
     capabilities: [],
     data_inputs: [
       { id: "a", type: "boolean" },
@@ -1596,7 +1695,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     version: 1,
     title: "To integer",
     description:
-      "Reads a whole number from a text, or cuts the decimals of a number. The consumer fails on a text that is not a number.",
+      "Reads a whole number from a text, or cuts the decimals of a number: 2.9 gives 2, -2.9 gives -2. The consumer fails on a text that is not a whole number.",
     capabilities: [],
     data_inputs: [{ id: "value", type: "T" }],
     data_outputs: [{ id: "result", type: "integer" }],
@@ -1616,7 +1715,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "convert.to_boolean",
     version: 1,
     title: "To boolean",
-    description: "Reads true or false from a text, or tests a number against zero.",
+    description:
+      "Reads true or false from a text, in any case, or tests a number against zero. The consumer fails on another text.",
     capabilities: [],
     data_inputs: [{ id: "value", type: "T" }],
     data_outputs: [{ id: "result", type: "boolean" }],
@@ -1635,7 +1735,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "json.get",
     version: 1,
     title: "JSON value",
-    description: "Gives the value at a path such as items[0].name.",
+    description:
+      "Gives the value at a path such as items[0].name. A negative index counts from the end; an empty path gives the whole value. When the path leads nowhere, found is false and the value is null. The consumer fails on a path that is not valid.",
     capabilities: [],
     data_inputs: [
       { id: "value", type: "any" },
@@ -1659,7 +1760,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "time.format",
     version: 1,
     title: "Format time",
-    description: "Writes a date and time as text.",
+    description:
+      "Writes a date and time as text, in a time zone of the IANA database such as Europe/Rome, with the directives of Python strftime. The consumer fails on an unknown time zone.",
     capabilities: [],
     data_inputs: [
       { id: "value", type: "datetime" },
@@ -1672,7 +1774,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "random.integer",
     version: 1,
     title: "Random integer",
-    description: "Gives a random whole number between two limits, both included.",
+    description:
+      "Gives a random whole number between two limits, both included. The consumer fails when the minimum is larger than the maximum.",
     capabilities: [],
     data_inputs: [
       { id: "min", type: "integer", default: 0 },
@@ -1684,7 +1787,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "random.string",
     version: 1,
     title: "Random string",
-    description: "Gives a random text of a length, made of the characters of an alphabet.",
+    description:
+      "Gives a random text of a length, made of the characters of an alphabet. The length is at most 100000.",
     capabilities: [],
     data_inputs: [
       { id: "length", type: "integer", default: 8 },
@@ -2548,6 +2652,14 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
         advanced: true,
       },
       { id: "position", type: "point", optional: true, advanced: true },
+      {
+        id: "follow_href",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description:
+          "When the click of a link starts no navigation (it opens a menu), go to the address of the link.",
+      },
     ],
     data_outputs: [{ id: "measure", type: "measure" }],
     measurable: true,
@@ -2616,7 +2728,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
     data_inputs: [
       { id: "locator", type: "locator", widget: "locator" },
-      { id: "value", type: "string" },
+      { id: "value", type: "T" },
       {
         id: "sensitive",
         type: "boolean",
@@ -2624,6 +2736,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
         description: "Mask the value in logs, reports and screenshots. A secret is always masked.",
       },
     ],
+    type_variables: { T: ["string", "secret"] },
     data_outputs: [{ id: "measure", type: "measure" }],
     measurable: true,
     screenshot: true,
@@ -2638,7 +2751,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
     data_inputs: [
       { id: "locator", type: "locator", widget: "locator" },
-      { id: "value", type: "string" },
+      { id: "value", type: "T" },
       { id: "delay_ms", type: "integer", default: 0 },
       {
         id: "sensitive",
@@ -2647,6 +2760,7 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
         description: "Mask the value in logs, reports and screenshots. A secret is always masked.",
       },
     ],
+    type_variables: { T: ["string", "secret"] },
     data_outputs: [{ id: "measure", type: "measure" }],
     measurable: true,
     screenshot: true,
@@ -2766,6 +2880,13 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
         default: "contains",
       },
       { id: "ignore_case", type: "boolean", default: false, advanced: true },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
     ],
     data_outputs: [{ id: "measure", type: "measure" }],
     measurable: true,
@@ -2782,6 +2903,13 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     data_inputs: [
       { id: "locator", type: "locator", widget: "locator" },
       { id: "expected", type: "string" },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
     ],
     data_outputs: [{ id: "measure", type: "measure" }],
     measurable: true,
@@ -2814,6 +2942,13 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     data_inputs: [
       { id: "locator", type: "locator", widget: "locator" },
       { id: "expected", type: "string", widget: "multiline" },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
     ],
     data_outputs: [{ id: "measure", type: "measure" }],
     measurable: true,
@@ -2989,12 +3124,19 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     version: 1,
     title: "Upload file",
     description:
-      "Gives a file to a file input. The file is a parameter value or a file of the test case assets.",
+      "Gives a file to a file input: a file of the test case, by its name, or a file that a step of this run wrote.",
     capabilities: ["browser", "filesystem"],
     exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
     data_inputs: [
       { id: "locator", type: "locator", widget: "locator" },
       { id: "file", type: "string", widget: "file" },
+      {
+        id: "chooser",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "The element opens a file chooser: click it and give the file to the chooser.",
+      },
     ],
     data_outputs: [{ id: "measure", type: "measure" }],
     measurable: true,
@@ -3005,7 +3147,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "web.download",
     version: 1,
     title: "Download",
-    description: "Clicks an element and waits for the download it starts.",
+    description:
+      "Clicks an element and waits for the download it starts. The file stays in a folder of the run until the browser closes.",
     capabilities: ["browser", "filesystem"],
     exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
     data_inputs: [{ id: "locator", type: "locator", widget: "locator" }],
@@ -3120,7 +3263,8 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     id: "web.emulate",
     version: 1,
     title: "Emulate",
-    description: "Changes device, locale, time zone or color scheme of the browser context.",
+    description:
+      "Changes device, locale, time zone, color scheme, user agent or HTTP credentials of the browser context, before the first step in the browser.",
     capabilities: ["browser"],
     exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
     data_inputs: [
@@ -3134,6 +3278,9 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
         values: ["light", "dark"],
         optional: true,
       },
+      { id: "user_agent", type: "string", optional: true, advanced: true },
+      { id: "http_username", type: "string", optional: true, advanced: true },
+      { id: "http_password", type: "secret", optional: true, advanced: true },
     ],
     data_outputs: [{ id: "measure", type: "measure" }],
     timeout: false,
@@ -3265,5 +3412,1164 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     timeout: false,
     measurable: false,
     screenshot: false,
+  },
+  {
+    id: "web.assert_state",
+    version: 1,
+    title: "Assert state",
+    description:
+      "Fails unless an element becomes enabled, disabled, editable, hidden, focused, empty, attached or in the viewport.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      {
+        id: "state",
+        type: "string",
+        widget: "enum",
+        values: [
+          "enabled",
+          "disabled",
+          "editable",
+          "hidden",
+          "focused",
+          "empty",
+          "attached",
+          "in_viewport",
+        ],
+        default: "enabled",
+      },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.assert_count",
+    version: 1,
+    title: "Assert count",
+    description: "Fails unless a locator finds a number of elements.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      { id: "expected", type: "integer" },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.assert_property",
+    version: 1,
+    title: "Assert property",
+    description:
+      "Fails unless an attribute, a style, the class, the id, the role or an accessible text of an element has the expected value.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      {
+        id: "property",
+        type: "string",
+        widget: "enum",
+        values: [
+          "attribute",
+          "class",
+          "contains_class",
+          "css",
+          "id",
+          "role",
+          "accessible_name",
+          "accessible_description",
+          "accessible_error_message",
+        ],
+        default: "attribute",
+      },
+      {
+        id: "name",
+        type: "string",
+        optional: true,
+        description: "The name of the attribute, or of the CSS property.",
+      },
+      {
+        id: "expected",
+        type: "string",
+        optional: true,
+        description: "Missing for an attribute: the attribute must only be there.",
+      },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.assert_js_property",
+    version: 1,
+    title: "Assert JavaScript property",
+    description: "Fails unless a JavaScript property of an element has the expected value.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      { id: "name", type: "string" },
+      { id: "expected", type: "any" },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.assert_values",
+    version: 1,
+    title: "Assert selected values",
+    description:
+      "Fails unless a drop-down list with more than one choice has the expected options selected.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      { id: "expected", type: "list<string>" },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.assert_page",
+    version: 1,
+    title: "Assert page",
+    description: "Fails unless the title or the URL of the page is the expected text.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "property",
+        type: "string",
+        widget: "enum",
+        values: ["title", "url"],
+        default: "title",
+      },
+      { id: "expected", type: "string" },
+      {
+        id: "match",
+        type: "string",
+        widget: "enum",
+        values: ["equals", "pattern"],
+        default: "equals",
+      },
+      {
+        id: "negate",
+        type: "boolean",
+        default: false,
+        advanced: true,
+        description: "Assert the opposite: fail when it is as the inputs say.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.get_state",
+    version: 1,
+    title: "Get state",
+    description:
+      "Tells whether an element is visible, hidden, enabled, disabled, editable or checked.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      {
+        id: "state",
+        type: "string",
+        widget: "enum",
+        values: ["visible", "hidden", "enabled", "disabled", "editable", "checked"],
+        default: "visible",
+      },
+    ],
+    data_outputs: [
+      { id: "value", type: "boolean" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.get_html",
+    version: 1,
+    title: "Get HTML",
+    description: "Reads the HTML inside an element, or of the whole page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "locator", type: "locator", widget: "locator", optional: true }],
+    data_outputs: [
+      { id: "html", type: "string" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.get_page",
+    version: 1,
+    title: "Get page",
+    description: "Reads the title and the URL of the page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [],
+    data_outputs: [
+      { id: "title", type: "string" },
+      { id: "url", type: "string" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: true,
+    timeout: false,
+  },
+  {
+    id: "web.get_box",
+    version: 1,
+    title: "Get position",
+    description: "Reads where an element is in the viewport and its size, in CSS pixels.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "locator", type: "locator", widget: "locator" }],
+    data_outputs: [
+      { id: "box", type: "map<string,float>" },
+      { id: "found", type: "boolean" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.get_texts",
+    version: 1,
+    title: "Get texts",
+    description: "Reads the text of every element that a locator finds. It does not wait.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "locator", type: "locator", widget: "locator" }],
+    data_outputs: [
+      { id: "texts", type: "list<string>" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: true,
+    timeout: false,
+  },
+  {
+    id: "web.tap",
+    version: 1,
+    title: "Tap",
+    description: "Touches an element, or the page at a position. The page needs a touch screen.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator", optional: true },
+      {
+        id: "modifiers",
+        type: "list<string>",
+        widget: "key_modifiers",
+        default: [],
+        advanced: true,
+      },
+      { id: "position", type: "point", optional: true, advanced: true },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.clear",
+    version: 1,
+    title: "Clear",
+    description: "Empties a field.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "locator", type: "locator", widget: "locator" }],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.blur",
+    version: 1,
+    title: "Blur",
+    description: "Takes the keyboard focus away from an element.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "locator", type: "locator", widget: "locator" }],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.select_text",
+    version: 1,
+    title: "Select text",
+    description: "Selects the whole text of an element.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "locator", type: "locator", widget: "locator" }],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.dispatch_event",
+    version: 1,
+    title: "Dispatch event",
+    description: "Sends a DOM event to an element.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      {
+        id: "event",
+        type: "string",
+        description: "The type of the event, for example click or input.",
+      },
+      {
+        id: "event_init",
+        type: "any",
+        optional: true,
+        advanced: true,
+        description: "The properties of the event, as an object.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.set_checked",
+    version: 1,
+    title: "Set checked",
+    description: "Checks or unchecks a checkbox or a radio button, as an input says.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      { id: "checked", type: "boolean", default: true },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.drop",
+    version: 1,
+    title: "Drop",
+    description:
+      "Drops files or data on an element, as when they are dragged from outside the page.",
+    capabilities: ["browser", "filesystem"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      {
+        id: "files",
+        type: "list<string>",
+        default: [],
+        description: "Files of the test case by name, or files that this run wrote.",
+      },
+      {
+        id: "data",
+        type: "map<string,string>",
+        default: {},
+        advanced: true,
+        description: "Data by its media type, for example text/plain.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.key",
+    version: 1,
+    title: "Key down or up",
+    description: "Holds a key down, or lets it go up, on the page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "key", type: "string", widget: "key" },
+      { id: "action", type: "string", widget: "enum", values: ["down", "up"], default: "down" },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: false,
+  },
+  {
+    id: "web.insert_text",
+    version: 1,
+    title: "Insert text",
+    description:
+      "Gives a text to the element that has the focus, as one input, without key events. It takes no secret: use Fill or Type for one.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "value", type: "string" }],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: false,
+  },
+  {
+    id: "web.mouse",
+    version: 1,
+    title: "Mouse",
+    description:
+      "Moves the mouse of the page, presses or releases one of its buttons, or clicks at a position of the page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "action",
+        type: "string",
+        widget: "enum",
+        values: ["move", "down", "up", "click"],
+        default: "click",
+      },
+      {
+        id: "position",
+        type: "point",
+        optional: true,
+        description: "CSS pixels from the top left corner of the viewport.",
+      },
+      {
+        id: "button",
+        type: "string",
+        widget: "enum",
+        values: ["left", "middle", "right"],
+        default: "left",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: false,
+  },
+  {
+    id: "web.wait_for_load",
+    version: 1,
+    title: "Wait for load",
+    description: "Waits until the page reaches a state of its loading.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "state",
+        type: "string",
+        widget: "enum",
+        values: ["domcontentloaded", "load", "networkidle"],
+        default: "load",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.wait_for_function",
+    version: 1,
+    title: "Wait for function",
+    description: "Waits until a JavaScript expression of the page gives a true value.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "expression", type: "string", widget: "javascript" },
+      { id: "argument", type: "any", optional: true },
+      {
+        id: "polling_ms",
+        type: "integer",
+        optional: true,
+        advanced: true,
+        description: "The time between two checks. Missing: at every frame.",
+      },
+    ],
+    data_outputs: [
+      { id: "result", type: "any" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.wait_for_request",
+    version: 1,
+    title: "Wait for request",
+    description:
+      "Waits until the page sends a request to a URL, or gets its answer. A request of the step before counts.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "url", type: "string", widget: "url" },
+      {
+        id: "method",
+        type: "string",
+        widget: "enum",
+        values: ["any", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+        default: "any",
+      },
+      {
+        id: "answered",
+        type: "boolean",
+        default: true,
+        description: "Wait for the answer, not only for the request.",
+      },
+    ],
+    data_outputs: [
+      { id: "url", type: "string" },
+      { id: "status", type: "integer" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.wait_for_message",
+    version: 1,
+    title: "Wait for message",
+    description:
+      "Waits until a page writes a console message, or fails with an error, that holds a text. A message of the step before counts.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "text", type: "string", default: "", description: "Empty: any message." },
+      {
+        id: "error",
+        type: "boolean",
+        default: false,
+        description: "Wait for an error of a script of the page.",
+      },
+    ],
+    data_outputs: [
+      { id: "message", type: "string" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.wait_for_event",
+    version: 1,
+    title: "Wait for event",
+    description: "Waits for the next event of the page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "event",
+        type: "string",
+        widget: "enum",
+        values: [
+          "close",
+          "crash",
+          "domcontentloaded",
+          "download",
+          "filechooser",
+          "frameattached",
+          "framedetached",
+          "framenavigated",
+          "load",
+          "popup",
+          "websocket",
+          "worker",
+        ],
+        default: "load",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.get_cookies",
+    version: 1,
+    title: "Get cookies",
+    description:
+      "Reads the cookies that the browser sends to a URL or to the page, by name. Their values are secrets.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "url", type: "string", widget: "url", optional: true }],
+    data_outputs: [
+      { id: "cookies", type: "map<string,secret>" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.add_cookie",
+    version: 1,
+    title: "Add cookie",
+    description: "Gives the browser a cookie, for a URL, for a domain, or for the page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "name", type: "string" },
+      { id: "value", type: "T" },
+      { id: "url", type: "string", widget: "url", optional: true },
+      { id: "domain", type: "string", optional: true, advanced: true },
+      { id: "path", type: "string", default: "/", advanced: true },
+      { id: "expires", type: "datetime", optional: true, advanced: true },
+      { id: "http_only", type: "boolean", default: false, advanced: true },
+      { id: "secure", type: "boolean", default: false, advanced: true },
+      {
+        id: "same_site",
+        type: "string",
+        widget: "enum",
+        values: ["Strict", "Lax", "None"],
+        optional: true,
+        advanced: true,
+      },
+    ],
+    type_variables: { T: ["string", "secret"] },
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.clear_cookies",
+    version: 1,
+    title: "Clear cookies",
+    description:
+      "Removes the cookies of the browser: all of them, or those with a name, a domain or a path.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "name", type: "string", optional: true },
+      { id: "domain", type: "string", optional: true },
+      { id: "path", type: "string", optional: true },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.save_storage_state",
+    version: 1,
+    title: "Save storage state",
+    description:
+      "Writes the cookies and the local storage of the browser into a file of the run, for Load storage state.",
+    capabilities: ["browser", "filesystem"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "name", type: "string", default: "storage-state.json", advanced: true }],
+    data_outputs: [
+      { id: "path", type: "string" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.load_storage_state",
+    version: 1,
+    title: "Load storage state",
+    description:
+      "Gives the browser the cookies and the local storage of a file that Save storage state wrote, or of a file of the test case.",
+    capabilities: ["browser", "filesystem"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "file", type: "string", widget: "file" }],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.get_storage",
+    version: 1,
+    title: "Get storage",
+    description:
+      "Reads the items of the local or of the session storage of the page. Their values are secrets.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "kind",
+        type: "string",
+        widget: "enum",
+        values: ["local", "session"],
+        default: "local",
+      },
+    ],
+    data_outputs: [
+      { id: "items", type: "map<string,secret>" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.set_storage",
+    version: 1,
+    title: "Set storage item",
+    description: "Writes an item of the local or of the session storage of the page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "kind",
+        type: "string",
+        widget: "enum",
+        values: ["local", "session"],
+        default: "local",
+      },
+      { id: "name", type: "string" },
+      { id: "value", type: "T" },
+    ],
+    type_variables: { T: ["string", "secret"] },
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.clear_storage",
+    version: 1,
+    title: "Clear storage",
+    description:
+      "Removes an item, or every item, of the local or of the session storage of the page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "kind",
+        type: "string",
+        widget: "enum",
+        values: ["local", "session"],
+        default: "local",
+      },
+      { id: "name", type: "string", optional: true },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.set_geolocation",
+    version: 1,
+    title: "Set geolocation",
+    description: "Sets the position that the pages get from the browser, or takes it away.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "latitude", type: "float", optional: true },
+      { id: "longitude", type: "float", optional: true },
+      { id: "accuracy", type: "float", optional: true, advanced: true, description: "In metres." },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.set_permissions",
+    version: 1,
+    title: "Set permissions",
+    description: "Sets the permissions that the pages have, in place of those given before.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "permissions",
+        type: "list<string>",
+        default: [],
+        description: "For example geolocation, notifications, camera. Empty: none.",
+      },
+      {
+        id: "origin",
+        type: "string",
+        optional: true,
+        advanced: true,
+        description: "Only for this site. Missing: for every site.",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.set_offline",
+    version: 1,
+    title: "Set offline",
+    description: "Cuts the pages off the network, or connects them again.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "offline", type: "boolean", default: true }],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.set_headers",
+    version: 1,
+    title: "Set headers",
+    description:
+      "Sets the headers that every request of the pages carries, in place of those given before.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "headers", type: "map<string,T>", default: {} }],
+    type_variables: { T: ["string", "secret"] },
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.emulate_media",
+    version: 1,
+    title: "Emulate media",
+    description:
+      "Changes the media features of CSS that the page sees: print, colour scheme, reduced motion, forced colours, contrast.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "media", type: "string", widget: "enum", values: ["screen", "print"], optional: true },
+      {
+        id: "color_scheme",
+        type: "string",
+        widget: "enum",
+        values: ["light", "dark", "no-preference"],
+        optional: true,
+      },
+      {
+        id: "reduced_motion",
+        type: "string",
+        widget: "enum",
+        values: ["reduce", "no-preference"],
+        optional: true,
+      },
+      {
+        id: "forced_colors",
+        type: "string",
+        widget: "enum",
+        values: ["active", "none"],
+        optional: true,
+      },
+      {
+        id: "contrast",
+        type: "string",
+        widget: "enum",
+        values: ["more", "no-preference"],
+        optional: true,
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.route",
+    version: 1,
+    title: "Route",
+    description:
+      "Answers the requests to a URL in place of the server, aborts them, or sends them on with more headers.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "url", type: "string", widget: "url" },
+      {
+        id: "action",
+        type: "string",
+        widget: "enum",
+        values: ["fulfill", "abort", "continue"],
+        default: "fulfill",
+      },
+      { id: "status", type: "integer", default: 200 },
+      { id: "body", type: "T", optional: true },
+      { id: "content_type", type: "string", optional: true },
+      {
+        id: "headers",
+        type: "map<string,string>",
+        default: {},
+        advanced: true,
+        description: "Of the answer; with continue, added to the request.",
+      },
+      {
+        id: "error",
+        type: "string",
+        widget: "enum",
+        values: [
+          "aborted",
+          "accessdenied",
+          "addressunreachable",
+          "blockedbyclient",
+          "blockedbyresponse",
+          "connectionaborted",
+          "connectionclosed",
+          "connectionfailed",
+          "connectionrefused",
+          "connectionreset",
+          "internetdisconnected",
+          "namenotresolved",
+          "timedout",
+          "failed",
+        ],
+        default: "failed",
+        advanced: true,
+      },
+    ],
+    type_variables: { T: ["string", "secret"] },
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.unroute",
+    version: 1,
+    title: "Remove route",
+    description: "Removes the route of a URL, or every route.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "url", type: "string", widget: "url", optional: true }],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.route_from_har",
+    version: 1,
+    title: "Route from network log",
+    description: "Answers the requests of the pages from a network log (HAR) of the test case.",
+    capabilities: ["browser", "filesystem"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "file", type: "string", widget: "file" },
+      {
+        id: "not_found",
+        type: "string",
+        widget: "enum",
+        values: ["abort", "fallback"],
+        default: "abort",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.route_web_socket",
+    version: 1,
+    title: "Route web socket",
+    description:
+      "Keeps the web sockets to a URL away from the server: each message gets a reply, or the socket closes.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "url", type: "string", widget: "url" },
+      { id: "reply", type: "string", optional: true },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.add_script",
+    version: 1,
+    title: "Add script",
+    description: "Runs a script in the page, or in every document that the pages open from now on.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "script", type: "string", widget: "javascript" },
+      { id: "every_document", type: "boolean", default: false },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: false,
+  },
+  {
+    id: "web.add_style",
+    version: 1,
+    title: "Add style",
+    description: "Adds a style sheet to the page.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [{ id: "css", type: "string", widget: "multiline" }],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: false,
+  },
+  {
+    id: "web.set_content",
+    version: 1,
+    title: "Set content",
+    description: "Replaces the document of the page with an HTML text.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "html", type: "string", widget: "multiline" },
+      {
+        id: "wait_until",
+        type: "string",
+        widget: "enum",
+        values: ["domcontentloaded", "load", "networkidle"],
+        default: "load",
+      },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: true,
+    screenshot: true,
+    timeout: true,
+  },
+  {
+    id: "web.pdf",
+    version: 1,
+    title: "Save as PDF",
+    description:
+      "Prints the page into a PDF file of the run. Only Chromium without a window can do it.",
+    capabilities: ["browser", "filesystem"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "name", type: "string", default: "page.pdf", advanced: true },
+      {
+        id: "paper",
+        type: "string",
+        widget: "enum",
+        values: ["Letter", "Legal", "Tabloid", "Ledger", "A0", "A1", "A2", "A3", "A4", "A5", "A6"],
+        default: "A4",
+      },
+      { id: "landscape", type: "boolean", default: false, advanced: true },
+      { id: "background", type: "boolean", default: false, advanced: true },
+    ],
+    data_outputs: [
+      { id: "path", type: "string" },
+      { id: "size_bytes", type: "integer" },
+      { id: "measure", type: "measure" },
+    ],
+    measurable: true,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.clock",
+    version: 1,
+    title: "Clock",
+    description:
+      "Drives the clock of the pages: installs it, moves it forward, pauses or resumes it, or fixes the time.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      {
+        id: "action",
+        type: "string",
+        widget: "enum",
+        values: [
+          "install",
+          "fast_forward",
+          "run_for",
+          "pause_at",
+          "resume",
+          "set_fixed_time",
+          "set_system_time",
+        ],
+        default: "install",
+      },
+      { id: "time", type: "datetime", optional: true },
+      { id: "duration_ms", type: "integer", optional: true },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
+  },
+  {
+    id: "web.handle_overlay",
+    version: 1,
+    title: "Handle overlay",
+    description:
+      "When an element (a banner, a dialog of the site) shows up before an action, clicks it or another element, then goes on with the action.",
+    capabilities: ["browser"],
+    exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
+    data_inputs: [
+      { id: "locator", type: "locator", widget: "locator" },
+      { id: "action", type: "string", widget: "enum", values: ["add", "remove"], default: "add" },
+      {
+        id: "click",
+        type: "locator",
+        widget: "locator",
+        optional: true,
+        description: "The element to click. Missing: the element that showed up.",
+      },
+      { id: "times", type: "integer", optional: true, advanced: true },
+    ],
+    data_outputs: [{ id: "measure", type: "measure" }],
+    measurable: false,
+    screenshot: false,
+    timeout: false,
   },
 ];

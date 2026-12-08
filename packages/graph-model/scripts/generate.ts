@@ -12,7 +12,7 @@ import { format, resolveConfig } from "prettier";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const repositoryRoot = resolve(packageRoot, "../..");
-const specRoot = join(repositoryRoot, "alyvix-alpha", "spec");
+const specRoot = join(repositoryRoot, "alyvix-alpha", "alyvix", "spec");
 const generatedFolder = join(packageRoot, "src", "generated");
 
 // The schemas the model needs, with the name of the TypeScript type of each whole document.
@@ -33,7 +33,7 @@ const header = [
   "// SPDX-FileCopyrightText: 2026 Alan Pipitone",
   "// SPDX-License-Identifier: GPL-3.0-or-later",
   "",
-  "// Generated from alyvix-alpha/spec by packages/graph-model/scripts/generate.ts. Do not edit:",
+  "// Generated from alyvix-alpha/alyvix/spec by packages/graph-model/scripts/generate.ts. Do not edit:",
   "// run `npm run generate --workspace @alyvix/graph-model` after the specification changes.",
   "",
 ].join("\n");

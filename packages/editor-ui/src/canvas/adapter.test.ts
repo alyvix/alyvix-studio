@@ -17,7 +17,7 @@ import {
 
 const fixtures = join(
   import.meta.dirname,
-  ...["..", "..", "..", "..", "alyvix-alpha", "spec", "fixtures", "testcases"],
+  ...["..", "..", "..", "..", "alyvix-alpha", "alyvix", "spec", "fixtures", "testcases"],
 );
 const fixture = (file: string): unknown =>
   JSON.parse(readFileSync(join(fixtures, "portal_login", file), "utf8"));
