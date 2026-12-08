@@ -211,6 +211,51 @@ describe("the window", () => {
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
   });
 
+  test("the outline adds a function and a variable, opens graphs, and drops them to the canvas", async () => {
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n1"));
+    await page.click('[data-test="left-outline"]');
+    const outline = 'aside [data-test="outline"]';
+    const item = (key: string) => page.locator(`${outline} [data-key="${key}"]`);
+    const canvas = page.locator(".graph-canvas");
+    const titles = page.locator(".testcase-node__title");
+
+    // A new function opens in its tab with a click; an event graph comes back the same way.
+    await page.click(`${outline} [data-test="outline-add-function"]`);
+    await item("function:fn1").click();
+    const tab = page.locator('[role="tab"][data-test="function-fn1"]');
+    await expect.poll(() => tab.getAttribute("aria-selected")).toBe("true");
+    await item("graph:main").click();
+    await expect
+      .poll(() => page.getAttribute('[data-test="graph-main"]', "aria-selected"))
+      .toBe("true");
+
+    // Dropped on the canvas, the function is called and the variable read.
+    await item("function:fn1").dragTo(canvas, { targetPosition: { x: 60, y: 160 } });
+    await page.waitForSelector(canvasNode("n2"));
+    await page.click(`${outline} [data-test="outline-add-variable"]`);
+    await page.fill(`${outline} input[data-test="outline-name"]`, "total");
+    await page.press(`${outline} input[data-test="outline-name"]`, "Tab");
+    await item("variable::total").dragTo(canvas, { targetPosition: { x: 260, y: 60 } });
+    await page.waitForSelector(canvasNode("n3"));
+    expect((await titles.allTextContents()).sort()).toEqual(["Function", "Get variable", "Start"]);
+
+    // Five steps, each undone alone: the drop, the name, the variable, the call, the function.
+    const undo = () => page.click('[data-test="undo"]');
+    await undo();
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(2);
+    await undo();
+    await expect.poll(() => item("variable::variable1").count()).toBe(1);
+    await undo();
+    await expect.poll(() => item("variable::variable1").count()).toBe(0);
+    await undo();
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
+    await undo();
+    await expect.poll(() => item("function:fn1").count()).toBe(0);
+    expect(await tab.count()).toBe(0);
+    await page.click('[data-test="left-nodes"]');
+  });
+
   test("shows the properties of the selected node on the right of the canvas", async () => {
     await page.click('[data-test="graph-main"]');
     await page.waitForSelector(canvasNode("n1"));

@@ -11,9 +11,9 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > checking, tests, dependency checks), the interface between the editor and its host, the model of
 > a test case (`graph-model`), the look of the editor (`theme`) and the desktop application: a
 > window that starts the Alyvix runtime, opens and saves test cases through it, and shows a graph
-> on the canvas with the palette of node types, the properties of the selected node and the
-> problems the runtime finds; and a small view of the settings of the user. The other packages
-> below are added step by step.
+> on the canvas with the palette of node types, the outline of the test case, the properties of
+> the selected node and the problems the runtime finds; and a small view of the settings of the
+> user. The other packages below are added step by step.
 
 ## Architecture
 
@@ -158,6 +158,12 @@ commands, and what the canvas draws is always made from the model again._
 | `update_function`     | Changes the name, the description, the inputs, the outputs or the measure of a function                    |
 | `function_from_nodes` | Moves nodes into a new function and puts a node that calls it in their place                               |
 | `expand_function`     | Puts a copy of the nodes of a function in the place of a node that calls it                                |
+| `add_variable`        | Adds a variable to the test case, or to a function                                                         |
+| `update_variable`     | Changes the name, the type, the default or the description of a variable; a new name follows into its uses |
+| `remove_variable`     | Takes a variable away; refused while a node uses it                                                        |
+| `add_parameter`       | Adds a parameter to the test case                                                                          |
+| `update_parameter`    | Changes the name, the type, the default or the description of a parameter, as `update_variable` does       |
+| `remove_parameter`    | Takes a parameter away; refused while a node or the settings use it                                        |
 
 - **A step is all or nothing.** `TestcaseEditor.execute` takes one command or several; they
   become one step of the undo list, and when one of them is refused nothing changes. A refusal
@@ -186,8 +192,15 @@ commands, and what the canvas draws is always made from the model again._
   limit of the call lives on as a group around the copies.
 - **A command is about one graph or about the test case.** The commands of nodes, edges and
   groups name their graph; the commands of functions do not.
-- The commands for variables and parameters come with the parts of the editor that need them;
-  each one is a function in `commands.ts`.
+- **Names of variables and parameters** (`references.ts`). A node names a variable or a
+  parameter in an input (`{ var }`, `{ param }`), in a `${name}` of a template, and in the config
+  that a type binding reads (Get variable, Set variable, Get parameter); the HTTP credentials of
+  the settings name a parameter. A name means what the runtime finds: the variable of the
+  function first, then the one of the test case, then (in a template) the parameter. A new name
+  is written into every use in the same step. A command is refused when a name would mean
+  something else afterwards: a removal while something uses the name (`variable_in_use`,
+  `parameter_in_use`), or a new or renamed variable that would hide what a node reads now
+  (`name_conflict`). A default must be a value of the type, and a secret has none.
 
 ### The canvas
 
@@ -224,7 +237,7 @@ flowchart TB
         FRAMES["GroupFrames.vue"]
     end
     LIBRARY["VueFlow (@xyflow/vue)"]
-    APP -->|"the catalog of the test case"| LEFT
+    APP -->|"editor, graph of the chosen tab"| LEFT
     LEFT -->|"catalog"| PALETTE
     PALETTE -->|"add: Enter on a node type"| APP
     APP -->|"addNode: in the middle of the canvas"| GRAPH
@@ -285,6 +298,7 @@ when the canvas asks for it._
 | types in the editor of an input                              | sends `set_input`; keys and drags in that editor never reach the canvas                                    |
 | zooms out below the far view level                           | draws the nodes as plain boxes with their execution edges: no pins, no data edges                          |
 | drops a node type of the palette                             | sends `add_node` at the place of the drop                                                                  |
+| drops a variable, a parameter or a function of the outline   | sends `add_node` of Get variable (Set variable with Alt), Get parameter or Call function at that place     |
 | drops it on an execution edge                                | sends `add_node`, `disconnect` and two `connect` as one step: the node goes between the two ends           |
 | right-clicks the empty canvas                                | opens the search menu there; the chosen node type is added at that place                                   |
 | presses Tab or Shift+F10                                     | opens the search menu at the mouse, or in the middle of the canvas                                         |
@@ -308,6 +322,56 @@ the search box to the list. The search finds every word typed in the title or th
 edge needs an execution input and output to go between its ends; otherwise it is only added. The
 menus are part of the canvas and do not use Carbon components, so that the canvas can be used
 alone (the test page does this); the palette uses the Carbon search box.
+
+### The outline
+
+The second tab of the left panel (`OutlinePanel`) lists the event graphs, the functions, the
+variables of the test case, the variables of the function on the canvas (only while its graph is
+shown: no other graph can read them) and the parameters. A click shows an event graph or opens a
+function in its tab. The fields under the list change the chosen item: the name of a function;
+the name, the type and the default of a variable or a parameter, with the editors of the
+properties panel (`ValueEditor`). A secret parameter has no default, so it never shows a value.
+
+```mermaid
+flowchart LR
+    subgraph outline ["packages/editor-ui/src/outline"]
+        PANEL["OutlinePanel.vue"]
+        RULES["outline.ts: outlineSections, dropOf, droppedNode, typeChanges"]
+    end
+    LEFT["LeftPanel.vue: tabs Nodes and Outline"]
+    APP["EditorApp.vue"]
+    CANVAS["GraphCanvas.vue"]
+    ADAPTER["canvas/adapter.ts: dropCommands"]
+    EDITOR["TestcaseEditor (packages/graph-model)"]
+    LEFT -->|"editor, graph of the chosen tab"| PANEL
+    PANEL -->|"sections and items, the node of each item"| RULES
+    PANEL -->|"execute: add, update, remove a function, a variable, a parameter"| EDITOR
+    PANEL -->|"HTML drag and drop: OUTLINE_DRAG_TYPE, the node and the Alt node"| CANVAS
+    PANEL -->|"show, openFunction: a click; add: Enter or Alt+Enter"| APP
+    APP -->|"addNode: in the middle of the canvas"| CANVAS
+    CANVAS -->|"droppedNode: the node for the drop, with or without Alt"| RULES
+    CANVAS -->|"dropCommands: add_node, or inserted on an execution edge"| ADAPTER
+    CANVAS -->|"execute: one step"| EDITOR
+```
+
+_How an item of the outline gets to the canvas. A dragged item carries the node it adds (Get
+variable, Get parameter, Call function) and, for a variable, the node that Alt adds instead (Set
+variable). The canvas adds it like a node type of the palette: at the drop, or between the two
+ends of an execution edge, as one undo step. With the keyboard the outline asks the window to add
+the node in the middle of the canvas._
+
+| Key in the outline | What it does                                                                    |
+| ------------------ | ------------------------------------------------------------------------------- |
+| Arrows, Home, End  | Move in the list                                                                |
+| Enter              | Adds the node of a variable, a parameter or a function; shows an event graph    |
+| Alt+Enter          | Adds Set variable for a variable                                                |
+| Space              | Shows an event graph or opens a function, as a click                            |
+| F2                 | Moves to the name field                                                         |
+| Delete             | Removes the item; a refusal (a variable still in use) is shown under its fields |
+
+A new variable or parameter is called `variable1` or `parameter1` (the first free number) and its
+name field takes the focus. A name that is not an identifier is not written, and the field says
+why; so does a refused command.
 
 A canvas opens at the place and zoom that `layout.json` remembers for its graph, or else on the
 whole graph. Saving writes the place and zoom of each canvas into `layout.json`; moving the canvas
@@ -492,7 +556,7 @@ builds the desktop application and starts it. The window opens on a new test cas
 | Area       | Content                                                                                                            |
 | ---------- | ------------------------------------------------------------------------------------------------------------------ |
 | Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Settings                                            |
-| Left panel | Nodes: the palette of node types by category, with a search box; drag a type to the canvas                         |
+| Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above)      |
 | Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function the user opened |
 | Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                            |
 | Properties | The properties of the selected node (see "The properties panel" above)                                             |
@@ -500,8 +564,8 @@ builds the desktop application and starts it. The window opens on a new test cas
 | Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                 |
 
 Nodes are added from the palette or from the search menu of the canvas (right click or Tab). A new
-group is called Group and a new function Function: their names cannot be changed in the window
-yet.
+group is called Group and a new function Function; a function gets another name in the outline,
+a group cannot yet.
 
 ### Moving to a newer specification
 
@@ -522,7 +586,8 @@ git add alyvix-alpha packages/graph-model/src/generated
 ```text
 alyvix-alpha/               the runtime repository as a submodule; Studio reads only its alyvix/spec/
 packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility,
-                            editing commands with undo and redo (commands.ts, functions.ts, editor.ts)
+                            editing commands with undo and redo (commands.ts, functions.ts, editor.ts),
+                            the names of variables and parameters in nodes (references.ts)
   scripts/generate.ts       writes src/generated from alyvix-alpha/alyvix/spec; --check compares instead
   src/generated/            generated: types, schemas, node descriptors, the blank test case (do not edit)
 packages/editor-ui/         the editor
@@ -533,8 +598,9 @@ packages/editor-ui/         the editor
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group
   src/palette/              the palette of node types, the list it shares with the search menu, the search
+  src/outline/              the outline of the left panel: its sections, what its items add to the canvas
   src/properties/           the properties panel, the editors of values (locator, keys, JSON), their rules
-  e2e/                      the test page of the palette, the canvas and the properties panel, and the
+  e2e/                      the test page of the left panel, the canvas and the properties panel, and the
                             tests that use it in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
@@ -573,7 +639,7 @@ package.json                workspaces, scripts, tool versions
 The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/alyvix/spec`, so they need
 the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
 its window the rules of [docs/desktop.md](docs/desktop.md), the new test case on the canvas with
-undo and redo, the tab of a function, the theme and the settings (each start with a user data folder of its own); with
+undo and redo, the tab of a function, the outline, the theme and the settings (each start with a user data folder of its own); with
 `ALYVIX_STUDIO_PYTHON` set it also starts a real runtime, and opens, changes, saves and opens
 again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder.
 
@@ -582,13 +648,15 @@ show the dialogs (`dialog.showOpenDialog`, `showSaveDialog`, `showMessageBox`) f
 main process, through the test driver (`answerDialogs` in `apps/desktop/e2e/application.test.ts`).
 Nothing in the application lets its window do the same.
 
-The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`: the palette,
-the canvas and the properties panel, as in the window) and opens it in the browser of Electron,
+The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`: the left
+panel, the canvas and the properties panel, as in the window) and opens it in the browser of Electron,
 under the content security policy of the application. The tests use the mouse and the keyboard as
 a user does (drag a node, draw an edge, delete, turn, zoom out, drag a node type from the palette
 onto the canvas or onto an edge, use the search menu with a right click, Tab and a dropped edge,
 turn a node from its context menu, group nodes, collapse and open a group, make a function of the
-selected nodes and expand it again, change a property in the panel or in a node), then read the
+selected nodes and expand it again, change a property in the panel or in a node, add, rename and
+remove a variable in the outline, drag a variable, a parameter and a function to the canvas, use
+the outline with the keyboard), then read the
 test case to see what changed and that one undo brings it back; one of them opens a graph of
 2 000 nodes. To look at the canvas by hand:
 

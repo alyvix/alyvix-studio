@@ -20,6 +20,7 @@ import {
   without,
   type GraphChange,
   type GraphContent,
+  type Parts,
 } from "./command-support.js";
 import { checkConnection } from "./compatibility.js";
 import { configIssues } from "./documents.js";
@@ -31,10 +32,19 @@ import type {
   InputSource,
   Node,
   Orientation,
+  Parameter,
   PinDefinition,
   TestcaseFunction,
+  Variable,
 } from "./generated/spec-types.js";
 import type { GraphRef, GraphView, TestcaseModel } from "./model.js";
+import {
+  parameterTarget,
+  variableTarget,
+  withNamesKept,
+  type NameChange,
+  type Target,
+} from "./references.js";
 import { literalProblem, type LiteralProblem } from "./values.js";
 
 /** A node and one of its pins, as an edge names them. */
@@ -88,6 +98,23 @@ export type FunctionChanges = {
   readonly outputs?: readonly PinDefinition[];
   readonly measure?: NonNullable<TestcaseFunction["measure"]> | null;
 };
+
+/**
+ * A new value for each property to change; null takes `default` or `description` away (so a
+ * default of an `any` variable cannot be null). A new name follows into every node that uses it.
+ */
+export type VariableChanges = {
+  readonly name?: string;
+  readonly type?: string;
+  readonly default?: unknown;
+  readonly description?: string | null;
+};
+
+export type ParameterChanges = Omit<VariableChanges, "type"> & {
+  readonly type?: Parameter["type"];
+};
+
+const editableItemProperties = ["name", "type", "default", "description"] as const;
 
 export type Command =
   | {
@@ -201,6 +228,37 @@ export type Command =
       readonly type: "expand_function";
       readonly graph: GraphRef;
       readonly node: string;
+    }
+  | {
+      /** A variable of the test case, or of the function `function` names. */
+      readonly type: "add_variable";
+      readonly function?: string;
+      readonly variable: Variable;
+    }
+  | {
+      readonly type: "update_variable";
+      readonly function?: string;
+      /** The name of the variable. */
+      readonly variable: string;
+      readonly changes: VariableChanges;
+    }
+  | {
+      /** Refused while a node uses the variable. */
+      readonly type: "remove_variable";
+      readonly function?: string;
+      readonly variable: string;
+    }
+  | { readonly type: "add_parameter"; readonly parameter: Parameter }
+  | {
+      readonly type: "update_parameter";
+      /** The name of the parameter. */
+      readonly parameter: string;
+      readonly changes: ParameterChanges;
+    }
+  | {
+      /** Refused while a node or the settings use the parameter. */
+      readonly type: "remove_parameter";
+      readonly parameter: string;
     };
 
 export type CommandRefusal =
@@ -211,7 +269,12 @@ export type CommandRefusal =
   | "unknown_edge"
   | "unknown_group"
   | "unknown_function"
+  | "unknown_variable"
+  | "unknown_parameter"
   | "id_in_use"
+  | "variable_in_use"
+  | "parameter_in_use"
+  | "name_conflict"
   | "no_nodes"
   | "node_in_group"
   | "function_in_use"
@@ -324,6 +387,14 @@ function testcaseChangeOf(
       return { model: removeFunction(model, command.function) };
     case "update_function":
       return { model: updateFunction(model, command.function, command.changes) };
+    case "add_variable":
+    case "update_variable":
+    case "remove_variable":
+      return { model: changeVariable(model, command) };
+    case "add_parameter":
+    case "update_parameter":
+    case "remove_parameter":
+      return { model: changeParameter(model, command) };
   }
 }
 
@@ -634,6 +705,118 @@ function updateFunction(model: TestcaseModel, id: string, changes: FunctionChang
     }
   }
   return next;
+}
+
+type VariableCommand = Extract<
+  Command,
+  { type: "add_variable" | "update_variable" | "remove_variable" }
+>;
+type ParameterCommand = Extract<
+  Command,
+  { type: "add_parameter" | "update_parameter" | "remove_parameter" }
+>;
+
+function changeVariable(model: TestcaseModel, command: VariableCommand): TestcaseModel {
+  const scope = command.function;
+  const definition = scope === undefined ? undefined : existingFunction(model, scope);
+  const { items, names } = changedList(
+    definition === undefined ? model.testcase.variables : (definition.variables ?? []),
+    "variable",
+    command.type === "add_variable"
+      ? { kind: "add", item: command.variable }
+      : command.type === "update_variable"
+        ? { kind: "update", name: command.variable, changes: command.changes }
+        : { kind: "remove", name: command.variable },
+    (name) => variableTarget(scope, name),
+  );
+  const { testcase, layout } = model;
+  const changed =
+    scope === undefined || definition === undefined
+      ? { ...testcase, variables: items }
+      : {
+          ...testcase,
+          functions: { ...testcase.functions, [scope]: { ...definition, variables: items } },
+        };
+  return withNamesKept(model, model.changed(changed, layout), names);
+}
+
+function changeParameter(model: TestcaseModel, command: ParameterCommand): TestcaseModel {
+  const { items, names } = changedList(
+    model.testcase.parameters,
+    "parameter",
+    command.type === "add_parameter"
+      ? { kind: "add", item: command.parameter }
+      : command.type === "update_parameter"
+        ? { kind: "update", name: command.parameter, changes: command.changes }
+        : { kind: "remove", name: command.parameter },
+    parameterTarget,
+  );
+  const { testcase, layout } = model;
+  return withNamesKept(model, model.changed({ ...testcase, parameters: items }, layout), names);
+}
+
+type ListChange<Item> =
+  | { readonly kind: "add"; readonly item: Item }
+  | { readonly kind: "update"; readonly name: string; readonly changes: VariableChanges }
+  | { readonly kind: "remove"; readonly name: string };
+
+/** The variables or parameters of one list after a change, and what the change does to names. */
+function changedList<What extends "variable" | "parameter">(
+  list: readonly Parts[What][],
+  what: What,
+  change: ListChange<Parts[What]>,
+  target: (name: string) => Target,
+): { items: Parts[What][]; names: NameChange } {
+  const index = change.kind === "add" ? -1 : list.findIndex((item) => item.name === change.name);
+  const old = list[index];
+  if (change.kind !== "add" && old === undefined) {
+    throw new Refused(
+      what === "variable" ? "unknown_variable" : "unknown_parameter",
+      `There is no ${what} named ${change.name}.`,
+    );
+  }
+  if (change.kind === "remove") {
+    return {
+      items: list.filter((_item, at) => at !== index),
+      names: { kind: "remove", target: target(change.name), what, name: change.name },
+    };
+  }
+  const item = checkedItem(
+    what,
+    change.kind === "add"
+      ? { ...change.item }
+      : withChanges(old ?? {}, editableItemProperties, change.changes),
+  );
+  if (list.some((other, at) => at !== index && other.name === item.name)) {
+    throw new Refused("id_in_use", `There is already a ${what} named ${item.name}.`);
+  }
+  return {
+    items: index === -1 ? [...list, item] : list.map((other, at) => (at === index ? item : other)),
+    names:
+      old === undefined || old.name === item.name
+        ? { kind: "keep" }
+        : { kind: "rename", from: target(old.name), to: target(item.name), name: item.name },
+  };
+}
+
+/** A variable or a parameter whose default, if it has one, is a value of its type. */
+function checkedItem<What extends "variable" | "parameter">(
+  what: What,
+  value: Readonly<Record<string, unknown>>,
+): Parts[What] {
+  const { default: given, ...rest } = value;
+  const { type } = checked(what, rest);
+  const problem = "default" in value ? literalProblem(type, given) : undefined;
+  if (problem === "secret") {
+    throw new Refused(
+      "invalid_document",
+      "A secret has no default value: its value is never written into the test case.",
+    );
+  }
+  if (problem !== undefined) {
+    throw new Refused("invalid_document", `The default value is not a value of the type ${type}.`);
+  }
+  return checked(what, value);
 }
 
 function callsFunction(node: Node, id: string): boolean {

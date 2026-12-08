@@ -501,11 +501,14 @@ export function dragStart(start: OnConnectStartParams): PinAddress | undefined {
   return pin === undefined ? undefined : { node: pin[0], pin: pin[1], side };
 }
 
-function addCommand(graph: GraphRef, type: string, { x, y }: XYPosition, id?: string): Command {
+/** A node to add: its type, and its config when the node needs one (a variable, a function). */
+export type NewNode = Pick<Node, "type" | "config">;
+
+function addCommand(graph: GraphRef, node: NewNode, { x, y }: XYPosition, id?: string): Command {
   return {
     type: "add_node",
     graph,
-    node: id === undefined ? { type } : { type, id },
+    node: id === undefined ? node : { ...node, id },
     position: { x, y },
   };
 }
@@ -517,9 +520,9 @@ interface Trial {
   readonly pins: readonly NodePin[];
 }
 
-function trial(model: TestcaseModel, graph: GraphRef, type: string): Trial | undefined {
+function trial(model: TestcaseModel, graph: GraphRef, node: NewNode): Trial | undefined {
   // The direction of a graph that has no layout yet does not change the pins of a node.
-  const outcome = applyCommand(model, addCommand(graph, type, { x: 0, y: 0 }), {
+  const outcome = applyCommand(model, addCommand(graph, node, { x: 0, y: 0 }), {
     defaultOrientation: "vertical",
   });
   if (!outcome.ok) return undefined;
@@ -531,25 +534,27 @@ function trial(model: TestcaseModel, graph: GraphRef, type: string): Trial | und
 }
 
 /**
- * The commands for a node type dropped from the palette, as one step. Dropped on an execution
- * edge, a node with an execution input and output goes between the two ends of the edge.
+ * The commands for a node type dropped from the palette, or a node dropped from the outline, as
+ * one step. Dropped on an execution edge, a node with an execution input and output goes between
+ * the two ends of the edge.
  */
 export function dropCommands(
   model: TestcaseModel,
   graph: GraphRef,
-  type: string,
+  dropped: string | NewNode,
   position: XYPosition,
   edge?: TestcaseCanvasEdge,
 ): Command[] {
+  const node = typeof dropped === "string" ? { type: dropped } : dropped;
   const ends = edge?.data?.kind === "exec" ? endsOf(edge) : undefined;
-  const added = ends === undefined ? undefined : trial(model, graph, type);
+  const added = ends === undefined ? undefined : trial(model, graph, node);
   const input = added?.pins.find((pin) => pin.kind === "exec" && pin.side === "input");
   const output = added?.pins.find((pin) => pin.kind === "exec" && pin.side === "output");
   if (ends === undefined || added === undefined || input === undefined || output === undefined) {
-    return [addCommand(graph, type, position)];
+    return [addCommand(graph, node, position)];
   }
   return [
-    addCommand(graph, type, position, added.id),
+    addCommand(graph, node, position, added.id),
     { type: "disconnect", graph, ...ends },
     { type: "connect", graph, from: ends.from, to: [added.id, input.id] },
     { type: "connect", graph, from: [added.id, output.id], to: ends.to },
@@ -567,7 +572,7 @@ export function addConnectedCommands(
   position: XYPosition,
   end: PinAddress,
 ): Command[] | undefined {
-  const added = trial(model, graph, type);
+  const added = trial(model, graph, { type });
   if (added === undefined) return undefined;
   const link = added.pins
     .filter((pin) => pin.side !== end.side)
@@ -588,7 +593,7 @@ export function addConnectedCommands(
     )
     .find((candidate) => canConnect(added.graph, candidate));
   if (link === undefined) return undefined;
-  return [addCommand(graph, type, position, added.id), ...connectCommands(added.graph, link)];
+  return [addCommand(graph, { type }, position, added.id), ...connectCommands(added.graph, link)];
 }
 
 /**

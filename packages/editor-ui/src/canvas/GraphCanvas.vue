@@ -30,6 +30,7 @@ import {
 } from "@xyflow/vue";
 import { useTranslation } from "i18next-vue";
 import { computed, markRaw, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from "vue";
+import { droppedNode, OUTLINE_DRAG_TYPE } from "../outline/outline.js";
 import { NODE_DRAG_TYPE } from "../palette/palette.js";
 import {
   actionsOf,
@@ -53,6 +54,7 @@ import {
   type CanvasAction,
   type CanvasBox,
   type CanvasPin,
+  type NewNode,
   type TestcaseCanvasEdge,
 } from "./adapter.js";
 import GroupFrames from "./GroupFrames.vue";
@@ -524,16 +526,27 @@ function connectEnded({ event, connectionState }: ConnectEndEvent<CanvasBox>): v
 }
 
 function draggedOver(event: DragEvent): void {
-  if (event.dataTransfer?.types.includes(NODE_DRAG_TYPE) !== true) return;
+  const transfer = event.dataTransfer;
+  if (transfer === null) return;
+  if (!transfer.types.includes(NODE_DRAG_TYPE) && !transfer.types.includes(OUTLINE_DRAG_TYPE)) {
+    return;
+  }
   event.preventDefault();
-  event.dataTransfer.dropEffect = "copy";
+  transfer.dropEffect = "copy";
 }
 
-/** A node type dropped from the palette: on an execution edge it goes between its two ends. */
+/**
+ * A node type dropped from the palette, or an item of the outline (Alt: the node that writes a
+ * variable): on an execution edge it goes between its two ends.
+ */
 function droppedType(event: DragEvent): void {
   const type = event.dataTransfer?.getData(NODE_DRAG_TYPE) ?? "";
+  const node =
+    type === ""
+      ? droppedNode(event.dataTransfer?.getData(OUTLINE_DRAG_TYPE) ?? "", event.altKey)
+      : type;
   const point = pointAt(event.clientX, event.clientY);
-  if (type === "" || point === undefined) return;
+  if (node === undefined || point === undefined) return;
   event.preventDefault();
   // The edge under the drop, unless a node lies over it.
   const hit = document
@@ -543,14 +556,17 @@ function droppedType(event: DragEvent): void {
   const edgeId =
     hit?.classList.contains("vue-flow__edge") === true ? hit.getAttribute("data-id") : null;
   const edge = edges.value.find(({ id }) => id === edgeId);
-  run(dropCommands(props.editor.model, props.graph, type, point.at, edge));
+  run(dropCommands(props.editor.model, props.graph, node, point.at, edge));
 }
 
-/** Adds a node of a type in the middle of the canvas: the palette does this with the keyboard. */
-function addNode(type: string): void {
+/**
+ * Adds a node of a type, or a node, in the middle of the canvas: the palette and the outline do
+ * this with the keyboard.
+ */
+function addNode(node: string | NewNode): void {
   const at = middle();
   const point = at === undefined ? undefined : pointAt(at.x, at.y);
-  if (point !== undefined) run(dropCommands(props.editor.model, props.graph, type, point.at));
+  if (point !== undefined) run(dropCommands(props.editor.model, props.graph, node, point.at));
 }
 
 /** Where the mouse is over the canvas: the keys open the search menu there. */

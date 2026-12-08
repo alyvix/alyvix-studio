@@ -11,8 +11,10 @@ export type {
   FunctionChanges,
   GroupChanges,
   NodeChanges,
+  ParameterChanges,
   PinRef,
   Position,
+  VariableChanges,
 } from "./commands.js";
 export { checkConnection } from "./compatibility.js";
 export type { ConnectionCheck, ConnectionOptions, ConnectionRefusal } from "./compatibility.js";
@@ -39,9 +41,11 @@ export type {
   NodeDescriptor,
   NodeDescriptorFile,
   Orientation,
+  Parameter,
   PinDefinition,
   Testcase,
   TestcaseFunction,
+  Variable,
 } from "./generated/spec-types.js";
 export { GraphView, TestcaseModel } from "./model.js";
 export type { EventGraphId, GraphRef, NodePin, NodePins, PinAddress, PinSide } from "./model.js";

@@ -11,7 +11,7 @@ body,
   margin: 0;
 }
 
-/* The palette, the canvas and the properties panel, as in the window of the application. */
+/* The left panel, the canvas and the properties panel, as in the window of the application. */
 .test-page {
   display: grid;
   grid-template-rows: minmax(0, 1fr);

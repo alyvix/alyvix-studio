@@ -71,6 +71,30 @@
       "util": "Utilities"
     }
   },
+  "outline": {
+    "title": "Outline",
+    "list": "Graphs, functions, variables and parameters of the test case",
+    "graphs": "Event graphs",
+    "functions": "Functions",
+    "variables": "Variables of the test case",
+    "function_variables": "Variables of {{name}}",
+    "parameters": "Parameters",
+    "add": "Add to the test case",
+    "function": "Function",
+    "variable": "Variable",
+    "function_variable": "Variable of this function",
+    "parameter": "Parameter",
+    "hint": "Drag a variable, a parameter or a function to the canvas to read or call it; hold Alt to write a variable. With the keys: Enter adds it in the middle of the canvas, Alt+Enter writes a variable, Space opens, F2 renames, Delete removes.",
+    "name": "Name",
+    "type": "Type",
+    "default": "Default value",
+    "default_help": "Empty: no default value.",
+    "no_default": "A value of this type has no default: a node sets it.",
+    "secret": "A secret has no default value: its value is given when the test case runs, and it is never written into the file.",
+    "remove": "Remove",
+    "invalid_name": "A name starts with a letter or _ and has only letters, digits and _, at most 64 of them.",
+    "invalid_function_name": "A function needs a name of 1 to 200 characters."
+  },
   "properties": {
     "title": "Properties",
     "none_selected": "Select a node on the canvas to see its properties.",

@@ -256,8 +256,11 @@ onBeforeUnmount(() => {
 
     <LeftPanel
       v-show="!settingsOpen"
-      :catalog="editor.model.catalog"
+      :editor="editor"
+      :graph="graph"
       @add="canvas?.addNode($event)"
+      @show="graph = $event"
+      @open-function="openFunction"
     />
     <main v-if="settingsOpen && settings !== null" class="editor__page">
       <SettingsView :settings="settings" />

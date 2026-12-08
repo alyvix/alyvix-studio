@@ -71,7 +71,14 @@ function issuesOf(document: DocumentName, errors: readonly OutputUnit[]): Docume
 
 /** A part of a document that a command changes, and checks without reading the whole document. */
 export type DocumentPart =
-  "node" | "node_place" | "group" | "group_place" | "function" | "identifier";
+  | "node"
+  | "node_place"
+  | "group"
+  | "group_place"
+  | "function"
+  | "variable"
+  | "parameter"
+  | "identifier";
 
 const partsOf: Record<DocumentPart, DocumentName> = {
   node: "testcase.json",
@@ -79,6 +86,8 @@ const partsOf: Record<DocumentPart, DocumentName> = {
   group: "testcase.json",
   group_place: "layout.json",
   function: "testcase.json",
+  variable: "testcase.json",
+  parameter: "testcase.json",
   identifier: "testcase.json",
 };
 
@@ -94,6 +103,8 @@ const partValidators: Record<DocumentPart, Validator> = {
     "/$defs/graphLayout/properties/groups/additionalProperties",
   ),
   function: validatorFor("testcase.schema.json", "/$defs/function"),
+  variable: validatorFor("testcase.schema.json", "/$defs/variable"),
+  parameter: validatorFor("testcase.schema.json", "/$defs/parameter"),
   identifier: validatorFor("common.schema.json", "/$defs/identifier"),
 };
 
