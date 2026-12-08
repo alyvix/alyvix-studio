@@ -139,12 +139,13 @@ function generateData(schemas: ReadonlyMap<string, JsonObject>): string {
   const nodeTypes = descriptors.map((descriptor) =>
     isObject(descriptor) ? String(descriptor["id"]) : "",
   );
+  const blank = join(specRoot, "fixtures", "testcases", "minimal");
   const quoted = (values: readonly string[]): string =>
     values.map((value) => JSON.stringify(value)).join(" | ");
   return [
     header,
     'import type { Schema } from "@cfworker/json-schema";',
-    'import type { NodeDescriptor } from "./spec-types.js";',
+    'import type { Layout, NodeDescriptor, Testcase } from "./spec-types.js";',
     "",
     "/** The schemas that validate the documents the model reads. */",
     `export const specSchemas: readonly Schema[] = ${JSON.stringify([...schemas.values()])};`,
@@ -157,6 +158,10 @@ function generateData(schemas: ReadonlyMap<string, JsonObject>): string {
     "",
     "/** Every descriptor of spec/nodes, in the order of the files and of their lists. */",
     `export const builtinDescriptors: readonly NodeDescriptor[] = ${JSON.stringify(descriptors)};`,
+    "",
+    "/** The smallest valid test case (fixtures/testcases/minimal): a new test case starts as this. */",
+    `export const blankTestcase: Testcase = ${JSON.stringify(readJson(join(blank, "testcase.json")))};`,
+    `export const blankLayout: Layout = ${JSON.stringify(readJson(join(blank, "layout.json")))};`,
     "",
   ].join("\n");
 }

@@ -37,6 +37,10 @@ describe("valid fixtures", () => {
       { kind: "event", id: "exit" },
     ]);
     expect(model.graph({ kind: "event", id: "fail" })?.node("f1")?.type).toBe("flow.start");
+    // A new test case is this fixture, so it is valid as well.
+    const blank = TestcaseModel.blank();
+    expect(blank.testcase).toEqual(model.testcase);
+    expect(blank.layout).toEqual(model.layout);
   });
 
   test("portal_login loads, and its nodes, pins, edges and groups can be looked up", () => {

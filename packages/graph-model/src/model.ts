@@ -10,6 +10,7 @@ import {
   parseDataType,
   type DataType,
 } from "./data-types.js";
+import { blankLayout, blankTestcase } from "./generated/spec-data.js";
 import type {
   DynamicPinRule,
   Edge,
@@ -354,6 +355,11 @@ export class TestcaseModel {
     if (issues.length === 0) issues.push(...duplicateIds(testcase as Testcase));
     if (issues.length > 0) throw new DocumentError(issues);
     return new TestcaseModel(testcase as Testcase, layout as Layout, catalog);
+  }
+
+  /** A new test case: three event graphs, each with its start node. */
+  static blank(catalog: NodeCatalog = builtinCatalog): TestcaseModel {
+    return new TestcaseModel(blankTestcase, blankLayout, catalog);
   }
 
   /**

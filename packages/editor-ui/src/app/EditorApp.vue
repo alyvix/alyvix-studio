@@ -3,9 +3,16 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import {
+  TestcaseEditor,
+  TestcaseModel,
+  type EventGraphId,
+  type GraphRef,
+} from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import GraphCanvas from "../canvas/GraphCanvas.vue";
 import {
   HostError,
   type Disposable,
@@ -14,6 +21,7 @@ import {
   type RuntimeSession,
 } from "../host/index.js";
 import { useHost } from "./host.js";
+import { canvasRendering } from "./rendering.js";
 import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
 
@@ -21,6 +29,26 @@ const host = useHost();
 const { t } = useTranslation();
 const status = ref(t("runtime.starting"));
 const settings = ref<JsonObject | null>(null);
+const settingsOpen = ref(false);
+const rendering = computed(() => canvasRendering(settings.value));
+
+// A new test case: opening and saving a file are not built yet.
+const editor = new TestcaseEditor(TestcaseModel.blank());
+const graphTabs: readonly { id: EventGraphId; label: string }[] = [
+  { id: "main", label: t("graphs.main") },
+  { id: "fail", label: t("graphs.fail") },
+  { id: "exit", label: t("graphs.exit") },
+];
+const graph = ref<GraphRef>({ kind: "event", id: "main" });
+const canUndo = ref(false);
+const canRedo = ref(false);
+/** Why the last thing the user did on the canvas was not accepted. */
+const refusal = ref("");
+const stopEdits = editor.onChange(() => {
+  canUndo.value = editor.canUndo;
+  canRedo.value = editor.canRedo;
+  refusal.value = "";
+});
 
 let stopTheme = applyTheme(document.body, "system");
 function showTheme(choice: JsonValue | undefined): void {
@@ -79,6 +107,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  stopEdits();
   settingsListener.dispose();
   stopTheme();
   void runtime?.session.close();
@@ -86,15 +115,145 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="editor">
-    <h1>{{ $t("app.title") }}</h1>
-    <p role="status" data-test="runtime-status">{{ status }}</p>
-    <SettingsView v-if="settings !== null" :settings="settings" />
-  </main>
+  <div class="editor">
+    <header class="editor__bar">
+      <h1 class="editor__title">{{ $t("app.title") }}</h1>
+      <cv-button
+        kind="ghost"
+        size="sm"
+        data-test="undo"
+        :disabled="!canUndo"
+        @click="editor.undo()"
+      >
+        {{ $t("edit.undo") }}
+      </cv-button>
+      <cv-button
+        kind="ghost"
+        size="sm"
+        data-test="redo"
+        :disabled="!canRedo"
+        @click="editor.redo()"
+      >
+        {{ $t("edit.redo") }}
+      </cv-button>
+      <cv-button
+        v-if="settings !== null"
+        class="editor__settings-button"
+        kind="ghost"
+        size="sm"
+        data-test="settings-button"
+        :aria-pressed="settingsOpen"
+        @click="settingsOpen = !settingsOpen"
+      >
+        {{ $t("settings.title") }}
+      </cv-button>
+    </header>
+
+    <main v-if="settingsOpen && settings !== null" class="editor__page">
+      <SettingsView :settings="settings" />
+    </main>
+    <!-- Hidden, not removed, behind the settings: the canvas keeps its place and zoom. -->
+    <main v-show="!settingsOpen" class="editor__graphs">
+      <div class="editor__tabs" role="tablist" :aria-label="$t('graphs.title')">
+        <button
+          v-for="tab in graphTabs"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          class="editor__tab"
+          :data-test="`graph-${tab.id}`"
+          :aria-selected="graph.id === tab.id"
+          @click="graph = { kind: 'event', id: tab.id }"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+      <GraphCanvas
+        role="tabpanel"
+        :editor="editor"
+        :graph="graph"
+        :rendering="rendering"
+        @refused="refusal = $event"
+      />
+    </main>
+
+    <footer class="editor__status">
+      <span role="status" data-test="runtime-status">{{ status }}</span>
+      <span v-if="refusal !== ''" role="alert" data-test="refusal">{{ refusal }}</span>
+    </footer>
+  </div>
 </template>
 
 <style scoped>
 .editor {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100vh;
+}
+
+.editor__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--cds-spacing-03);
+  padding: 0 var(--cds-spacing-05);
+  border-bottom: 1px solid var(--cds-ui-03);
+}
+
+.editor__title {
+  margin-right: var(--cds-spacing-05);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.editor__settings-button {
+  margin-left: auto;
+}
+
+.editor__page {
+  overflow: auto;
   padding: var(--cds-spacing-07);
+}
+
+.editor__graphs {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.editor__tabs {
+  display: flex;
+  border-bottom: 1px solid var(--cds-ui-03);
+}
+
+.editor__tab {
+  padding: var(--cds-spacing-03) var(--cds-spacing-05);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--cds-text-02);
+  font: inherit;
+  cursor: pointer;
+}
+
+.editor__tab[aria-selected="true"] {
+  border-bottom-color: var(--cds-interactive-01);
+  color: var(--cds-text-01);
+}
+
+.editor__tab:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.editor__status {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--cds-spacing-05);
+  padding: var(--cds-spacing-02) var(--cds-spacing-05);
+  border-top: 1px solid var(--cds-ui-03);
+  font-size: 0.75rem;
+}
+
+.editor__status [role="alert"] {
+  color: var(--cds-text-error);
 }
 </style>

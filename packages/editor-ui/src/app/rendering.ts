@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { DEFAULT_RENDERING, type CanvasRendering } from "../canvas/view.js";
+import type { JsonObject, SettingName } from "../host/index.js";
+
+/**
+ * The advanced settings of the user as the canvas takes them. A host without settings gives
+ * null: the canvas then uses the defaults.
+ */
+export function canvasRendering(settings: JsonObject | null): CanvasRendering {
+  if (settings === null) return DEFAULT_RENDERING;
+  const flag = (name: SettingName, otherwise: boolean): boolean => {
+    const value = settings[name];
+    return typeof value === "boolean" ? value : otherwise;
+  };
+  const zoom = settings["advanced.far_view_zoom" satisfies SettingName];
+  return {
+    farView: flag("advanced.far_view", DEFAULT_RENDERING.farView),
+    farViewZoom: typeof zoom === "number" ? zoom : DEFAULT_RENDERING.farViewZoom,
+    onlyVisibleNodes: flag("advanced.only_visible_nodes", DEFAULT_RENDERING.onlyVisibleNodes),
+    farViewKeepsAllNodes: flag(
+      "advanced.far_view_keeps_all_nodes",
+      DEFAULT_RENDERING.farViewKeepsAllNodes,
+    ),
+  };
+}

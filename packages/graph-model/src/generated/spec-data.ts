@@ -5,7 +5,7 @@
 // run `npm run generate --workspace @alyvix/graph-model` after the specification changes.
 
 import type { Schema } from "@cfworker/json-schema";
-import type { NodeDescriptor } from "./spec-types.js";
+import type { Layout, NodeDescriptor, Testcase } from "./spec-types.js";
 
 /** The schemas that validate the documents the model reads. */
 export const specSchemas: readonly Schema[] = [
@@ -4573,3 +4573,36 @@ export const builtinDescriptors: readonly NodeDescriptor[] = [
     timeout: false,
   },
 ];
+
+/** The smallest valid test case (fixtures/testcases/minimal): a new test case starts as this. */
+export const blankTestcase: Testcase = {
+  format: 1,
+  settings: {
+    browser: {
+      engine: "chromium",
+      viewport: { width: 1280, height: 800 },
+      device_scale_factor: 1,
+      locale: "en-US",
+    },
+    screenshots: { on_success: false, on_failure: true, definition: true },
+    artifacts: { video: "on_failure", network_log: "on_failure", diagnostic_trace: "off" },
+    measures: { default_detail: "basic", timing_source: "browser", declared_from_code: true },
+  },
+  parameters: [],
+  variables: [],
+  graphs: {
+    main: { nodes: [{ id: "n1", type: "flow.start" }], edges: [] },
+    fail: { nodes: [{ id: "f1", type: "flow.start" }], edges: [] },
+    exit: { nodes: [{ id: "e1", type: "flow.start" }], edges: [] },
+  },
+  functions: {},
+};
+export const blankLayout: Layout = {
+  format: 1,
+  graphs: {
+    main: { orientation: "vertical", nodes: { n1: { x: 0, y: 0 } } },
+    fail: { orientation: "vertical", nodes: { f1: { x: 0, y: 0 } } },
+    exit: { orientation: "vertical", nodes: { e1: { x: 0, y: 0 } } },
+  },
+  functions: {},
+};

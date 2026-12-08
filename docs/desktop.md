@@ -139,6 +139,8 @@ gets._
   process group and the group gets the signal.
 - **When things end.** Closing the window closes its sessions. Before the application quits, every
   runtime is closed.
+- **When Studio cannot start** (for example, its settings folder cannot be written), it says so
+  in a dialog, writes the details to its standard error and ends.
 - **What the runtime writes on its standard error** goes to the standard error of Studio and is
   never read as part of the protocol.
 - **A message from the runtime** is accepted only when it is a result, an error or an event of

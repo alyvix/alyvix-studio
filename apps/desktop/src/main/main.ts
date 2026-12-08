@@ -2,7 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { join } from "node:path";
-import { app, BrowserWindow, nativeTheme, net, protocol, session, webContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  nativeTheme,
+  net,
+  protocol,
+  session,
+  webContents,
+} from "electron";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import { SETTINGS_CHANNEL } from "../shared/ipc.js";
 import { closeAllSessions, hasOpenSessions, registerHostHandlers } from "./host.js";
@@ -54,8 +63,8 @@ function openWindow(): void {
   void window.loadURL(`${APP_ORIGIN}/index.html`);
 }
 
-// No top-level await here: Electron finishes loading this module before it becomes ready.
-void app.whenReady().then(async () => {
+/** Everything that must be in place before the window opens. */
+async function start(): Promise<void> {
   // The editor needs no camera, no microphone, no place, no notification: every request is
   // refused.
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, decide) =>
@@ -77,7 +86,21 @@ void app.whenReady().then(async () => {
   followTheme(settings.values);
   registerHostHandlers(APP_ORIGIN, settings);
   openWindow();
-});
+}
+
+// No top-level await here: Electron finishes loading this module before it becomes ready.
+void app
+  .whenReady()
+  .then(start)
+  .catch((error: unknown) => {
+    // The details are for the terminal or the log; the user gets a sentence to act on.
+    console.error(error);
+    dialog.showErrorBox(
+      "Alyvix Studio could not start",
+      "Check that the folder of your Alyvix Studio settings can be read and written, then start Alyvix Studio again.",
+    );
+    app.exit(1);
+  });
 
 /** The frame of the window and what Chromium draws itself follow the theme of the settings. */
 function followTheme(values: JsonObject): void {

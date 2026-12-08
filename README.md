@@ -169,7 +169,7 @@ descriptor, so a new node type needs no new component.
 
 ```mermaid
 flowchart TB
-    SETTINGS["Advanced settings of the user"]
+    APP["EditorApp.vue (packages/editor-ui/src/app)"]
     EDITOR["TestcaseEditor (packages/graph-model)"]
     subgraph canvas ["packages/editor-ui/src/canvas"]
         GRAPH["GraphCanvas.vue"]
@@ -178,7 +178,8 @@ flowchart TB
         PINS["NodePins.vue"]
     end
     LIBRARY["VueFlow (@xyflow/vue)"]
-    SETTINGS -->|"rendering: far view, its zoom level, which nodes are in the page"| GRAPH
+    APP -->|"editor, graph of the chosen tab, rendering: canvasRendering of the advanced settings"| GRAPH
+    GRAPH -->|"refused: why a change of the user was not accepted"| APP
     EDITOR -->|"onChange: the model after every step"| GRAPH
     GRAPH -->|"execute: the commands of the user"| EDITOR
     GRAPH -->|"canvasNodes, canvasEdges, commands for what the user did"| ADAPTER
@@ -189,8 +190,10 @@ flowchart TB
     NODE -->|"the pins of one side"| PINS
 ```
 
-_The parts of the canvas. `GraphCanvas` is the only one that talks to the editor; the library
-draws and reports what the user does, and never changes the lists it is given by itself._
+_The parts of the canvas. `EditorApp`, the layout of the window, gives the canvas the test case,
+the graph of the chosen tab and the settings of the user. `GraphCanvas` is the only part of the
+canvas that talks to the editor; the library draws and reports what the user does, and never
+changes the lists it is given by itself._
 
 | What             | How it is drawn (`canvas.css`)                                                      |
 | ---------------- | ----------------------------------------------------------------------------------- |
@@ -267,9 +270,17 @@ see [docs/settings.md](docs/settings.md).
 npm start
 ```
 
-builds the desktop application and starts it. The window starts the Alyvix runtime and shows its
-version, and below it a small view of the settings; without a runtime location it says where to
-set it. The canvas is not in the window yet: for now it is seen in its test page (see Testing).
+builds the desktop application and starts it. The window opens on a new test case:
+
+| Area       | Content                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------- |
+| Top bar    | Undo and Redo for every change of the test case; Settings opens and closes the settings view |
+| Tabs       | The three graphs of a test case: Main, Fail, Exit                                            |
+| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)      |
+| Status bar | The version of the Alyvix runtime, or where to set its location; why a change was refused    |
+
+A test case cannot be opened or saved yet, and nodes cannot be added: the window shows the start
+node of each graph.
 
 ### Moving to a newer specification
 
@@ -292,10 +303,11 @@ alyvix-alpha/               the runtime repository as a submodule; Studio reads 
 packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility,
                             editing commands with undo and redo (commands.ts, editor.ts)
   scripts/generate.ts       writes src/generated from alyvix-alpha/alyvix/spec; --check compares instead
-  src/generated/            generated: types, schemas and node descriptors (do not edit)
+  src/generated/            generated: types, schemas, node descriptors, the blank test case (do not edit)
 packages/editor-ui/         the editor
   src/host/                 HostBridge, the companion messages, the list of settings
-  src/app/                  mountEditor, the first components, the first command to a runtime
+  src/app/                  mountEditor, the layout of the window (EditorApp), the settings view,
+                            the first command to a runtime
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library
   e2e/                      the test page of the canvas and the tests that use it in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
@@ -334,9 +346,9 @@ package.json                workspaces, scripts, tool versions
 
 The tests of `graph-model` read the fixtures and descriptors of `alyvix-alpha/alyvix/spec`, so they need
 the submodule. `npm run test:e2e` builds the desktop application, starts it and checks from inside
-its window the rules of [docs/desktop.md](docs/desktop.md), the theme and the settings (each start
-with a user data folder of its own); with `ALYVIX_STUDIO_PYTHON` set it also starts a real
-runtime.
+its window the rules of [docs/desktop.md](docs/desktop.md), the new test case on the canvas with
+undo and redo, the theme and the settings (each start with a user data folder of its own); with
+`ALYVIX_STUDIO_PYTHON` set it also starts a real runtime.
 
 The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`) and opens it
 in the browser of Electron, under the content security policy of the application. The tests use

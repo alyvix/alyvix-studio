@@ -6,6 +6,16 @@
   "canvas": {
     "unknown_node": "This version of Alyvix Studio does not know this node."
   },
+  "edit": {
+    "undo": "Undo",
+    "redo": "Redo"
+  },
+  "graphs": {
+    "title": "Graphs of the test case",
+    "main": "Main",
+    "fail": "Fail",
+    "exit": "Exit"
+  },
   "runtime": {
     "starting": "Starting the Alyvix runtime…",
     "none": "No Alyvix runtime on this host.",

@@ -21,6 +21,14 @@ declare global {
 const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
 const applicationFolder = join(import.meta.dirname, "..");
 const status = '[data-test="runtime-status"]';
+const canvasNode = (id: string): string => `.vue-flow__node[data-id="${id}"]`;
+
+/** Opens the settings, once the canvas behind them is drawn. */
+async function openSettings(page: Page): Promise<void> {
+  await page.waitForSelector(".vue-flow__node");
+  await page.click('[data-test="settings-button"]');
+  await page.waitForSelector('[data-test="settings"]');
+}
 
 interface Started {
   readonly application: ElectronApplication;
@@ -83,6 +91,25 @@ describe("the window", () => {
   test("shows the editor, from the address of the application", async () => {
     expect(await page.textContent("h1")).toBe("Alyvix Studio");
     expect(page.url()).toBe("alyvix-studio://app/index.html");
+  });
+
+  test("opens on a new test case: three graphs, and every change can be undone", async () => {
+    await page.waitForSelector(canvasNode("n1"));
+    expect(await page.isDisabled('[data-test="undo"]')).toBe(true);
+
+    await page.click('[data-test="graph-fail"]');
+    await page.waitForSelector(canvasNode("f1"));
+    expect(await page.getAttribute('[data-test="graph-fail"]', "aria-selected")).toBe("true");
+    expect(await page.locator(".vue-flow__node").count()).toBe(1);
+
+    await page.click(`${canvasNode("f1")} .testcase-node__title`);
+    await page.keyboard.press("Delete");
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(0);
+    await page.click('[data-test="undo"]');
+    await page.waitForSelector(canvasNode("f1"));
+    await page.click('[data-test="redo"]');
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(0);
+    expect(await page.isDisabled('[data-test="redo"]')).toBe(true);
   });
 
   test("says how to tell Studio where the runtime is, when it does not know", async () => {
@@ -206,7 +233,7 @@ describe("the theme and the settings", () => {
   beforeAll(async () => {
     started = await start({ settings: { appearance: { theme: "dark" }, mine: { kept: true } } });
     page = started.page;
-    await page.waitForSelector('[data-test="settings"]');
+    await openSettings(page);
   });
   afterAll(() => started.stop());
 
@@ -233,7 +260,8 @@ describe("the theme and the settings", () => {
       if (message.type() === "error") errors.push(message.text());
     });
     await page.reload();
-    await page.waitForSelector('[data-test="settings"]');
+    // The canvas first, then the settings: both are drawn under the policy.
+    await openSettings(page);
     await page.evaluate(() => document.fonts.ready);
     expect(errors).toEqual([]);
   });
@@ -277,6 +305,30 @@ describe("the theme and the settings", () => {
       .toBeUndefined();
     expect(await page.isChecked('input[data-test="far-view"]')).toBe(true);
     expect(await page.inputValue('[data-test="far-view-zoom"]')).toBe("0.35");
+  });
+
+  test("the canvas follows the Advanced section", async () => {
+    // With the highest level, the first step of zooming out is already the far view.
+    await page.fill('[data-test="far-view-zoom"]', "1");
+    await expect
+      .poll(
+        async () =>
+          ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
+      )
+      .toEqual({ far_view_zoom: 1 });
+    await page.click('[data-test="settings-button"]');
+    await page.waitForSelector(".graph-canvas:not(.graph-canvas--far)");
+    const canvas = await page.locator(".graph-canvas").boundingBox();
+    if (canvas === null) throw new Error("the canvas is not on the page");
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await page.mouse.wheel(0, 200);
+    await page.waitForSelector(".graph-canvas--far");
+
+    await openSettings(page);
+    await page.click('[data-test="restore-advanced"]');
+    await page.click('[data-test="settings-button"]');
+    await page.waitForSelector(".graph-canvas:not(.graph-canvas--far)");
+    await openSettings(page);
   });
 
   test("an interpreter that is not a full path is not written", async () => {
@@ -345,6 +397,7 @@ describe.skipIf(realPython === "")("with a runtime", () => {
     const { page, settingsFile, stop } = await start();
     try {
       await expect.poll(() => page.textContent(status)).toContain("In the settings");
+      await openSettings(page);
       await page.fill('[data-test="runtime-python"]', realPython);
       await page.locator('[data-test="runtime-python"]').blur();
       await expect

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { InjectionKey, Ref } from "vue";
+import { SETTINGS } from "../host/settings.js";
 import type { CanvasPin } from "./adapter.js";
 
 /**
@@ -19,10 +20,10 @@ export interface CanvasRendering {
 }
 
 export const DEFAULT_RENDERING: CanvasRendering = {
-  farView: true,
-  farViewZoom: 0.35,
-  onlyVisibleNodes: true,
-  farViewKeepsAllNodes: true,
+  farView: SETTINGS.advanced.far_view.default,
+  farViewZoom: SETTINGS.advanced.far_view_zoom.default,
+  onlyVisibleNodes: SETTINGS.advanced.only_visible_nodes.default,
+  farViewKeepsAllNodes: SETTINGS.advanced.far_view_keeps_all_nodes.default,
 };
 
 /** What a node needs to know about the canvas it is drawn in. */

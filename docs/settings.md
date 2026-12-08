@@ -38,8 +38,9 @@ The four settings of `advanced` decide how large graphs are drawn. Their default
 measures with 2 000 nodes: with other values a large graph can become slow, and "Restore
 defaults" in the window removes the four of them from the file. The default zoom level of the far
 view was measured again with the canvas and kept: just above it, a full HD window shows at most
-about 270 full nodes of a dense graph. The canvas takes these four values as its `rendering`
-property; it is not in the window of the application yet, so today the settings are only stored.
+about 270 full nodes of a dense graph. The window gives these four values to the canvas as its
+`rendering` property (`canvasRendering` in `packages/editor-ui/src/app/rendering.ts`), so the
+canvas follows a change at once.
 
 The environment variable `ALYVIX_STUDIO_PYTHON` is only for development and tests: an interpreter
 set in the file wins over it.
@@ -70,7 +71,7 @@ flowchart LR
     end
     subgraph window ["Window"]
         DH["renderer/desktop-host.ts: HostBridge.settings"]
-        APP["EditorApp.vue: theme class, runtime"]
+        APP["EditorApp.vue: theme class, runtime, rendering of the canvas"]
         VIEW["SettingsView.vue"]
     end
     USER["The user with a text editor"]
