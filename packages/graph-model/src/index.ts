@@ -19,6 +19,8 @@ export type { ConnectionCheck, ConnectionOptions, ConnectionRefusal } from "./co
 export { parseDataType } from "./data-types.js";
 export type { DataType, TypeFit } from "./data-types.js";
 export { DocumentError } from "./documents.js";
+export { collapsedGroups } from "./groups.js";
+export type { CollapsedGroup, GroupPin } from "./groups.js";
 export { TestcaseEditor } from "./editor.js";
 export type { EditResult } from "./editor.js";
 export type { DocumentIssue, DocumentName } from "./documents.js";
