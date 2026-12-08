@@ -1,0 +1,207 @@
+<!--
+SPDX-FileCopyrightText: 2026 Alan Pipitone
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<script setup lang="ts">
+import { useTranslation } from "i18next-vue";
+import { computed } from "vue";
+import { statusLabel } from "../canvas/run-status.js";
+import { displayStatus, type RunSpan, type RunState } from "./run-record.js";
+
+// The run that is going on, or the last one: its state, its spans with their durations, and its
+// log. A span of a node leads to the node.
+
+const props = defineProps<{ run: RunState | undefined }>();
+const emit = defineEmits<{
+  /** The user chose a span that belongs to a node. */
+  choose: [span: RunSpan];
+}>();
+const { t } = useTranslation();
+
+const state = computed((): string => {
+  const run = props.run;
+  switch (run?.phase) {
+    case "starting":
+      return t("run.panel.starting");
+    case "running":
+      return t("run.panel.running");
+    case "stopping":
+      return t("run.panel.stopping");
+    case "refused":
+      return t("run.panel.refused");
+    case "lost":
+      return t("run.panel.lost");
+    case "finished":
+      if (run.end?.stopped === true) return t("run.panel.stopped");
+      switch (run.end?.exit) {
+        case "ok":
+          return t("run.panel.passed");
+        case "warning":
+          return t("run.panel.warning");
+        case "critical":
+          return t("run.panel.critical");
+        default:
+          return t("run.panel.failed");
+      }
+    default:
+      return t("run.panel.none");
+  }
+});
+
+/** The sentence of the runtime about why the run did not start, or why it failed. */
+const failure = computed(() =>
+  props.run?.end?.stopped === true
+    ? undefined
+    : (props.run?.refusal ?? props.run?.end?.errorMessage),
+);
+
+const milliseconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+</script>
+
+<template>
+  <section class="run-panel" data-test="run-panel" :aria-label="t('run.panel.title')">
+    <p class="run-panel__state">
+      <span role="status" data-test="run-state" :data-phase="run?.phase">{{ state }}</span>
+      <span v-if="run?.end !== undefined" class="run-panel__exit" data-test="run-exit">
+        {{
+          t("run.panel.exit", {
+            state: run.end.state,
+            seconds: seconds.format(run.end.durationMs / 1000),
+          })
+        }}
+      </span>
+    </p>
+    <p v-if="failure !== undefined" class="run-panel__failure" role="alert" data-test="run-failure">
+      {{ failure }}
+    </p>
+    <div v-if="run !== undefined" class="run-panel__columns">
+      <ol class="run-panel__spans" :aria-label="t('run.panel.steps')">
+        <li v-for="span in run.spans" :key="span.id">
+          <button
+            type="button"
+            class="run-panel__span"
+            data-test="run-span"
+            :data-status="displayStatus(span.status)"
+            :disabled="span.node === undefined"
+            :style="{ paddingLeft: `${0.5 + span.depth}rem` }"
+            @click="emit('choose', span)"
+          >
+            <span class="run-panel__status">{{ statusLabel(displayStatus(span.status), t) }}</span>
+            <span class="run-panel__name">{{ span.name }}</span>
+            <span v-if="span.durationMs !== undefined" class="run-panel__duration">
+              {{ t("run.panel.milliseconds", { value: milliseconds.format(span.durationMs) }) }}
+            </span>
+          </button>
+          <p v-if="span.errorMessage !== undefined" class="run-panel__error">
+            {{ span.errorMessage }}
+          </p>
+        </li>
+      </ol>
+      <ol class="run-panel__log" data-test="run-log" :aria-label="t('run.panel.log')">
+        <li v-for="(line, index) in run.log" :key="index" :data-level="line.level">
+          {{ line.message }}
+        </li>
+      </ol>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.run-panel {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100%;
+  font-size: 0.875rem;
+}
+
+.run-panel__state {
+  display: flex;
+  gap: var(--cds-spacing-05);
+  padding: var(--cds-spacing-02) var(--cds-spacing-05);
+  font-weight: 600;
+}
+
+.run-panel__exit {
+  color: var(--cds-text-02);
+  font-weight: 400;
+}
+
+.run-panel__failure,
+.run-panel__error {
+  color: var(--cds-text-error);
+}
+
+.run-panel__failure {
+  padding: 0 var(--cds-spacing-05) var(--cds-spacing-02);
+}
+
+.run-panel__error {
+  padding-left: var(--cds-spacing-09);
+}
+
+.run-panel__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.run-panel__spans,
+.run-panel__log {
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-panel__log {
+  padding: 0 var(--cds-spacing-05);
+  border-left: 1px solid var(--cds-ui-03);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.75rem;
+}
+
+.run-panel__log [data-level="error"] {
+  color: var(--cds-text-error);
+}
+
+.run-panel__span {
+  display: flex;
+  gap: var(--cds-spacing-04);
+  width: 100%;
+  padding: var(--cds-spacing-01) var(--cds-spacing-05);
+  border: 0;
+  background: none;
+  color: var(--cds-text-01);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.run-panel__span:hover:not(:disabled) {
+  background: var(--cds-hover-ui);
+}
+
+.run-panel__span:disabled {
+  cursor: default;
+}
+
+.run-panel__span:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.run-panel__status {
+  min-width: 5rem;
+  font-weight: 600;
+}
+
+.run-panel__span[data-status="failed"] .run-panel__status {
+  color: var(--cds-text-error);
+}
+
+.run-panel__duration {
+  margin-left: auto;
+  color: var(--cds-text-02);
+}
+</style>

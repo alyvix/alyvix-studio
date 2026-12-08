@@ -5,7 +5,9 @@
 // `npm run test:e2e` does both.
 
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -700,5 +702,181 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
       { ok: false, error: { code: "not_allowed" } },
       { ok: false, error: { code: "not_allowed" } },
     ]);
+  });
+});
+
+// The login page of the test case portal_login, served on this computer: a test never uses a site
+// of the internet. Under /slow/ the page comes after some seconds, time enough to stop the run.
+const LOGIN_PAGE =
+  "<!doctype html><title>Login</title><label>Password <input type=password></label>";
+
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+// A value that only this test types; it must never reach the page after the run starts.
+const SECRET = "typed-for-this-run-only";
+
+describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let site: string;
+  const server = createServer((request, response) => {
+    const answer = (): void => {
+      response.writeHead(200, { "content-type": "text/html" }).end(LOGIN_PAGE);
+    };
+    if (request.url?.startsWith("/slow/") === true) setTimeout(answer, 3000);
+    else answer();
+  });
+  const nodeStatus = (id: string): Promise<string | null> =>
+    page.locator(`${canvasNode(id)} .testcase-node`).getAttribute("data-status");
+
+  /** Runs the open test case from the top bar, with these values in the form of the run. */
+  async function runWith(baseUrl: string): Promise<void> {
+    await page.click('[data-test="run-start"]');
+    const field = page.getByLabel("base_url", { exact: true });
+    await field.fill(baseUrl);
+    await field.press("Tab");
+    await page.fill('[data-test="run-secret-password"]', SECRET);
+    await page.locator('[data-test="run-headed"] label').click();
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-form"]', { state: "detached" });
+  }
+
+  async function finished(): Promise<string | null> {
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    return page.textContent('[data-test="run-state"]');
+  }
+
+  beforeAll(async () => {
+    site = await listen(server);
+    folder = await mkdtemp(join(tmpdir(), "studio-run-"));
+    const copy = join(folder, "portal.alyvix");
+    await copyFile(join(archives, "portal_login.alyvix"), copy);
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await answerDialogs(started.application, { open: copy });
+    await page.click('[data-test="file-open"]');
+    await page.locator('[data-test="testcase-name"]', { hasText: /^portal$/ }).waitFor();
+    await page.waitForSelector(canvasNode("n3"));
+  });
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("a run shows the state of each node, the run panel and the measures; the report is in the folder of Studio", async () => {
+    // A change that is not saved yet: the runtime runs the saved file, so Run saves first.
+    const title = await page.locator(`${canvasNode("n3")} .testcase-node__title`).boundingBox();
+    if (title === null) throw new Error("the node n3 is not on the page");
+    await page.mouse.move(title.x + 20, title.y + title.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(title.x + 80, title.y + title.height / 2 + 40, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForSelector('[data-test="unsaved"]');
+    await runWith(site);
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    expect(await finished()).toBe("Passed");
+    expect(await page.textContent('[data-test="run-exit"]')).toContain("Exit state 0");
+    expect(await nodeStatus("n2")).toBe("ok");
+    expect(await nodeStatus("n3")).toBe("ok");
+    expect(await page.locator('[data-test="run-failure"]').count()).toBe(0);
+    // The typed secret is nowhere in the page once the run started.
+    expect((await page.content()).includes(SECRET)).toBe(false);
+
+    // A step of the run that names a node leads to it.
+    await page.locator('[data-test="run-span"]', { hasText: "open_login" }).click();
+    await page.waitForSelector(`${canvasNode("n2")}.selected`);
+
+    await page.click('[data-test="bottom-measures"]');
+    const measure = page.locator('[data-test="measure"]', { hasText: "open_login" });
+    await measure.waitFor();
+    // The limits of the node, in the number format of the computer.
+    expect(await measure.textContent()).toMatch(/2\D?000.*4\D?000/);
+    expect(await measure.locator('[data-test="measure-value"]').textContent()).toMatch(/^\d/);
+
+    const userData = await started.application.evaluate(({ app }) => app.getPath("userData"));
+    expect((await readdir(join(userData, "reports"))).length).toBeGreaterThan(0);
+  });
+
+  test("a failing run shows the node that failed and the sentence of the runtime", async () => {
+    const closed = createServer();
+    const nowhere = await listen(closed);
+    closed.close();
+    await runWith(nowhere);
+    expect(await finished()).toBe("Failed");
+    expect(await nodeStatus("n2")).toBe("failed");
+    expect(await nodeStatus("n3")).toBe("skipped");
+    const failure = await page.textContent('[data-test="run-failure"]');
+    expect(failure).not.toBe("");
+    expect(failure).not.toMatch(/Traceback|\.py\b/);
+  });
+
+  test("Stop ends a run after the node that runs, and the test case takes no change meanwhile", async () => {
+    await runWith(`${site}/slow`);
+    await expect.poll(() => nodeStatus("n2"), { timeout: 30_000 }).toBe("running");
+    expect(await page.isDisabled('[data-test="file-open"]')).toBe(true);
+    await page.click(`${canvasNode("n3")} .testcase-node__title`);
+    await page.keyboard.press("Delete");
+    await page.waitForSelector(canvasNode("n3"));
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+
+    await page.click('[data-test="run-stop"]');
+    expect(await finished()).toBe("Stopped");
+    // The page came after 3 s: the node passed with a warning, the next one did not run.
+    expect(await nodeStatus("n2")).toBe("warning");
+    expect(await nodeStatus("n3")).toBe("skipped");
+    expect(await page.locator('[data-test="run-failure"]').count()).toBe(0);
+    expect(await page.isDisabled('[data-test="file-open"]')).toBe(false);
+    expect(await page.locator('[data-test="run-start"]').count()).toBe(1);
+  });
+
+  test("the window cannot choose the report folder, the secrets, or start a run by another way", async () => {
+    const replies = await page.evaluate(async (folder) => {
+      const api = window.alyvixDesktop;
+      const opened = await api.invoke("runtime.start", {});
+      if (!opened.ok) return [opened];
+      const { session } = opened.value;
+      await api.invoke("runtime.request", {
+        session,
+        method: "initialize",
+        params: { protocol_version: 1, host: { name: "test", version: "1.0.0" } },
+      });
+      const run = { trigger: "editor", testcase_name: "portal" };
+      const answers = [
+        await api.invoke("runtime.start_run", {
+          session,
+          method: "run",
+          params: { ...run, report_dir: folder },
+          secrets: {},
+        }),
+        await api.invoke("runtime.start_run", {
+          session,
+          method: "run",
+          params: { ...run, secrets: { password: "x" } },
+          secrets: {},
+        }),
+        await api.invoke("runtime.request", {
+          session,
+          method: "run",
+          params: { ...run, report_dir: folder },
+        }),
+      ];
+      await api.invoke("runtime.close", { session });
+      return answers;
+    }, folder);
+    expect(replies).toMatchObject([
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+    ]);
+    expect(await readdir(folder)).toEqual(["portal.alyvix"]);
   });
 });

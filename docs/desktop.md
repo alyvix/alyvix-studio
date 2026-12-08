@@ -67,6 +67,7 @@ the built application (`apps/desktop/e2e`).
 | Every request is checked against the JSON schema of its channel before anything is done         | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                  |
 | A failure reaches the page as a code and a safe message; the details stay in the main process   | `handle` in `host.ts`                                          |
 | The runtime reads and writes only files the user chose in a dialog of the main process          | `chosenFiles`, `runtime.request` in `host.ts`                  |
+| A run writes its report only into the folder the main process chose; the window cannot name one | `runtime.start_run` in `host.ts`, `main.ts`                    |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -138,6 +139,47 @@ _The first two calls of a session. A failure travels the same way back as `{ ok:
 and `desktop-host.ts` turns it into a `HostError` again, because an error object loses its code
 between two processes._
 
+## A run
+
+```mermaid
+sequenceDiagram
+    participant A as EditorApp and RunForm
+    participant U as useTestcaseRun (testcase-run.ts)
+    participant D as desktop-host.ts
+    participant H as host.ts (main process)
+    participant X as Runtime process
+    A->>A: Run: saves the test case first if it has unsaved changes
+    A->>U: start(name, { arguments, secrets, headed })
+    U->>D: session.start("run", params, { password: { value } })
+    D->>H: invoke("runtime.start_run", { session, method, params, secrets })
+    Note over H: refuses params with secrets or report_dir (not_allowed),<br/>and keys of a vault (not_available)
+    H->>X: run { ...params, secrets: values, report_dir: userData/reports }
+    X-->>H: { run_id }
+    H-->>U: { run_id }
+    X--)U: run.started, span.started, span.finished, log (through host.ts and desktop-host.ts)
+    Note over U: runEvent (run-record.ts) builds the run:<br/>node states for the canvas, spans, log
+    A->>U: stop()
+    U->>H: invoke("runtime.request", { method: "stop" })
+    H->>X: stop
+    X--)U: span.finished of the node that ran, then the exit graph
+    X--)U: run.finished { exit, state, error_code, error_message, report_path }
+```
+
+_A run from the top bar. The typed value of a secret leaves the page only in the
+`runtime.start_run` request; the form forgets it at once and the run record never has it. The main
+process decides where the report goes: `reports` in the user data folder of Studio. The window
+cannot send `run` or `debug` through `runtime.request`, so this is the only way to start a run._
+
+- **What a run uses.** The runtime runs the test case it loaded or saved last, so Run first saves
+  the test case when it has unsaved changes or no file yet (Save as asks where). While the run goes
+  on, the test case takes no change: the canvas refuses edits with a sentence, the panels on the
+  left and right cannot be used, and New, Open, Save, Undo and Redo are turned off.
+- **Stop** ends the run after the node that is running; the runtime still runs the exit graph. If
+  that node fails on its own before it ends, the run failed and was not stopped: the run panel
+  says what the runtime says (`error_code` `stop_requested` or not).
+- **When the runtime goes away** during a run, what was running counts as failed and the run panel
+  says that the runtime stopped.
+
 ## The runtime process
 
 `RuntimeProcess` (`main/runtime/process.ts`) owns one runtime process and speaks the session
@@ -179,15 +221,15 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                        |
-| -------------- | ---------------------------------------------------------------------------- |
-| `capabilities` | Local files and a local runtime; no IDE yet                                  |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost      |
-| `runtime`      | Sessions, commands, events. A run with secret parameters waits for the vault |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)        |
-| `secrets`      | Not built: `not_available`                                                   |
-| `ide`          | Not built: `not_available`                                                   |
-| `servers`      | Not built: `not_available`                                                   |
+| Part           | State                                                                   |
+| -------------- | ----------------------------------------------------------------------- |
+| `capabilities` | Local files and a local runtime; no IDE yet                             |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost |
+| `runtime`      | Sessions, commands, events, runs with typed secrets; no vault keys yet  |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)   |
+| `secrets`      | Not built: `not_available`                                              |
+| `ide`          | Not built: `not_available`                                              |
+| `servers`      | Not built: `not_available`                                              |
 
 ## Running it
 

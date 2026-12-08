@@ -12,6 +12,7 @@ export type {
   IdeAccess,
   RuntimeAccess,
   RuntimeAvailability,
+  RunSecret,
   RuntimeSession,
   SecretAccess,
   SecretKey,

@@ -21,14 +21,15 @@ import { applyTheme } from "@alyvix/theme";
 import CarbonVue from "@carbon/vue";
 import { useVueFlow, type Viewport } from "@xyflow/vue";
 import I18NextVue from "i18next-vue";
-import { createApp, defineComponent, h, ref, shallowRef } from "vue";
+import { createApp, defineComponent, h, nextTick, ref, shallowRef } from "vue";
 import minimalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/minimal/layout.json" with { type: "json" };
 import minimalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/minimal/testcase.json" with { type: "json" };
 import portalLayout from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/layout.json" with { type: "json" };
 import portalTestcase from "../../../../alyvix-alpha/alyvix/spec/fixtures/testcases/portal_login/testcase.json" with { type: "json" };
 import { CARBON_COMPONENTS } from "../../src/app/mount.js";
 import GraphCanvas from "../../src/canvas/GraphCanvas.vue";
-import { DEFAULT_RENDERING, type CanvasRendering } from "../../src/canvas/view.js";
+import type { NodeRunStatus } from "../../src/canvas/run-status.js";
+import { DEFAULT_RENDERING, RUN_STATUSES, type CanvasRendering } from "../../src/canvas/view.js";
 import { createTranslator } from "../../src/i18n/index.js";
 import NodePalette from "../../src/palette/NodePalette.vue";
 import PropertiesPanel from "../../src/properties/PropertiesPanel.vue";
@@ -75,6 +76,22 @@ export interface CanvasTest {
   pan(seconds: number): Promise<Frames>;
   /** Counts the frames of some seconds, while the page does what it has to do. */
   watch(seconds: number): Promise<Frames>;
+  /** Shows the state of a run, as the window does from the events of the runtime. */
+  setRun(statuses: Record<string, NodeRunStatus>, running: boolean): void;
+  /**
+   * Walks a run through the nodes n1 to n`count` of the main graph, one node a frame: the node
+   * runs, the one before it passed. Counts the frames and the time the page takes to take in
+   * each state, before the browser draws it.
+   */
+  walkRun(count: number): Promise<RunWalk>;
+}
+
+/** The frames of a run that walks through the graph. */
+export interface RunWalk {
+  readonly frames: Frames;
+  /** The time from a new state to the page that shows it, before the browser draws it. */
+  readonly medianUpdateMs: number;
+  readonly worstUpdateMs: number;
 }
 
 declare global {
@@ -124,6 +141,8 @@ const editor = new TestcaseEditor(
   count > 0 ? largeModel(count) : TestcaseModel.load(portalTestcase, portalLayout),
 );
 const rendering = shallowRef(DEFAULT_RENDERING);
+const statuses = shallowRef<ReadonlyMap<string, NodeRunStatus>>(new Map());
+const running = ref(false);
 const selection = ref<readonly string[]>([]);
 const refusals: string[] = [];
 const opened: string[] = [];
@@ -214,6 +233,38 @@ const Probe = defineComponent({
       setViewport,
       pan,
       watch: (seconds) => watch(seconds),
+      setRun: (states, isRunning) => {
+        statuses.value = new Map(Object.entries(states));
+        running.value = isRunning;
+      },
+      walkRun: async (count) => {
+        running.value = true;
+        await nextFrame();
+        const gaps: number[] = [];
+        const updates: number[] = [];
+        const began = performance.now();
+        let previous = began;
+        for (let index = 1; index <= count; index++) {
+          // A new map for each event, as the record of a run gives the canvas.
+          const next = new Map(statuses.value);
+          next.set(`n${index - 1}`, "ok");
+          next.set(`n${index}`, "running");
+          const changed = performance.now();
+          statuses.value = next;
+          await nextTick();
+          updates.push(performance.now() - changed);
+          const now = await nextFrame();
+          gaps.push(now - previous);
+          previous = now;
+        }
+        running.value = false;
+        const sorted = updates.sort((a, b) => a - b);
+        return {
+          frames: summary(gaps, (performance.now() - began) / 1000),
+          medianUpdateMs: sorted[Math.floor(sorted.length / 2)] ?? 0,
+          worstUpdateMs: sorted[sorted.length - 1] ?? 0,
+        };
+      },
     };
     return () => null;
   },
@@ -235,6 +286,7 @@ createApp({
           editor,
           graph: main,
           rendering: rendering.value,
+          running: running.value,
           onRefused: (message: string) => refusals.push(message),
           onOpenFunction: (id: string) => opened.push(id),
           onSelected: (nodes: string[]) => (selection.value = nodes),
@@ -244,6 +296,7 @@ createApp({
       h(PropertiesPanel, { editor, graph: main, nodes: selection.value }),
     ]),
 })
+  .provide(RUN_STATUSES, statuses)
   .use(I18NextVue, { i18next: createTranslator() })
   // A CommonJS package: as in Node.js, its default export is the whole module.
   .use(CarbonVue.default, CARBON_COMPONENTS)

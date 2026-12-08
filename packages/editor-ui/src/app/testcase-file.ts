@@ -79,8 +79,11 @@ export function problemsOf(value: JsonValue | undefined): Problem[] {
   });
 }
 
-/** The graph a problem names, when the test case has it. */
-export function graphOfProblem(problem: Problem, model: TestcaseModel): GraphRef | undefined {
+/** The graph a problem, or a span of a run, names, when the test case has it. */
+export function graphOfProblem(
+  problem: Partial<Problem>,
+  model: TestcaseModel,
+): GraphRef | undefined {
   const id = problem.graph;
   if (id === undefined) return undefined;
   const graph: GraphRef =
@@ -153,6 +156,8 @@ export interface TestcaseFile {
   readonly name: Ref<string>;
   /** The test case has changes that are not saved. */
   readonly modified: Ref<boolean>;
+  /** The test case was opened from a file or saved into one: the runtime keeps that file. */
+  readonly hasFile: Ref<boolean>;
   /** A runtime is there: files can be opened and saved, and the test case is checked. */
   readonly hasRuntime: Ref<boolean>;
   /** Opening or saving is going on. */
@@ -179,6 +184,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const editor = shallowRef(new TestcaseEditor(TestcaseModel.blank()));
   const name = ref(t("file.untitled"));
   const modified = ref(false);
+  const hasFile = ref(false);
   const hasRuntime = ref(false);
   const busy = ref(false);
   const failure = ref("");
@@ -216,6 +222,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     editor.value = next;
     stopListening = next.onChange(changed);
     location = nextLocation;
+    hasFile.value = nextLocation !== null;
     code = nextCode;
     viewports.clear();
     followModified();
@@ -334,6 +341,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       ...(location === null ? { new_identity: true } : {}),
     });
     location = target;
+    hasFile.value = true;
     name.value = await host.testCases.displayName(target);
     // A change made while the file was written is not in the file.
     if (current.model === model) current.markSaved();
@@ -362,6 +370,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     editor,
     name,
     modified,
+    hasFile,
     hasRuntime,
     busy,
     failure,

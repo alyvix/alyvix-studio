@@ -27,6 +27,14 @@ test("the payloads the window sends are accepted", () => {
       secrets: { password: { scope: "parameter:t1", name: "password" } },
     }),
   ).toBe(true);
+  expect(
+    accepts("runtime.start_run", {
+      session,
+      method: "run",
+      params: { trigger: "editor", testcase_name: "login" },
+      secrets: { password: { value: "typed for this run" } },
+    }),
+  ).toBe(true);
   expect(accepts("settings.read", {})).toBe(true);
   expect(
     accepts("settings.write", {
@@ -54,9 +62,19 @@ test.each<[string, HostChannel, unknown]>([
     { session, method: "shutdown", params: {}, secrets: {} },
   ],
   [
-    "a secret given by value",
+    "a secret that is neither a key of the vault nor a typed value",
     "runtime.start_run",
     { session, method: "run", params: {}, secrets: { password: "hunter2" } },
+  ],
+  [
+    "a secret that is a key and a value at once",
+    "runtime.start_run",
+    {
+      session,
+      method: "run",
+      params: {},
+      secrets: { password: { scope: "s", name: "n", value: "v" } },
+    },
   ],
   ["an unsaved state that is not true or false", "testcases.set_unsaved", { unsaved: "yes" }],
   ["no setting to change", "settings.write", { changes: {} }],

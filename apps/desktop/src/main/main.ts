@@ -111,7 +111,8 @@ async function start(): Promise<void> {
     }
   });
   followTheme(settings.values);
-  registerHostHandlers(APP_ORIGIN, settings);
+  // The reports of runs started from Studio stay in its user data folder.
+  registerHostHandlers(APP_ORIGIN, settings, join(app.getPath("userData"), "reports"));
   openWindow();
 }
 

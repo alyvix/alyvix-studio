@@ -103,13 +103,13 @@ export interface RuntimeSession {
   request(method: string, params: JsonObject): Promise<JsonObject>;
 
   /**
-   * Sends `run` or `debug`. The values of secret parameters are added by the host from its vault:
-   * the editor passes only where each one is stored, and never sees a value.
+   * Sends `run` or `debug`. The host adds the `secrets` of the command: from its vault for a
+   * secret named by its key, or the value the user typed for this run. `params` holds neither.
    */
   start(
     method: "run" | "debug",
     params: JsonObject,
-    secrets: Readonly<Record<string, SecretKey>>,
+    secrets: Readonly<Record<string, RunSecret>>,
   ): Promise<JsonObject>;
 
   onEvent(listener: (event: SessionEvent) => void): Disposable;
@@ -153,6 +153,12 @@ export interface SecretKey {
   readonly scope: string;
   readonly name: string;
 }
+
+/**
+ * The value of a secret parameter for one run: where the vault keeps it, or what the user typed
+ * for this run only. The editor drops a typed value once it is given to `RuntimeSession.start`.
+ */
+export type RunSecret = SecretKey | { readonly value: string };
 
 /** The vault can be written, asked and emptied. A value can never be read back by the editor. */
 export interface SecretAccess {

@@ -1,0 +1,316 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// What a run of the test case did, built from the events of the session protocol: the state of
+// the run, its spans and log lines, and what the canvas shows on each node. The events come from
+// the runtime, so each one is checked before it is used; an event of another shape is left out.
+
+import type { JsonObject, JsonValue, SessionEvent } from "../host/index.js";
+import { groupNodeId } from "../canvas/adapter.js";
+import type { NodeRunStatus } from "../canvas/run-status.js";
+
+/** `status` of a span in the report schema of the specification. */
+export type SpanStatus = "ok" | "warning" | "critical" | "failed" | "timed_out" | "not_executed";
+export type SpanKind = "run" | "graph" | "function_call" | "group" | "node" | "detail";
+/** `exit` of a run: the result of the whole run. */
+export type RunExit = "ok" | "warning" | "critical" | "failed";
+
+/**
+ * - `starting`: the `run` command is sent; events may already come.
+ * - `running`, `stopping`: until `run.finished`; `stopping` after the user asked to stop.
+ * - `finished`: `run.finished` came. `refused`: the run did not start. `lost`: the runtime went
+ *   away during the run.
+ */
+export type RunPhase = "starting" | "running" | "stopping" | "finished" | "refused" | "lost";
+
+export interface RunSpan {
+  readonly id: number;
+  readonly kind: SpanKind;
+  readonly name: string;
+  /** How many spans it is inside, for the indentation of the list. */
+  readonly depth: number;
+  /** `main`, `fail`, `exit` or the id of a function. */
+  readonly graph?: string | undefined;
+  readonly node?: string | undefined;
+  readonly group?: string | undefined;
+  readonly status: SpanStatus | "running";
+  readonly durationMs?: number | undefined;
+  readonly warningMs?: number | undefined;
+  readonly criticalMs?: number | undefined;
+  /** The sentence of the runtime when the span failed: safe to show, by the protocol. */
+  readonly errorMessage?: string | undefined;
+}
+
+export interface RunLogLine {
+  readonly level: "debug" | "info" | "warning" | "error";
+  readonly source: "runtime" | "browser_console" | "user";
+  readonly message: string;
+}
+
+/** What `run.finished` says. */
+export interface RunEnd {
+  readonly exit: RunExit;
+  /** The state number of monitoring, from 0 (ok) to 3. */
+  readonly state: number;
+  readonly durationMs: number;
+  /**
+   * The run ended because the user stopped it. A node that was running when Stop came still
+   * ends first; when it fails, the run failed and was not stopped.
+   */
+  readonly stopped: boolean;
+  readonly errorMessage?: string | undefined;
+}
+
+export interface RunState {
+  readonly phase: RunPhase;
+  readonly runId?: string | undefined;
+  readonly end?: RunEnd | undefined;
+  /** Why the run did not start, as a sentence for the user. */
+  readonly refusal?: string | undefined;
+  /** In the order they started; a span that never ran comes when it is reported. */
+  readonly spans: readonly RunSpan[];
+  /** The newest lines, at most `MAX_LOG_LINES`. */
+  readonly log: readonly RunLogLine[];
+  /**
+   * By graph, the status of each node of the canvas that the run reached. A collapsed group is
+   * named by its id on the canvas (`groupNodeId`).
+   */
+  readonly nodes: ReadonlyMap<string, ReadonlyMap<string, NodeRunStatus>>;
+}
+
+/** A browser console can write a lot; older lines are dropped from the panel. */
+export const MAX_LOG_LINES = 1000;
+
+const NO_STATUSES: ReadonlyMap<string, NodeRunStatus> = new Map();
+
+export function newRun(): RunState {
+  return { phase: "starting", spans: [], log: [], nodes: new Map() };
+}
+
+/** A run is going on: the test case must not change, and only Stop is offered. */
+export function isActive(state: RunState | undefined): boolean {
+  return state?.phase === "starting" || state?.phase === "running" || state?.phase === "stopping";
+}
+
+/** The status of each node of one graph. */
+export function statusesOf(
+  state: RunState | undefined,
+  graph: string,
+): ReadonlyMap<string, NodeRunStatus> {
+  return state?.nodes.get(graph) ?? NO_STATUSES;
+}
+
+/** The answer to `run` came with the id of the run. */
+export function runStarted(state: RunState, runId: string): RunState {
+  if (state.phase !== "starting" && state.phase !== "running") return state;
+  return { ...state, phase: state.phase === "starting" ? "running" : state.phase, runId };
+}
+
+/** The run did not start; `reason` is the sentence of the host or the runtime, when there is one. */
+export function runRefused(state: RunState, reason?: string): RunState {
+  return { ...state, phase: "refused", refusal: reason };
+}
+
+export function stopRequested(state: RunState): RunState {
+  return isActive(state) ? { ...state, phase: "stopping" } : state;
+}
+
+/** The runtime ended during the run: what was running did not end well. */
+export function runtimeLost(state: RunState): RunState {
+  return isActive(state) ? settled({ ...state, phase: "lost" }) : state;
+}
+
+/** The test case changed: the states of its nodes say nothing any more. */
+export function withoutNodeStates(state: RunState): RunState {
+  return state.nodes.size === 0 ? state : { ...state, nodes: new Map() };
+}
+
+/** The state after one event of the session. Events after the end of the run are left out. */
+export function runEvent(state: RunState, event: SessionEvent): RunState {
+  if (!isActive(state)) return state;
+  const { params } = event;
+  switch (event.method) {
+    case "run.started": {
+      const runId = params["run_id"];
+      return typeof runId === "string" ? runStarted(state, runId) : state;
+    }
+    case "span.started":
+    case "span.finished": {
+      const span = spanOf(params, event.method === "span.finished");
+      return span === undefined ? state : withSpan(state, span);
+    }
+    case "log": {
+      const line = logLineOf(params);
+      return line === undefined
+        ? state
+        : { ...state, log: [...state.log, line].slice(-MAX_LOG_LINES) };
+    }
+    case "run.finished":
+      return finished(state, params);
+    default:
+      return state;
+  }
+}
+
+const SPAN_KINDS: readonly SpanKind[] = [
+  "run",
+  "graph",
+  "function_call",
+  "group",
+  "node",
+  "detail",
+];
+const SPAN_STATUSES: readonly SpanStatus[] = [
+  "ok",
+  "warning",
+  "critical",
+  "failed",
+  "timed_out",
+  "not_executed",
+];
+const LOG_LEVELS: readonly RunLogLine["level"][] = ["debug", "info", "warning", "error"];
+const LOG_SOURCES: readonly RunLogLine["source"][] = ["runtime", "browser_console", "user"];
+const EXITS: readonly RunExit[] = ["ok", "warning", "critical", "failed"];
+
+function oneOf<Value extends string>(
+  values: readonly Value[],
+  value: JsonValue | undefined,
+): Value | undefined {
+  return values.find((known) => known === value);
+}
+
+function isObject(value: JsonValue | undefined): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(value: JsonValue | undefined): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function count(value: JsonValue | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/** A span of a `span.started` or `span.finished` event, without its depth. */
+type ReportedSpan = Omit<RunSpan, "depth"> & { readonly parent: number | null };
+
+function spanOf(params: JsonObject, finished: boolean): ReportedSpan | undefined {
+  const id = params["span_id"];
+  const parent = params["parent_span_id"];
+  const kind = oneOf(SPAN_KINDS, params["kind"]);
+  const name = text(params["name"]);
+  const ref = params["ref"];
+  const status = finished ? oneOf(SPAN_STATUSES, params["status"]) : "running";
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return undefined;
+  if (parent !== null && (typeof parent !== "number" || !Number.isSafeInteger(parent))) {
+    return undefined;
+  }
+  if (kind === undefined || name === undefined || !isObject(ref) || status === undefined) {
+    return undefined;
+  }
+  const duration = count(params["duration_us"]);
+  return {
+    id,
+    parent,
+    kind,
+    name,
+    graph: text(ref["graph"]),
+    node: text(ref["node"]),
+    group: text(ref["group"]),
+    status,
+    durationMs: duration === undefined ? undefined : duration / 1000,
+    warningMs: count(params["warning_ms"]),
+    criticalMs: count(params["critical_ms"]),
+    errorMessage: text(params["error_message"]),
+  };
+}
+
+function logLineOf(params: JsonObject): RunLogLine | undefined {
+  const level = oneOf(LOG_LEVELS, params["level"]);
+  const source = oneOf(LOG_SOURCES, params["source"]);
+  const message = text(params["message"]);
+  return level === undefined || source === undefined || message === undefined
+    ? undefined
+    : { level, source, message };
+}
+
+/** How a span is shown, on the canvas and in the panels: a timeout is a failure there. */
+export function displayStatus(status: RunSpan["status"]): NodeRunStatus {
+  switch (status) {
+    case "timed_out":
+      return "failed";
+    case "not_executed":
+      return "skipped";
+    default:
+      return status;
+  }
+}
+
+/** The node of the canvas that a span belongs to, when it belongs to one. */
+function canvasNodeOf(span: ReportedSpan): string | undefined {
+  if (span.kind === "node" || span.kind === "function_call") return span.node;
+  if (span.kind === "group" && span.group !== undefined) return groupNodeId(span.group);
+  return undefined;
+}
+
+function withSpan(state: RunState, { parent, ...span }: ReportedSpan): RunState {
+  const index = state.spans.findLastIndex((known) => known.id === span.id);
+  const spans = [...state.spans];
+  if (index < 0) {
+    const above = spans.findLast((known) => known.id === parent);
+    spans.push({ ...span, depth: above === undefined ? 0 : above.depth + 1 });
+  } else {
+    // A span that ended stays ended: a late start of it changes nothing.
+    const known = spans[index];
+    if (known === undefined || (known.status !== "running" && span.status === "running")) {
+      return state;
+    }
+    spans[index] = { ...span, depth: known.depth };
+  }
+  const node = canvasNodeOf({ parent, ...span });
+  if (node === undefined || span.graph === undefined) return { ...state, spans };
+  const statuses = new Map(state.nodes.get(span.graph));
+  statuses.set(node, displayStatus(span.status));
+  return { ...state, spans, nodes: new Map(state.nodes).set(span.graph, statuses) };
+}
+
+function finished(state: RunState, params: JsonObject): RunState {
+  const runId = text(params["run_id"]);
+  const exit = oneOf(EXITS, params["exit"]);
+  const end = params["state"];
+  const duration = count(params["duration_us"]);
+  if (runId === undefined || exit === undefined || duration === undefined) return state;
+  if (typeof end !== "number" || !Number.isInteger(end) || end < 0 || end > 3) return state;
+  // Another run of this session: not the one this record follows.
+  if (state.runId !== undefined && state.runId !== runId) return state;
+  return settled({
+    ...state,
+    phase: "finished",
+    runId,
+    end: {
+      exit,
+      state: end,
+      durationMs: duration / 1000,
+      stopped: params["error_code"] === "stop_requested",
+      errorMessage: text(params["error_message"]),
+    },
+  });
+}
+
+/** After the end of a run nothing is running any more: what still was did not end well. */
+function settled(state: RunState): RunState {
+  const nodes = new Map<string, ReadonlyMap<string, NodeRunStatus>>();
+  for (const [graph, statuses] of state.nodes) {
+    const ended = new Map<string, NodeRunStatus>();
+    for (const [node, status] of statuses)
+      ended.set(node, status === "running" ? "failed" : status);
+    nodes.set(graph, ended);
+  }
+  return {
+    ...state,
+    spans: state.spans.map((span) =>
+      span.status === "running" ? { ...span, status: "failed" } : span,
+    ),
+    nodes,
+  };
+}

@@ -35,14 +35,27 @@ const sessions = new Map<string, OwnedSession>();
 /** Session commands that read or write the file named by their `path`. */
 const FILE_COMMANDS = new Set(["load", "save"]);
 
+/** Session commands that start a run: only `runtime.start_run` sends them. */
+const RUN_COMMANDS = new Set(["run", "debug"]);
+
+/** Parameters of a run that this process sets: where secrets and the report come from. */
+const HOST_RUN_PARAMS = ["secrets", "report_dir"];
+
 /** The files each window got from a dialog of this process: the only ones it may name. */
 const chosenFiles = new WeakMap<WebContents, Set<string>>();
 
 /** The windows whose test case has changes that are not saved. */
 const unsavedWindows = new WeakSet<WebContents>();
 
-/** Registers the handler of every channel. Only pages of `appOrigin` are answered. */
-export function registerHostHandlers(appOrigin: string, settings: SettingsStore): void {
+/**
+ * Registers the handler of every channel. Only pages of `appOrigin` are answered. The reports of
+ * runs are written into `reportFolder`, never into a folder that a window names.
+ */
+export function registerHostHandlers(
+  appOrigin: string,
+  settings: SettingsStore,
+  reportFolder: string,
+): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
       properties: ["openFile"],
@@ -92,6 +105,9 @@ export function registerHostHandlers(appOrigin: string, settings: SettingsStore)
 
   handle(appOrigin, "runtime.request", ({ session, method, params }, sender) => {
     const process = sessionOf(session, sender);
+    if (RUN_COMMANDS.has(method)) {
+      throw new HostError("not_allowed", "A run is started through its own request.");
+    }
     const path = params["path"];
     if (
       FILE_COMMANDS.has(method) &&
@@ -107,13 +123,20 @@ export function registerHostHandlers(appOrigin: string, settings: SettingsStore)
 
   handle(appOrigin, "runtime.start_run", ({ session, method, params, secrets }, sender) => {
     const process = sessionOf(session, sender);
-    if (Object.keys(secrets).length > 0) {
-      throw new HostError(
-        "not_available",
-        "This version of Studio cannot give secret values to a run yet.",
-      );
+    if (HOST_RUN_PARAMS.some((name) => name in params)) {
+      throw new HostError("not_allowed", "Studio decides where secrets and reports come from.");
     }
-    return process.request(method, params);
+    const values: Record<string, string> = {};
+    for (const [name, secret] of Object.entries(secrets)) {
+      if (!("value" in secret)) {
+        throw new HostError(
+          "not_available",
+          "This version of Studio has no vault for secrets yet: type the value for the run.",
+        );
+      }
+      values[name] = secret.value;
+    }
+    return process.request(method, { ...params, secrets: values, report_dir: reportFolder });
   });
 
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {

@@ -12,8 +12,9 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > a test case (`graph-model`), the look of the editor (`theme`) and the desktop application: a
 > window that starts the Alyvix runtime, opens and saves test cases through it, and shows a graph
 > on the canvas with the palette of node types, the properties of the selected node and the
-> problems the runtime finds; and a small view of the settings of the user. The other packages
-> below are added step by step.
+> problems the runtime finds; runs a test case through the runtime and shows the run live on the
+> canvas, with its steps, log and measures; and a small view of the settings of the user. The
+> other packages below are added step by step.
 
 ## Architecture
 
@@ -446,6 +447,48 @@ not the one of the last file the runtime loaded._
 - The **Problems** panel at the bottom lists what `validate` found. A problem that names a node
   shows the graph of that node, selects the node and brings it to the middle of the canvas.
 
+### Running a test case
+
+**Run** in the top bar saves the test case when needed (the runtime runs the file it loaded or
+saved last), asks for the values of its parameters, with their defaults, and for its secrets, in
+password fields, then sends the `run` command through `RuntimeSession.start`. `useTestcaseRun`
+(`packages/editor-ui/src/app/testcase-run.ts`) follows the run from the events of the session;
+`runEvent` (`run-record.ts`) builds from them, one event at a time, the record that the canvas and
+the bottom panels show. How the request travels to the runtime, and where the report goes, is in
+[docs/desktop.md](docs/desktop.md) ("A run").
+
+```mermaid
+stateDiagram-v2
+    [*] --> starting: Run
+    starting --> running: the answer with run_id, or run.started
+    starting --> refused: HostError (the sentence is shown)
+    running --> stopping: Stop
+    running --> finished: run.finished
+    stopping --> finished: run.finished
+    starting --> lost: the runtime went away
+    running --> lost: the runtime went away
+    stopping --> lost: the runtime went away
+    finished --> [*]
+    refused --> [*]
+    lost --> [*]
+```
+
+_The phases of a run in `run-record.ts` (`RunPhase`). In starting, running and stopping the test
+case takes no change and only Stop is offered. An event that does not have the shape of the
+protocol, that names an unknown node, or that comes after the end is left out._
+
+- **On the canvas** each node the run reached shows its state with a word and an icon above it
+  (Running, Passed, Warning, Critical, Failed, Not run) and a coloured frame; a node the run has not
+  reached yet has a dashed border, and the edge into the running node moves. Nodes of a function
+  show their state in the tab of that function. The canvas reads the states through
+  `RUN_STATUSES` (`canvas/view.ts`): a new state draws one node again, not the graph.
+- **Run** (bottom panel) shows the state of the run, its exit state and duration, the sentence of
+  the runtime when it failed, its steps with their durations, and its log. A step of a node leads
+  to the node.
+- **Measures** (bottom panel) lists the measured steps with their value, warning and critical
+  limits, and state. The limits are changed in the properties panel, not here.
+- A change of the test case takes the states of the nodes away; another test case forgets the run.
+
 ## Getting started
 
 ### Requirements
@@ -491,12 +534,14 @@ builds the desktop application and starts it. The window opens on a new test cas
 
 | Area       | Content                                                                                                            |
 | ---------- | ------------------------------------------------------------------------------------------------------------------ |
-| Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Settings                                            |
+| Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Run or Stop; Settings                               |
 | Left panel | Nodes: the palette of node types by category, with a search box; drag a type to the canvas                         |
 | Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function the user opened |
 | Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                            |
 | Properties | The properties of the selected node (see "The properties panel" above)                                             |
 | Problems   | What the runtime found in the test case; a problem that names a node leads to it                                   |
+| Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it               |
+| Measures   | The measures of the run: value, warning and critical limits, state                                                 |
 | Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                 |
 
 Nodes are added from the palette or from the search menu of the canvas (right click or Tab). A new
@@ -529,9 +574,11 @@ packages/editor-ui/         the editor
   src/host/                 HostBridge, the companion messages, the list of settings
   src/app/                  mountEditor, the layout of the window (EditorApp), the left panel, the settings
                             view, the first command to a runtime, opening and saving (testcase-file.ts),
-                            the Problems panel
+                            the bottom panel with Problems, Run and Measures, running a test case
+                            (testcase-run.ts, run-record.ts, RunForm)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
-                            the frames of groups, the search menu and the context menu of a node or a group
+                            the frames of groups, the search menu and the context menu of a node or a group,
+                            the states of a run on the nodes (run-status.ts)
   src/palette/              the palette of node types, the list it shares with the search menu, the search
   src/properties/           the properties panel, the editors of values (locator, keys, JSON), their rules
   e2e/                      the test page of the palette, the canvas and the properties panel, and the
@@ -575,7 +622,10 @@ the submodule. `npm run test:e2e` builds the desktop application, starts it and 
 its window the rules of [docs/desktop.md](docs/desktop.md), the new test case on the canvas with
 undo and redo, the tab of a function, the theme and the settings (each start with a user data folder of its own); with
 `ALYVIX_STUDIO_PYTHON` set it also starts a real runtime, and opens, changes, saves and opens
-again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder.
+again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder. It also
+runs that fixture against a login page served on this computer (never a site of the internet):
+a run that passes, one that fails and one that is stopped, and checks that the window cannot
+choose the report folder or the secrets of a run.
 
 A native file dialog cannot be driven by a test. The tests replace the functions of Electron that
 show the dialogs (`dialog.showOpenDialog`, `showSaveDialog`, `showMessageBox`) from inside the
@@ -589,8 +639,9 @@ a user does (drag a node, draw an edge, delete, turn, zoom out, drag a node type
 onto the canvas or onto an edge, use the search menu with a right click, Tab and a dropped edge,
 turn a node from its context menu, group nodes, collapse and open a group, make a function of the
 selected nodes and expand it again, change a property in the panel or in a node), then read the
-test case to see what changed and that one undo brings it back; one of them opens a graph of
-2 000 nodes. To look at the canvas by hand:
+test case to see what changed and that one undo brings it back; others show the states of a run
+on the nodes and check their contrast in both themes; one of them opens a graph of 2 000 nodes
+and walks a run through it. To look at the canvas by hand:
 
 ```sh
 npm run build:e2e --workspace @alyvix/editor-ui

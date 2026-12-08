@@ -4,10 +4,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import { Position, useVueFlow, type NodeProps } from "@xyflow/vue";
+import { useTranslation } from "i18next-vue";
 import { computed, inject, nextTick, ref, watch } from "vue";
 import type { CanvasBox, CanvasPin } from "./adapter.js";
 import NodePins from "./NodePins.vue";
-import { CANVAS_VIEW } from "./view.js";
+import { statusLabel, type NodeRunStatus } from "./run-status.js";
+import { CANVAS_VIEW, RUN_STATUSES } from "./view.js";
 
 // One component draws every node type, and a collapsed group: what it shows comes from the
 // descriptor of the node, or from the edges across the border of the group.
@@ -21,8 +23,13 @@ const { far, accepts } = inject(CANVAS_VIEW, {
   refuse: () => undefined,
 });
 const { updateNodeInternals } = useVueFlow();
+const { t } = useTranslation();
 
 const vertical = computed(() => props.data.orientation === "vertical");
+
+/** What the run that is going on, or the last one, did with this node. */
+const statuses = inject(RUN_STATUSES, ref<ReadonlyMap<string, NodeRunStatus>>(new Map()));
+const status = computed(() => statuses.value.get(props.id));
 
 /**
  * Where the pins are. Vertical node: execution on top and at the bottom, data on the left and on
@@ -61,6 +68,7 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       'testcase-node--far': far,
     }"
     :data-category="data.category"
+    :data-status="status"
   >
     <NodePins
       v-if="sides.top.length > 0"
@@ -70,7 +78,13 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       :labels="!far"
       :accepts="accepts"
     />
-    <header class="testcase-node__title">{{ data.title }}</header>
+    <header class="testcase-node__title">
+      <span>{{ data.title }}</span>
+      <!-- The icon of the status comes from the style sheet, next to the word. -->
+      <span v-if="status !== undefined" class="testcase-node__status" data-test="node-status">
+        {{ statusLabel(status, t) }}
+      </span>
+    </header>
     <p v-if="data.problem !== undefined && !far" class="testcase-node__problem">
       {{ $t("canvas.unknown_node") }}
     </p>
