@@ -20,6 +20,7 @@ import {
   moveCommand,
   nodesBehind,
   removeCommands,
+  rerouteCommands,
   turnCommand,
 } from "./adapter.js";
 
@@ -609,4 +610,65 @@ test("the context menu offers what can be done with a node or a group", () => {
   expect(canvasNodes(mainOf(editor)).at(-1)?.data.title).toBe("Sign in");
   const start = mainOf(editor).node("n1");
   expect(start !== undefined && calledFunction(start)).toBeUndefined();
+});
+
+test("a reroute point on an edge takes the edge through it, as one step, for both kinds", () => {
+  const editor = portalLogin();
+  add(editor, "read", "web.get_attribute");
+  add(editor, "use", "web.get_attribute");
+  const text: Command = {
+    type: "connect",
+    graph: main,
+    from: ["read", "value"],
+    to: ["use", "name"],
+  };
+  expect(editor.execute(text).ok).toBe(true);
+  const edges = canvasEdges(mainOf(editor));
+  const edgeWithId = (id: string) => {
+    const found = edges.find((edge) => edge.id === id);
+    if (found === undefined) throw new Error(`no edge ${id}`);
+    return found;
+  };
+
+  const data = rerouteCommands(editor.model, main, edgeWithId("read.value>use.name"), {
+    x: 5,
+    y: 6,
+  });
+  // Five nodes are there: the point gets the next free id.
+  expect(editor.execute(...data)).toEqual({ ok: true, created: ["n6"] });
+  expect(mainOf(editor).node("n6")?.type).toBe("flow.reroute");
+  expect(mainOf(editor).layout?.nodes["n6"]).toEqual({ x: 5, y: 6 });
+  const wires = mainOf(editor).edges.map(({ from, to }) => `${from.join(".")}>${to.join(".")}`);
+  expect(wires).toContain("read.value>n6.value");
+  expect(wires).toContain("n6.value>use.name");
+  expect(wires).not.toContain("read.value>use.name");
+
+  const exec = rerouteCommands(editor.model, main, edgeWithId("n2.then>n3.in"), { x: 0, y: 0 });
+  expect(editor.execute(...exec).ok).toBe(true);
+  expect(mainOf(editor).node("n7")?.type).toBe("flow.reroute_exec");
+  expect(mainOf(editor).edgesOf({ node: "n7", pin: "then", side: "output" })).toEqual([
+    { kind: "exec", from: ["n7", "then"], to: ["n3", "in"] },
+  ]);
+});
+
+test("a comment box has the size the user gave it, or a size of its own", () => {
+  const editor = portalLogin();
+  add(editor, "note", "flow.comment");
+  expect(canvasNodes(mainOf(editor)).find((box) => box.id === "note")).toMatchObject({
+    width: 240,
+    height: 120,
+  });
+  const resize: Command = {
+    type: "resize_node",
+    graph: main,
+    node: "note",
+    position: { x: 0, y: 0 },
+    width: 300,
+    height: 90,
+  };
+  expect(editor.execute(resize).ok).toBe(true);
+  const nodes = canvasNodes(mainOf(editor));
+  expect(nodes.find((box) => box.id === "note")).toMatchObject({ width: 300, height: 90 });
+  // Other nodes are as large as their content.
+  expect(nodes.find((box) => box.id === "n2")).not.toHaveProperty("width");
 });

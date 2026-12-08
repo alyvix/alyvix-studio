@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 export { builtinCatalog, NodeCatalog } from "./catalog.js";
+export { copyNodes, pasteCommands } from "./clipboard.js";
 export { applyCommand } from "./commands.js";
 export type {
   Command,
@@ -13,6 +14,7 @@ export type {
   NodeChanges,
   ParameterChanges,
   PinRef,
+  Placement,
   Position,
   VariableChanges,
 } from "./commands.js";

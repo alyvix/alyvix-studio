@@ -39,6 +39,8 @@ export interface CanvasView {
   setInput(node: string, input: string, source: InputSource | null): void;
   /** Says why a value typed into a node was not written. */
   refuse(message: string): void;
+  /** Gives a node the place and size the user dragged its border to, as one step. */
+  resize(node: string, box: { x: number; y: number; width: number; height: number }): void;
 }
 
 export const CANVAS_VIEW: InjectionKey<CanvasView> = Symbol("canvas view");

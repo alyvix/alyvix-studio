@@ -1265,3 +1265,220 @@ describe("the outline", () => {
     expect(started.errors).toEqual([]);
   });
 });
+
+describe("comfort", () => {
+  let started: Started;
+  let page: Page;
+  beforeAll(async () => {
+    started = await start("");
+    page = started.page;
+  });
+  afterAll(() => started.application.close());
+  // The fixture again: Start (n1), Go to (n2) and Fill (n3, horizontal); n2 and n3 are the group g1.
+  beforeEach(async () => {
+    await page.reload();
+    await page.waitForSelector(node("n3"));
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
+  });
+
+  const title = (id: string): string => `${node(id)} .testcase-node__title`;
+  const groupName = '.group-frame[data-group="g1"] .group-frame__title';
+  const menuItem = (id: string): string => `[data-test="node-menu"] [data-test="${id}"]`;
+  const refusals = () => page.evaluate(() => window.canvasTest?.refusals ?? []);
+  const execute = (...commands: Command[]) =>
+    page.evaluate((list) => window.canvasTest?.execute(...list), commands);
+  const selected = async (id: string) =>
+    (await classesOf(page, `${node(id)} .testcase-node`)).includes("testcase-node--selected");
+  const box = async (selector: string) => {
+    const found = await page.locator(selector).boundingBox();
+    if (found === null) throw new Error(`${selector} is not on the page`);
+    return found;
+  };
+
+  test("copied nodes are pasted at the mouse with new ids, their edge and their group, in one step", async () => {
+    await page.click(groupName);
+    await page.keyboard.press("Control+c");
+    await expect
+      .poll(() => page.evaluate(() => window.canvasTest?.clipboard.text))
+      .toContain("alyvix_studio_nodes");
+    const canvas = await box(".graph-canvas");
+    await page.mouse.move(canvas.x + 600, canvas.y + 150);
+    await page.keyboard.press("Control+v");
+    await expect
+      .poll(async () => (await graph(page)).types)
+      .toMatchObject({ n4: "web.goto", n5: "web.fill" });
+    const pasted = await graph(page);
+    expect(pasted.edges).toContain("n4.then>n5.in");
+    expect(pasted.groups["g2"]).toEqual({ nodes: ["n4", "n5"], collapsed: false });
+    // The corner of the nodes is where the mouse was; Fill keeps its distance and its direction.
+    const { n4, n5 } = pasted.nodes;
+    expect(n4?.x).toBeCloseTo(300, 0);
+    expect(n4?.y).toBeCloseTo(50, 0);
+    expect([(n5?.x ?? 0) - (n4?.x ?? 0), (n5?.y ?? 0) - (n4?.y ?? 0)]).toEqual([0, 160]);
+    expect(n5?.orientation).toBe("horizontal");
+    // The pasted nodes are the selection now.
+    await expect.poll(() => selected("n4")).toBe(true);
+    expect(await selected("n2")).toBe(false);
+
+    expect(await undo(page)).toBe(true);
+    expect(Object.keys((await graph(page)).types)).toEqual(["n1", "n2", "n3"]);
+    expect(await refusals()).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("cut leaves Start where it is, and a text that is not nodes is not pasted", async () => {
+    await page.click(title("n1"));
+    await page.click(title("n3"), { modifiers: ["Control"] });
+    await expect.poll(() => selected("n1")).toBe(true);
+    await page.keyboard.press("Control+x");
+    await expect
+      .poll(async () => (await graph(page)).types)
+      .toEqual({
+        n1: "flow.start",
+        n2: "web.goto",
+      });
+    await page.keyboard.press("Control+v");
+    await expect.poll(async () => (await graph(page)).types["n3"]).toBe("web.fill");
+    expect((await graph(page)).nodes["n3"]?.orientation).toBe("horizontal");
+
+    await page.evaluate(() => {
+      if (window.canvasTest !== undefined) window.canvasTest.clipboard.text = "Hello";
+    });
+    await page.keyboard.press("Control+v");
+    await expect
+      .poll(refusals)
+      .toEqual(["The clipboard holds no nodes that Alyvix Studio can paste here."]);
+    expect(Object.keys((await graph(page)).types)).toHaveLength(3);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("selected nodes are aligned and spread with the keys and the menu, one step each", async () => {
+    await execute({
+      type: "move_nodes",
+      graph: { kind: "event", id: "main" },
+      positions: { n3: { x: 200, y: 280 } },
+    });
+    await page.click(groupName);
+    await page.keyboard.press("Shift+A");
+    await expect.poll(async () => (await graph(page)).nodes["n3"]?.x).toBe(0);
+    expect(await undo(page)).toBe(true);
+    expect((await graph(page)).nodes["n3"]?.x).toBe(200);
+
+    // Two nodes can be aligned, not spread.
+    await page.click(title("n2"), { button: "right" });
+    await page.waitForSelector(menuItem("align_right"));
+    expect(await countOf(page, menuItem("distribute_vertically"))).toBe(0);
+    await page.click(menuItem("align_right"));
+    await expect.poll(async () => (await graph(page)).nodes["n2"]?.x).toBeGreaterThan(0);
+    const [goTo, fill] = [await box(node("n2")), await box(node("n3"))];
+    expect(goTo.x + goTo.width).toBeCloseTo(fill.x + fill.width, 0);
+
+    // Three can be spread: the gaps between them become equal.
+    await page.click(title("n1"), { modifiers: ["Control"] });
+    await page.click(title("n2"), { button: "right" });
+    await page.click(menuItem("distribute_vertically"));
+    await expect
+      .poll(async () => {
+        const [start, middle, last] = [
+          await box(node("n1")),
+          await box(node("n2")),
+          await box(node("n3")),
+        ];
+        return Math.round(
+          middle.y - (start.y + start.height) - (last.y - (middle.y + middle.height)),
+        );
+      })
+      .toBe(0);
+    expect(await refusals()).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the minimap is there, and the canvas shows the whole graph or the selection", async () => {
+    expect(await countOf(page, '.vue-flow__minimap[data-test="minimap"]')).toBe(1);
+    const canvas = await box(".graph-canvas");
+    const inside = async (id: string) => {
+      const found = await box(node(id));
+      return (
+        found.x >= canvas.x &&
+        found.y >= canvas.y &&
+        found.x + found.width <= canvas.x + canvas.width &&
+        found.y + found.height <= canvas.y + canvas.height
+      );
+    };
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 5000, y: 5000, zoom: 0.5 }));
+    await page.click('[data-test="zoom-to-fit"]');
+    await expect.poll(() => inside("n1")).toBe(true);
+    expect(await inside("n3")).toBe(true);
+    expect((await page.evaluate(() => window.canvasTest?.viewport()))?.zoom).toBeLessThanOrEqual(1);
+
+    // F brings the selected node to the middle.
+    await page.click(title("n3"));
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 5000, y: 5000, zoom: 1 }));
+    await page.focus(".graph-canvas");
+    await page.keyboard.press("f");
+    await expect.poll(() => inside("n3")).toBe(true);
+    const fill = await box(node("n3"));
+    // The pins stand out of the box of the node a little.
+    expect(Math.abs(fill.x + fill.width / 2 - (canvas.x + canvas.width / 2))).toBeLessThan(24);
+    // Home shows the whole graph again.
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 5000, y: 5000, zoom: 1 }));
+    await page.keyboard.press("Home");
+    await expect.poll(() => inside("n1")).toBe(true);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a comment shows its text and is resized in one step; a double click on an edge puts a reroute point on it", async () => {
+    await execute({
+      type: "add_node",
+      graph: { kind: "event", id: "main" },
+      node: { id: "note", type: "flow.comment", config: { text: "Log in first" } },
+      position: { x: 100, y: 420 },
+    });
+    await page.waitForSelector(node("note"));
+    expect(await page.textContent(`${node("note")} .testcase-node__comment`)).toBe("Log in first");
+    expect((await box(node("note"))).width).toBeCloseTo(240, 0);
+
+    await page.click(title("note"));
+    const corner = ".vue-flow__resize-control.handle.bottom.right";
+    await page.waitForSelector(corner);
+    const from = await centerOf(page, corner);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 30, from.y + 20, { steps: 3 });
+    await page.mouse.move(from.x + 60, from.y + 40, { steps: 3 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await graph(page)).nodes["note"])
+      .toMatchObject({ x: 100, y: 420, width: 300, height: 160 });
+    expect(await undo(page)).toBe(true);
+    expect((await graph(page)).nodes["note"]).toEqual({ x: 100, y: 420 });
+
+    // The middle of the edge from Start to Go to, in the window.
+    const middle = await page.evaluate(() => {
+      const path = document.querySelector<SVGPathElement>(
+        '.vue-flow__edge[data-id="n1.then>n2.in"] path',
+      );
+      const matrix = path?.getScreenCTM() ?? undefined;
+      if (path === null || matrix === undefined) throw new Error("the edge is not on the page");
+      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
+      return { x: point.x, y: point.y };
+    });
+    await page.mouse.dblclick(middle.x, middle.y);
+    const point = async () =>
+      Object.entries((await graph(page)).types).find(
+        ([, type]) => type === "flow.reroute_exec",
+      )?.[0];
+    await expect.poll(point).toBeDefined();
+    const id = (await point()) ?? "";
+    const rerouted = await graph(page);
+    expect(rerouted.edges).toEqual(
+      expect.arrayContaining([`n1.then>${id}.in`, `${id}.then>n2.in`]),
+    );
+    expect(rerouted.edges).not.toContain("n1.then>n2.in");
+    // A point without a title, much smaller than a node.
+    expect(await countOf(page, title(id))).toBe(0);
+    expect((await box(node(id))).width).toBeLessThan(24);
+    expect(await refusals()).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+});

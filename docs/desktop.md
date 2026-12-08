@@ -20,9 +20,13 @@ flowchart LR
         RP["main/runtime/process.ts: RuntimeProcess"]
         FR["main/runtime/framing.ts: FrameDecoder, encodeFrame"]
         ST["main/settings.ts: SettingsStore"]
+        RS["main/recovery.ts: RecoveryStore"]
+        FS["main/files.ts: writeAtomically"]
     end
     RT["Alyvix runtime: python -m alyvix session --stdio"]
     FILE[("settings.json")]
+    COPIES[("recovery/*.json")]
+    CLIP["clipboard of the system"]
     UI -->|"HostBridge calls"| DH
     DH -->|"invoke(channel, payload)"| PRE
     PRE -->|"ipcRenderer.invoke"| HOST
@@ -31,7 +35,14 @@ flowchart LR
     ST -->|"settings.changed messages"| PRE
     PRE -->|"onSettingsChanged"| DH
     HOST -->|"read, write"| ST
-    ST -->|"reads, writes, watches"| FILE
+    ST -->|"reads, watches"| FILE
+    ST -->|"new content"| FS
+    HOST -->|"keep, forget, find, discard"| RS
+    RS -->|"new content"| FS
+    FS -->|"temporary file, then rename"| FILE
+    FS -->|"temporary file, then rename"| COPIES
+    RS -->|"reads, deletes"| COPIES
+    HOST -->|"readText, writeText"| CLIP
     PAGES -->|"files of dist/renderer with the content security policy"| UI
     HOST -->|"start, request, close"| RP
     RP -->|"frames to write, bytes read"| FR
@@ -40,14 +51,15 @@ flowchart LR
 
 _The files of `apps/desktop/src` and what passes between them. The names of the channels, their
 payloads and the JSON schema of each payload are in `shared/ipc.ts`, which the three sides
-import. The settings file and its store are described in [settings.md](settings.md)._
+import. The settings file and its store are described in [settings.md](settings.md); the recovery
+copies in "The recovery copy" below._
 
-| Folder         | Runs in                                | What it does                                                                                               |
-| -------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/main`     | Main process (Node.js)                 | Opens the window, serves its files, answers its requests, owns the runtime processes and the settings file |
-| `src/preload`  | Window, in a world apart from the page | Gives the page the object `window.alyvixDesktop` with three functions                                      |
-| `src/renderer` | Window, the page                       | Builds the `HostBridge` of the desktop application and mounts the editor                                   |
-| `src/shared`   | All three                              | The channels between the window and the main process                                                       |
+| Folder         | Runs in                                | What it does                                                                                                                    |
+| -------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main`     | Main process (Node.js)                 | Opens the window, serves its files, answers its requests, owns the runtime processes, the settings file and the recovery copies |
+| `src/preload`  | Window, in a world apart from the page | Gives the page the object `window.alyvixDesktop` with three functions                                                           |
+| `src/renderer` | Window, the page                       | Builds the `HostBridge` of the desktop application and mounts the editor                                                        |
+| `src/shared`   | All three                              | The channels between the window and the main process                                                                            |
 
 ## What the window may do
 
@@ -67,6 +79,7 @@ the built application (`apps/desktop/e2e`).
 | Every request is checked against the JSON schema of its channel before anything is done         | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                  |
 | A failure reaches the page as a code and a safe message; the details stay in the main process   | `handle` in `host.ts`                                          |
 | The runtime reads and writes only files the user chose in a dialog of the main process          | `chosenFiles`, `runtime.request` in `host.ts`                  |
+| A recovery copy names only a file the user chose; the window never learns where copies are kept | `chosenFiles`, `recovery.keep` in `host.ts`                    |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -99,6 +112,54 @@ window gets is the one of a file the user chose; the window cannot make one up._
 shows a question of the main process (`confirmDiscard` in `host.ts`); the runtimes are ended only
 after the user agreed to lose the changes. The editor asks the same question before New and Open
 (`testcases.confirm_discard`).
+
+## The clipboard
+
+The page gets no permission, so it cannot use the clipboard API of the browser. Copy, cut and paste
+of nodes go through the main process instead: `clipboard.write_text` and `clipboard.read_text` in
+`host.ts` use the `clipboard` module of Electron. Only plain text passes, at most 20 000 000
+characters. The editor checks every node of a pasted text against the schema of the specification
+before anything is added (`pasteCommands` in `packages/graph-model/src/clipboard.ts`), so a text
+that another program put on the clipboard is refused with a sentence and changes nothing.
+
+## The recovery copy
+
+While a test case has unsaved changes, the editor sends a copy of it to the main process one
+second after the last change (`recovery.keep`). `RecoveryStore` (`main/recovery.ts`) writes it to
+one file per window in the folder `recovery` of the user data folder, never next to the file of
+the user. The write is atomic, as for the settings (`writeAtomically` in `main/files.ts`), and the
+copies of one window are written one after the other.
+
+```mermaid
+sequenceDiagram
+    participant E as editor-ui (useTestcaseFile)
+    participant H as host.ts (main process)
+    participant S as RecoveryStore
+    participant F as recovery folder
+    E->>H: invoke("recovery.keep", { name, path?, testcase, layout, code })
+    Note over H: a path must be in chosenFiles of this window,<br/>else not_allowed
+    H->>S: keep(window, copy)
+    S->>F: temporary file, then rename to a file named by a random id
+    E->>H: invoke("testcases.set_unsaved", { unsaved: false })
+    H->>S: forget(window)
+    S->>F: delete the file of this window
+    Note over E,F: Studio stops without a save or a discard: the file stays
+    E->>H: next start: invoke("recovery.find", {})
+    H->>S: find(window)
+    S->>F: read and check the copies left
+    H-->>E: { name, location?, testcase, layout, code, savedAt } or null
+    Note over H: the path of the copy joins chosenFiles of this window
+    E->>H: invoke("recovery.discard", {}) after Restore or Discard
+    H->>S: discard(window)
+    S->>F: delete the copy that was offered
+```
+
+_The life of a recovery copy. A save, New or Open after the user gave the changes up, and closing
+the window with "discard" all remove the copy of that window. A copy left by an earlier session is
+offered to one window only; a restored copy becomes the unsaved changes of that window, which keep
+a copy of their own again. A file of the folder that cannot be read, or that is not a copy, is
+skipped, written to the log, and left where it is. The temporary file of a write that a crash
+stopped half way is deleted at the next start._
 
 ## A request, from the editor to the runtime and back
 
@@ -185,6 +246,8 @@ gets._
 | `testCases`    | Open and save dialogs, file names, the question before changes are lost      |
 | `runtime`      | Sessions, commands, events. A run with secret parameters waits for the vault |
 | `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)        |
+| `clipboard`    | Plain text of the clipboard of the system                                    |
+| `recovery`     | The recovery copies of this section                                          |
 | `secrets`      | Not built: `not_available`                                                   |
 | `ide`          | Not built: `not_available`                                                   |
 | `servers`      | Not built: `not_available`                                                   |

@@ -33,6 +33,7 @@ import { CARBON_COMPONENTS } from "../../src/app/mount.js";
 import type { NewNode } from "../../src/canvas/adapter.js";
 import GraphCanvas from "../../src/canvas/GraphCanvas.vue";
 import { DEFAULT_RENDERING, type CanvasRendering } from "../../src/canvas/view.js";
+import type { ClipboardAccess } from "../../src/host/index.js";
 import { createTranslator } from "../../src/i18n/index.js";
 import PropertiesPanel from "../../src/properties/PropertiesPanel.vue";
 
@@ -50,7 +51,10 @@ export interface Frames {
 export interface CanvasTest {
   /** The main graph as the test case has it now. */
   graph(): {
-    nodes: Record<string, { x: number; y: number; orientation?: Orientation }>;
+    nodes: Record<
+      string,
+      { x: number; y: number; orientation?: Orientation; width?: number; height?: number }
+    >;
     edges: string[];
     /** The type of each node. */
     types: Record<string, string>;
@@ -71,6 +75,8 @@ export interface CanvasTest {
   readonly refusals: string[];
   /** Messages of the browser about content that the security policy stopped. */
   readonly blocked: string[];
+  /** The clipboard of the page, which stands for the one of the system. */
+  readonly clipboard: { text: string };
   undo(): boolean;
   /** Runs commands as one step, as the parts of the editor do; false when they are refused. */
   execute(...commands: Command[]): boolean;
@@ -135,6 +141,14 @@ const selection = ref<readonly string[]>([]);
 const refusals: string[] = [];
 const opened: string[] = [];
 const blocked: string[] = [];
+const clipboardText = { text: "" };
+const clipboard: ClipboardAccess = {
+  readText: () => Promise.resolve(clipboardText.text),
+  writeText: (text) => {
+    clipboardText.text = text;
+    return Promise.resolve();
+  },
+};
 document.addEventListener("securitypolicyviolation", (event) =>
   blocked.push(`${event.violatedDirective}: ${event.blockedURI}`),
 );
@@ -216,6 +230,7 @@ const Probe = defineComponent({
       group: (id) => editor.model.graph(main)?.group(id),
       refusals,
       blocked,
+      clipboard: clipboardText,
       undo: () => editor.undo(),
       execute: (...commands) => editor.execute(...commands).ok,
       setRendering: (changes) => (rendering.value = { ...rendering.value, ...changes }),
@@ -252,6 +267,7 @@ createApp({
           editor,
           graph: shown.value,
           rendering: rendering.value,
+          clipboard,
           onRefused: (message: string) => refusals.push(message),
           onOpenFunction: (id: string) => opened.push(id),
           onSelected: (nodes: string[]) => (selection.value = nodes),

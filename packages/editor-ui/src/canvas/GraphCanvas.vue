@@ -5,19 +5,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import "@xyflow/vue/dist/base.css";
 import "./canvas.css";
-import type {
-  Command,
-  GraphRef,
-  GraphView,
-  NodeDescriptor,
-  PinAddress,
-  TestcaseEditor,
+import {
+  copyNodes,
+  pasteCommands,
+  type Command,
+  type GraphRef,
+  type GraphView,
+  type NodeDescriptor,
+  type PinAddress,
+  type TestcaseEditor,
 } from "@alyvix/graph-model";
 import {
   Background,
+  MiniMap,
+  Panel,
   VueFlow,
   type Connection,
   type ConnectEndEvent,
+  type EdgeMouseEvent,
   type IsValidConnection,
   type NodeDragEvent,
   type NodeMouseEvent,
@@ -30,6 +35,8 @@ import {
 } from "@xyflow/vue";
 import { useTranslation } from "i18next-vue";
 import { computed, markRaw, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from "vue";
+import { actionOf, DEFAULT_SHORTCUTS, type Shortcuts } from "../app/shortcuts.js";
+import type { ClipboardAccess } from "../host/index.js";
 import { droppedNode, OUTLINE_DRAG_TYPE } from "../outline/outline.js";
 import { NODE_DRAG_TYPE } from "../palette/palette.js";
 import {
@@ -50,6 +57,7 @@ import {
   NODE_TYPE,
   nodesBehind,
   removeCommands,
+  rerouteCommands,
   turnCommand,
   type CanvasAction,
   type CanvasBox,
@@ -57,6 +65,7 @@ import {
   type NewNode,
   type TestcaseCanvasEdge,
 } from "./adapter.js";
+import { arranged, type Arrangement } from "./arrange.js";
 import GroupFrames from "./GroupFrames.vue";
 import type { MenuItem } from "./menu.js";
 import NodeMenu from "./NodeMenu.vue";
@@ -73,8 +82,11 @@ const props = withDefaults(
     /** The graph to show: an event graph or a function. */
     graph: GraphRef;
     rendering?: CanvasRendering;
+    /** Where copied nodes go, and where pasted ones come from: also other windows. */
+    clipboard: ClipboardAccess;
+    shortcuts?: Shortcuts;
   }>(),
-  { rendering: () => DEFAULT_RENDERING },
+  { rendering: () => DEFAULT_RENDERING, shortcuts: () => DEFAULT_SHORTCUTS },
 );
 
 const emit = defineEmits<{
@@ -214,13 +226,15 @@ watch(
   { immediate: true },
 );
 
-function run(commands: readonly Command[]): void {
-  if (commands.length === 0) return;
+/** Runs commands as one step; the ids of what they created. */
+function run(commands: readonly Command[]): readonly string[] {
+  if (commands.length === 0) return [];
   const result = props.editor.execute(...commands);
-  if (result.ok) return;
+  if (result.ok) return result.created;
   // The canvas shows the test case as it is again: a dragged node goes back to its place.
   show(true);
   emit("refused", result.message);
+  return [];
 }
 
 /** The end of the edge the user is dragging, while a drag is going on. */
@@ -247,6 +261,8 @@ provide(CANVAS_VIEW, {
   setInput: (node, input, source) =>
     run([{ type: "set_input", graph: props.graph, node, input, source }]),
   refuse: (message) => emit("refused", message),
+  resize: (node, { x, y, width, height }) =>
+    run([{ type: "resize_node", graph: props.graph, node, position: { x, y }, width, height }]),
 });
 
 const isValidConnection: IsValidConnection = ({ source, sourceHandle, target, targetHandle }) =>
@@ -329,7 +345,7 @@ type Menu =
   | (Point & {
       readonly kind: "node";
       readonly target: string;
-      readonly items: readonly (MenuItem & { readonly id: CanvasAction })[];
+      readonly items: readonly (MenuItem & { readonly id: CanvasAction | Arrangement })[];
     });
 
 const menu = shallowRef<Menu>();
@@ -382,16 +398,39 @@ function paneMenu(event: MouseEvent): void {
   openSearch(event.clientX, event.clientY);
 }
 
-const actionItems: Record<CanvasAction, Omit<MenuItem, "id">> = {
-  turn: { label: t("canvas.turn"), key: t("canvas.turn_key") },
-  group: { label: t("canvas.group"), key: t("canvas.group_key") },
+const actionItems = computed((): Record<CanvasAction | Arrangement, Omit<MenuItem, "id">> => ({
+  turn: { label: t("canvas.turn"), key: props.shortcuts.turn },
+  group: { label: t("canvas.group"), key: props.shortcuts.group },
   ungroup: { label: t("canvas.ungroup") },
   collapse: { label: t("canvas.collapse_group") },
   expand: { label: t("canvas.expand_group") },
   create_function: { label: t("canvas.create_function") },
   open_function: { label: t("canvas.open_function") },
   expand_function: { label: t("canvas.expand_function") },
-};
+  align_left: { label: t("canvas.align_left"), key: props.shortcuts.align_left },
+  align_right: { label: t("canvas.align_right"), key: props.shortcuts.align_right },
+  align_top: { label: t("canvas.align_top"), key: props.shortcuts.align_top },
+  align_bottom: { label: t("canvas.align_bottom"), key: props.shortcuts.align_bottom },
+  align_centers: { label: t("canvas.align_centers"), key: props.shortcuts.align_centers },
+  align_middles: { label: t("canvas.align_middles"), key: props.shortcuts.align_middles },
+  distribute_horizontally: {
+    label: t("canvas.distribute_horizontally"),
+    key: props.shortcuts.distribute_horizontally,
+  },
+  distribute_vertically: {
+    label: t("canvas.distribute_vertically"),
+    key: props.shortcuts.distribute_vertically,
+  },
+}));
+
+const ALIGNMENTS: readonly Arrangement[] = [
+  "align_left",
+  "align_right",
+  "align_top",
+  "align_bottom",
+  "align_centers",
+  "align_middles",
+];
 
 /**
  * What a menu opened on a node acts on: the node, with the other selected nodes when it is one of
@@ -418,9 +457,17 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
   const at = pointOf(event);
   const point = at === undefined ? undefined : pointAt(at.x, at.y);
   if (graph === undefined || point === undefined) return;
-  const items = actionsOf(graph, target, behind(graph, affected(target))).map((id) => ({
+  const boxes = affected(target);
+  // Several boxes can be lined up; three or more can be spread.
+  const arrangements: Arrangement[] =
+    boxes.length < 2
+      ? []
+      : boxes.length < 3
+        ? [...ALIGNMENTS]
+        : [...ALIGNMENTS, "distribute_horizontally", "distribute_vertically"];
+  const items = [...actionsOf(graph, target, behind(graph, boxes)), ...arrangements].map((id) => ({
     id,
-    ...actionItems[id],
+    ...actionItems.value[id],
   }));
   if (items.length > 0) menu.value = { ...point, kind: "node", target, items };
 }
@@ -447,6 +494,16 @@ function act(chosen: string): void {
   const boxes = affected(open.target);
   const group = groupOf(open.target) ?? "";
   switch (action) {
+    case "align_left":
+    case "align_right":
+    case "align_top":
+    case "align_bottom":
+    case "align_centers":
+    case "align_middles":
+    case "distribute_horizontally":
+    case "distribute_vertically":
+      arrange(boxes, action);
+      return;
     case "turn": {
       const command = turnCommand(graph, boxes);
       if (command !== undefined) run([command]);
@@ -581,26 +638,139 @@ function searchHere(): void {
   if (at !== undefined) openSearch(at.x, at.y);
 }
 
+/** The nodes of the canvas that are selected. */
+function selectedBoxes(): CanvasBox[] {
+  return nodes.value.filter((node) => node.selected === true);
+}
+
+/** Lines the boxes up, or spreads them, with their sizes as the library measured them. */
+function arrange(boxes: readonly CanvasBox[], how: Arrangement): void {
+  const graph = view.value;
+  const library = flow.value;
+  if (graph === undefined || library === undefined) return;
+  const measured = boxes.map(({ id, position }) => {
+    const { width = 0, height = 0 } = library.getInternalNode(id)?.measured ?? {};
+    return { id, ...position, width, height };
+  });
+  const moved = arranged(measured, how);
+  if (moved.length > 0) run([moveCommand(graph, moved)]);
+}
+
+/** Puts the selected nodes on the clipboard: the ids of the nodes copied. */
+async function copy(): Promise<string[]> {
+  const graph = view.value;
+  const copied = graph === undefined ? undefined : copyNodes(graph, behind(graph, selectedBoxes()));
+  if (copied === undefined) return [];
+  try {
+    await props.clipboard.writeText(copied.text);
+    return [...copied.nodes];
+  } catch {
+    emit("refused", t("canvas.copy_failed"));
+    return [];
+  }
+}
+
+/** Copies the selected nodes, then takes the copied ones away, as one step. */
+async function cut(): Promise<void> {
+  const copied = await copy();
+  if (view.value === undefined || copied.length === 0) return;
+  run(removeCommands(view.value, copied, []));
+  // The focused node is gone: the canvas keeps the keyboard, for a paste right after.
+  root.value?.focus();
+}
+
+/** Pastes the nodes of the clipboard at the mouse, or in the middle, and selects them. */
+async function paste(): Promise<void> {
+  const at = pointer.value ?? middle();
+  const point = at === undefined ? undefined : pointAt(at.x, at.y);
+  let text: string;
+  try {
+    text = await props.clipboard.readText();
+  } catch {
+    emit("refused", t("canvas.paste_failed"));
+    return;
+  }
+  if (point === undefined) return;
+  const commands = pasteCommands(props.editor.model, props.graph, text, point.at);
+  if (commands === undefined) {
+    emit("refused", t("canvas.nothing_to_paste"));
+    return;
+  }
+  const created = new Set(run(commands));
+  if (created.size === 0) return;
+  nodes.value = nodes.value.map((node) =>
+    (node.selected === true) === created.has(node.id)
+      ? node
+      : { ...node, selected: created.has(node.id) },
+  );
+}
+
+/** The whole graph on screen, not larger than life; or only the selected nodes. */
+function zoomTo(selection: boolean): void {
+  const ids = selectedBoxes().map(({ id }) => ({ id }));
+  if (selection && ids.length === 0) return;
+  void flow.value?.fitView({ maxZoom: 1, ...(selection ? { nodes: ids } : {}) });
+}
+
+/** A double click on an edge puts a reroute point there. */
+function edgeOpened({ event, edge }: EdgeMouseEvent<TestcaseCanvasEdge>): void {
+  const at = pointOf(event);
+  const point = at === undefined ? undefined : pointAt(at.x, at.y);
+  if (point === undefined) return;
+  // The point is drawn around the place of the click.
+  const corner = { x: point.at.x - REROUTE_HALF, y: point.at.y - REROUTE_HALF };
+  run(rerouteCommands(props.editor.model, props.graph, edge, corner));
+}
+
+/** Half the size of a reroute point in the graph, as `canvas.css` draws it. */
+const REROUTE_HALF = 8;
+
 function keyPressed(event: KeyboardEvent): void {
   // A letter typed into a field of a node is text, not a shortcut.
   if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
   const graph = view.value;
-  if (graph === undefined || event.altKey) return;
-  const selected = nodes.value.filter((node) => node.selected === true);
-  if (event.ctrlKey || event.metaKey) {
-    if (event.key.toLowerCase() !== "g" || event.shiftKey) return;
-    event.preventDefault();
-    addGroup(graph, behind(graph, selected));
-    return;
+  const action = actionOf(props.shortcuts, event);
+  if (graph === undefined || action === undefined) return;
+  switch (action) {
+    case "add_node":
+      searchHere();
+      break;
+    case "turn": {
+      const command = turnCommand(graph, selectedBoxes());
+      if (command !== undefined) run([command]);
+      break;
+    }
+    case "group":
+      addGroup(graph, behind(graph, selectedBoxes()));
+      break;
+    case "copy":
+      void copy();
+      break;
+    case "cut":
+      void cut();
+      break;
+    case "paste":
+      void paste();
+      break;
+    case "zoom_to_fit":
+    case "zoom_to_selection":
+      zoomTo(action === "zoom_to_selection");
+      break;
+    case "align_left":
+    case "align_right":
+    case "align_top":
+    case "align_bottom":
+    case "align_centers":
+    case "align_middles":
+    case "distribute_horizontally":
+    case "distribute_vertically":
+      arrange(selectedBoxes(), action);
+      break;
+    // The window does the others.
+    default:
+      return;
   }
-  if (event.key === "Tab" && !event.shiftKey) {
-    event.preventDefault();
-    searchHere();
-    return;
-  }
-  if (event.key.toLowerCase() !== "o") return;
-  const command = turnCommand(graph, selected);
-  if (command !== undefined) run([command]);
+  event.preventDefault();
 }
 
 function zoomOf(viewport: Viewport): void {
@@ -641,7 +811,15 @@ defineExpose({ addNode, focusNode });
     class="graph-canvas"
     :class="{ 'graph-canvas--far': far }"
     tabindex="0"
-    :aria-label="$t('canvas.title')"
+    :aria-label="
+      $t('canvas.title', {
+        add: shortcuts.add_node,
+        turn: shortcuts.turn,
+        group: shortcuts.group,
+        copy: shortcuts.copy,
+        paste: shortcuts.paste,
+      })
+    "
     @keydown="keyPressed"
     @contextmenu.self.prevent="searchHere"
     @pointermove="pointer = { x: $event.clientX, y: $event.clientY }"
@@ -673,6 +851,7 @@ defineExpose({ addNode, focusNode });
       @pane-context-menu="paneMenu"
       @node-context-menu="nodeMenu"
       @node-double-click="nodeOpened"
+      @edge-double-click="edgeOpened"
       @selection-change="
         emit(
           'selected',
@@ -681,6 +860,33 @@ defineExpose({ addNode, focusNode });
       "
     >
       <Background />
+      <MiniMap
+        pannable
+        zoomable
+        position="bottom-left"
+        :aria-label="$t('canvas.minimap')"
+        data-test="minimap"
+      />
+      <Panel position="top-right" class="canvas-tools">
+        <button
+          type="button"
+          class="canvas-tools__button"
+          data-test="zoom-to-fit"
+          :aria-keyshortcuts="shortcuts.zoom_to_fit"
+          @click="zoomTo(false)"
+        >
+          {{ $t("canvas.zoom_to_fit") }}
+        </button>
+        <button
+          type="button"
+          class="canvas-tools__button"
+          data-test="zoom-to-selection"
+          :aria-keyshortcuts="shortcuts.zoom_to_selection"
+          @click="zoomTo(true)"
+        >
+          {{ $t("canvas.zoom_to_selection") }}
+        </button>
+      </Panel>
       <GroupFrames
         :groups="frames"
         @select="selectGroup"

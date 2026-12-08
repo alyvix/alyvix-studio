@@ -6,22 +6,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import type { EventGraphId, GraphRef } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from "vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import {
   HostError,
   type Disposable,
+  type FoundRecoveryCopy,
   type JsonObject,
   type JsonValue,
   type RuntimeSession,
 } from "../host/index.js";
 import { useHost } from "./host.js";
 import LeftPanel from "./LeftPanel.vue";
+import NodeFinder from "./NodeFinder.vue";
 import { canvasRendering } from "./rendering.js";
 import ProblemsPanel from "./ProblemsPanel.vue";
+import RecoveryNotice from "./RecoveryNotice.vue";
 import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
+import { actionOf, shortcutsOf } from "./shortcuts.js";
 import { graphOfProblem, useTestcaseFile, type Problem } from "./testcase-file.js";
 
 const host = useHost();
@@ -30,6 +43,7 @@ const status = ref(t("runtime.starting"));
 const settings = ref<JsonObject | null>(null);
 const settingsOpen = ref(false);
 const rendering = computed(() => canvasRendering(settings.value));
+const shortcuts = computed(() => shortcutsOf(settings.value?.["editor.shortcuts"]));
 
 // The open test case; opening a file or a new one replaces its editor.
 const file = useTestcaseFile(host, (key, values = {}) => i18next.t(key, values));
@@ -92,17 +106,55 @@ watch(
   { immediate: true },
 );
 
-/** Shows the graph of a problem, and its node in the middle of the canvas. */
-async function showProblem(problem: Problem): Promise<void> {
-  const target = graphOfProblem(problem, editor.value.model);
-  const node = problem.node;
-  if (target === undefined || node === undefined) return;
+/** Shows a graph, and one of its nodes in the middle of the canvas. */
+async function showNode(target: GraphRef, node: string): Promise<void> {
   settingsOpen.value = false;
   if (target.kind === "function") openFunction(target.id);
   else graph.value = target;
   // The canvas takes the new graph first.
   await nextTick();
   canvas.value?.focusNode(node);
+}
+
+function showProblem(problem: Problem): void {
+  const target = graphOfProblem(problem, editor.value.model);
+  if (target !== undefined && problem.node !== undefined) void showNode(target, problem.node);
+}
+
+const finder = useTemplateRef("finder");
+
+/** The keys of the window; the canvas has its own, and a field keeps its own undo. */
+function keyPressed(event: KeyboardEvent): void {
+  if (event.defaultPrevented) return;
+  const typing =
+    event.target instanceof Element &&
+    event.target.closest("input, textarea, select, [contenteditable]") !== null;
+  const action = actionOf(shortcuts.value, event);
+  if (action === "find") finder.value?.focus();
+  else if (action === "undo" && !typing) editor.value.undo();
+  else if (action === "redo" && !typing) editor.value.redo();
+  else return;
+  event.preventDefault();
+}
+
+/** Changes that an earlier session did not save, until the user restores or discards them. */
+const recovered = shallowRef<FoundRecoveryCopy | null>(null);
+const recoveryFailed = ref(false);
+
+async function restoreRecovered(copy: FoundRecoveryCopy): Promise<void> {
+  const outcome = await file.restore(copy);
+  if (outcome === "restored") recovered.value = null;
+  recoveryFailed.value = outcome === "not_valid";
+}
+
+async function discardRecovered(): Promise<void> {
+  recovered.value = null;
+  try {
+    await host.recovery.discard();
+  } catch (error) {
+    // The copy stays and is offered again at the next start.
+    if (!(error instanceof HostError)) throw error;
+  }
 }
 
 let stopTheme = applyTheme(document.body, "system");
@@ -156,6 +208,7 @@ const settingsListener = host.settings.onChanged((changes) => {
 });
 
 onMounted(async () => {
+  window.addEventListener("keydown", keyPressed);
   try {
     settings.value = await host.settings.read();
     showTheme(settings.value["appearance.theme"]);
@@ -163,10 +216,17 @@ onMounted(async () => {
     // A host without settings: the editor keeps the defaults and shows no settings.
     if (!(error instanceof HostError)) throw error;
   }
+  try {
+    recovered.value = await host.recovery.find();
+  } catch (error) {
+    // A host that keeps no copies: there is nothing to offer.
+    if (!(error instanceof HostError)) throw error;
+  }
   await startRuntime();
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", keyPressed);
   file.dispose();
   settingsListener.dispose();
   stopTheme();
@@ -220,6 +280,11 @@ onBeforeUnmount(() => {
         {{ $t("file.needs_runtime") }}
       </span>
       <span class="editor__name" data-test="testcase-name">{{ name }}</span>
+      <NodeFinder
+        ref="finder"
+        :model="editor.model"
+        @choose="(found) => showNode(found.graph, found.node)"
+      />
       <span v-if="modified" class="editor__unsaved" data-test="unsaved">
         {{ $t("file.unsaved") }}
       </span>
@@ -313,6 +378,8 @@ onBeforeUnmount(() => {
         :editor="editor"
         :graph="graph"
         :rendering="rendering"
+        :clipboard="host.clipboard"
+        :shortcuts="shortcuts"
         @refused="refusal = $event"
         @open-function="openFunction"
         @selected="selection = $event"
@@ -332,6 +399,15 @@ onBeforeUnmount(() => {
       :has-runtime="hasRuntime"
       :failure="validationFailure"
       @choose="showProblem"
+    />
+
+    <RecoveryNotice
+      v-if="recovered !== null"
+      :name="recovered.name"
+      :saved-at="recovered.savedAt"
+      :failed="recoveryFailed"
+      @restore="restoreRecovered(recovered)"
+      @discard="discardRecovered"
     />
 
     <footer class="editor__status">

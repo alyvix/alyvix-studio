@@ -5,7 +5,7 @@
 // `npm run test:e2e` does both.
 
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -37,7 +37,7 @@ interface Started {
   readonly page: Page;
   /** The settings file of this start, in a user data folder of its own. */
   readonly settingsFile: string;
-  /** Closes the application and removes its user data folder. */
+  /** Closes the application and removes its user data folder, unless the test gave the folder. */
   stop(): Promise<void>;
 }
 
@@ -45,16 +45,22 @@ interface StartOptions {
   readonly runtimePython?: string;
   /** The content of the settings file before the start. */
   readonly settings?: object;
+  /** A user data folder to use again, which the test removes itself. */
+  readonly userData?: string;
 }
 
-async function start({ runtimePython, settings }: StartOptions = {}): Promise<Started> {
+async function start({
+  runtimePython,
+  settings,
+  userData: given,
+}: StartOptions = {}): Promise<Started> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && name !== RUNTIME_PYTHON_VARIABLE) env[name] = value;
   }
   if (runtimePython !== undefined) env[RUNTIME_PYTHON_VARIABLE] = runtimePython;
   // Never the settings of the person who runs the tests.
-  const userData = await mkdtemp(join(tmpdir(), "studio-e2e-"));
+  const userData = given ?? (await mkdtemp(join(tmpdir(), "studio-e2e-")));
   const settingsFile = join(userData, "settings.json");
   if (settings !== undefined) await writeFile(settingsFile, JSON.stringify(settings));
   const application = await electron.launch({
@@ -69,7 +75,7 @@ async function start({ runtimePython, settings }: StartOptions = {}): Promise<St
       // Changes that a test leaves are lost without a question.
       await answerDialogs(application, { discard: true });
       await application.close();
-      await rm(userData, { recursive: true, force: true, maxRetries: 5 });
+      if (given === undefined) await rm(userData, { recursive: true, force: true, maxRetries: 5 });
     },
   };
 }
@@ -110,6 +116,19 @@ async function answerDialogs(
       }) as typeof dialog.showMessageBox;
     }
   }, answers);
+}
+
+/**
+ * Ends the application at once, as a crash does: no question, and none of the clean up of a
+ * window that closes. Killing the process would do the same, but on Windows the processes of
+ * Chromium can then hold the user data folder for a long time.
+ */
+async function crash(application: ElectronApplication): Promise<void> {
+  const closed = new Promise<void>((resolve) => application.once("close", () => resolve()));
+  await application.evaluate(({ app }) => {
+    setTimeout(() => app.exit(1), 0);
+  });
+  await closed;
 }
 
 /** How many times the main process asked whether changes may be lost. */
@@ -292,6 +311,66 @@ describe("the window", () => {
     await expect.poll(() => item("function:fn1").count()).toBe(0);
     expect(await tab.count()).toBe(0);
     await page.click('[data-test="left-nodes"]');
+  });
+
+  test("Control+F finds a node in another graph and shows it; Control+Z and Control+Y undo and redo", async () => {
+    await page.click('[data-test="graph-exit"]');
+    await page.waitForSelector(canvasNode("e1"));
+    await page
+      .locator('aside [data-test="palette"] [data-type="web.goto"]')
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 160 } });
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(2);
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n1"));
+
+    await page.keyboard.press("Control+F");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-test")))
+      .toBe("find-node");
+    await page.keyboard.type("web.goto");
+    await expect
+      .poll(() => page.locator('[data-test="found-nodes"] [role="option"]').count())
+      .toBe(1);
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => page.getAttribute('[data-test="graph-exit"]', "aria-selected"))
+      .toBe("true");
+    const goTo = page.locator(".vue-flow__node.selected", { hasText: "Go to" });
+    await goTo.waitFor();
+
+    await goTo.locator(".testcase-node__title").click();
+    await page.keyboard.press("Control+Z");
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
+    await page.keyboard.press("Control+Y");
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(2);
+  });
+
+  test("copied nodes go through the clipboard of the system, and other text is not pasted", async () => {
+    await page.click('[data-test="graph-exit"]');
+    await page.locator(".testcase-node__title", { hasText: "Go to" }).click();
+    await page.keyboard.press("Control+C");
+    await expect
+      .poll(() => started.application.evaluate(({ clipboard }) => clipboard.readText()))
+      .toContain("web.goto");
+
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n1"));
+    const canvas = await page.locator(".graph-canvas").boundingBox();
+    if (canvas === null) throw new Error("the canvas is not on the page");
+    // A click on an empty place gives the keyboard to the canvas; the nodes come where the mouse is.
+    await page.mouse.click(canvas.x + canvas.width - 200, canvas.y + 200);
+    await page.keyboard.press("Control+V");
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(2);
+    expect(await page.textContent(`${canvasNode("n2")} .testcase-node__title`)).toBe("Go to");
+
+    await started.application.evaluate(({ clipboard }) => clipboard.writeText("Hello"));
+    await page.keyboard.press("Control+V");
+    await expect
+      .poll(() => page.textContent('[data-test="refusal"]'))
+      .toBe("The clipboard holds no nodes that Alyvix Studio can paste here.");
+    expect(await page.locator(".vue-flow__node").count()).toBe(2);
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
   });
 
   test("shows the properties of the selected node on the right of the canvas", async () => {
@@ -562,6 +641,38 @@ describe("the theme and the settings", () => {
     expect(onDisk.runtime).toBeUndefined();
   });
 
+  test("a key of the editor is changed in the settings, a key that is taken is refused, and the defaults come back", async () => {
+    await page.click('[data-test="shortcut-find"]');
+    await page.keyboard.press("Control+Z");
+    await expect
+      .poll(() => page.textContent('[data-test="shortcut-refusal"]'))
+      .toContain("Control+Z is already the key of “Undo”.");
+    await page.keyboard.press("Control+K");
+    await expect
+      .poll(
+        async () => ((await settingsOnDisk(started.settingsFile)) as { editor?: object }).editor,
+      )
+      .toEqual({ shortcuts: { find: "Control+K" } });
+    expect(await page.textContent('[data-test="shortcut-find"]')).toBe("Control+K");
+
+    // The canvas uses the new key at once.
+    await page.click('[data-test="settings-button"]');
+    await page.waitForSelector(canvasNode("n1"));
+    await page.keyboard.press("Control+K");
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-test")))
+      .toBe("find-node");
+
+    await openSettings(page);
+    await page.click('[data-test="restore-shortcuts"]');
+    await expect
+      .poll(
+        async () => ((await settingsOnDisk(started.settingsFile)) as { editor?: object }).editor,
+      )
+      .toBeUndefined();
+    expect(await page.textContent('[data-test="shortcut-find"]')).toBe("Control+F");
+  });
+
   /** Carbon hides the input of a toggle or a radio button behind its label. */
   async function idOf(selector: string): Promise<string> {
     const id = await page.getAttribute(selector, "id");
@@ -594,6 +705,105 @@ test("a page that is not the editor gets nothing from the main process", async (
   } finally {
     await stop();
   }
+});
+
+describe("the recovery copy", () => {
+  let userData: string;
+  beforeAll(async () => {
+    userData = await mkdtemp(join(tmpdir(), "studio-recovery-"));
+  });
+  afterAll(() => rm(userData, { recursive: true, force: true, maxRetries: 5 }));
+
+  /** The finished copies: a copy being written is a temporary file first. */
+  const copies = async (): Promise<string[]> => {
+    try {
+      return (await readdir(join(userData, "recovery"))).filter((name) => name.endsWith(".json"));
+    } catch {
+      return [];
+    }
+  };
+  // A copy is written a second after the last change.
+  const kept = { timeout: 10_000 };
+
+  /** Starts the application, makes a change in it, and ends it as a crash once the copy is kept. */
+  async function crashAfter(change: (page: Page) => Promise<void>): Promise<void> {
+    const { application, page } = await start({ userData });
+    try {
+      await page.waitForSelector(canvasNode("n1"));
+      await change(page);
+      await expect.poll(copies, kept).toHaveLength(1);
+    } finally {
+      await crash(application);
+    }
+  }
+
+  test("changes kept before a crash are offered at the next start, and restored as unsaved changes", async () => {
+    await crashAfter(async (page) => {
+      await page
+        .locator('aside [data-test="palette"] [data-type="web.goto"]')
+        .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 160 } });
+      await page.waitForSelector(canvasNode("n2"));
+    });
+
+    const { application, page, stop } = await start({ userData });
+    try {
+      const notice = page.locator('[data-test="recovery-notice"]');
+      await notice.waitFor();
+      expect(await notice.textContent()).toContain("New test case");
+      await page.click('[data-test="recovery-restore"]');
+      await page.waitForSelector(canvasNode("n2"));
+      await page.waitForSelector('[data-test="unsaved"]');
+      await notice.waitFor({ state: "detached" });
+      // The restored changes are kept again, in the one copy of this window.
+      await expect.poll(copies, kept).toHaveLength(1);
+
+      // A new test case gives the changes up: the copy goes.
+      await answerDialogs(application, { discard: true });
+      await page.click('[data-test="file-new"]');
+      await expect.poll(copies, kept).toEqual([]);
+    } finally {
+      await stop();
+    }
+  });
+
+  test("a copy that is discarded is not offered again", async () => {
+    await crashAfter(async (page) => {
+      await page.click(`${canvasNode("n1")} .testcase-node__title`);
+      await page.keyboard.press("Delete");
+    });
+
+    const { page, stop } = await start({ userData });
+    try {
+      await page.click('[data-test="recovery-discard"]');
+      await expect.poll(copies, kept).toEqual([]);
+      await page.waitForSelector(canvasNode("n1"));
+      expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    } finally {
+      await stop();
+    }
+  });
+
+  test("the window cannot keep a copy for a file it did not get from a dialog", async () => {
+    const { page, stop } = await start({ userData });
+    try {
+      await page.waitForSelector(canvasNode("n1"));
+      const reply = await page.evaluate(
+        (path) =>
+          window.alyvixDesktop.invoke("recovery.keep", {
+            name: "x",
+            path,
+            testcase: {},
+            layout: {},
+            code: {},
+          }),
+        join(userData, "not-chosen.alyvix"),
+      );
+      expect(reply).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+      expect(await copies()).toEqual([]);
+    } finally {
+      await stop();
+    }
+  });
 });
 
 // Needs a real runtime: set the variable to the Python of an environment that has `alyvix`.

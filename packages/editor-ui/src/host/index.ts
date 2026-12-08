@@ -6,10 +6,14 @@ export { HostError } from "./host-bridge.js";
 export { SETTING_DEFINITIONS, SETTINGS } from "./settings.js";
 export type { SettingName } from "./settings.js";
 export type {
+  ClipboardAccess,
   Disposable,
+  FoundRecoveryCopy,
   HostBridge,
   HostCapabilities,
   IdeAccess,
+  RecoveryAccess,
+  RecoveryCopy,
   RuntimeAccess,
   RuntimeAvailability,
   RuntimeSession,
