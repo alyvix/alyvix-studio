@@ -605,8 +605,8 @@ sequenceDiagram
 
 _From opening a file to saving it. A report file, a file that is not an archive, or documents
 that `TestcaseModel.load` refuses give a sentence in the status bar, and the test case that was
-open stays. A new test case is saved with `new_identity`, so it gets an identity of its own and
-not the one of the last file the runtime loaded._
+open stays. A new test case is saved with `fresh`, so it gets an identity of its own and nothing
+of the last file the runtime loaded: no picture and no file that a step sends._
 
 - **New** starts `TestcaseModel.blank()`. **Open**, **Save** and **Save as** are offered only while
   a runtime is running; without one the top bar says so.

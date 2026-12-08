@@ -2313,7 +2313,7 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
                   },
                   region: {
                     description:
-                      "Region of interest of a sub. An unlimited side reaches the edge of the picture.",
+                      "Region of interest of a sub: a rectangle of the picture the object was drawn on, as the rectangle of a component is. At run time it moves with the main. An unlimited side reaches the edge of the picture.",
                     type: "object",
                     properties: {
                       rect: {
@@ -2385,7 +2385,7 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
                     type: "object",
                     properties: {
                       mode: { enum: ["read", "check", "extract"] },
-                      language: { type: "string" },
+                      language: { enum: ["eng", "deu", "fra", "ita"] },
                       pattern: { type: "string" },
                       extract: { enum: ["number", "date", "time", "pattern_group"] },
                     },
@@ -2510,7 +2510,14 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
             values: ["read", "check", "extract"],
             default: "read",
           },
-          { id: "language", type: "string", default: "eng" },
+          {
+            id: "language",
+            type: "string",
+            widget: "enum",
+            values: ["eng", "deu", "fra", "ita"],
+            default: "eng",
+            description: "The language of the text: English, German, French or Italian.",
+          },
           { id: "pattern", type: "string", widget: "pattern", optional: true },
           {
             id: "extract",
@@ -2618,7 +2625,7 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
         capabilities: ["browser"],
         exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
         data_inputs: [
-          { id: "text", type: "string", optional: true },
+          { id: "text", type: "T", optional: true },
           { id: "key", type: "string", widget: "key", optional: true },
           { id: "delay_ms", type: "integer", default: 0, advanced: true },
           {
@@ -2629,6 +2636,7 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
               "Mask the text in logs, reports and screenshots. A secret is always masked.",
           },
         ],
+        type_variables: { T: ["string", "secret"] },
         data_outputs: [{ id: "measure", type: "measure" }],
         timeout: false,
         measurable: true,

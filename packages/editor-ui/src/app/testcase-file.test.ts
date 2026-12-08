@@ -251,7 +251,7 @@ describe("useTestcaseFile", () => {
         graphs: { main: { viewport: { x: 7, y: 8, zoom: 0.75 }, nodes: { n1: { x: 40, y: 0 } } } },
       },
     });
-    expect(save?.params).not.toHaveProperty("new_identity");
+    expect(save?.params).not.toHaveProperty("fresh");
     // The viewport is not a step of the undo list.
     expect(file.editor.value.model.layout.graphs.main?.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
     expect(file.modified.value).toBe(false);
@@ -274,7 +274,7 @@ describe("useTestcaseFile", () => {
     await file.save();
     expect(runtime.sent.at(-1)).toMatchObject({
       method: "save",
-      params: { path: "C:\\cases\\copy.alyvix", new_identity: true, code: {} },
+      params: { path: "C:\\cases\\copy.alyvix", fresh: true, code: {} },
     });
   });
 

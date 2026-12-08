@@ -419,8 +419,9 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       testcase: asJson(model.testcase),
       layout: asJson(layoutWithViewports(model, viewports)),
       code: withStarterCode(model.testcase, code.value),
-      // A new test case gets an identity of its own, not the one of the last file loaded.
-      ...(location === null ? { new_identity: true } : {}),
+      // A new test case has an identity of its own and nothing of the last file loaded: no
+      // picture, no file that a step sends.
+      ...(location === null ? { fresh: true } : {}),
     });
     location = target;
     hasFile.value = true;
