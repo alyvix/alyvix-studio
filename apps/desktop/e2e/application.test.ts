@@ -4,9 +4,11 @@
 // Starts the built application and looks at it from inside its window. Build it first:
 // `npm run test:e2e` does both.
 
+import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { DesktopApi } from "../src/shared/ipc.js";
@@ -64,10 +66,55 @@ async function start({ runtimePython, settings }: StartOptions = {}): Promise<St
     page: await application.firstWindow(),
     settingsFile,
     stop: async () => {
+      // Changes that a test leaves are lost without a question.
+      await answerDialogs(application, { discard: true });
       await application.close();
       await rm(userData, { recursive: true, force: true, maxRetries: 5 });
     },
   };
+}
+
+interface DialogAnswers {
+  /** The file the next dialogs to open give. */
+  readonly open?: string;
+  /** The file the next dialogs to save give. */
+  readonly save?: string;
+  /** The answer to "discard the changes that are not saved?". */
+  readonly discard?: boolean;
+}
+
+/**
+ * Makes the dialogs of the main process answer as the user would. A native dialog cannot be
+ * driven by a test, so the test replaces the functions of Electron that show them, from inside
+ * the main process: the application has no way for its window to do the same. The questions
+ * asked are counted in `questions` of the main process.
+ */
+async function answerDialogs(
+  application: ElectronApplication,
+  answers: DialogAnswers,
+): Promise<void> {
+  await application.evaluate(({ dialog }, { open, save, discard }) => {
+    if (open !== undefined) {
+      dialog.showOpenDialog = (() =>
+        Promise.resolve({ canceled: false, filePaths: [open] })) as typeof dialog.showOpenDialog;
+    }
+    if (save !== undefined) {
+      dialog.showSaveDialog = (() =>
+        Promise.resolve({ canceled: false, filePath: save })) as typeof dialog.showSaveDialog;
+    }
+    if (discard !== undefined) {
+      dialog.showMessageBox = (() => {
+        const main = globalThis as { questions?: number };
+        main.questions = (main.questions ?? 0) + 1;
+        return Promise.resolve({ response: discard ? 0 : 1, checkboxChecked: false });
+      }) as typeof dialog.showMessageBox;
+    }
+  }, answers);
+}
+
+/** How many times the main process asked whether changes may be lost. */
+function questionsAsked(application: ElectronApplication): Promise<number> {
+  return application.evaluate(() => (globalThis as { questions?: number }).questions ?? 0);
 }
 
 async function settingsOnDisk(file: string): Promise<unknown> {
@@ -183,6 +230,27 @@ describe("the window", () => {
 
   test("says how to tell Studio where the runtime is, when it does not know", async () => {
     await expect.poll(() => page.textContent(status)).toContain("In the settings, under Runtime");
+  });
+
+  test("without a runtime it offers no opening and saving, and says why", async () => {
+    await page.waitForSelector('[data-test="file-needs-runtime"]');
+    expect(await page.locator('[data-test="file-open"], [data-test="file-save"]').count()).toBe(0);
+    expect(await page.textContent('[data-test="problems"]')).toContain(
+      "checked when the Alyvix runtime is running",
+    );
+    expect(await page.textContent('[data-test="testcase-name"]')).toBe("New test case");
+  });
+
+  test("asks before a window with unsaved changes is closed", async () => {
+    // The test before left a change: the start node of the Fail graph was deleted.
+    await page.waitForSelector('[data-test="unsaved"]');
+    await answerDialogs(started.application, { discard: false });
+    await started.application.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.close();
+    });
+    await expect.poll(() => questionsAsked(started.application)).toBe(1);
+    expect(started.application.windows()).toHaveLength(1);
+    expect(await page.textContent("h1")).toBe("Alyvix Studio");
   });
 
   test("runs in the sandbox of the operating system", async () => {
@@ -476,5 +544,161 @@ describe.skipIf(realPython === "")("with a runtime", () => {
     } finally {
       await stop();
     }
+  });
+});
+
+const archives = join(
+  applicationFolder,
+  "..",
+  "..",
+  "alyvix-alpha",
+  "alyvix",
+  "spec",
+  "fixtures",
+  "archives",
+);
+
+// Writes a copy of a test case where the node n3 lost its locator: the validation reports it.
+const BREAK_LOCATOR = `
+import sys
+from pathlib import Path
+from alyvix import testcase
+case = testcase.load(Path(sys.argv[1]))
+del case.logic["graphs"]["main"]["nodes"][2]["inputs"]["locator"]
+testcase.save(case, Path(sys.argv[2]))
+`;
+
+describe.skipIf(realPython === "")("test case files, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  const name = (): Promise<string | null> => page.textContent('[data-test="testcase-name"]');
+  const failure = (text: string): Promise<void> =>
+    page.locator('[data-test="file-failure"]', { hasText: text }).waitFor();
+  const viewport = (): Promise<string | null> =>
+    page.locator(".vue-flow__viewport").getAttribute("style");
+
+  async function openFile(path: string): Promise<void> {
+    await answerDialogs(started.application, { open: path });
+    await page.click('[data-test="file-open"]');
+  }
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), "studio-files-"));
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+  });
+  afterAll(async () => {
+    await started.stop();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("a file is opened, changed, saved under another name, and opened again with the change and the place of the canvas", async () => {
+    await openFile(join(archives, "portal_login.alyvix"));
+    await expect.poll(name).toBe("portal_login");
+    await page.waitForSelector(canvasNode("n3"));
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    await page.keyboard.press("Delete");
+    await page.waitForSelector('[data-test="unsaved"]');
+
+    // The canvas is dragged to another place, away from the nodes.
+    const canvas = await page.locator(".graph-canvas").boundingBox();
+    if (canvas === null) throw new Error("the canvas is not on the page");
+    const before = await viewport();
+    await page.mouse.move(canvas.x + canvas.width - 100, canvas.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + canvas.width - 220, canvas.y + 160, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(viewport).not.toBe(before);
+    const moved = await viewport();
+
+    const copy = join(folder, "copy.alyvix");
+    await answerDialogs(started.application, { save: copy });
+    await page.click('[data-test="file-save-as"]');
+    await expect.poll(name).toBe("copy");
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+
+    await page.click('[data-test="file-new"]');
+    await expect.poll(name).toBe("New test case");
+    await openFile(copy);
+    await expect.poll(name).toBe("copy");
+    await page.waitForSelector(canvasNode("n3"));
+    expect(await page.locator(canvasNode("n2")).count()).toBe(0);
+    await expect.poll(viewport).toBe(moved);
+  });
+
+  test("a file that is not a test case, and a report, are refused with a sentence; the open test case stays", async () => {
+    const notes = join(folder, "notes.alyvix");
+    await writeFile(notes, "These are notes, not a test case.");
+    await openFile(notes);
+    await failure("The file was not opened");
+    expect(await name()).toBe("copy");
+
+    await openFile(join(archives, "portal_login_timeout.report.alyvix"));
+    await failure("the report of a run");
+    expect(await name()).toBe("copy");
+    await page.waitForSelector(canvasNode("n3"));
+  });
+
+  test("a problem made on purpose is in the Problems panel and leads to its node", async () => {
+    const broken = join(folder, "broken.alyvix");
+    await promisify(execFile)(realPython, [
+      "-I",
+      "-c",
+      BREAK_LOCATOR,
+      join(archives, "portal_login.alyvix"),
+      broken,
+    ]);
+    await openFile(broken);
+    await expect.poll(name).toBe("broken");
+    const problem = page.locator('[data-test="problem"]', { hasText: "needs a value" });
+    await problem.waitFor();
+
+    await page.click('[data-test="graph-fail"]');
+    await page.waitForSelector(canvasNode("f1"));
+    await problem.click();
+    await page.waitForSelector(`${canvasNode("n3")}.selected`);
+    expect(await page.getAttribute('[data-test="graph-main"]', "aria-selected")).toBe("true");
+  });
+
+  test("a change is checked by the runtime after a short delay", async () => {
+    await page.click('[data-test="graph-fail"]');
+    await page.click(`${canvasNode("f1")} .testcase-node__title`);
+    await page.keyboard.press("Delete");
+    await page.locator('[data-test="problem"]', { hasText: "exactly one" }).waitFor();
+  });
+
+  test("the window cannot make the runtime read or write a file it did not get from a dialog", async () => {
+    const replies = await page.evaluate(
+      async (path) => {
+        const api = window.alyvixDesktop;
+        const opened = await api.invoke("runtime.start", {});
+        if (!opened.ok) return [opened];
+        const { session } = opened.value;
+        await api.invoke("runtime.request", {
+          session,
+          method: "initialize",
+          params: { protocol_version: 1, host: { name: "test", version: "1.0.0" } },
+        });
+        const answers = [
+          await api.invoke("runtime.request", { session, method: "load", params: { path } }),
+          await api.invoke("runtime.request", {
+            session,
+            method: "save",
+            params: { path, testcase: {}, layout: {}, code: {} },
+          }),
+        ];
+        await api.invoke("runtime.close", { session });
+        return answers;
+      },
+      join(folder, "not-chosen.alyvix"),
+    );
+    expect(replies).toMatchObject([
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+    ]);
   });
 });

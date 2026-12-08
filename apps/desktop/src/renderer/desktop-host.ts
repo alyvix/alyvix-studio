@@ -72,6 +72,10 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
         location.kind === "file"
           ? ask("testcases.display_name", { path: location.path })
           : notBuilt("Servers"),
+      confirmDiscard: () => ask("testcases.confirm_discard", {}),
+      setUnsavedChanges: async (unsaved) => {
+        await ask("testcases.set_unsaved", { unsaved });
+      },
     },
     runtime: {
       startSession,

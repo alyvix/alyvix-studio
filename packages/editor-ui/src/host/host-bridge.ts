@@ -69,6 +69,15 @@ export interface TestCaseAccess {
 
   /** The name shown for a location: the file name without extension, or the name on the server. */
   displayName(location: TestCaseLocation): Promise<string>;
+
+  /** Asks the user whether changes that are not saved may be lost. True: they may. */
+  confirmDiscard(): Promise<boolean>;
+
+  /**
+   * Tells the host whether the open test case has changes that are not saved, so that the host
+   * asks the user before the editor is closed.
+   */
+  setUnsavedChanges(unsaved: boolean): Promise<void>;
 }
 
 // ------------------------------------------------------------------------------------- runtime

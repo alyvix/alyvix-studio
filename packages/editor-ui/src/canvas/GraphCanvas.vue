@@ -82,6 +82,8 @@ const emit = defineEmits<{
   openFunction: [id: string];
   /** The ids of the selected nodes, after every change of the selection. */
   selected: [nodes: string[]];
+  /** The place or zoom of the canvas changed, by the user or by the program. */
+  viewport: [graph: GraphRef, viewport: Viewport];
 }>();
 
 const { t } = useTranslation();
@@ -172,6 +174,13 @@ const start = shallowRef<
     "defaultViewport" | "fitView" | "fitViewOptions"
   >
 >({});
+/**
+ * The library of the graph on screen, once it is ready; a new graph starts without one. It turns
+ * points of the window into points of the graph.
+ */
+const flow = shallowRef<VueFlowInstance<CanvasBox, TestcaseCanvasEdge>>();
+/** A node to show as soon as the library of a new graph is ready. */
+let focusLater: string | undefined;
 
 /** Draws the graph as the model has it now. `keep`: what the canvas knows about it stays. */
 function show(keep: boolean): void {
@@ -184,6 +193,7 @@ function show(keep: boolean): void {
         ? { fitView: true, fitViewOptions: { maxZoom: 1 } }
         : { defaultViewport: remembered };
     drawing.value++;
+    flow.value = undefined;
   }
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
   edges.value = graph === undefined ? [] : forView(canvasEdges(graph, keep ? edges.value : []));
@@ -270,9 +280,6 @@ const beforeDelete: OnBeforeDelete<CanvasBox, TestcaseCanvasEdge> = ({
   }
   return Promise.resolve(false);
 };
-
-/** The library, once it is ready: it turns points of the window into points of the graph. */
-const flow = shallowRef<VueFlowInstance<CanvasBox, TestcaseCanvasEdge>>();
 
 interface Point {
   /** In pixels from the top left corner of the canvas. */
@@ -546,8 +553,6 @@ function addNode(type: string): void {
   if (point !== undefined) run(dropCommands(props.editor.model, props.graph, type, point.at));
 }
 
-defineExpose({ addNode });
-
 /** Where the mouse is over the canvas: the keys open the search menu there. */
 const pointer = shallowRef<{ x: number; y: number }>();
 
@@ -584,12 +589,34 @@ function keyPressed(event: KeyboardEvent): void {
 
 function zoomOf(viewport: Viewport): void {
   zoom.value = viewport.zoom;
+  emit("viewport", props.graph, viewport);
 }
 
 function ready(instance: VueFlowInstance<CanvasBox, TestcaseCanvasEdge>): void {
   flow.value = instance;
   zoomOf(instance.getViewport());
+  if (focusLater !== undefined) focusNode(focusLater);
 }
+
+/** Selects one node of the graph and brings it to the middle of the canvas, at a working zoom. */
+function focusNode(id: string): void {
+  const library = flow.value;
+  if (library === undefined) {
+    focusLater = id;
+    return;
+  }
+  focusLater = undefined;
+  const node = library.getInternalNode(id);
+  if (node === undefined) return;
+  nodes.value = nodes.value.map((item) =>
+    (item.selected === true) === (item.id === id) ? item : { ...item, selected: item.id === id },
+  );
+  const { x, y } = node.internals.positionAbsolute;
+  const { width = 0, height = 0 } = node.measured;
+  void library.setCenter(x + width / 2, y + height / 2, { zoom: Math.max(zoom.value, 1) });
+}
+
+defineExpose({ addNode, focusNode });
 </script>
 
 <template>

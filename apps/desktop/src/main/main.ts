@@ -14,7 +14,13 @@ import {
 } from "electron";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import { SETTINGS_CHANNEL } from "../shared/ipc.js";
-import { closeAllSessions, hasOpenSessions, registerHostHandlers } from "./host.js";
+import {
+  closeAllSessions,
+  confirmDiscard,
+  hasOpenSessions,
+  hasUnsavedChanges,
+  registerHostHandlers,
+} from "./host.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
 import { SettingsStore } from "./settings.js";
 
@@ -37,6 +43,16 @@ app.on("window-all-closed", () => app.quit());
 
 let runtimesEnded = false;
 app.on("before-quit", (event) => {
+  // A window with unsaved changes asks first (its `close` handler); the runtimes are closed only
+  // once the user has agreed to lose them.
+  const unsaved = BrowserWindow.getAllWindows().filter((window) =>
+    hasUnsavedChanges(window.webContents),
+  );
+  if (unsaved.length > 0) {
+    event.preventDefault();
+    for (const window of unsaved) window.close();
+    return;
+  }
   if (runtimesEnded || !hasOpenSessions()) return;
   // The runtime processes and their browsers must not outlive the application.
   event.preventDefault();
@@ -60,6 +76,17 @@ function openWindow(): void {
     },
   });
   window.once("ready-to-show", () => window.show());
+  window.on("close", (event) => {
+    if (!hasUnsavedChanges(window.webContents)) return;
+    event.preventDefault();
+    confirmDiscard(window).then(
+      (discard) => {
+        // Destroying skips this handler: the user has already answered.
+        if (discard) window.destroy();
+      },
+      (error: unknown) => console.error("The question before closing failed.", error),
+    );
+  });
   void window.loadURL(`${APP_ORIGIN}/index.html`);
 }
 

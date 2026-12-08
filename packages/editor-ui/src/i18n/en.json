@@ -26,6 +26,28 @@
     "undo": "Undo",
     "redo": "Redo"
   },
+  "file": {
+    "new": "New",
+    "open": "Open…",
+    "save": "Save",
+    "save_as": "Save as…",
+    "untitled": "New test case",
+    "unsaved": "Not saved",
+    "needs_runtime": "Opening and saving need the Alyvix runtime.",
+    "open_failed": "The file was not opened: {{reason}}",
+    "save_failed": "The test case was not saved: {{reason}}",
+    "not_valid": "The file was not opened: its test case is not valid for this version of Alyvix Studio.",
+    "is_report": "This file is the report of a run, not a test case. Open a test case file instead."
+  },
+  "problems": {
+    "title": "Problems",
+    "none": "No problems found.",
+    "no_runtime": "The test case is checked when the Alyvix runtime is running.",
+    "failed": "The test case could not be checked: {{reason}}",
+    "error": "Error",
+    "warning": "Warning",
+    "place": "{{graph}} › {{node}}"
+  },
   "graphs": {
     "title": "Graphs of the test case",
     "main": "Main",

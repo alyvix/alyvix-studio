@@ -66,8 +66,39 @@ the built application (`apps/desktop/e2e`).
 | A request is answered only for the main frame of a page of the application                      | `handle` in `host.ts`                                          |
 | Every request is checked against the JSON schema of its channel before anything is done         | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                  |
 | A failure reaches the page as a code and a safe message; the details stay in the main process   | `handle` in `host.ts`                                          |
+| The runtime reads and writes only files the user chose in a dialog of the main process          | `chosenFiles`, `runtime.request` in `host.ts`                  |
 
 The developer tools of the window can be opened only when the application is not packaged.
+
+## Choosing a file
+
+```mermaid
+sequenceDiagram
+    participant E as editor-ui (useTestcaseFile)
+    participant H as host.ts (main process)
+    participant D as dialog of Electron
+    participant R as RuntimeProcess
+    E->>H: invoke("testcases.pick_to_open", {})
+    H->>D: showOpenDialog(window)
+    D-->>H: the path the user chose
+    Note over H: chosenFiles of this window gets the path
+    H-->>E: { kind: "file", path }
+    E->>H: invoke("runtime.request", { session, method: "load", params: { path } })
+    Note over H: the path must be in chosenFiles of this window,<br/>else not_allowed
+    H->>R: request("load", { path })
+    R-->>H: testcase, layout, code, problems
+    H-->>E: result
+```
+
+_A window names a path only after a dialog of the main process gave it to that window. The same
+check holds for `save`, after `testcases.pick_to_save` or after the file was opened. The path a
+window gets is the one of a file the user chose; the window cannot make one up._
+
+**Unsaved changes.** The editor tells the main process whether its test case has unsaved changes
+(`testcases.set_unsaved`). While it has, closing the window, or quitting the application, first
+shows a question of the main process (`confirmDiscard` in `host.ts`); the runtimes are ended only
+after the user agreed to lose the changes. The editor asks the same question before New and Open
+(`testcases.confirm_discard`).
 
 ## A request, from the editor to the runtime and back
 
@@ -138,7 +169,7 @@ gets._
   system tool `taskkill`, because Node.js can end one process only; elsewhere the runtime leads a
   process group and the group gets the signal.
 - **When things end.** Closing the window closes its sessions. Before the application quits, every
-  runtime is closed.
+  runtime is closed, once no window has unsaved changes left (see "Unsaved changes" above).
 - **When Studio cannot start** (for example, its settings folder cannot be written), it says so
   in a dialog, writes the details to its standard error and ends.
 - **What the runtime writes on its standard error** goes to the standard error of Studio and is
@@ -151,7 +182,7 @@ gets._
 | Part           | State                                                                        |
 | -------------- | ---------------------------------------------------------------------------- |
 | `capabilities` | Local files and a local runtime; no IDE yet                                  |
-| `testCases`    | The dialogs to open and to save a file, the name of a file                   |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost      |
 | `runtime`      | Sessions, commands, events. A run with secret parameters waits for the vault |
 | `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)        |
 | `secrets`      | Not built: `not_available`                                                   |
@@ -174,7 +205,9 @@ npm run test:e2e
 builds the application and runs the tests of `apps/desktop/e2e` against it. Every start of the
 application in these tests has a user data folder of its own (`--user-data-dir`), so the tests
 never read or change the settings of the person who runs them. The tests that need a real runtime
-are skipped when `ALYVIX_STUDIO_PYTHON` is not set.
+are skipped when `ALYVIX_STUDIO_PYTHON` is not set. The tests answer the dialogs of the main
+process by replacing the functions of Electron that show them, from inside the main process
+(`answerDialogs`); the window has no such way.
 
 ## The look of the window
 
