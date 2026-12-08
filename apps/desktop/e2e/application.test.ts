@@ -971,3 +971,143 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     expect(await readdir(folder)).toEqual(["portal.alyvix"]);
   });
 });
+
+// A whole journey of a user in the window, from a new test case to a run and back to the file.
+describe.skipIf(realPython === "")("a test case made from nothing, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let site: string;
+  const server = createServer((_, response) => {
+    response.writeHead(200, { "content-type": "text/html" }).end(LOGIN_PAGE);
+  });
+  const panel = '[data-test="properties"]';
+  const outline = 'aside [data-test="outline"]';
+  const pin = (node: string, side: "input" | "output", id: string): string =>
+    `[data-nodeid="${node}"][data-handleid="${side}:${id}"]`;
+  const select = (node: string, modifiers: ("Control" | "Shift")[] = []): Promise<void> =>
+    page.click(`${canvasNode(node)} .testcase-node__title`, { modifiers });
+  /** Types into a field and leaves it, as a user does. */
+  async function type(selector: string, text: string): Promise<void> {
+    await page.fill(selector, text);
+    await page.press(selector, "Tab");
+  }
+  /** Draws an edge from one pin to another with the mouse. */
+  async function connect(from: string, to: string): Promise<void> {
+    const start = await page.locator(from).boundingBox();
+    const end = await page.locator(to).boundingBox();
+    if (start === null || end === null) throw new Error("a pin is not on the page");
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 10 });
+    await page.mouse.up();
+  }
+  const edges = (): Promise<(string | null)[]> =>
+    page
+      .locator(".vue-flow__edge")
+      .evaluateAll((all) => all.map((edge) => edge.dataset["id"] ?? null));
+
+  beforeAll(async () => {
+    site = await listen(server);
+    folder = await mkdtemp(join(tmpdir(), "studio-journey-"));
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await page.waitForSelector(canvasNode("n1"));
+  });
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("nodes are added, connected, set, grouped, saved, run, and found again in the file", async () => {
+    // Two nodes from the palette, left and right of the Start node in the middle of the canvas,
+    // connected with the mouse.
+    const canvas = page.locator(".graph-canvas");
+    const palette = page.locator('aside [data-test="palette"]');
+    await palette
+      .locator('[data-type="web.goto"]')
+      .dragTo(canvas, { targetPosition: { x: 30, y: 30 } });
+    await page.waitForSelector(canvasNode("n2"));
+    const width = (await canvas.boundingBox())?.width ?? 0;
+    await palette
+      .locator('[data-type="web.fill"]')
+      .dragTo(canvas, { targetPosition: { x: width - 220, y: 30 } });
+    await page.waitForSelector(canvasNode("n3"));
+    await connect(pin("n1", "output", "then"), pin("n2", "input", "in"));
+    await connect(pin("n2", "output", "then"), pin("n3", "input", "in"));
+    await expect.poll(edges).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+
+    // The address of the page, and a measure of the node that opens it.
+    await select("n2");
+    const url = `${panel} [data-test="input-url"]`;
+    await page.selectOption(`${url} select[data-test="source"]`, "value");
+    await type(`${url} input`, `${site}/login`);
+    const measure = page.locator(`${panel} input[data-test="measure-enabled"]`);
+    await page.click(`label[for="${await measure.getAttribute("id")}"]`);
+    await type(`${panel} input[data-test="measure-name"]`, "open_page");
+
+    // Fill finds the field by its label, and types the value of a new variable.
+    await page.click('[data-test="left-outline"]');
+    await page.click(`${outline} [data-test="outline-add-variable"]`);
+    await type(`${outline} input[data-test="outline-name"]`, "word");
+    await type(`${outline} input[data-test="outline-default"]`, "opened by a test");
+    await select("n3");
+    const locator = `${panel} [data-test="input-locator"]`;
+    await page.selectOption(`${locator} select[data-test="source"]`, "value");
+    await page.selectOption(`${locator} select[data-test="locator-strategy"]`, "label");
+    await type(`${locator} input[data-test="locator-name"]`, "Password");
+    const value = `${panel} [data-test="input-value"]`;
+    await page.selectOption(`${value} select[data-test="source"]`, "var");
+    await page.selectOption(`${value} select[data-test="name"]`, "word");
+
+    // The two nodes become a group.
+    await select("n2");
+    await select("n3", ["Control"]);
+    await page.keyboard.press("Control+g");
+    await page.waitForSelector(".group-frame");
+
+    // Saved: a new test case asks where.
+    const file = join(folder, "journey.alyvix");
+    await answerDialogs(started.application, { save: file });
+    await page.click('[data-test="file-save"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("journey");
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+
+    // Run against the page of this computer, without a window of the browser.
+    await page.click('[data-test="run-start"]');
+    await page.locator('[data-test="run-headed"] label').click();
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Passed");
+    const status = (node: string) =>
+      page.locator(`${canvasNode(node)} .testcase-node`).getAttribute("data-status");
+    expect(await status("n2")).toBe("ok");
+    expect(await status("n3")).toBe("ok");
+    await page.click('[data-test="bottom-measures"]');
+    const measured = page.locator('[data-test="measure"]', { hasText: "open_page" });
+    await measured.waitFor();
+    expect(await measured.locator('[data-test="measure-value"]').textContent()).toMatch(/^\d/);
+
+    // A new test case, then the file again: everything is there.
+    await page.click('[data-test="file-new"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("New test case");
+    await answerDialogs(started.application, { open: file });
+    await page.click('[data-test="file-open"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("journey");
+    await page.waitForSelector(canvasNode("n3"));
+    await expect.poll(edges).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+    expect(await page.textContent(".group-frame")).toContain("Group");
+    await page.waitForSelector(`${outline} [data-key="variable::word"]`);
+    await select("n2");
+    expect(await page.inputValue(`${url} input`)).toBe(`${site}/login`);
+    expect(await page.inputValue(`${panel} input[data-test="measure-name"]`)).toBe("open_page");
+    await select("n3");
+    expect(await page.inputValue(`${locator} input[data-test="locator-name"]`)).toBe("Password");
+    expect(await page.inputValue(`${value} select[data-test="name"]`)).toBe("word");
+  });
+});

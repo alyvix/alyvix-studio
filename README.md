@@ -711,7 +711,10 @@ undo and redo, the tab of a function, the outline, the theme and the settings (e
 again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder. It also
 runs that fixture against a login page served on this computer (never a site of the internet):
 a run that passes, one that fails and one that is stopped, and checks that the window cannot
-choose the report folder or the secrets of a run.
+choose the report folder or the secrets of a run. One more test is a whole journey of a user: a
+new test case, two nodes from the palette connected with the mouse, an address, a locator, a
+measure and a new variable set in the panels, the two nodes grouped, the file saved, a run that
+passes with its states and its measure, and the file opened again with all of it.
 
 A native file dialog cannot be driven by a test. The tests replace the functions of Electron that
 show the dialogs (`dialog.showOpenDialog`, `showSaveDialog`, `showMessageBox`) from inside the
@@ -728,7 +731,15 @@ selected nodes and expand it again, change a property in the panel or in a node,
 remove a variable in the outline, drag a variable, a parameter and a function to the canvas, use
 the outline with the keyboard), then read the test case to see what changed and that one undo
 brings it back; others show the states of a run on the nodes and check their contrast in both
-themes; one of them opens a graph of 2 000 nodes and walks a run through it. To look at the
+themes; one of them opens a graph of 2 000 nodes and walks a run through it.
+
+The acceptance test of the far view opens the graph of 2 000
+nodes in a new window, so every setting has its default value, and counts the frames while the
+canvas is panned, while it is zoomed and while a node is dragged, at three zoom levels: the whole
+graph, about 400 nodes on screen, and a working zoom of 1. At each level it holds a limit for the
+frame rate and one for the longest frame. The limits, the values they were set from and the
+machine they were measured on are written next to them in `packages/editor-ui/e2e/canvas.test.ts`;
+on a slower machine they may need new values, measured the same way. To look at the
 canvas by hand:
 
 ```sh
