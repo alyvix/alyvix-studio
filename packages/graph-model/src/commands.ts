@@ -26,6 +26,7 @@ import {
 } from "./command-support.js";
 import { checkConnection } from "./compatibility.js";
 import { configIssues } from "./documents.js";
+import { startConfig } from "./start-config.js";
 import { expandFunction, functionFromNodes } from "./functions.js";
 import type {
   Edge,
@@ -454,9 +455,11 @@ function addNode(
   if (graph.node(id) !== undefined) {
     throw new Refused("id_in_use", `This graph already has a node with the id ${id}.`);
   }
+  const config = node.config ?? startConfig(node.type, descriptor.config_schema);
   const added = checked("node", {
     ...node,
     id,
+    ...(config === undefined ? {} : { config }),
     // A node without a version is of version 1.
     ...(descriptor.version === 1 ? {} : { version: descriptor.version }),
   });

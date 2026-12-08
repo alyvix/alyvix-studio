@@ -341,7 +341,11 @@ describe("the window", () => {
     await page.press(`${outline} input[data-test="outline-name"]`, "Tab");
     await item("variable::total").dragTo(canvas, { targetPosition: { x: 260, y: 60 } });
     await page.waitForSelector(canvasNode("n3"));
-    expect((await titles.allTextContents()).sort()).toEqual(["Function", "Get variable", "Start"]);
+    expect((await titles.allTextContents()).sort()).toEqual([
+      "Function",
+      "Get variable: total",
+      "Start",
+    ]);
 
     // Five steps, each undone alone: the drop, the name, the variable, the call, the function.
     const undo = () => page.click('[data-test="undo"]');
@@ -1117,6 +1121,39 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await page.locator('[data-test="problem"]', { hasText: "needs a value or an edge" }).waitFor();
   });
 
+  test("a new Literal and a new Python code node are no problem; a Set variable asks for its variable", async () => {
+    const canvas = page.locator(".graph-canvas");
+    const drop = (type: string, y: number) =>
+      page
+        .locator(`aside [data-test="palette"] [data-type="${type}"]`)
+        .dragTo(canvas, { targetPosition: { x: 320, y } });
+    const problems = (text: string) => page.locator('[data-test="problem"]', { hasText: text });
+    const before = await page.locator(".vue-flow__node").count();
+    await drop("data.literal", 60);
+    await drop("code.python", 160);
+    await drop("data.set_variable", 300);
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(before + 3);
+
+    // The runtime checked the three nodes: only the variable is missing.
+    await problems("There is no variable").waitFor();
+    expect(await problems("settings").count()).toBe(0);
+    expect(await problems("code file").count()).toBe(0);
+
+    // The variable is made in the outline and chosen from the list of the node.
+    await page.click('[data-test="left-outline"]');
+    await page.click('[data-test="outline"] [data-test="outline-add-variable"]');
+    await page.fill('[data-test="outline"] input[data-test="outline-name"]', "retries");
+    await page.press('[data-test="outline"] input[data-test="outline-name"]', "Tab");
+    const node = page.locator(".vue-flow__node", { hasText: "Set variable" });
+    await node.locator(".testcase-node__title").click();
+    await page.selectOption('[data-test="config-variable"] select', "retries");
+    await expect
+      .poll(() => node.locator(".testcase-node__title").textContent())
+      .toContain("Set variable: retries");
+    await expect.poll(() => problems("There is no variable").count()).toBe(0);
+    await page.click('[data-test="left-nodes"]');
+  });
+
   test("the window cannot make the runtime read or write a file it did not get from a dialog", async () => {
     const replies = await page.evaluate(
       async (path) => {
@@ -1247,7 +1284,10 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     expect(await measure.locator('[data-test="measure-value"]').textContent()).toMatch(/^\d/);
 
     const userData = await started.application.evaluate(({ app }) => app.getPath("userData"));
-    expect((await readdir(join(userData, "reports"))).length).toBeGreaterThan(0);
+    // One folder for the window, with the report of its last run.
+    const windows = await readdir(join(userData, "reports"));
+    expect(windows).toHaveLength(1);
+    expect((await readdir(join(userData, "reports", windows[0] ?? ""))).length).toBeGreaterThan(0);
   });
 
   test("a failing run shows the node that failed and the sentence of the runtime", async () => {

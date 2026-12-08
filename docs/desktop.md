@@ -229,7 +229,7 @@ sequenceDiagram
     U->>D: session.start("run", params, { password: { value } })
     D->>H: invoke("runtime.start_run", { session, method, params, secrets })
     Note over H: refuses params that are not the window's own, such as<br/>secrets or report_dir (not_allowed), and keys of a vault (not_available)
-    H->>X: run { ...params, secrets: values, report_dir: userData/reports }
+    H->>X: run { ...params, secrets: values, report_dir: userData/reports/window id }
     X-->>H: { run_id }
     H-->>U: { run_id }
     X--)U: run.started, span.started, span.finished, log (through host.ts and desktop-host.ts)
@@ -243,7 +243,9 @@ sequenceDiagram
 
 _A run from the top bar. The typed value of a secret leaves the page only in the
 `runtime.start_run` request; the form forgets it at once and the run record never has it. The main
-process decides where the report goes: `reports` in the user data folder of Studio. The window
+process decides where the report goes: a folder of the window in `reports`, in the user data
+folder of Studio. Studio keeps no history of runs: the folder is emptied before each run of the
+window, and `reports` when Studio starts. The window
 cannot send `run` or `debug` through `runtime.request`, so this is the only way to start a run._
 
 - **What a run uses.** The runtime runs the test case it loaded or saved last, so Run first saves

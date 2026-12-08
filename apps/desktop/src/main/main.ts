@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   app,
@@ -134,8 +135,11 @@ async function start(): Promise<void> {
   followTheme(settings.values);
   const userData = app.getPath("userData");
   const recovery = await RecoveryStore.open(userData);
-  // The reports of runs started from Studio stay in its user data folder.
-  registerHostHandlers(APP_ORIGIN, settings, join(userData, "reports"), recovery);
+  // The report of the last run of each window is in the user data folder; the reports of an
+  // earlier start of Studio are not kept.
+  const reports = join(userData, "reports");
+  await rm(reports, { recursive: true, force: true });
+  registerHostHandlers(APP_ORIGIN, settings, reports, recovery);
   openAnotherWindow = () => openWindow(recovery);
   openWindow(recovery);
 }

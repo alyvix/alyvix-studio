@@ -4,17 +4,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import "./properties.css";
-import type {
-  GraphRef,
-  MeasureSettings,
-  NodeChanges,
-  TestcaseEditor,
-  TestcaseModel,
+import {
+  scalarTypes,
+  type GraphRef,
+  type MeasureSettings,
+  type NodeChanges,
+  type TestcaseEditor,
+  type TestcaseModel,
 } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed, ref, shallowRef, watch } from "vue";
 import { groupOf } from "../canvas/adapter.js";
-import { configEditor } from "./editors.js";
+import { configEditor, inputEditor, type ConfigEditor } from "./editors.js";
 import { MAX_NAME_LENGTH, measureWith } from "./fields.js";
 import FunctionProperties from "./FunctionProperties.vue";
 import GroupProperties from "./GroupProperties.vue";
@@ -89,17 +90,77 @@ const inputs = computed(() =>
       )
     : [],
 );
+/** The types a Literal node can have: the ones whose value can be written in a field. */
+const literalTypes = scalarTypes.filter((type) => inputEditor(undefined, type) !== undefined);
+
+/** The variables a node of this graph can name: the ones of its function first. */
+const variableNames = computed(() => {
+  const own =
+    props.graph.kind === "function" ? (model.value.function(props.graph.id)?.variables ?? []) : [];
+  return [...new Set([...own, ...model.value.testcase.variables].map(({ name }) => name))];
+});
+
+/**
+ * The editor of a setting that names a variable or a parameter (a list of the ones there are),
+ * or that is the type or the value of a Literal. Undefined: the editor of the schema.
+ */
+function boundEditor(name: string): (ConfigEditor & { readonly help?: string }) | undefined {
+  const binding = Object.values(descriptor.value?.type_bindings ?? {}).find(
+    (one) => one.config === name,
+  );
+  switch (binding?.from) {
+    case "variable":
+      return { kind: "enum", values: variableNames.value, help: t("properties.variable_help") };
+    case "parameter":
+      return {
+        kind: "enum",
+        values: model.value.testcase.parameters.map((parameter) => parameter.name),
+        help: t("properties.parameter_help"),
+      };
+    case "config":
+      return { kind: "enum", values: literalTypes };
+    default: {
+      // The value of a node whose type is one of its settings: the editor of that type.
+      const typed = Object.values(descriptor.value?.type_bindings ?? {}).find(
+        (one) => one.from === "config",
+      );
+      const type = typed === undefined ? undefined : node.value?.config?.[typed.config];
+      return name === "value" && typeof type === "string"
+        ? { kind: inputEditor(undefined, type) ?? "json" }
+        : undefined;
+    }
+  }
+}
+
 const config = computed(() =>
-  Object.entries(descriptor.value?.config_schema?.properties ?? {}).map(([name, schema]) => ({
-    name,
-    label: name.replaceAll("_", " "),
-    editor: configEditor(schema),
-    description:
-      typeof schema === "object" && schema !== null && "description" in schema
-        ? String(schema.description)
-        : undefined,
-  })),
+  Object.entries(descriptor.value?.config_schema?.properties ?? {}).map(([name, schema]) => {
+    const bound = boundEditor(name);
+    return {
+      name,
+      label: name.replaceAll("_", " "),
+      editor: bound ?? configEditor(schema),
+      description:
+        bound?.help ??
+        (typeof schema === "object" && schema !== null && "description" in schema
+          ? String(schema.description)
+          : undefined),
+    };
+  }),
 );
+
+/** The value a Literal starts with when its type changes. */
+function firstValueOf(type: unknown): unknown {
+  switch (type) {
+    case "boolean":
+      return false;
+    case "integer":
+    case "float":
+    case "duration":
+      return 0;
+    default:
+      return "";
+  }
+}
 const canFail = computed(() => descriptor.value?.exec?.outputs.includes("on_failure") === true);
 const measure = computed((): MeasureSettings | undefined => node.value?.measure);
 
@@ -138,7 +199,17 @@ function omit(record: object, key: string): Record<string, unknown> {
 
 function setConfig(name: string, value: unknown): void {
   const rest = omit(node.value?.config ?? {}, name);
-  const changed = value === undefined ? rest : { ...rest, [name]: value };
+  const literal = Object.values(descriptor.value?.type_bindings ?? {}).some(
+    (binding) => binding.from === "config" && binding.config === name,
+  );
+  const changed =
+    value === undefined
+      ? // An emptied value of a Literal is the first value of its type again.
+        name === "value" && boundEditor(name) !== undefined
+        ? { ...rest, value: firstValueOf(rest["type"]) }
+        : rest
+      : // A value of the old type does not fit the new one: the Literal starts again.
+        { ...rest, [name]: value, ...(literal ? { value: firstValueOf(value) } : {}) };
   const id = node.value?.id;
   if (id === undefined) return;
   const result = props.editor.execute({

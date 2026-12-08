@@ -8,6 +8,7 @@ import {
   DocumentError,
   TestcaseEditor,
   TestcaseModel,
+  type Testcase,
   type GraphRef,
   type Layout,
 } from "@alyvix/graph-model";
@@ -30,6 +31,39 @@ export const RECOVERY_DELAY_MS = 1000;
 
 /** The code files of a test case, by their path in the archive (for example `code/n7.py`). */
 export type CodeFiles = Readonly<Record<string, string>>;
+
+/** The file a new code node starts with, by node type: code that the runtime takes as it is. */
+const STARTER_CODE: Readonly<Record<string, string>> = {
+  "code.python": [
+    "from alyvix import node",
+    "",
+    "",
+    "@node",
+    "def run(ctx):",
+    '    """Runs when the flow reaches this node."""',
+    "",
+  ].join("\n"),
+  "code.script": '"""Runs when the flow reaches this node."""\n',
+};
+
+/**
+ * The code files, with a starter file for every code node that has none: a code node that was
+ * just added is not a problem of the test case.
+ */
+export function withStarterCode(
+  testcase: Pick<Testcase, "graphs" | "functions">,
+  code: CodeFiles,
+): CodeFiles {
+  const added: Record<string, string> = {};
+  for (const graph of [...Object.values(testcase.graphs), ...Object.values(testcase.functions)]) {
+    for (const node of graph.nodes) {
+      const starter = STARTER_CODE[node.type];
+      const path = `code/${node.id}.py`;
+      if (starter !== undefined && code[path] === undefined) added[path] = starter;
+    }
+  }
+  return { ...added, ...code };
+}
 
 /** One finding of the validation of the runtime: `problem` of the session protocol. */
 export interface Problem {
@@ -236,7 +270,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         ...(location === null ? {} : { location }),
         testcase: asJson(model.testcase),
         layout: asJson(layoutWithViewports(model, viewports)),
-        code: { ...code.value },
+        code: withStarterCode(model.testcase, code.value),
       });
       return true;
     } catch (error) {
@@ -275,7 +309,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     try {
       const answer = await runtime.request("validate", {
         testcase: asJson(editor.value.model.testcase),
-        code: { ...code.value },
+        code: withStarterCode(editor.value.model.testcase, code.value),
       });
       if (mine !== validations) return;
       problems.value = problemsOf(answer["problems"]);
@@ -384,7 +418,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       path: target.path,
       testcase: asJson(model.testcase),
       layout: asJson(layoutWithViewports(model, viewports)),
-      code: { ...code.value },
+      code: withStarterCode(model.testcase, code.value),
       // A new test case gets an identity of its own, not the one of the last file loaded.
       ...(location === null ? { new_identity: true } : {}),
     });

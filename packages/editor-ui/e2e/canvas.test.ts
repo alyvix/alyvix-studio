@@ -1271,7 +1271,9 @@ describe("the outline", () => {
     await expect.poll(async () => (await graph(page)).types.n5).toBe("data.set_variable");
     expect((await nodeOf("n5"))?.config).toEqual({ variable: "order_total" });
     await page.waitForSelector(node("n5"));
-    expect(await page.textContent(`${node("n5")} .testcase-node__title`)).toBe("Set variable");
+    expect(await page.textContent(`${node("n5")} .testcase-node__title`)).toContain(
+      "Set variable: ",
+    );
 
     // A variable that is used cannot be removed: the outline says why.
     await page.click(item("variable::order_total"));
@@ -1576,6 +1578,94 @@ describe("comfort", () => {
     await page.keyboard.press("Escape");
     expect(await refusals()).toEqual([]);
     expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a data edge keeps to its pins through Tidy up and a turn, goes with a deleted node and comes back", async () => {
+    const main = { kind: "event", id: "main" } as const;
+    const edgePath = '.vue-flow__edge[data-id="n4.value>n2.url"] .vue-flow__edge-path';
+    const url = pin("n2", "input", "url");
+    const editorOfUrl = `${node("n2")} .node-literal[aria-label="url"]`;
+    const dataEdges = async () =>
+      (await graph(page)).edges.filter((edge) => edge.startsWith("n4.value"));
+
+    // The address of Go to is a written value, so the node shows its small editor.
+    await execute({
+      type: "set_input",
+      graph: main,
+      node: "n2",
+      input: "url",
+      source: { value: "https://example.org" },
+    });
+    // A new Literal has the settings its type needs: a text, empty.
+    await execute({
+      type: "add_node",
+      graph: main,
+      node: { type: "data.literal" },
+      position: { x: -260, y: 120 },
+    });
+    await page.waitForSelector(node("n4"));
+    expect((await page.evaluate(() => window.canvasTest?.node("n4")))?.config).toEqual({
+      type: "string",
+      value: "",
+    });
+    // Without an edge the input shows its small editor, and the pin says what it takes.
+    expect(await countOf(page, editorOfUrl)).toBe(1);
+    expect(await page.locator(url).getAttribute("title")).toContain("Data input of type string");
+
+    // The value is dragged to the input: a data input takes it, an execution input does not.
+    await dragTo(page, pin("n4", "output", "value"), await centerOf(page, url));
+    expect(await classesOf(page, url)).toContain("pin--accepts");
+    expect(await classesOf(page, pin("n2", "input", "in"))).toContain("pin--refuses");
+    await page.mouse.up();
+    await expect.poll(dataEdges).toEqual(["n4.value>n2.url"]);
+    await expect.poll(() => classesOf(page, url)).toContain("pin--connected");
+    expect(await countOf(page, editorOfUrl)).toBe(0);
+    await expect.poll(() => gapAtTarget(page, edgePath, url)).toBeLessThan(8);
+
+    // Tidy up moves the nodes: the edge is the same one, and it still ends in its pin.
+    const before = (await graph(page)).nodes["n4"];
+    await page.click('[data-test="tidy-up"]');
+    await expect.poll(async () => (await graph(page)).nodes["n4"]).not.toEqual(before);
+    expect(await dataEdges()).toEqual(["n4.value>n2.url"]);
+    await expect.poll(() => gapAtTarget(page, edgePath, url)).toBeLessThan(8);
+
+    // A turned node has its pins on other sides: the edge follows them.
+    await page.click(title("n2"));
+    await page.keyboard.press("o");
+    await expect.poll(async () => (await graph(page)).nodes["n2"]?.orientation).toBe("horizontal");
+    await expect.poll(() => gapAtTarget(page, edgePath, url)).toBeLessThan(8);
+    expect(await undo(page)).toBe(true);
+
+    // A deleted node takes its edge with it: the input is free again, with its editor.
+    await page.click(title("n4"));
+    await page.keyboard.press("Delete");
+    await expect.poll(async () => (await graph(page)).types["n4"]).toBeUndefined();
+    expect(await dataEdges()).toEqual([]);
+    await expect.poll(() => classesOf(page, url)).not.toContain("pin--connected");
+    expect(await countOf(page, editorOfUrl)).toBe(1);
+    // One undo brings back the node, its settings and the edge.
+    expect(await undo(page)).toBe(true);
+    await expect.poll(dataEdges).toEqual(["n4.value>n2.url"]);
+    await expect.poll(() => countOf(page, edgePath)).toBe(1);
+    expect((await page.evaluate(() => window.canvasTest?.node("n4")))?.config).toEqual({
+      type: "string",
+      value: "",
+    });
+
+    // The edge alone is selected with a click in its middle and deleted: both nodes stay.
+    const middle = await page.evaluate((selector) => {
+      const path = document.querySelector<SVGPathElement>(selector);
+      const matrix = path?.getScreenCTM() ?? undefined;
+      if (path === null || matrix === undefined) throw new Error("the edge is not on the page");
+      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
+      return { x: point.x, y: point.y };
+    }, edgePath);
+    await page.mouse.click(middle.x, middle.y);
+    await page.keyboard.press("Delete");
+    await expect.poll(dataEdges).toEqual([]);
+    expect(Object.keys((await graph(page)).types)).toEqual(["n1", "n2", "n3", "n4"]);
+    expect(await refusals()).toEqual([]);
     expect(started.errors).toEqual([]);
   });
 

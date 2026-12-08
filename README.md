@@ -480,8 +480,16 @@ collapsed and selected, or when all its nodes are selected and they are more tha
 the name of a group does that. On the graph of a function, with nothing selected, it shows the
 function (`FunctionProperties`: name, description, inputs, outputs, measure). An input or an
 output of a function has an id and a type; it is added and removed here, and it is at once a pin
-of the entry node, of the return nodes and of every node that calls the function. The id of a pin
-cannot be changed: a pin is removed and added again, and removing it removes its edges.
+of the entry node, of the return nodes and of every node that calls the function. A new id of a
+pin (`rename_function_pin`) is followed by its edges and values; removing a pin removes its edges.
+
+A node is never born as a problem. `add_node` gives a new node the settings its type needs
+(`packages/graph-model/src/start-config.ts`: a Literal is an empty text, a Python code node has no
+pins), and a code node without a file gets a starter file when the test case is checked or saved
+(`withStarterCode` in `testcase-file.ts`). A setting that names a variable or a parameter is a list
+of the ones the outline has, the type of a Literal is a list of types and its value has the editor
+of that type. On the canvas the title of such a node shows the name or the value ("Set variable:
+retries"), and every pin has a hint with its type and where it can be connected.
 
 ```mermaid
 flowchart TB

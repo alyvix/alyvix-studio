@@ -119,6 +119,8 @@ export interface CanvasPin {
   readonly label: string;
   /** What gives a data pin its color: a scalar type, or `variable` while its type is still free. */
   readonly element?: string;
+  /** The whole type of a data pin, for example `list<string>`. */
+  readonly type?: string;
   /** A list or a map, drawn as a square. */
   readonly collection: boolean;
   /** A pin with an edge is drawn filled, a pin without one as an outline. */
@@ -224,9 +226,27 @@ function canvasPin(
   return {
     ...shared,
     element: colorOf(pin.type),
+    type: pin.type,
     collection: parseDataType(pin.type).container !== undefined,
     ...(literal === undefined ? {} : { literal }),
   };
+}
+
+/** The longest value a title shows. */
+const TITLE_VALUE_LENGTH = 24;
+
+/**
+ * The title of a node type with what the settings of the node name: the variable of Get and Set
+ * variable ("Set variable: retries"), the parameter of Get parameter, the value of a Literal.
+ */
+function titleOf(descriptor: NodeDescriptor, node: Node): string {
+  const binding = Object.values(descriptor.type_bindings ?? {})[0];
+  if (binding === undefined) return descriptor.title;
+  const named = node.config?.[binding.from === "config" ? "value" : binding.config];
+  const text = typeof named === "string" ? named : (JSON.stringify(named) ?? "");
+  if (text === "") return descriptor.title;
+  const shown = text.length > TITLE_VALUE_LENGTH ? `${text.slice(0, TITLE_VALUE_LENGTH)}…` : text;
+  return `${descriptor.title}: ${shown}`;
 }
 
 function canvasNode(graph: GraphView, node: Node, fallback: Orientation): TestcaseCanvasNode {
@@ -236,7 +256,7 @@ function canvasNode(graph: GraphView, node: Node, fallback: Orientation): Testca
   const called = graph.function(calledFunction(node) ?? "")?.name;
   const shared = {
     node,
-    title: node.title ?? called ?? (pins.found ? pins.descriptor.title : node.type),
+    title: node.title ?? called ?? (pins.found ? titleOf(pins.descriptor, node) : node.type),
     category: graph.catalog.category(node.type) ?? "",
     orientation: place?.orientation ?? fallback,
   };
@@ -269,6 +289,7 @@ const pinProperties = [
   "id",
   "label",
   "element",
+  "type",
   "collection",
   "connected",
 ] as const satisfies readonly (keyof CanvasPin)[];

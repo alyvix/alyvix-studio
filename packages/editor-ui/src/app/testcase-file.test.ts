@@ -24,6 +24,7 @@ import {
   useTestcaseFile,
   VALIDATION_DELAY_MS,
   viewportKey,
+  withStarterCode,
 } from "./testcase-file.js";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "..", "alyvix-alpha", "alyvix");
@@ -424,4 +425,34 @@ describe("useTestcaseFile", () => {
     });
     expect(file.modified.value).toBe(false);
   });
+});
+
+test("a code node without a file gets a starter file, and a file that is there is kept", () => {
+  const testcase = {
+    graphs: {
+      main: {
+        nodes: [
+          { id: "n1", type: "flow.start" },
+          { id: "n2", type: "code.python" },
+          { id: "n3", type: "code.python" },
+        ],
+        edges: [],
+      },
+      fail: { nodes: [{ id: "f1", type: "flow.start" }], edges: [] },
+      exit: { nodes: [{ id: "e1", type: "flow.start" }], edges: [] },
+    },
+    functions: {
+      fn1: {
+        name: "f",
+        inputs: [],
+        outputs: [],
+        nodes: [{ id: "n9", type: "code.script" }],
+        edges: [],
+      },
+    },
+  };
+  const code = withStarterCode(testcase, { "code/n3.py": "kept" });
+  expect(Object.keys(code).sort()).toEqual(["code/n2.py", "code/n3.py", "code/n9.py"]);
+  expect(code["code/n2.py"]).toContain("@node\ndef run(ctx):");
+  expect(code["code/n3.py"]).toBe("kept");
 });

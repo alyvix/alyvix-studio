@@ -115,6 +115,7 @@ test("a pin says how it is drawn: label, color, shape, and whether it has an edg
     id: "url",
     label: "url",
     element: "string",
+    type: "string",
     collection: false,
     connected: false,
   });
@@ -125,6 +126,7 @@ test("a pin says how it is drawn: label, color, shape, and whether it has an edg
     id: "list",
     label: "list",
     element: "variable",
+    type: "list<T>",
     collection: true,
     connected: false,
   });
@@ -681,4 +683,39 @@ test("a comment box has the size the user gave it, or a size of its own", () => 
   expect(nodes.find((box) => box.id === "note")).toMatchObject({ width: 300, height: 90 });
   // Other nodes are as large as their content.
   expect(nodes.find((box) => box.id === "n2")).not.toHaveProperty("width");
+});
+
+test("a new node has the settings its type needs, and its title shows what they name", () => {
+  const editor = portalLogin();
+  const add = (type: string, config?: Record<string, unknown>) => {
+    const result = editor.execute({
+      type: "add_node",
+      graph: main,
+      node: config === undefined ? { type } : { type, config },
+      position: { x: 0, y: 400 },
+    });
+    if (!result.ok) throw new Error(result.message);
+    return result.created[0] ?? "";
+  };
+  const literal = add("data.literal");
+  const code = add("code.python");
+  const set = add("data.set_variable", { variable: "retries" });
+  const unnamed = add("data.get_variable");
+
+  const graph = mainOf(editor);
+  expect(graph.node(literal)?.config).toEqual({ type: "string", value: "" });
+  expect(graph.node(code)?.config).toEqual({ inputs: [], outputs: [] });
+  const titles = new Map(canvasNodes(graph, []).map((box) => [box.id, box.data.title]));
+  expect(titles.get(set)).toBe("Set variable: retries");
+  expect(titles.get(unnamed)).toBe("Get variable");
+  expect(titles.get(literal)).toBe("Literal");
+
+  editor.execute({
+    type: "update_node",
+    graph: main,
+    node: literal,
+    changes: { config: { type: "integer", value: 42 } },
+  });
+  const changed = canvasNodes(mainOf(editor), []).find((box) => box.id === literal);
+  expect(changed?.data.title).toBe("Literal: 42");
 });

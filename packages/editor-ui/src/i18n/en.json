@@ -31,6 +31,12 @@
     "zoom_to_fit": "Whole graph",
     "zoom_to_selection": "Selection",
     "tidy_up": "Tidy up",
+    "pin": {
+      "exec_input": "Execution input: the flow comes in here.",
+      "exec_output": "Execution output: the flow goes on from here to the node you connect.",
+      "data_input": "Data input of type {{type}}. It takes an edge from an output of this type, or a value in the properties.",
+      "data_output": "Data output of type {{type}}. Drag it to an input of this type; dropped on the empty canvas, it offers the nodes that take it."
+    },
     "tidy_failed": "The nodes could not be laid out.",
     "copy_failed": "The nodes were not copied: Studio could not reach the clipboard.",
     "paste_failed": "Nothing was pasted: Studio could not read the clipboard.",
@@ -163,6 +169,8 @@
     "node_title_help": "Empty: the title of the node type.",
     "inputs": "Inputs",
     "config": "Settings",
+    "variable_help": "Variables are made in the Outline, in the left panel: each has a name, a type and a first value.",
+    "parameter_help": "Parameters are made in the Outline, in the left panel.",
     "run": "Run",
     "timeout": "Time limit in milliseconds",
     "timeout_help": "Empty: the default time limit of the node.",

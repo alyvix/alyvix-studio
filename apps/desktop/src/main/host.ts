@@ -4,7 +4,8 @@
 // The main-process side of HostBridge: it answers the requests of the window.
 
 import { randomUUID } from "node:crypto";
-import { parse } from "node:path";
+import { rm } from "node:fs/promises";
+import { join, parse } from "node:path";
 import { Validator } from "@cfworker/json-schema";
 import { BrowserWindow, clipboard, dialog, ipcMain, type WebContents } from "electron";
 import { HostError, type TestCaseLocation, type UnsavedAnswer } from "@alyvix/editor-ui/host";
@@ -63,8 +64,9 @@ const unsavedWindows = new WeakSet<WebContents>();
 const closingAfterSave = new WeakSet<WebContents>();
 
 /**
- * Registers the handler of every channel. Only pages of `appOrigin` are answered. The reports of
- * runs are written into `reportFolder`, never into a folder that a window names.
+ * Registers the handler of every channel. Only pages of `appOrigin` are answered. The report of
+ * the last run of a window is written into a folder of its own in `reportFolder`, never into a
+ * folder that a window names.
  */
 export function registerHostHandlers(
   appOrigin: string,
@@ -148,7 +150,7 @@ export function registerHostHandlers(
     return process.request(method, params);
   });
 
-  handle(appOrigin, "runtime.start_run", ({ session, method, params, secrets }, sender) => {
+  handle(appOrigin, "runtime.start_run", async ({ session, method, params, secrets }, sender) => {
     const process = sessionOf(session, sender);
     if (!Object.keys(params).every((name) => WINDOW_RUN_PARAMS.has(name))) {
       throw new HostError("not_allowed", "Studio decides where secrets and reports come from.");
@@ -163,7 +165,10 @@ export function registerHostHandlers(
       }
       values[name] = secret.value;
     }
-    return process.request(method, { ...params, secrets: values, report_dir: reportFolder });
+    // Studio keeps no history of runs: a window has the report of its last run and no other.
+    const folder = join(reportFolder, String(sender.id));
+    await rm(folder, { recursive: true, force: true });
+    return process.request(method, { ...params, secrets: values, report_dir: folder });
   });
 
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {
