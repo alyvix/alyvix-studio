@@ -6,15 +6,16 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { statusLabel } from "../canvas/run-status.js";
-import { displayStatus, type RunSpan, type RunState } from "./run-record.js";
+import { displayStatus, type NodeReference, type RunSpan, type RunState } from "./run-record.js";
 
 // The run that is going on, or the last one: its state, its spans with their durations, and its
-// log. A span of a node leads to the node.
+// log. A span of a node leads to the node. While the run waits inside a function, the calls that
+// lead there lead to their nodes too.
 
 const props = defineProps<{ run: RunState | undefined }>();
 const emit = defineEmits<{
-  /** The user chose a span that belongs to a node. */
-  choose: [span: RunSpan];
+  /** The user chose a span that belongs to a node, or a call of the call stack. */
+  choose: [place: RunSpan | NodeReference];
 }>();
 const { t } = useTranslation();
 
@@ -24,7 +25,10 @@ const state = computed((): string => {
     case "starting":
       return t("run.panel.starting");
     case "running":
-      return t("run.panel.running");
+      if (run.paused === undefined || run.paused.reason === "until") return t("run.panel.running");
+      return run.paused.reason === "code_breakpoint"
+        ? t("run.panel.in_ide")
+        : t("run.panel.paused");
     case "stopping":
       return t("run.panel.stopping");
     case "refused":
@@ -70,6 +74,22 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
             seconds: seconds.format(run.end.durationMs / 1000),
           })
         }}
+      </span>
+      <span
+        v-if="run?.paused !== undefined && run.paused.callStack.length > 0"
+        class="run-panel__calls"
+      >
+        {{ t("run.panel.call_stack") }}
+        <button
+          v-for="(call, index) in run.paused.callStack"
+          :key="index"
+          type="button"
+          class="run-panel__call"
+          data-test="run-call"
+          @click="emit('choose', call)"
+        >
+          {{ t("run.panel.call", { graph: call.graph, node: call.node }) }}
+        </button>
       </span>
     </p>
     <p v-if="failure !== undefined" class="run-panel__failure" role="alert" data-test="run-failure">
@@ -138,6 +158,28 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 .run-panel__error {
   padding-left: var(--cds-spacing-09);
+}
+
+.run-panel__calls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cds-spacing-03);
+  color: var(--cds-text-02);
+  font-weight: 400;
+}
+
+.run-panel__call {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cds-link-01);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.run-panel__call:focus-visible {
+  outline: 2px solid var(--cds-focus);
 }
 
 .run-panel__columns {

@@ -324,6 +324,7 @@ describe("a small graph", () => {
       for (const states of [
         { n1: "running", n2: "ok", n3: "warning" },
         { n1: "critical", n2: "failed", n3: "skipped" },
+        { n1: "ok", n2: "next", n3: "ide" },
       ] as const) {
         await page.evaluate((each) => window.canvasTest?.setRun(each, false), states);
         await expect.poll(() => countOf(page, '[data-test="node-status"]')).toBe(3);

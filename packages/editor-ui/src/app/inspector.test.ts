@@ -174,8 +174,17 @@ test("the panel works in the states Recording and Paused of the session, and say
   const running = runEvent(newRun(), { method: "run.started", params: { run_id: "r1" } });
   expect(inspectorAvailability(true, "waiting", false, running)).toBe("busy");
   expect(inspectorAvailability(true, undefined, false, running)).toBe("busy");
-  const paused = runEvent(running, { method: "paused", params: { reason: "until" } });
+  const paused = runEvent(running, {
+    method: "paused",
+    params: { reason: "until", graph: "main", node: "n2", call_stack: [] },
+  });
   expect(inspectorAvailability(true, undefined, false, paused)).toBe("ready");
+  // A run that waits in the IDE is still running: its browser takes no command.
+  const inIde = runEvent(running, {
+    method: "paused",
+    params: { reason: "code_breakpoint", graph: "main", node: "n2", call_stack: [] },
+  });
+  expect(inspectorAvailability(true, undefined, false, inIde)).toBe("busy");
   const resumed = runEvent(paused, { method: "resumed", params: {} });
   expect(inspectorAvailability(true, undefined, false, resumed)).toBe("busy");
   const finished = runEvent(paused, {

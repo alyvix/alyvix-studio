@@ -81,6 +81,27 @@ const WINDOW_BROWSER_PARAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
 ]);
 
 const identifier = { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]*$", maxLength: 64 } as const;
+const noParameters = { type: "object", additionalProperties: false } as const;
+const nodeReference = {
+  type: "object",
+  properties: { graph: identifier, node: identifier },
+  required: ["graph", "node"],
+  additionalProperties: false,
+} as const;
+
+/**
+ * The parameters of `debug` that a window may send: the options of a run go in `options`, which
+ * `WINDOW_RUN_PARAMS` checks. A window never names the workspace folder of the code.
+ */
+const DEBUG_PARAMS = new Validator(
+  {
+    type: "object",
+    properties: { options: { type: "object" }, stop_on_entry: { type: "boolean" } },
+    required: ["options"],
+    additionalProperties: false,
+  },
+  "2020-12",
+);
 
 /**
  * The commands whose parameters a window sends in exactly the form of the protocol, checked
@@ -90,6 +111,49 @@ const identifier = { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]*$", maxLen
  */
 const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
   Object.entries<object>({
+    pause: noParameters,
+    resume: noParameters,
+    step_over: noParameters,
+    step_into: noParameters,
+    step_out: noParameters,
+    get_variables: noParameters,
+    set_breakpoints: {
+      type: "object",
+      properties: {
+        nodes: { type: "array", items: nodeReference },
+        code: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              file: { type: "string", pattern: "^code/(lib/)?[A-Za-z0-9_]+\\.py$" },
+              line: { type: "integer", minimum: 1 },
+            },
+            required: ["file", "line"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["nodes", "code"],
+      additionalProperties: false,
+    },
+    set_variable: {
+      type: "object",
+      properties: { name: identifier, function: identifier, value: {} },
+      required: ["name", "value"],
+      additionalProperties: false,
+    },
+    evaluate_pin: {
+      type: "object",
+      properties: {
+        graph: identifier,
+        node: identifier,
+        pin: identifier,
+        direction: { enum: ["input", "output"] },
+      },
+      required: ["graph", "node", "pin", "direction"],
+      additionalProperties: false,
+    },
     save: {
       type: "object",
       properties: {
@@ -278,7 +342,14 @@ export function registerHostHandlers(
   handle(appOrigin, "runtime.start_run", async (payload, sender) => {
     const { session, method, params, secrets } = payload;
     const { process } = sessionOf(session, sender);
-    if (!Object.keys(params).every((name) => WINDOW_RUN_PARAMS.has(name))) {
+    // `debug` has the options of a run inside, and whether it waits before its first node.
+    const debugging = method === "debug";
+    const options = debugging ? params["options"] : params;
+    if (
+      (debugging && !follows(DEBUG_PARAMS, params)) ||
+      !isObject(options) ||
+      !Object.keys(options).every((name) => WINDOW_RUN_PARAMS.has(name))
+    ) {
       throw new HostError("not_allowed", "Studio decides where secrets and reports come from.");
     }
     const files: Record<string, string> = {};
@@ -302,7 +373,8 @@ export function registerHostHandlers(
     // Studio keeps no history of runs: a window has the report of its last run and no other.
     const folder = join(reportFolder, String(sender.id));
     await rm(folder, { recursive: true, force: true });
-    return process.request(method, { ...params, secrets: values, files, report_dir: folder });
+    const full = { ...options, secrets: values, files, report_dir: folder };
+    return process.request(method, debugging ? { ...params, options: full } : full);
   });
 
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {

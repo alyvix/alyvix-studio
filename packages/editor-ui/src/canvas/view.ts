@@ -59,3 +59,13 @@ export const CANVAS_VIEW: InjectionKey<CanvasView> = Symbol("canvas view");
  */
 export const RUN_STATUSES: InjectionKey<Readonly<Ref<ReadonlyMap<string, NodeRunStatus>>>> =
   Symbol("run statuses");
+
+/** The node breakpoints of the graph on the canvas, by the id of the box on the canvas. */
+export interface CanvasBreakpoints {
+  readonly boxes: Readonly<Ref<ReadonlySet<string>>>;
+  /** Sets the breakpoint of a node or of a group (`groupNodeId`), or takes it away. */
+  toggle(box: string): void;
+}
+
+/** Provided by the window; without it the nodes offer no breakpoints. */
+export const CANVAS_BREAKPOINTS: InjectionKey<CanvasBreakpoints> = Symbol("breakpoints");

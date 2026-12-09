@@ -8,6 +8,7 @@ import { useTranslation } from "i18next-vue";
 import { computed, inject, nextTick, ref, watch } from "vue";
 import {
   COMMENT_TYPE,
+  GROUP_TYPE,
   NODE_TYPE,
   REROUTE_TYPES,
   type CanvasBox,
@@ -18,7 +19,7 @@ import ScreenshotPicture from "../screenshots/ScreenshotPicture.vue";
 import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
 import NodePins from "./NodePins.vue";
 import { statusLabel, type NodeRunStatus } from "./run-status.js";
-import { CANVAS_VIEW, RUN_STATUSES } from "./view.js";
+import { CANVAS_BREAKPOINTS, CANVAS_VIEW, RUN_STATUSES } from "./view.js";
 
 // One component draws every node type, and a collapsed group: what it shows comes from the
 // descriptor of the node, or from the edges across the border of the group. A comment is a box
@@ -61,6 +62,19 @@ const screenshot = computed(() => {
 });
 /** A reroute point shows no names: it is only a point on an edge. */
 const labels = computed(() => !far.value && !reroute.value);
+
+/**
+ * A run can wait before a node that the flow goes through, and before a group: not before a
+ * comment, a reroute point or a node without execution pins, which the flow never reaches.
+ */
+const breakpoints = inject(CANVAS_BREAKPOINTS, undefined);
+const breakable = computed(
+  () =>
+    breakpoints !== undefined &&
+    (props.type === GROUP_TYPE ||
+      (!reroute.value && props.data.pins.some((pin) => pin.kind === "exec"))),
+);
+const breakpoint = computed(() => breakpoints?.boxes.value.has(props.id) === true);
 
 function resized({ params }: OnResizeEnd): void {
   resize(props.id, params);
@@ -123,6 +137,17 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       :accepts="accepts"
     />
     <header v-if="!reroute" class="testcase-node__title">
+      <!-- The left edge of the header sets the breakpoint; a dot shows it. -->
+      <button
+        v-if="breakable"
+        type="button"
+        class="breakpoint-toggle nodrag nopan"
+        data-test="node-breakpoint"
+        :aria-pressed="breakpoint"
+        :aria-label="t('debug.breakpoint', { name: data.title })"
+        @click.stop="breakpoints?.toggle(id)"
+        @dblclick.stop
+      />
       <span>{{ data.title }}</span>
       <!-- The icon of the status comes from the style sheet, next to the word. -->
       <span v-if="status !== undefined" class="testcase-node__status" data-test="node-status">

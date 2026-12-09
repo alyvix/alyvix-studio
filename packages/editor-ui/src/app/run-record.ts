@@ -61,11 +61,26 @@ export interface RunEnd {
   readonly errorMessage?: string | undefined;
 }
 
+/** A node of a graph, as the session protocol names it (`nodeReference`). */
+export type NodeReference = { readonly graph: string; readonly node: string };
+
+/** `reason` of the event `paused`. */
+export type PauseReason = "entry" | "breakpoint" | "pause" | "step" | "until" | "code_breakpoint";
+
+/** Where a run waits, from the event `paused`. */
+export type PausedAt = NodeReference & {
+  readonly reason: PauseReason;
+  /** The nodes that called the functions that lead here, outermost first. */
+  readonly callStack: readonly NodeReference[];
+};
+
 export interface RunState {
   readonly phase: RunPhase;
   readonly runId?: string | undefined;
   /** The run waits at a node (event `paused`) until it goes on (`resumed`) or ends. */
-  readonly paused?: boolean | undefined;
+  readonly paused?: PausedAt | undefined;
+  /** A command that lets the waiting run go on is sent; `resumed` has not come yet. */
+  readonly resuming?: boolean | undefined;
   readonly end?: RunEnd | undefined;
   /** Why the run did not start, as a sentence for the user. */
   readonly refusal?: string | undefined;
@@ -94,12 +109,33 @@ export function isActive(state: RunState | undefined): boolean {
   return state?.phase === "starting" || state?.phase === "running" || state?.phase === "stopping";
 }
 
-/** The status of each node of one graph. */
+/**
+ * The status of each node of one graph. The node where the run waits did not start yet, so it is
+ * the next one; after `until` it is over and keeps its status.
+ */
 export function statusesOf(
   state: RunState | undefined,
   graph: string,
 ): ReadonlyMap<string, NodeRunStatus> {
-  return state?.nodes.get(graph) ?? NO_STATUSES;
+  const statuses = state?.nodes.get(graph) ?? NO_STATUSES;
+  const at = state?.paused;
+  if (at === undefined || at.graph !== graph || at.reason === "until") return statuses;
+  return new Map(statuses).set(at.node, at.reason === "code_breakpoint" ? "ide" : "next");
+}
+
+/** The run waits at a node and takes the commands of a run that waits. */
+export function isWaiting(state: RunState | undefined): boolean {
+  return (
+    state?.phase === "running" &&
+    state.paused !== undefined &&
+    state.paused.reason !== "code_breakpoint" &&
+    state.resuming !== true
+  );
+}
+
+/** A command that lets the waiting run go on was sent. */
+export function resumeRequested(state: RunState): RunState {
+  return isWaiting(state) ? { ...state, resuming: true } : state;
 }
 
 /** The answer to `run` came with the id of the run. */
@@ -154,9 +190,12 @@ export function runEvent(state: RunState, event: SessionEvent): RunState {
         ? state
         : { ...state, log: [...state.log, line].slice(-MAX_LOG_LINES) };
     }
-    case "paused":
+    case "paused": {
+      const at = pausedOf(params);
+      return at === undefined ? state : { ...state, paused: at, resuming: false };
+    }
     case "resumed":
-      return { ...state, paused: event.method === "paused" };
+      return { ...state, paused: undefined, resuming: false };
     case "run.finished":
       return finished(state, params);
     default:
@@ -179,6 +218,14 @@ const SPAN_STATUSES: readonly SpanStatus[] = [
   "failed",
   "timed_out",
   "not_executed",
+];
+const PAUSE_REASONS: readonly PauseReason[] = [
+  "entry",
+  "breakpoint",
+  "pause",
+  "step",
+  "until",
+  "code_breakpoint",
 ];
 const LOG_LEVELS: readonly RunLogLine["level"][] = ["debug", "info", "warning", "error"];
 const LOG_SOURCES: readonly RunLogLine["source"][] = ["runtime", "browser_console", "user"];
@@ -255,6 +302,23 @@ function nodeOf(
   const status = finished ? oneOf(NODE_ENDS, params["status"]) : "running";
   if (graph === undefined || node === undefined || status === undefined) return undefined;
   return { graph, node, status: displayStatus(status) };
+}
+
+function referenceOf(value: JsonValue | undefined): NodeReference | undefined {
+  if (!isObject(value)) return undefined;
+  const graph = text(value["graph"]);
+  const node = text(value["node"]);
+  return graph === undefined || node === undefined ? undefined : { graph, node };
+}
+
+function pausedOf(params: JsonObject): PausedAt | undefined {
+  const reason = oneOf(PAUSE_REASONS, params["reason"]);
+  const at = referenceOf(params);
+  const stack = params["call_stack"];
+  if (reason === undefined || at === undefined || !Array.isArray(stack)) return undefined;
+  const callStack = stack.map(referenceOf);
+  if (!callStack.every((call) => call !== undefined)) return undefined;
+  return { ...at, reason, callStack };
 }
 
 function logLineOf(params: JsonObject): RunLogLine | undefined {
@@ -338,7 +402,10 @@ function finished(state: RunState, params: JsonObject): RunState {
   });
 }
 
-/** After the end of a run nothing is running any more: what still was did not end well. */
+/**
+ * After the end of a run nothing is running or waiting any more: what still was running did not
+ * end well.
+ */
 function settled(state: RunState): RunState {
   const nodes = new Map<string, ReadonlyMap<string, NodeRunStatus>>();
   for (const [graph, statuses] of state.nodes) {
@@ -349,6 +416,8 @@ function settled(state: RunState): RunState {
   }
   return {
     ...state,
+    paused: undefined,
+    resuming: false,
     spans: state.spans.map((span) =>
       span.status === "running" ? { ...span, status: "failed" } : span,
     ),

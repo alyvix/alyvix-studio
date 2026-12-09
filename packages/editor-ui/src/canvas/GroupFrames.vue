@@ -5,11 +5,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import type { Group } from "@alyvix/graph-model";
 import { EdgeLabelRenderer, useVueFlow } from "@xyflow/vue";
-import { computed } from "vue";
+import { useTranslation } from "i18next-vue";
+import { computed, inject } from "vue";
+import { groupNodeId } from "./adapter.js";
+import { CANVAS_BREAKPOINTS } from "./view.js";
 
 // The frame around the nodes of each group that is not collapsed, with the name of the group. It
 // is drawn in the coordinates of the graph, under the nodes, from the places and sizes the library
-// has for them now: a frame follows a node while it is dragged.
+// has for them now: a frame follows a node while it is dragged. The left edge of the name sets the
+// breakpoint of the group, as on a collapsed group.
 
 const props = defineProps<{ groups: readonly Group[] }>();
 
@@ -21,6 +25,8 @@ const emit = defineEmits<{
 }>();
 
 const { getInternalNode } = useVueFlow();
+const { t } = useTranslation();
+const breakpoints = inject(CANVAS_BREAKPOINTS, undefined);
 
 // Space between the nodes and the frame, and the height of the name above them.
 const PADDING = 16;
@@ -64,6 +70,15 @@ const frames = computed(() =>
       :data-group="frame.group.id"
       :style="frame.place"
     >
+      <button
+        v-if="breakpoints !== undefined"
+        type="button"
+        class="breakpoint-toggle nodrag nopan"
+        data-test="group-breakpoint"
+        :aria-pressed="breakpoints.boxes.value.has(groupNodeId(frame.group.id))"
+        :aria-label="t('debug.breakpoint', { name: frame.group.name })"
+        @click="breakpoints.toggle(groupNodeId(frame.group.id))"
+      />
       <button
         type="button"
         class="group-frame__title nodrag nopan"

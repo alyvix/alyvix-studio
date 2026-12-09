@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import type { JsonObject } from "@alyvix/editor-ui/host";
 import type { DesktopApi } from "../src/shared/ipc.js";
 
 declare global {
@@ -1432,6 +1433,178 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     );
     expect(reply).toMatchObject({ ok: true, value: { name: "notes.txt" } });
     expect(JSON.stringify(reply)).not.toContain("studio-run-");
+  });
+});
+
+describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let site: string;
+  const server = createServer((request, response) => {
+    const answer = (): void => {
+      response.writeHead(200, { "content-type": "text/html" }).end(LOGIN_PAGE);
+    };
+    if (request.url?.startsWith("/slow/") === true) setTimeout(answer, 3000);
+    else answer();
+  });
+  const nodeStatus = (id: string): Promise<string | null> =>
+    page.locator(`${canvasNode(id)} .testcase-node`).getAttribute("data-status");
+  const variable = '[data-test="variable-order_total"] input';
+
+  /** Fills the form of a run, opened by Run or by Debug, and starts it. */
+  async function startWith(button: string, baseUrl: string): Promise<void> {
+    await page.click(button);
+    const field = page.getByLabel("base_url", { exact: true });
+    await field.fill(baseUrl);
+    await field.press("Tab");
+    await page.fill('[data-test="run-secret-password"]', SECRET);
+    await page.locator('[data-test="run-headed"] label').click();
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-form"]', { state: "detached" });
+  }
+
+  async function finished(): Promise<string | null> {
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    return page.textContent('[data-test="run-state"]');
+  }
+
+  beforeAll(async () => {
+    site = await listen(server);
+    folder = await mkdtemp(join(tmpdir(), "studio-debug-"));
+    const copy = join(folder, "portal.alyvix");
+    await copyFile(join(archives, "portal_login.alyvix"), copy);
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await answerDialogs(started.application, { open: copy });
+    await page.click('[data-test="file-open"]');
+    await page.locator('[data-test="testcase-name"]', { hasText: /^portal$/ }).waitFor();
+    await page.waitForSelector(canvasNode("n3"));
+  });
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("a debug run waits at the breakpoint of a group, shows and changes a variable, steps, and goes on to its end", async () => {
+    // A breakpoint on the group Login stands for its first node; one on n3 is set and taken away
+    // with the keyboard.
+    const group = '.group-frame[data-group="g1"] [data-test="group-breakpoint"]';
+    // The file keeps the canvas at the corner of the graph, where the frame of the group starts.
+    await page.click('[data-test="zoom-to-fit"]');
+    await page.click(group);
+    expect(await page.getAttribute(group, "aria-pressed")).toBe("true");
+    const onFill = `${canvasNode("n3")} [data-test="node-breakpoint"]`;
+    expect(await page.getAttribute(onFill, "aria-label")).toContain("Breakpoint on");
+    await page.focus(onFill);
+    await page.keyboard.press("Enter");
+    expect(await page.getAttribute(onFill, "aria-pressed")).toBe("true");
+    await page.keyboard.press("Enter");
+    expect(await page.getAttribute(onFill, "aria-pressed")).toBe("false");
+    // Breakpoints are not part of the test case.
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+
+    await startWith('[data-test="debug-start"]', site);
+    await expect.poll(() => nodeStatus("n2"), { timeout: 30_000 }).toBe("next");
+    expect(await page.textContent('[data-test="run-state"]')).toContain("Waiting");
+    // The canvas went to the node.
+    await page.waitForSelector(`${canvasNode("n2")}.selected`);
+    expect(await page.isDisabled('[data-test="file-open"]')).toBe(true);
+
+    await page.click('[data-test="bottom-variables"]');
+    await expect.poll(() => page.locator(variable).inputValue()).toBe("0");
+    expect(await page.textContent('[data-test="parameter-base_url"]')).toBe(site);
+    expect(await page.textContent('[data-test="parameter-password"]')).toBe("Hidden");
+    expect(await page.textContent('[data-test="pin-input-url"]')).toBe(`${site}/login`);
+    await page.fill(variable, "12.5");
+    await page.press(variable, "Tab");
+    await expect.poll(() => page.locator(variable).inputValue()).toBe("12.5");
+    expect(await page.locator('[data-test="variables-notice"]').count()).toBe(0);
+
+    await page.click('[data-test="debug-step-over"]');
+    await expect.poll(() => nodeStatus("n3"), { timeout: 30_000 }).toBe("next");
+    expect(await nodeStatus("n2")).not.toBe("next");
+    // The runtime kept the new value: it is read again at the new place.
+    await expect.poll(() => page.locator(variable).inputValue()).toBe("12.5");
+    // The value of the Fill node comes from the secret parameter, and stays hidden.
+    await expect.poll(() => page.textContent('[data-test="pin-input-value"]')).toBe("Hidden");
+    expect((await page.content()).includes(SECRET)).toBe(false);
+
+    await page.click('[data-test="debug-continue"]');
+    await page.click('[data-test="bottom-run"]');
+    expect(await finished()).toBe("Passed");
+    expect(await nodeStatus("n3")).toBe("ok");
+    expect(await page.getAttribute(group, "aria-pressed")).toBe("true");
+    await page.click(group);
+  });
+
+  test("Pause makes a plain run wait before its next node, and the key of Continue lets it end", async () => {
+    await startWith('[data-test="run-start"]', `${site}/slow`);
+    await expect.poll(() => nodeStatus("n2"), { timeout: 30_000 }).toBe("running");
+    await page.click('[data-test="debug-pause"]');
+    await expect.poll(() => nodeStatus("n3"), { timeout: 30_000 }).toBe("next");
+    expect(await page.isDisabled('[data-test="debug-continue"]')).toBe(false);
+    await page.keyboard.press("F9");
+    // The page came after 3 s: Go to passed with a warning.
+    expect(await finished()).toMatch(/^Passed/);
+    expect(await nodeStatus("n3")).toBe("ok");
+  });
+
+  test("the main process lets a window send the debugging commands only as the protocol has them", async () => {
+    const replies = await page.evaluate(async (folder) => {
+      const api = window.alyvixDesktop;
+      const opened = await api.invoke("runtime.start", {});
+      if (!opened.ok) return [opened];
+      const { session } = opened.value;
+      await api.invoke("runtime.request", {
+        session,
+        method: "initialize",
+        params: { protocol_version: 1, host: { name: "test", version: "1.0.0" } },
+      });
+      const options = { trigger: "editor", testcase_name: "portal" };
+      const command = (method: string, params: JsonObject) =>
+        api.invoke("runtime.request", { session, method, params });
+      const debug = (params: JsonObject) =>
+        api.invoke("runtime.start_run", {
+          session,
+          method: "debug",
+          params,
+          secrets: {},
+          files: {},
+        });
+      const answers = [
+        // Refused: a run that starts without the main process, a workspace or a report folder
+        // that the window names, the options of a run outside `options`.
+        await command("debug", { options }),
+        await debug({ options, workspace: folder }),
+        await debug({ options: { ...options, report_dir: folder } }),
+        await debug(options),
+        await command("set_breakpoints", { nodes: [{ graph: "main", node: "n2" }] }),
+        await command("set_breakpoints", { nodes: [{ graph: "main", node: "../n2" }], code: [] }),
+        await command("set_breakpoints", { nodes: [], code: [{ file: "../n2.py", line: 1 }] }),
+        await command("set_variable", { name: "order_total", value: 1, scope: "run" }),
+        await command("evaluate_pin", { graph: "main", node: "n2", pin: "url", direction: "both" }),
+        await command("pause", { now: true }),
+        await command("step_over", { count: 2 }),
+        // Let through: the runtime answers them itself.
+        await command("set_breakpoints", { nodes: [{ graph: "main", node: "n2" }], code: [] }),
+        await command("get_variables", {}),
+      ];
+      await api.invoke("runtime.close", { session });
+      return answers;
+    }, folder);
+    const refused = { ok: false, error: { code: "not_allowed" } };
+    expect(replies).toMatchObject([
+      ...Array.from({ length: 11 }, () => refused),
+      { ok: true, value: {} },
+      { ok: false, error: { code: "wrong_state" } },
+    ]);
+    expect(await readdir(folder)).toEqual(["portal.alyvix"]);
   });
 });
 

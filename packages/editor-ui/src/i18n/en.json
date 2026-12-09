@@ -117,7 +117,13 @@
     "align_middles": "Align middles on a horizontal line",
     "distribute_horizontally": "Spread horizontally",
     "distribute_vertically": "Spread vertically",
-    "tidy_up": "Tidy up: lay out the selected nodes, or the whole graph"
+    "tidy_up": "Tidy up: lay out the selected nodes, or the whole graph",
+    "debug_continue": "Debugging: continue",
+    "debug_step_over": "Debugging: step over",
+    "debug_step_into": "Debugging: step into",
+    "debug_step_out": "Debugging: step out",
+    "debug_pause": "Debugging: pause the run",
+    "debug_stop": "Debugging: stop the run"
   },
   "screenshots": {
     "title": "Screenshots",
@@ -346,6 +352,8 @@
       "cancel": "Cancel"
     },
     "status": {
+      "next": "Next",
+      "ide": "Waiting in the IDE",
       "running": "Running",
       "ok": "Passed",
       "warning": "Warning",
@@ -359,6 +367,10 @@
       "starting": "Starting the run…",
       "running": "Running…",
       "stopping": "Stopping: the exit graph still runs…",
+      "paused": "Waiting before the next node. Continue or step with the buttons of the top bar.",
+      "in_ide": "Waiting in the IDE. Let the code go on there; Stop ends the run once it does.",
+      "call_stack": "Called from",
+      "call": "{{graph}} › {{node}}",
       "refused": "The run did not start.",
       "lost": "The Alyvix runtime stopped during the run.",
       "stopped": "Stopped",
@@ -371,6 +383,35 @@
       "log": "Log of the run",
       "milliseconds": "{{value}} ms"
     }
+  },
+  "debug": {
+    "start": "Debug",
+    "continue": "Continue",
+    "step_over": "Step over",
+    "step_into": "Step into",
+    "step_out": "Step out",
+    "pause": "Pause",
+    "breakpoint": "Breakpoint on {{name}}",
+    "form_title": "Debug the test case",
+    "stop_on_entry": "Wait before the first node"
+  },
+  "variables": {
+    "title": "Variables",
+    "none": "The values of a run are shown here while it waits at a node.",
+    "in_ide": "The run waits in the IDE: its values are there.",
+    "variables": "Variables",
+    "no_variables": "The test case has no variables.",
+    "of_type": "Type {{type}}",
+    "of_function": "Type {{type}}, variable of the function {{name}}",
+    "hidden": "Hidden",
+    "picture": "A picture: not shown here",
+    "file": "A file chosen for the run",
+    "parameters": "Parameters of the run",
+    "no_parameters": "The run got no parameters.",
+    "pins": "Pins of the node where the run waits",
+    "no_pins": "This node has no data pins.",
+    "input": "Input {{pin}}",
+    "output": "Output {{pin}}"
   },
   "record": {
     "start": "Record",

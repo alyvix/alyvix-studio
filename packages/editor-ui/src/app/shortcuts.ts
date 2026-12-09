@@ -31,6 +31,13 @@ export const DEFAULT_SHORTCUTS = {
   distribute_horizontally: "Shift+H",
   distribute_vertically: "Shift+V",
   tidy_up: "Shift+T",
+  // The keys of a run that waits are the ones of PyCharm, which leave F11 (full screen) alone.
+  debug_continue: "F9",
+  debug_step_over: "F8",
+  debug_step_into: "F7",
+  debug_step_out: "Shift+F8",
+  debug_pause: "F6",
+  debug_stop: "Control+F2",
 } as const;
 
 export type ShortcutAction = keyof typeof DEFAULT_SHORTCUTS;

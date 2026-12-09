@@ -670,6 +670,41 @@ protocol, that names an unknown node, or that comes after the end is left out._
   limits, and state. The limits are changed in the properties panel, not here.
 - A change of the test case takes the states of the nodes away; another test case forgets the run.
 
+### Debugging a test case
+
+**Debug**, next to Run, starts the same run with the `debug` command; "Wait before the first node"
+in its form stops the run before the first node. A breakpoint is set with the dot at the left edge
+of a node header or of a group frame (a button: the mouse, or Enter and Space). It works on a
+node, a function call, a group (the nodes the flow enters) and an event graph or a function (its
+Start or entry node). `useBreakpoints` (`packages/editor-ui/src/app/breakpoints.ts`) keeps them
+for the open test case only: they are not saved and are no step of undo.
+
+```mermaid
+stateDiagram-v2
+    state running {
+        [*] --> going
+        going --> waiting: paused (entry, breakpoint, step, until, or pause after Pause)
+        going --> in_ide: paused (code_breakpoint)
+        waiting --> resuming: Continue, Step over, Step into, Step out
+        resuming --> going: resumed
+        resuming --> waiting: the runtime refused the command
+    }
+    running --> stopping: Stop
+    running --> finished: run.finished
+```
+
+_The states of a run that waits, inside the phase `running` of `run-record.ts` (`paused` and
+`resuming` of `RunState`; `isWaiting` is the state "waiting"). In "in_ide" the run waits on a
+line of code: the node says "Waiting in the IDE" and only Stop is offered._
+
+- **While the run waits** the node shows Next, the canvas goes to it (also into the tab of a
+  function, with the calls of `call_stack` in the Run tab), and the top bar offers Continue, Step
+  over, Step into, Step out and Stop. Pause is offered while any run goes on.
+- **Variables** (bottom panel) shows the variables of the run, the parameters sent (a secret as
+  "Hidden") and the values of the pins of the node; a variable can be changed in its field.
+  `useRunVariables` (`run-variables.ts`) asks the runtime. The flow is in
+  [docs/desktop.md](docs/desktop.md) ("Debugging").
+
 ### Recording
 
 **Record** in the top bar asks for a start address (the one of the first Go to node, when it is
@@ -756,7 +791,7 @@ builds the desktop application and starts it. The window opens on a new test cas
 
 | Area       | Content                                                                                                                                                   |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Run or Stop; Settings                                                                      |
+| Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Run and Debug, or Pause or the steps, and Stop; Settings                                   |
 | Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above); Screenshots: the pictures of the test case |
 | Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function the user opened                                        |
 | Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                                                                   |
@@ -764,6 +799,7 @@ builds the desktop application and starts it. The window opens on a new test cas
 | Problems   | What the runtime found in the test case; a problem that names a node leads to it                                                                          |
 | Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it                                                      |
 | Measures   | The measures of the run: value, warning and critical limits, state                                                                                        |
+| Variables  | While a run waits: its variables (they can be changed), the parameters sent, the values of the pins of the node                                           |
 | Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                                                        |
 
 Nodes are added from the palette or from the search menu of the canvas (right click or Tab). A new

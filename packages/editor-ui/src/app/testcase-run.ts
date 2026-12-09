@@ -2,20 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Runs the open test case through the runtime session and follows the run from its events. The
-// runtime runs the test case it loaded or saved last, so the window saves before it runs.
+// runtime runs the test case it loaded or saved last, so the window saves before it runs. A debug
+// run waits at the breakpoints; any run can be paused, and a run that waits goes on step by step.
 
 import type { TestcaseEditor } from "@alyvix/graph-model";
 import { computed, shallowRef, watch, type ComputedRef, type ShallowRef } from "vue";
 import { HostError, type Disposable, type JsonObject, type RuntimeSession } from "../host/index.js";
 import {
   isActive,
+  isWaiting,
   newRun,
+  resumeRequested,
   runEvent,
   runRefused,
   runStarted,
   runtimeLost,
   stopRequested,
   withoutNodeStates,
+  type NodeReference,
   type RunState,
 } from "./run-record.js";
 
@@ -30,8 +34,20 @@ export interface RunRequest {
   /** The browser shows its window. */
   readonly headed: boolean;
   /** The run waits after this node until it is stopped: "record from here". */
-  readonly until?: { readonly graph: string; readonly node: string };
+  readonly until?: NodeReference;
+  /** A debug run: it waits at the breakpoints, and with `stopOnEntry` before its first node. */
+  readonly debug?: { readonly stopOnEntry: boolean };
 }
+
+/** The parameters the last run got: the values of the plain ones, only the names of the others. */
+export interface SentParameters {
+  readonly arguments: JsonObject;
+  readonly secrets: readonly string[];
+  readonly files: readonly string[];
+}
+
+/** The commands that let a run that waits go on. */
+export type GoOnCommand = "resume" | "step_over" | "step_into" | "step_out";
 
 /** The longest name the protocol takes for the test case in the report. */
 const MAX_NAME_LENGTH = 100;
@@ -41,10 +57,16 @@ export interface TestcaseRun {
   readonly state: ShallowRef<RunState | undefined>;
   /** A run is going on. */
   readonly active: ComputedRef<boolean>;
+  /** What the last run got as parameters; the runtime does not list them with the variables. */
+  readonly parameters: ShallowRef<SentParameters | undefined>;
   /** Starts a run of the test case that the runtime keeps; `name` goes into the report. */
   start(name: string, request: RunRequest): Promise<void>;
   /** Asks the runtime to end the run; it still runs the exit graph. */
   stop(): Promise<void>;
+  /** Asks the run to wait before its next node. */
+  pause(): Promise<void>;
+  /** Lets the run that waits go on; the run waits until the event `resumed` comes. */
+  goOn(command: GoOnCommand): Promise<void>;
   /** The runtime to use from now on; undefined while there is none. */
   useSession(session: RuntimeSession | undefined): void;
   dispose(): void;
@@ -57,13 +79,17 @@ export interface TestcaseRun {
 export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun {
   const state = shallowRef<RunState>();
   const active = computed(() => isActive(state.value));
+  const parameters = shallowRef<SentParameters>();
   let session: RuntimeSession | undefined;
   let listening: Disposable | undefined;
 
   const stopWatching = watch(
     editor,
     (current, before, onCleanup) => {
-      if (before !== undefined) state.value = undefined;
+      if (before !== undefined) {
+        state.value = undefined;
+        parameters.value = undefined;
+      }
       onCleanup(
         current.onChange(() => {
           if (state.value !== undefined) state.value = withoutNodeStates(state.value);
@@ -75,21 +101,27 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
 
   async function start(
     name: string,
-    { arguments: values, secrets, files, headed, until }: RunRequest,
+    { arguments: values, secrets, files, headed, until, debug }: RunRequest,
   ): Promise<void> {
     const runtime = session;
     if (runtime === undefined || active.value) return;
     state.value = newRun();
+    parameters.value = {
+      arguments: values,
+      secrets: Object.keys(secrets),
+      files: Object.keys(files),
+    };
+    const options = {
+      trigger: "editor",
+      testcase_name: name.slice(0, MAX_NAME_LENGTH),
+      arguments: values,
+      headed,
+      ...(until === undefined ? {} : { until }),
+    };
     try {
       const answer = await runtime.start(
-        "run",
-        {
-          trigger: "editor",
-          testcase_name: name.slice(0, MAX_NAME_LENGTH),
-          arguments: values,
-          headed,
-          ...(until === undefined ? {} : { until }),
-        },
+        debug === undefined ? "run" : "debug",
+        debug === undefined ? options : { options, stop_on_entry: debug.stopOnEntry },
         // The values go to the host only here, and are kept nowhere in the page.
         Object.fromEntries(Object.entries(secrets).map(([key, value]) => [key, { value }])),
         files,
@@ -110,15 +142,39 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
     }
   }
 
+  /** Sends a command of a run; one that the runtime refuses changes nothing. */
+  async function send(runtime: RuntimeSession, method: string): Promise<boolean> {
+    try {
+      await runtime.request(method, {});
+      return true;
+    } catch (error) {
+      // The run ended or went on meanwhile (`wrong_state`), or the runtime went away: its events
+      // say so.
+      if (!(error instanceof HostError)) throw error;
+      return false;
+    }
+  }
+
   async function stop(): Promise<void> {
     const runtime = session;
     if (runtime === undefined || state.value === undefined || !active.value) return;
     state.value = stopRequested(state.value);
-    try {
-      await runtime.request("stop", {});
-    } catch (error) {
-      // The run ended meanwhile (`wrong_state`), or the runtime went away: its events say so.
-      if (!(error instanceof HostError)) throw error;
+    await send(runtime, "stop");
+  }
+
+  async function pause(): Promise<void> {
+    const runtime = session;
+    if (runtime === undefined || state.value?.phase !== "running") return;
+    if (state.value.paused !== undefined) return;
+    await send(runtime, "pause");
+  }
+
+  async function goOn(command: GoOnCommand): Promise<void> {
+    const runtime = session;
+    if (runtime === undefined || state.value === undefined || !isWaiting(state.value)) return;
+    state.value = resumeRequested(state.value);
+    if (!(await send(runtime, command)) && state.value?.resuming === true) {
+      state.value = { ...state.value, resuming: false };
     }
   }
 
@@ -135,8 +191,11 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
   return {
     state,
     active,
+    parameters,
     start,
     stop,
+    pause,
+    goOn,
     useSession,
     dispose: () => {
       stopWatching();

@@ -73,6 +73,11 @@ ignored. "Restore the default keys" removes the setting.
 | `align_centers`, `align_middles`                         | `Shift+C`, `Shift+M`                       |
 | `distribute_horizontally`, `distribute_vertically`       | `Shift+H`, `Shift+V`                       |
 | `tidy_up` (the automatic layout)                         | `Shift+T`                                  |
+| `debug_continue`, `debug_pause`, `debug_stop`            | `F9`, `F6`, `Control+F2`                   |
+| `debug_step_over`, `debug_step_into`, `debug_step_out`   | `F8`, `F7`, `Shift+F8`                     |
+
+The keys of a run that waits are the ones of PyCharm: `F11`, the key of "step into" in other IDEs,
+makes the window full screen in Studio.
 
 The Delete key of the canvas and the arrow keys of the lists (palette, outline, search) are not in
 the table: they are the keys of those widgets.

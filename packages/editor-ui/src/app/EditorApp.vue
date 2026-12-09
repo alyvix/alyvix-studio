@@ -20,7 +20,7 @@ import {
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import { groupNodeId } from "../canvas/adapter.js";
 import { withGroups } from "../canvas/run-status.js";
-import { RUN_STATUSES } from "../canvas/view.js";
+import { CANVAS_BREAKPOINTS, RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import { TESTCASE_SCREENSHOTS, useTestcaseScreenshots } from "../screenshots/screenshots.js";
 import {
@@ -31,6 +31,7 @@ import {
   type JsonValue,
   type RuntimeSession,
 } from "../host/index.js";
+import { useBreakpoints } from "./breakpoints.js";
 import { useHost } from "./host.js";
 import LeftPanel from "./LeftPanel.vue";
 import NodeFinder from "./NodeFinder.vue";
@@ -45,16 +46,18 @@ import { inspectorAvailability } from "./inspector.js";
 import RecordForm from "./RecordForm.vue";
 import { startAddress } from "./record-nodes.js";
 import RecoveryNotice from "./RecoveryNotice.vue";
-import { statusesOf } from "./run-record.js";
+import { isWaiting, statusesOf } from "./run-record.js";
 import RunForm from "./RunForm.vue";
 import RunPanel from "./RunPanel.vue";
+import { useRunVariables } from "./run-variables.js";
 import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
-import { actionOf, shortcutsOf } from "./shortcuts.js";
+import { actionOf, shortcutsOf, type ShortcutAction } from "./shortcuts.js";
 import { graphOfProblem, useTestcaseFile, type Problem } from "./testcase-file.js";
 import { useTestcaseInspector } from "./testcase-inspector.js";
 import { useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
-import { useTestcaseRun, type RunRequest } from "./testcase-run.js";
+import { useTestcaseRun, type GoOnCommand, type RunRequest } from "./testcase-run.js";
+import VariablesPanel from "./VariablesPanel.vue";
 
 const host = useHost();
 const { t, i18next } = useTranslation();
@@ -102,8 +105,23 @@ const {
 } = file;
 // The runs of the test case. While one goes on, the test case takes no changes.
 const run = useTestcaseRun(editor);
-const { state: runState, active: running } = run;
+const { state: runState, active: running, parameters: runParameters } = run;
 const runFormOpen = ref(false);
+/** The run form starts a debug run. */
+const runFormDebug = ref(false);
+// A run that waits at a node: it takes Continue and the steps, and shows its values.
+const paused = computed(
+  () =>
+    runState.value?.phase === "running" &&
+    runState.value.paused !== undefined &&
+    runState.value.paused.reason !== "code_breakpoint",
+);
+const waiting = computed(() => isWaiting(runState.value));
+/** The run waits on a line of code in the IDE: only Stop is offered. */
+const inIde = computed(() => runState.value?.paused?.reason === "code_breakpoint");
+const variables = useRunVariables(editor, runState);
+// The breakpoints of the nodes: not part of the test case, and no step of undo.
+const breakpoints = useBreakpoints(editor);
 // Recordings put nodes into the test case. While the browser records, the user may change the test
 // case too, also when the recording is in the browser of a run that waits after a node.
 const recorder = useTestcaseRecorder(editor, (key, values = {}) => i18next.t(key, values));
@@ -128,7 +146,7 @@ const locked = computed(() => running.value && !recordingLive.value);
 const recordFormOpen = ref(false);
 /** "Record from here" on this node, once the run form is filled in. */
 const recordFrom = shallowRef<{ node: string; replaceRest: boolean }>();
-const bottomTab = ref<"problems" | "run" | "measures" | "inspector">("problems");
+const bottomTab = ref<"problems" | "run" | "variables" | "measures" | "inspector">("problems");
 const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "main", label: t("graphs.main") },
   { id: "fail", label: t("graphs.fail") },
@@ -219,14 +237,45 @@ provide(
   }),
 );
 
+// The nodes and the frames of the groups set their breakpoints here, in the graph on the canvas.
+provide(CANVAS_BREAKPOINTS, {
+  boxes: computed(() => breakpoints.all.value.get(graph.value.id) ?? new Set<string>()),
+  toggle: (box) => breakpoints.toggle(graph.value.id, box),
+});
+
+// The canvas goes to the node where the run waits, also inside a function or a collapsed group.
+watch(
+  () => runState.value?.paused,
+  (at) => {
+    if (at === undefined || at.reason === "until") return;
+    const target = graphOfProblem(at, editor.value.model);
+    const view = target === undefined ? undefined : editor.value.model.graph(target);
+    if (target === undefined || view === undefined) return;
+    const group = view.groups.find(
+      (each) => each.nodes.includes(at.node) && view.layout?.groups?.[each.id]?.collapsed === true,
+    );
+    void showNode(target, group === undefined ? at.node : groupNodeId(group.id));
+  },
+);
+
 /**
  * The runtime runs the file it loaded or saved last, so a test case with changes, or one that
  * has no file yet, is saved before the run. A save that is cancelled or fails means no run.
  */
-async function askToRun(): Promise<void> {
+async function askToRun(debug: boolean): Promise<void> {
   if (modified.value || !hasFile.value) await file.save();
-  if (!modified.value && hasFile.value) runFormOpen.value = true;
+  if (modified.value || !hasFile.value) return;
+  runFormDebug.value = debug;
+  runFormOpen.value = true;
 }
+
+/** The keys of a run that waits, and the command each one sends. */
+const GO_ON_KEYS: Partial<Record<ShortcutAction, GoOnCommand>> = {
+  debug_continue: "resume",
+  debug_step_over: "step_over",
+  debug_step_into: "step_into",
+  debug_step_out: "step_out",
+};
 
 async function startRun(request: RunRequest): Promise<void> {
   runFormOpen.value = false;
@@ -275,6 +324,7 @@ async function askToRecordFrom(node: string, replaceRest: boolean): Promise<void
   if (modified.value || !hasFile.value) await file.save();
   if (modified.value || !hasFile.value) return;
   recordFrom.value = { node, replaceRest };
+  runFormDebug.value = false;
   if ((editor.value.model.testcase.parameters ?? []).length > 0) runFormOpen.value = true;
   else await startRun({ arguments: {}, secrets: {}, files: {}, headed: true });
 }
@@ -312,10 +362,15 @@ function keyPressed(event: KeyboardEvent): void {
     event.target instanceof Element &&
     event.target.closest("input, textarea, select, [contenteditable]") !== null;
   const action = actionOf(shortcuts.value, event);
+  const goOn = action === undefined ? undefined : GO_ON_KEYS[action];
   if (action === "find") finder.value?.focus();
   // The test case does not change while it runs.
   else if (action === "undo" && !typing && !locked.value) editor.value.undo();
   else if (action === "redo" && !typing && !locked.value) editor.value.redo();
+  else if (goOn !== undefined && waiting.value) void run.goOn(goOn);
+  else if (action === "debug_pause" && running.value && !paused.value) void run.pause();
+  // A recording in the browser of the run has its own Stop.
+  else if (action === "debug_stop" && running.value && !recordingLive.value) void run.stop();
   else return;
   event.preventDefault();
 }
@@ -360,6 +415,8 @@ async function startRuntime(): Promise<void> {
   recorder.useSession(undefined);
   inspector.useSession(undefined);
   screenshots.useSession(undefined);
+  breakpoints.useSession(undefined);
+  variables.useSession(undefined);
   previous?.closed.dispose();
   await previous?.session.close().catch(() => undefined);
   if (host.capabilities.runtime !== "local") {
@@ -381,6 +438,8 @@ async function startRuntime(): Promise<void> {
       recorder.useSession(undefined);
       inspector.useSession(undefined);
       screenshots.useSession(undefined);
+      breakpoints.useSession(undefined);
+      variables.useSession(undefined);
     });
     runtime = { session: opened.session, closed };
     file.useSession(opened.session);
@@ -388,6 +447,8 @@ async function startRuntime(): Promise<void> {
     recorder.useSession(opened.session);
     inspector.useSession(opened.session);
     screenshots.useSession(opened.session);
+    breakpoints.useSession(opened.session);
+    variables.useSession(opened.session);
     status.value = t("runtime.version", { version: opened.runtimeVersion });
   } catch (error) {
     if (mine === attempt) {
@@ -424,6 +485,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", keyPressed);
   file.dispose();
   run.dispose();
+  variables.dispose();
+  breakpoints.dispose();
   recorder.dispose();
   inspector.dispose();
   settingsListener.dispose();
@@ -489,9 +552,18 @@ onBeforeUnmount(() => {
             size="sm"
             data-test="run-start"
             :disabled="busy || runFormOpen || recordFormOpen || recording"
-            @click="askToRun"
+            @click="askToRun(false)"
           >
             {{ $t("run.start") }}
+          </cv-button>
+          <cv-button
+            kind="secondary"
+            size="sm"
+            data-test="debug-start"
+            :disabled="busy || runFormOpen || recordFormOpen || recording"
+            @click="askToRun(true)"
+          >
+            {{ $t("debug.start") }}
           </cv-button>
           <cv-button
             kind="secondary"
@@ -503,16 +575,71 @@ onBeforeUnmount(() => {
             {{ $t("record.start") }}
           </cv-button>
         </template>
-        <cv-button
-          v-else
-          kind="danger"
-          size="sm"
-          data-test="run-stop"
-          :disabled="runState?.phase === 'stopping'"
-          @click="run.stop()"
-        >
-          {{ $t("run.stop") }}
-        </cv-button>
+        <template v-else>
+          <template v-if="paused">
+            <cv-button
+              kind="primary"
+              size="sm"
+              data-test="debug-continue"
+              :disabled="!waiting"
+              :aria-keyshortcuts="shortcuts.debug_continue"
+              @click="run.goOn('resume')"
+            >
+              {{ $t("debug.continue") }}
+            </cv-button>
+            <cv-button
+              kind="ghost"
+              size="sm"
+              data-test="debug-step-over"
+              :disabled="!waiting"
+              :aria-keyshortcuts="shortcuts.debug_step_over"
+              @click="run.goOn('step_over')"
+            >
+              {{ $t("debug.step_over") }}
+            </cv-button>
+            <cv-button
+              kind="ghost"
+              size="sm"
+              data-test="debug-step-into"
+              :disabled="!waiting"
+              :aria-keyshortcuts="shortcuts.debug_step_into"
+              @click="run.goOn('step_into')"
+            >
+              {{ $t("debug.step_into") }}
+            </cv-button>
+            <cv-button
+              kind="ghost"
+              size="sm"
+              data-test="debug-step-out"
+              :disabled="!waiting"
+              :aria-keyshortcuts="shortcuts.debug_step_out"
+              @click="run.goOn('step_out')"
+            >
+              {{ $t("debug.step_out") }}
+            </cv-button>
+          </template>
+          <cv-button
+            v-else-if="!inIde"
+            kind="secondary"
+            size="sm"
+            data-test="debug-pause"
+            :disabled="runState?.phase !== 'running'"
+            :aria-keyshortcuts="shortcuts.debug_pause"
+            @click="run.pause()"
+          >
+            {{ $t("debug.pause") }}
+          </cv-button>
+          <cv-button
+            kind="danger"
+            size="sm"
+            data-test="run-stop"
+            :disabled="runState?.phase === 'stopping'"
+            :aria-keyshortcuts="shortcuts.debug_stop"
+            @click="run.stop()"
+          >
+            {{ $t("run.stop") }}
+          </cv-button>
+        </template>
       </template>
       <span v-else class="editor__note" data-test="file-needs-runtime">
         {{ $t("file.needs_runtime") }}
@@ -678,6 +805,14 @@ onBeforeUnmount(() => {
       <template #run>
         <RunPanel :run="runState" @choose="showProblem" />
       </template>
+      <template #variables>
+        <VariablesPanel
+          :values="variables"
+          :paused="runState?.phase === 'running' ? runState.paused : undefined"
+          :parameters="runParameters"
+          :model="editor.model"
+        />
+      </template>
       <template #measures>
         <MeasuresPanel :run="runState" @choose="showProblem" />
       </template>
@@ -696,6 +831,7 @@ onBeforeUnmount(() => {
       v-if="runFormOpen"
       :parameters="editor.model.testcase.parameters ?? []"
       :recording="recordFrom !== undefined"
+      :debug="runFormDebug"
       :pick-file="() => host.runtime.pickRunFile()"
       @run="startRun"
       @cancel="closeRunForm"

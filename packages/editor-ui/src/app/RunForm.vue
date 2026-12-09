@@ -15,7 +15,7 @@ import type { RunRequest } from "./testcase-run.js";
 // defaults, and whether the browser shows its window (always, for "record from here"). A secret
 // is typed into a password field; it leaves this form only in the request of the run, and the form
 // forgets it at once. The file of a file parameter is chosen in a dialog of the host: the form
-// gets its name and an id, never its path.
+// gets its name and an id, never its path. A debug run may also wait before its first node.
 
 type Parameter = NonNullable<Testcase["parameters"]>[number];
 
@@ -23,6 +23,8 @@ const props = defineProps<{
   parameters: readonly Parameter[];
   /** The run goes up to a node and the recording starts there: the browser needs its window. */
   recording?: boolean;
+  /** The run is a debug run: it waits at the breakpoints. */
+  debug?: boolean;
   /** Lets the user choose the file of a file parameter; null when the user cancels. */
   pickFile: () => Promise<RunFile | null>;
 }>();
@@ -50,6 +52,15 @@ const secrets = ref<Record<string, string>>({});
 /** The file the user chose for each file parameter: the host knows where it is, the form its name. */
 const files = shallowRef<Readonly<Record<string, RunFile>>>({});
 const headed = ref(true);
+const stopOnEntry = ref(false);
+
+const title = computed(() =>
+  props.recording
+    ? t("record.form.from_here")
+    : props.debug
+      ? t("debug.form_title")
+      : t("run.form.title"),
+);
 
 async function chooseFile(name: string): Promise<void> {
   const chosen = await props.pickFile();
@@ -70,6 +81,7 @@ function run(): void {
     secrets: typed,
     files: Object.fromEntries(Object.entries(files.value).map(([name, file]) => [name, file.id])),
     headed: props.recording || headed.value,
+    ...(props.debug ? { debug: { stopOnEntry: stopOnEntry.value } } : {}),
   });
 }
 
@@ -83,12 +95,10 @@ onMounted(() => form.value?.querySelector<HTMLElement>("input")?.focus());
     class="run-form"
     role="dialog"
     data-test="run-form"
-    :aria-label="recording ? t('record.form.from_here') : t('run.form.title')"
+    :aria-label="title"
     @keydown.esc="emit('cancel')"
   >
-    <h2 class="run-form__title">
-      {{ recording ? t("record.form.from_here") : t("run.form.title") }}
-    </h2>
+    <h2 class="run-form__title">{{ title }}</h2>
     <p v-if="parameters.length === 0" class="run-form__note">{{ t("run.form.no_parameters") }}</p>
     <ValueEditor
       v-for="parameter in plain"
@@ -140,12 +150,20 @@ onMounted(() => form.value?.querySelector<HTMLElement>("input")?.focus());
       :model-value="headed"
       @update:model-value="(on: boolean) => (headed = on)"
     />
+    <cv-checkbox
+      v-if="debug"
+      value="stop_on_entry"
+      data-test="run-stop-on-entry"
+      :label="t('debug.stop_on_entry')"
+      :model-value="stopOnEntry"
+      @update:model-value="(on: boolean) => (stopOnEntry = on)"
+    />
     <div class="run-form__buttons">
       <cv-button kind="secondary" size="sm" data-test="run-cancel" @click="emit('cancel')">
         {{ t("run.form.cancel") }}
       </cv-button>
       <cv-button kind="primary" size="sm" data-test="run-confirm" @click="run">
-        {{ recording ? t("record.start") : t("run.start") }}
+        {{ recording ? t("record.start") : debug ? t("debug.start") : t("run.start") }}
       </cv-button>
     </div>
   </div>

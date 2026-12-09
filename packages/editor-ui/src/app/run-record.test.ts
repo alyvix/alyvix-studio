@@ -5,8 +5,10 @@ import { expect, test } from "vitest";
 import type { JsonObject, SessionEvent } from "../host/index.js";
 import {
   isActive,
+  isWaiting,
   MAX_LOG_LINES,
   newRun,
+  resumeRequested,
   runEvent,
   runRefused,
   runStarted,
@@ -326,4 +328,70 @@ test("a change of the test case takes the states of the nodes away and keeps the
   expect(changed.spans).toBe(state.spans);
   expect(withoutNodeStates(changed)).toBe(changed);
   expect(statusesOf(undefined, "main").size).toBe(0);
+});
+
+const paused = (reason: string, node = "n2", more: JsonObject = {}): SessionEvent =>
+  event("paused", { reason, graph: "main", node, call_stack: [], ...more });
+
+test("the node where the run waits is the next one; after until it keeps its state", () => {
+  const running = runStarted(newRun(), RUN_ID);
+  let state = play([reached("n1"), reached("n1", "ok"), paused("breakpoint")], running);
+  expect(state.paused).toEqual({ reason: "breakpoint", graph: "main", node: "n2", callStack: [] });
+  expect(statusesOf(state, "main")).toEqual(
+    new Map([
+      ["n1", "ok"],
+      ["n2", "next"],
+    ]),
+  );
+  expect(isWaiting(state)).toBe(true);
+
+  // A command was sent: the run takes no other until it goes on.
+  state = resumeRequested(state);
+  expect(state.resuming).toBe(true);
+  expect(isWaiting(state)).toBe(false);
+  expect(resumeRequested(state)).toBe(state);
+  state = play([event("resumed", {}), reached("n2")], state);
+  expect(state.paused).toBeUndefined();
+  expect(state.resuming).toBe(false);
+  expect(statusesOf(state, "main").get("n2")).toBe("running");
+
+  const until = play([reached("n2", "ok"), paused("until")], state);
+  expect(statusesOf(until, "main").get("n2")).toBe("ok");
+  expect(isWaiting(until)).toBe(true);
+});
+
+test("a stop on a line of code is a wait in the IDE: the run takes no command meanwhile", () => {
+  const state = play([reached("n2"), paused("code_breakpoint")], runStarted(newRun(), RUN_ID));
+  expect(statusesOf(state, "main").get("n2")).toBe("ide");
+  expect(isWaiting(state)).toBe(false);
+  expect(resumeRequested(state)).toBe(state);
+});
+
+test("a wait inside a function names the calls that lead there; the end of the run ends the wait", () => {
+  const inFunction = event("paused", {
+    reason: "step",
+    graph: "f_login",
+    node: "f3",
+    call_stack: [main("n4")],
+  });
+  const state = play([inFunction], runStarted(newRun(), RUN_ID));
+  expect(state.paused?.callStack).toEqual([{ graph: "main", node: "n4" }]);
+  expect(statusesOf(state, "f_login").get("f3")).toBe("next");
+  expect(statusesOf(state, "main").size).toBe(0);
+
+  const ended = play([runFinished("ok", 0)], resumeRequested(state));
+  expect(ended.paused).toBeUndefined();
+  expect(ended.resuming).toBe(false);
+  expect(isWaiting(ended)).toBe(false);
+});
+
+test("a paused event of another shape is left out", () => {
+  const before = runStarted(newRun(), RUN_ID);
+  const wrong = [
+    paused("nap"),
+    event("paused", { reason: "pause", graph: "main", call_stack: [] }),
+    paused("pause", "n2", { call_stack: [{ graph: "main" }] }),
+    paused("pause", "n2", { call_stack: "main" }),
+  ];
+  expect(play(wrong, before)).toBe(before);
 });

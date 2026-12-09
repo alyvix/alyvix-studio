@@ -8,7 +8,7 @@ import { useTranslation } from "i18next-vue";
 // The panel under the canvas, with one tab for each of its parts. The parts stay in the page
 // while another tab is shown, so a list keeps where it was scrolled to.
 
-type BottomTab = "problems" | "run" | "measures" | "inspector";
+type BottomTab = "problems" | "run" | "variables" | "measures" | "inspector";
 
 const tab = defineModel<BottomTab>({ required: true });
 const { t } = useTranslation();
@@ -16,6 +16,7 @@ const { t } = useTranslation();
 const tabs: readonly { id: BottomTab; label: string }[] = [
   { id: "problems", label: t("problems.title") },
   { id: "run", label: t("run.panel.title") },
+  { id: "variables", label: t("variables.title") },
   { id: "measures", label: t("measures.title") },
   { id: "inspector", label: t("inspector.title") },
 ];
@@ -42,6 +43,9 @@ const tabs: readonly { id: BottomTab; label: string }[] = [
     </div>
     <div v-show="tab === 'run'" class="bottom-panel__part" role="tabpanel">
       <slot name="run" />
+    </div>
+    <div v-show="tab === 'variables'" class="bottom-panel__part" role="tabpanel">
+      <slot name="variables" />
     </div>
     <div v-show="tab === 'measures'" class="bottom-panel__part" role="tabpanel">
       <slot name="measures" />

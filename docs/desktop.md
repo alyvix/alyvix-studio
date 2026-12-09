@@ -84,6 +84,8 @@ the built application (`apps/desktop/e2e`).
 | A failure reaches the page as a code and a safe message; the details stay in the main process                                                                                    | `handle` in `host.ts`                                                 |
 | The runtime reads and writes only files the user chose in a dialog of the main process                                                                                           | `chosenFiles`, `runtime.request` in `host.ts`                         |
 | A run writes its report only into the folder the main process chose; the window cannot name one                                                                                  | `runtime.start_run` in `host.ts`, `main.ts`                           |
+| `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                               | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                      |
+| The commands of a run that waits carry exactly the parameters of the protocol (`pause`, `resume`, the steps, `set_breakpoints`, `get_variables`, `set_variable`, `evaluate_pin`) | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`           |
 | A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                  | `chosenFiles`, `recovery.keep` in `host.ts`                           |
 | A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
 | Only the five inspecting commands pass, each with the parameters of the protocol (`x`, `y`, `ref` for `inspect.pick`; `locator` for `inspect.test_locator`; none for the others) | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
@@ -269,6 +271,73 @@ cannot send `run` or `debug` through `runtime.request`, so this is the only way 
   says what the runtime says (`error_code` `stop_requested` or not).
 - **When the runtime goes away** during a run, what was running counts as failed and the run panel
   says that the runtime stopped.
+
+## Debugging
+
+**Debug**, next to Run, starts a run that waits at the node breakpoints (section "Debugging" of
+`spec/session-protocol.md` of the runtime). It goes the way of Run: the same form, with "Wait
+before the first node" (`stop_on_entry`), and the same request of the main process, which adds the
+secrets, the files and the report folder inside `options`.
+
+```mermaid
+sequenceDiagram
+    participant A as EditorApp, TestcaseNode, GroupFrames
+    participant B as useBreakpoints (breakpoints.ts)
+    participant U as useTestcaseRun (testcase-run.ts)
+    participant V as useRunVariables (run-variables.ts)
+    participant H as host.ts (main process)
+    participant X as Runtime process
+    A->>B: toggle(graph, box): the left edge of a node or of a group
+    B->>H: runtime.request set_breakpoints { nodes: breakpointNodes(), code: [] }
+    H->>X: set_breakpoints, checked by WINDOW_COMMAND_VALIDATORS
+    A->>U: start(name, { ..., debug: { stopOnEntry } })
+    U->>H: runtime.start_run { method: "debug", params: { options, stop_on_entry } }
+    Note over H: DEBUG_PARAMS refuses any other key, such as workspace<br/>WINDOW_RUN_PARAMS checks the keys of options
+    H->>X: debug { options: { ...options, secrets, files, report_dir }, stop_on_entry }
+    X--)U: paused { reason, graph, node, call_stack }
+    Note over A,U: statusesOf shows the node as Next<br/>the canvas goes to it, also in a function
+    V->>X: get_variables, and evaluate_pin for each data pin (through host.ts)
+    A->>V: change(variable, value)
+    V->>X: set_variable { name, value, function } (through host.ts)
+    A->>U: goOn("step_over")
+    U->>X: step_over (through host.ts)
+    Note over U: resuming: no other command until resumed
+    X--)U: resumed, then the events of the node
+    X--)U: paused { reason: "step" } or run.finished
+```
+
+_A debug run. Every command of the window goes through `runtime.request` of `host.ts`, which lets
+it pass only with the parameters of the protocol; `debug` goes only through `runtime.start_run`.
+The runtime answers `get_variables`, `set_variable` and `evaluate_pin` only while the run waits._
+
+- **Breakpoints belong to the window, not to the test case.** `useBreakpoints` keeps them by
+  graph, by the id of the box on the canvas: a node, or a group (`groupNodeId`). They are not
+  saved in the file and are no step of undo; another test case starts without any. A node that
+  gets another title keeps its breakpoint (its id stays); a breakpoint goes away with its node or
+  group, and an undo does not bring it back.
+- **What the runtime gets.** `breakpointNodes` turns them into nodes, as the protocol wants: a
+  node is itself; the Start node of an event graph and the entry node of a function stand for
+  their graph, so a breakpoint on them is the one of the event graph or of the function; a group
+  is each of its nodes that an execution edge from outside the group enters. The runtime gets
+  all of them with `set_breakpoints` when a session starts and each time these nodes change,
+  with `code: []` (lines of code files come with the code view).
+- **Where the run waits.** The node of `paused` did not start yet: the canvas shows it as Next,
+  not as running (after `until` it is over and keeps its state). The canvas shows its graph,
+  opens the tab of a function when the node is in one, and selects the node, or the collapsed
+  group around it. The Run tab says that the run waits, with the calls of `call_stack`, each of
+  which leads to its node.
+- **The top bar** offers Continue, Step over, Step into and Step out while the run waits, Pause
+  while it goes on (in any run, also one started with Run), and Stop. After a command the buttons
+  are off until `resumed` comes. The keys are in [settings.md](settings.md) (`debug_*`).
+- **Variables** (bottom panel) shows the variables of `get_variables`, the function of a variable
+  of a function, the parameters the window sent (a secret only as "Hidden", a file as "A file
+  chosen for the run": the runtime does not list them) and the values of the data pins of the
+  node, from `evaluate_pin`; a pin without a value says why, in the words of the runtime. A
+  variable is changed in its field (`set_variable`), and is read again; a refusal (`wrong_state`,
+  `not_found`, a value of the wrong type, a secret) is the sentence of the runtime.
+- **A stop on a line of code** (`paused` with `code_breakpoint`) leaves the run `Running`: the node
+  says "Waiting in the IDE", the top bar offers only Stop, and the Variables tab asks nothing.
+  Studio does not send `workspace` yet and does not open an IDE: that comes with the code view.
 
 ## A recording
 
@@ -523,17 +592,17 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities` | Local files and a local runtime; no IDE yet                                                                                                             |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                 |
-| `runtime`      | Sessions, commands, events, runs with typed secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote; no vault keys yet |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                   |
-| `clipboard`    | Plain text of the clipboard of the system                                                                                                               |
-| `recovery`     | The recovery copies of this section                                                                                                                     |
-| `secrets`      | Not built: `not_available`                                                                                                                              |
-| `ide`          | Not built: `not_available`                                                                                                                              |
-| `servers`      | Not built: `not_available`                                                                                                                              |
+| Part           | State                                                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities` | Local files and a local runtime; no IDE yet                                                                                                                            |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                |
+| `runtime`      | Sessions, commands, events, runs and debug runs with typed secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote; no vault keys yet |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                  |
+| `clipboard`    | Plain text of the clipboard of the system                                                                                                                              |
+| `recovery`     | The recovery copies of this section                                                                                                                                    |
+| `secrets`      | Not built: `not_available`                                                                                                                                             |
+| `ide`          | Not built: `not_available`                                                                                                                                             |
+| `servers`      | Not built: `not_available`                                                                                                                                             |
 
 ## Running it
 

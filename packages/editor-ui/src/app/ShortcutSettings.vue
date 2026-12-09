@@ -44,6 +44,12 @@ const labels: Record<ShortcutAction, string> = {
   distribute_horizontally: t("shortcuts.distribute_horizontally"),
   distribute_vertically: t("shortcuts.distribute_vertically"),
   tidy_up: t("shortcuts.tidy_up"),
+  debug_continue: t("shortcuts.debug_continue"),
+  debug_step_over: t("shortcuts.debug_step_over"),
+  debug_step_into: t("shortcuts.debug_step_into"),
+  debug_step_out: t("shortcuts.debug_step_out"),
+  debug_pause: t("shortcuts.debug_pause"),
+  debug_stop: t("shortcuts.debug_stop"),
 };
 
 const shortcuts = computed(() => shortcutsOf(props.settings["editor.shortcuts"]));

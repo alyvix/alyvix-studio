@@ -19,12 +19,18 @@ const SECRET = "not-a-real-password";
 
 interface Fake {
   readonly session: RuntimeSession;
-  readonly started: { params: JsonObject; secrets: Readonly<Record<string, RunSecret>> }[];
+  readonly started: {
+    method: string;
+    params: JsonObject;
+    secrets: Readonly<Record<string, RunSecret>>;
+  }[];
   readonly requests: string[];
   /** Sends an event of the runtime to the listeners. */
   emit(method: string, params: JsonObject): void;
   listeners(): number;
   refuse: Error | undefined;
+  /** The error of the next requests, when they fail. */
+  refuseRequest: Error | undefined;
 }
 
 function fake(): Fake {
@@ -33,6 +39,7 @@ function fake(): Fake {
     started: [],
     requests: [],
     refuse: undefined,
+    refuseRequest: undefined,
     emit: (method, params) => {
       for (const listener of listeners) listener({ method, params });
     },
@@ -40,14 +47,12 @@ function fake(): Fake {
     session: {
       request: (method: string) => {
         state.requests.push(method);
-        return Promise.resolve({});
+        return state.refuseRequest === undefined
+          ? Promise.resolve({})
+          : Promise.reject(state.refuseRequest);
       },
-      start: (
-        _method: string,
-        params: JsonObject,
-        secrets: Readonly<Record<string, RunSecret>>,
-      ) => {
-        state.started.push({ params, secrets });
+      start: (method: string, params: JsonObject, secrets: Readonly<Record<string, RunSecret>>) => {
+        state.started.push({ method, params, secrets });
         return state.refuse === undefined
           ? Promise.resolve({ run_id: RUN_ID })
           : Promise.reject(state.refuse);
@@ -93,6 +98,7 @@ test("a run is started with the protocol's parameters; a secret goes only to sta
   await run.start("x".repeat(120), { ...request, secrets: { password: SECRET } });
   expect(runtime.started).toEqual([
     {
+      method: "run",
       params: {
         trigger: "editor",
         testcase_name: "x".repeat(100),
@@ -199,4 +205,89 @@ test("a change of the test case clears the nodes; another test case forgets the 
   expect(run.state.value).toBeUndefined();
   run.dispose();
   expect(runtime.listeners()).toBe(0);
+});
+
+const pausedAt = (reason: string, node = "n2"): JsonObject => ({
+  reason,
+  graph: "main",
+  node,
+  call_stack: [],
+});
+
+test("a debug run sends debug with the options of a run, and whether it waits before its first node", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  run.useSession(runtime.session);
+  await run.start("login", {
+    ...request,
+    secrets: { password: SECRET },
+    files: { document: "file-id" },
+    debug: { stopOnEntry: true },
+  });
+  expect(runtime.started).toEqual([
+    {
+      method: "debug",
+      params: {
+        options: {
+          trigger: "editor",
+          testcase_name: "login",
+          arguments: request.arguments,
+          headed: false,
+        },
+        stop_on_entry: true,
+      },
+      secrets: { password: { value: SECRET } },
+    },
+  ]);
+  // The window keeps what it sent, but never the value of a secret.
+  expect(run.parameters.value).toEqual({
+    arguments: request.arguments,
+    secrets: ["password"],
+    files: ["document"],
+  });
+  expect(JSON.stringify(run.parameters.value)).not.toContain(SECRET);
+});
+
+test("Pause works while the run goes on; a step waits for resumed, and a refused one can be sent again", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  run.useSession(runtime.session);
+  await run.start("login", request);
+  // Nothing waits yet: a step is not sent.
+  await run.goOn("step_over");
+  await run.pause();
+  expect(runtime.requests).toEqual(["pause"]);
+
+  runtime.emit("paused", pausedAt("pause"));
+  expect(statusesOf(run.state.value, "main").get("n2")).toBe("next");
+  // Pause is for a run that goes on.
+  await run.pause();
+  await run.goOn("step_over");
+  expect(runtime.requests).toEqual(["pause", "step_over"]);
+  expect(run.state.value?.resuming).toBe(true);
+  // One command at a time, until the run went on.
+  await run.goOn("resume");
+  expect(runtime.requests).toEqual(["pause", "step_over"]);
+
+  runtime.emit("resumed", {});
+  runtime.emit("paused", pausedAt("step", "n3"));
+  runtime.refuseRequest = new HostError("wrong_state", "The run does not wait now.");
+  await run.goOn("step_into");
+  expect(run.state.value?.resuming).toBe(false);
+  runtime.refuseRequest = undefined;
+  await run.goOn("resume");
+  expect(runtime.requests).toEqual(["pause", "step_over", "step_into", "resume"]);
+});
+
+test("a run that waits in the IDE takes only Stop", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  run.useSession(runtime.session);
+  await run.start("login", { ...request, debug: { stopOnEntry: false } });
+  runtime.emit("paused", pausedAt("code_breakpoint"));
+  expect(statusesOf(run.state.value, "main").get("n2")).toBe("ide");
+  await run.goOn("resume");
+  await run.pause();
+  await run.stop();
+  expect(runtime.requests).toEqual(["stop"]);
 });

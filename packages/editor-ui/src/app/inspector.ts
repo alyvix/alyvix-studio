@@ -8,7 +8,7 @@
 
 import { literalProblem } from "@alyvix/graph-model";
 import type { JsonObject, JsonValue } from "../host/index.js";
-import { isActive, type RunState } from "./run-record.js";
+import { isActive, isWaiting, type RunState } from "./run-record.js";
 import type { RecordPhase } from "./testcase-record.js";
 
 /** A locator that addresses the inspected element (`candidate` of the protocol). */
@@ -388,6 +388,6 @@ export function inspectorAvailability(
 ): InspectorAvailability {
   if (!hasRuntime) return "no_runtime";
   if (inspectBrowser || (recordPhase !== undefined && recordPhase !== "waiting")) return "ready";
-  if (isActive(run)) return run?.paused === true && run.phase !== "stopping" ? "ready" : "busy";
+  if (isActive(run)) return isWaiting(run) ? "ready" : "busy";
   return recordPhase === "waiting" ? "busy" : "idle";
 }
