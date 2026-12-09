@@ -63,8 +63,14 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
     sessions.set(session, listeners);
     return {
       request: (method, params) => ask("runtime.request", { session, method, params }),
-      start: (method, params, secrets) =>
-        ask("runtime.start_run", { session, method, params, secrets: { ...secrets } }),
+      start: (method, params, secrets, files) =>
+        ask("runtime.start_run", {
+          session,
+          method,
+          params,
+          secrets: { ...secrets },
+          files: { ...files },
+        }),
       onEvent: (listener) => listening(listeners.event, listener),
       onClosed: (listener) => listening(listeners.closed, listener),
       close: async () => {
@@ -101,6 +107,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
         Promise.reject(
           new HostError("not_available", "The desktop application needs no companion."),
         ),
+      pickRunFile: () => ask("runtime.pick_run_file", {}),
     },
     settings: {
       read: () => ask("settings.read", {}),

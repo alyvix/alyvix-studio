@@ -27,6 +27,7 @@ test("the payloads the window sends are accepted", () => {
       method: "debug",
       params: {},
       secrets: { password: { scope: "parameter:t1", name: "password" } },
+      files: {},
     }),
   ).toBe(true);
   expect(
@@ -35,8 +36,10 @@ test("the payloads the window sends are accepted", () => {
       method: "run",
       params: { trigger: "editor", testcase_name: "login" },
       secrets: { password: { value: "typed for this run" } },
+      files: { document: "0b8f4c0e-5a53-4c56-9d0c-2f1f0a6f7f11" },
     }),
   ).toBe(true);
+  expect(accepts("runtime.pick_run_file", {})).toBe(true);
   expect(accepts("settings.read", {})).toBe(true);
   expect(
     accepts("settings.write", {
@@ -61,12 +64,12 @@ test.each<[string, HostChannel, unknown]>([
   [
     "a start that is not run or debug",
     "runtime.start_run",
-    { session, method: "shutdown", params: {}, secrets: {} },
+    { session, method: "shutdown", params: {}, secrets: {}, files: {} },
   ],
   [
     "a secret that is neither a key of the vault nor a typed value",
     "runtime.start_run",
-    { session, method: "run", params: {}, secrets: { password: "hunter2" } },
+    { session, method: "run", params: {}, secrets: { password: "hunter2" }, files: {} },
   ],
   [
     "a secret that is a key and a value at once",
@@ -76,7 +79,18 @@ test.each<[string, HostChannel, unknown]>([
       method: "run",
       params: {},
       secrets: { password: { scope: "s", name: "n", value: "v" } },
+      files: {},
     },
+  ],
+  [
+    "a file that is not named by an id",
+    "runtime.start_run",
+    { session, method: "run", params: {}, secrets: {}, files: { document: { path: "C:/x" } } },
+  ],
+  [
+    "a run without its files",
+    "runtime.start_run",
+    { session, method: "run", params: {}, secrets: {} },
   ],
   ["an unsaved state that is not true or false", "testcases.set_unsaved", { unsaved: "yes" }],
   ["no setting to change", "settings.write", { changes: {} }],

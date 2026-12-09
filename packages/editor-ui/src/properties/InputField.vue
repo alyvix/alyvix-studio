@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import {
   literalProblem,
+  parameterReadType,
   typeFits,
   type DataPin,
   type GraphView,
@@ -72,7 +73,7 @@ const sourceLabels = computed((): Readonly<Record<SourceKind, string>> => ({
 
 const parameters = computed(() =>
   props.editor.model.testcase.parameters
-    .filter((parameter) => typeFits(parameter.type, props.pin.type))
+    .filter((parameter) => typeFits(parameterReadType(parameter.type), props.pin.type))
     .map((parameter) => parameter.name),
 );
 /** The variables of the function of the graph first: they hide those of the test case. */

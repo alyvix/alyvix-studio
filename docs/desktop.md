@@ -66,22 +66,23 @@ copies in "The recovery copy" below._
 The window shows the editor and nothing else. Each rule below is checked by the tests that start
 the built application (`apps/desktop/e2e`).
 
-| Rule                                                                                                              | Where                                                          |
-| ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| The page runs in the sandbox of the operating system, without Node.js                                             | `app.enableSandbox()`, `webPreferences` in `main.ts`           |
-| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                     | `contextIsolation`, `contextBridge` in `preload.ts`            |
-| Only files of the application are loaded and run: no inline script, no code made from text                        | `CONTENT_SECURITY_POLICY` in `pages.ts`                        |
-| The page cannot reach the network                                                                                 | The same policy: there is no `connect-src`                     |
-| The page cannot go to another address, open a window or embed another page                                        | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview` |
-| No permission is given (camera, microphone, place, notifications, ...)                                            | The two permission handlers of the session                     |
-| The files come from an address of the application, never from `file:`; a path cannot leave them                   | `alyvix-studio://app`, `editorFile` in `pages.ts`              |
-| A request is answered only for the main frame of a page of the application                                        | `handle` in `host.ts`                                          |
-| Every request is checked against the JSON schema of its channel before anything is done                           | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                  |
-| A failure reaches the page as a code and a safe message; the details stay in the main process                     | `handle` in `host.ts`                                          |
-| The runtime reads and writes only files the user chose in a dialog of the main process                            | `chosenFiles`, `runtime.request` in `host.ts`                  |
-| A run writes its report only into the folder the main process chose; the window cannot name one                   | `runtime.start_run` in `host.ts`, `main.ts`                    |
-| A recovery copy names only a file the user chose; the window never learns where copies are kept                   | `chosenFiles`, `recovery.keep` in `host.ts`                    |
-| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`) | `WINDOW_RECORD_PARAMS`, `runtime.request` in `host.ts`         |
+| Rule                                                                                                                              | Where                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| The page runs in the sandbox of the operating system, without Node.js                                                             | `app.enableSandbox()`, `webPreferences` in `main.ts`                  |
+| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                                     | `contextIsolation`, `contextBridge` in `preload.ts`                   |
+| Only files of the application are loaded and run: no inline script, no code made from text                                        | `CONTENT_SECURITY_POLICY` in `pages.ts`                               |
+| The page cannot reach the network                                                                                                 | The same policy: there is no `connect-src`                            |
+| The page cannot go to another address, open a window or embed another page                                                        | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview`        |
+| No permission is given (camera, microphone, place, notifications, ...)                                                            | The two permission handlers of the session                            |
+| The files come from an address of the application, never from `file:`; a path cannot leave them                                   | `alyvix-studio://app`, `editorFile` in `pages.ts`                     |
+| A request is answered only for the main frame of a page of the application                                                        | `handle` in `host.ts`                                                 |
+| Every request is checked against the JSON schema of its channel before anything is done                                           | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                         |
+| A failure reaches the page as a code and a safe message; the details stay in the main process                                     | `handle` in `host.ts`                                                 |
+| The runtime reads and writes only files the user chose in a dialog of the main process                                            | `chosenFiles`, `runtime.request` in `host.ts`                         |
+| A run writes its report only into the folder the main process chose; the window cannot name one                                   | `runtime.start_run` in `host.ts`, `main.ts`                           |
+| A recovery copy names only a file the user chose; the window never learns where copies are kept                                   | `chosenFiles`, `recovery.keep` in `host.ts`                           |
+| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                 | `WINDOW_RECORD_PARAMS`, `runtime.request` in `host.ts`                |
+| A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts` |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -226,11 +227,13 @@ sequenceDiagram
     participant H as host.ts (main process)
     participant X as Runtime process
     A->>A: Run: saves the test case first if it has unsaved changes
-    A->>U: start(name, { arguments, secrets, headed })
-    U->>D: session.start("run", params, { password: { value } })
-    D->>H: invoke("runtime.start_run", { session, method, params, secrets })
-    Note over H: refuses params that are not the window's own, such as<br/>secrets or report_dir (not_allowed), and keys of a vault (not_available)
-    H->>X: run { ...params, secrets: values, report_dir: userData/reports/window id }
+    A->>H: for a file parameter: invoke("runtime.pick_run_file"), a dialog of the main process
+    H-->>A: { id, name }: the path stays in the main process (runFiles)
+    A->>U: start(name, { arguments, secrets, files, headed })
+    U->>D: session.start("run", params, { password: { value } }, { document: id })
+    D->>H: invoke("runtime.start_run", { session, method, params, secrets, files })
+    Note over H: refuses params that are not the window's own, such as<br/>secrets, files or report_dir (not_allowed), keys of a vault (not_available),<br/>and the id of a file that no dialog gave (not_allowed)
+    H->>X: run { ...params, secrets: values, files: paths, report_dir: userData/reports/window id }
     X-->>H: { run_id }
     H-->>U: { run_id }
     X--)U: run.started, node.started, node.finished, span.started, span.finished, log (through host.ts and desktop-host.ts)
@@ -386,17 +389,17 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                              |
-| -------------- | ---------------------------------------------------------------------------------- |
-| `capabilities` | Local files and a local runtime; no IDE yet                                        |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost            |
-| `runtime`      | Sessions, commands, events, runs with typed secrets, recordings; no vault keys yet |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)              |
-| `clipboard`    | Plain text of the clipboard of the system                                          |
-| `recovery`     | The recovery copies of this section                                                |
-| `secrets`      | Not built: `not_available`                                                         |
-| `ide`          | Not built: `not_available`                                                         |
-| `servers`      | Not built: `not_available`                                                         |
+| Part           | State                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| `capabilities` | Local files and a local runtime; no IDE yet                                                         |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                             |
+| `runtime`      | Sessions, commands, events, runs with typed secrets and chosen files, recordings; no vault keys yet |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                               |
+| `clipboard`    | Plain text of the clipboard of the system                                                           |
+| `recovery`     | The recovery copies of this section                                                                 |
+| `secrets`      | Not built: `not_available`                                                                          |
+| `ide`          | Not built: `not_available`                                                                          |
+| `servers`      | Not built: `not_available`                                                                          |
 
 ## Running it
 

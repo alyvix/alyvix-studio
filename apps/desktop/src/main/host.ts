@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { join, parse } from "node:path";
+import { basename, join, parse } from "node:path";
 import { Validator } from "@cfworker/json-schema";
 import { BrowserWindow, clipboard, dialog, ipcMain, type WebContents } from "electron";
 import { HostError, type TestCaseLocation, type UnsavedAnswer } from "@alyvix/editor-ui/host";
@@ -42,8 +42,8 @@ const FILE_COMMANDS = new Set(["load", "save"]);
 const RUN_COMMANDS = new Set(["run", "debug"]);
 
 /**
- * The parameters of a run that a window may send. This process sets the others itself: `secrets`
- * and `report_dir`, and whatever a later protocol adds until it is listed here.
+ * The parameters of a run that a window may send. This process sets the others itself: `secrets`,
+ * `files` and `report_dir`, and whatever a later protocol adds until it is listed here.
  */
 const WINDOW_RUN_PARAMS = new Set([
   "testcase_name",
@@ -62,6 +62,12 @@ const WINDOW_RECORD_PARAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
 
 /** The files each window got from a dialog of this process: the only ones it may name. */
 const chosenFiles = new WeakMap<WebContents, Set<string>>();
+
+/**
+ * The files each window got for its runs from a dialog of this process, by the id the window
+ * names them with. A window never learns their paths, and it cannot open or save them.
+ */
+const runFiles = new WeakMap<WebContents, Map<string, string>>();
 
 /** The windows whose test case has changes that are not saved. */
 const unsavedWindows = new WeakSet<WebContents>();
@@ -163,10 +169,31 @@ export function registerHostHandlers(
     return process.request(method, params);
   });
 
-  handle(appOrigin, "runtime.start_run", async ({ session, method, params, secrets }, sender) => {
+  handle(appOrigin, "runtime.pick_run_file", async (_payload, sender) => {
+    const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
+      properties: ["openFile"],
+    });
+    const path = filePaths[0];
+    if (path === undefined) return null;
+    const id = randomUUID();
+    const chosen = runFiles.get(sender) ?? new Map<string, string>();
+    runFiles.set(sender, chosen.set(id, path));
+    return { id, name: basename(path) };
+  });
+
+  handle(appOrigin, "runtime.start_run", async (payload, sender) => {
+    const { session, method, params, secrets } = payload;
     const process = sessionOf(session, sender);
     if (!Object.keys(params).every((name) => WINDOW_RUN_PARAMS.has(name))) {
       throw new HostError("not_allowed", "Studio decides where secrets and reports come from.");
+    }
+    const files: Record<string, string> = {};
+    for (const [name, id] of Object.entries(payload.files)) {
+      const path = runFiles.get(sender)?.get(id);
+      if (path === undefined) {
+        throw new HostError("not_allowed", "Studio gives a run only files chosen in its dialog.");
+      }
+      files[name] = path;
     }
     const values: Record<string, string> = {};
     for (const [name, secret] of Object.entries(secrets)) {
@@ -181,7 +208,7 @@ export function registerHostHandlers(
     // Studio keeps no history of runs: a window has the report of its last run and no other.
     const folder = join(reportFolder, String(sender.id));
     await rm(folder, { recursive: true, force: true });
-    return process.request(method, { ...params, secrets: values, report_dir: folder });
+    return process.request(method, { ...params, secrets: values, files, report_dir: folder });
   });
 
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {

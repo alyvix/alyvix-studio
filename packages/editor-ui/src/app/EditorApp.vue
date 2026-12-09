@@ -239,7 +239,7 @@ async function askToRecordFrom(node: string, replaceRest: boolean): Promise<void
   if (modified.value || !hasFile.value) return;
   recordFrom.value = { node, replaceRest };
   if ((editor.value.model.testcase.parameters ?? []).length > 0) runFormOpen.value = true;
-  else await startRun({ arguments: {}, secrets: {}, headed: true });
+  else await startRun({ arguments: {}, secrets: {}, files: {}, headed: true });
 }
 
 /** Shows a graph, and one of its nodes in the middle of the canvas. */
@@ -643,6 +643,7 @@ onBeforeUnmount(() => {
       v-if="runFormOpen"
       :parameters="editor.model.testcase.parameters ?? []"
       :recording="recordFrom !== undefined"
+      :pick-file="() => host.runtime.pickRunFile()"
       @run="startRun"
       @cancel="closeRunForm"
     />

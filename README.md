@@ -181,7 +181,9 @@ commands, and what the canvas draws is always made from the model again._
   case stays with the runtime (`validate`).
 - **Values.** `set_input` refuses a literal that does not have the type of its input, the same
   check the runtime makes (`literalProblem` in `values.ts`), a value that the descriptor does not
-  list, and any literal for a secret: a secret only comes from a parameter. `update_node` checks
+  list, and any literal for a secret: a secret only comes from a parameter. A parameter of type
+  `file` has no default, and an input reads it as a `string` (`parameterReadType` in
+  `data-types.ts`): the path of the copy that the run keeps of the file. `update_node` checks
   a new config against the `config_schema` of the node type.
 - **Pins that go away.** When a change of a node takes pins away (fewer cases of a switch, a
   name less in a template), the edges of those pins go with them in the same step. The inputs

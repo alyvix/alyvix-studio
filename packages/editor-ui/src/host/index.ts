@@ -16,6 +16,7 @@ export type {
   RecoveryCopy,
   RuntimeAccess,
   RuntimeAvailability,
+  RunFile,
   RunSecret,
   RuntimeSession,
   SecretAccess,

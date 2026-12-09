@@ -89,6 +89,14 @@ function fitOfConcrete(source: DataType, target: DataType): TypeFit | undefined 
   return undefined;
 }
 
+/**
+ * The type a node reads from a parameter of this type. A file parameter is read as a text: the
+ * path of the copy of the file that the run keeps.
+ */
+export function parameterReadType(type: string): string {
+  return type === "file" ? "string" : type;
+}
+
 /** Whether a value of the source type can go into an input of the target type, for example a parameter. */
 export function typeFits(source: string, target: string): boolean {
   return fitOf(parseDataType(source), undefined, parseDataType(target), undefined) !== undefined;

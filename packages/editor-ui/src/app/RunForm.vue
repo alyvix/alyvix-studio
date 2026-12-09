@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import type { Testcase } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed, onMounted, ref, shallowRef, useTemplateRef } from "vue";
-import type { JsonObject } from "../host/index.js";
+import type { JsonObject, RunFile } from "../host/index.js";
 import { inputEditor } from "../properties/editors.js";
 import ValueEditor from "../properties/ValueEditor.vue";
 import type { RunRequest } from "./testcase-run.js";
@@ -14,7 +14,8 @@ import type { RunRequest } from "./testcase-run.js";
 // What the user chooses before a run: the values of the parameters of the test case, with their
 // defaults, and whether the browser shows its window (always, for "record from here"). A secret
 // is typed into a password field; it leaves this form only in the request of the run, and the form
-// forgets it at once.
+// forgets it at once. The file of a file parameter is chosen in a dialog of the host: the form
+// gets its name and an id, never its path.
 
 type Parameter = NonNullable<Testcase["parameters"]>[number];
 
@@ -22,12 +23,17 @@ const props = defineProps<{
   parameters: readonly Parameter[];
   /** The run goes up to a node and the recording starts there: the browser needs its window. */
   recording?: boolean;
+  /** Lets the user choose the file of a file parameter; null when the user cancels. */
+  pickFile: () => Promise<RunFile | null>;
 }>();
 const emit = defineEmits<{ run: [request: RunRequest]; cancel: [] }>();
 const { t } = useTranslation();
 
-const plain = computed(() => props.parameters.filter((parameter) => parameter.type !== "secret"));
+const plain = computed(() =>
+  props.parameters.filter(({ type }) => type !== "secret" && type !== "file"),
+);
 const secret = computed(() => props.parameters.filter((parameter) => parameter.type === "secret"));
+const fileParameters = computed(() => props.parameters.filter(({ type }) => type === "file"));
 
 /**
  * The values of the parameters that are not secrets; a parameter without one is left out. A plain
@@ -41,7 +47,14 @@ const values = shallowRef<Record<string, unknown>>(
   ),
 );
 const secrets = ref<Record<string, string>>({});
+/** The file the user chose for each file parameter: the host knows where it is, the form its name. */
+const files = shallowRef<Readonly<Record<string, RunFile>>>({});
 const headed = ref(true);
+
+async function chooseFile(name: string): Promise<void> {
+  const chosen = await props.pickFile();
+  if (chosen !== null) files.value = { ...files.value, [name]: chosen };
+}
 
 function commit(name: string, value: unknown): void {
   const others = Object.entries(values.value).filter(([key]) => key !== name);
@@ -55,6 +68,7 @@ function run(): void {
     // The values come from the defaults of the test case and from the editors: JSON values.
     arguments: values.value as JsonObject,
     secrets: typed,
+    files: Object.fromEntries(Object.entries(files.value).map(([name, file]) => [name, file.id])),
     headed: props.recording || headed.value,
   });
 }
@@ -98,6 +112,26 @@ onMounted(() => form.value?.querySelector<HTMLElement>("input")?.focus());
       />
       <div class="bx--form__helper-text">{{ t("run.form.secret_help") }}</div>
     </div>
+    <div v-for="parameter in fileParameters" :key="parameter.name" class="bx--form-item">
+      <span class="bx--label">{{ parameter.name }}</span>
+      <div class="run-form__file">
+        <cv-button
+          kind="tertiary"
+          size="sm"
+          :data-test="`run-file-${parameter.name}`"
+          :aria-label="`${t('run.form.file_choose')}: ${parameter.name}`"
+          @click="chooseFile(parameter.name)"
+        >
+          {{ t("run.form.file_choose") }}
+        </cv-button>
+        <span :data-test="`run-file-name-${parameter.name}`">
+          {{ files[parameter.name]?.name ?? t("run.form.file_none") }}
+        </span>
+      </div>
+      <div class="bx--form__helper-text">
+        {{ parameter.description ?? t("run.form.file_help") }}
+      </div>
+    </div>
     <cv-checkbox
       v-if="!recording"
       value="headed"
@@ -140,6 +174,12 @@ onMounted(() => form.value?.querySelector<HTMLElement>("input")?.focus());
 
 .run-form__note {
   color: var(--cds-text-02);
+}
+
+.run-form__file {
+  display: flex;
+  align-items: center;
+  gap: var(--cds-spacing-03);
 }
 
 .run-form__buttons {

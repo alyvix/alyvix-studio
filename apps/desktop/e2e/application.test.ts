@@ -1342,12 +1342,14 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
           method: "run",
           params: { ...run, report_dir: folder },
           secrets: {},
+          files: {},
         }),
         await api.invoke("runtime.start_run", {
           session,
           method: "run",
           params: { ...run, secrets: { password: "x" } },
           secrets: {},
+          files: {},
         }),
         // A parameter the host does not know is refused too, whatever it would mean.
         await api.invoke("runtime.start_run", {
@@ -1355,6 +1357,22 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
           method: "run",
           params: { ...run, video_dir: folder },
           secrets: {},
+          files: {},
+        }),
+        // A file is named by the id of a dialog, never by a path, in the parameters or apart.
+        await api.invoke("runtime.start_run", {
+          session,
+          method: "run",
+          params: { ...run, files: { document: `${folder}/portal.alyvix` } },
+          secrets: {},
+          files: {},
+        }),
+        await api.invoke("runtime.start_run", {
+          session,
+          method: "run",
+          params: run,
+          secrets: {},
+          files: { document: `${folder}/portal.alyvix` },
         }),
         await api.invoke("runtime.request", {
           session,
@@ -1370,8 +1388,50 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
       { ok: false, error: { code: "not_allowed" } },
       { ok: false, error: { code: "not_allowed" } },
       { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
     ]);
     expect(await readdir(folder)).toEqual(["portal.alyvix"]);
+  });
+
+  test("a file parameter gets the file the user chooses in a dialog, and the window only its name", async () => {
+    const outline = '[data-test="outline"]';
+    await page.click('[data-test="left-outline"]');
+    await page.click(`${outline} [data-test="outline-add-parameter"]`);
+    await page.fill(`${outline} input[data-test="outline-name"]`, "document");
+    await page.press(`${outline} input[data-test="outline-name"]`, "Tab");
+    await page.selectOption(`${outline} [data-test="outline-type"] select`, "file");
+    // A file has no default: there is nothing to type.
+    await expect
+      .poll(() => page.locator(`${outline} [data-test="outline-default"]`).count())
+      .toBe(0);
+    await page.click('[data-test="left-nodes"]');
+
+    const given = join(folder, "notes.txt");
+    await writeFile(given, "from the machine");
+    await answerDialogs(started.application, { open: given });
+    // The run saves the test case first, to its file.
+    await page.click('[data-test="run-start"]');
+    const field = page.getByLabel("base_url", { exact: true });
+    await field.fill(site);
+    await field.press("Tab");
+    await page.fill('[data-test="run-secret-password"]', SECRET);
+    await page.locator('[data-test="run-headed"] label').click();
+    expect(await page.textContent('[data-test="run-file-name-document"]')).toContain("No file");
+    await page.click('[data-test="run-file-document"]');
+    await expect
+      .poll(() => page.textContent('[data-test="run-file-name-document"]'))
+      .toContain("notes.txt");
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-form"]', { state: "detached" });
+    // The runtime got the file: a run with a file it cannot copy does not start.
+    expect(await finished()).toBe("Passed");
+
+    const reply = await page.evaluate(() =>
+      window.alyvixDesktop.invoke("runtime.pick_run_file", {}),
+    );
+    expect(reply).toMatchObject({ ok: true, value: { name: "notes.txt" } });
+    expect(JSON.stringify(reply)).not.toContain("studio-run-");
   });
 });
 

@@ -150,6 +150,20 @@ export interface RuntimeAccess {
 
   /** Pairs with the local companion. Only on hosts whose runtime is `companion`. */
   pairCompanion(): Promise<void>;
+
+  /**
+   * Lets the user choose a file for a file parameter of the next runs. Null when the user
+   * cancels. The editor never learns where the file is.
+   */
+  pickRunFile(): Promise<RunFile | null>;
+}
+
+/** A file the user chose for a run. Only the host knows where it is. */
+export interface RunFile {
+  /** Names the file in `RuntimeSession.start`, for as long as the editor is open. */
+  readonly id: string;
+  /** The name of the file, to show it. */
+  readonly name: string;
 }
 
 /**
@@ -164,11 +178,14 @@ export interface RuntimeSession {
   /**
    * Sends `run` or `debug`. The host adds the `secrets` of the command: from its vault for a
    * secret named by its key, or the value the user typed for this run. `params` holds neither.
+   * `files` names, for each file parameter, a file that `pickRunFile` gave, by its id: the host
+   * adds the files of the command too.
    */
   start(
     method: "run" | "debug",
     params: JsonObject,
     secrets: Readonly<Record<string, RunSecret>>,
+    files: Readonly<Record<string, string>>,
   ): Promise<JsonObject>;
 
   onEvent(listener: (event: SessionEvent) => void): Disposable;

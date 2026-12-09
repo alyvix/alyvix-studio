@@ -25,6 +25,8 @@ export interface RunRequest {
   readonly arguments: JsonObject;
   /** The values of the secret parameters, typed for this run only. */
   readonly secrets: Readonly<Record<string, string>>;
+  /** The file of each file parameter, by the id the host gave when the user chose it. */
+  readonly files: Readonly<Record<string, string>>;
   /** The browser shows its window. */
   readonly headed: boolean;
   /** The run waits after this node until it is stopped: "record from here". */
@@ -73,7 +75,7 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
 
   async function start(
     name: string,
-    { arguments: values, secrets, headed, until }: RunRequest,
+    { arguments: values, secrets, files, headed, until }: RunRequest,
   ): Promise<void> {
     const runtime = session;
     if (runtime === undefined || active.value) return;
@@ -90,6 +92,7 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
         },
         // The values go to the host only here, and are kept nowhere in the page.
         Object.fromEntries(Object.entries(secrets).map(([key, value]) => [key, { value }])),
+        files,
       );
       const runId = answer["run_id"];
       if (state.value !== undefined && typeof runId === "string") {

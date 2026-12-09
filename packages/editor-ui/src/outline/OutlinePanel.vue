@@ -98,8 +98,11 @@ const definition = computed((): Variable | Parameter | undefined => {
   }
   return undefined;
 });
+// A file has no default: it is chosen when the test case runs.
 const defaultEditor = computed(() =>
-  definition.value === undefined ? undefined : inputEditor(undefined, definition.value.type),
+  definition.value === undefined || definition.value.type === "file"
+    ? undefined
+    : inputEditor(undefined, definition.value.type),
 );
 
 /** Why the last change of a field was not written, by field. */
@@ -417,6 +420,9 @@ function remove(confirmed = false): void {
         />
         <p v-else-if="definition.type === 'secret'" class="outline__note">
           {{ $t("outline.secret") }}
+        </p>
+        <p v-else-if="definition.type === 'file'" class="outline__note">
+          {{ $t("outline.file") }}
         </p>
         <p v-else class="outline__note">{{ $t("outline.no_default") }}</p>
       </template>

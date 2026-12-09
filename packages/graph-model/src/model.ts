@@ -7,6 +7,7 @@ import {
   formatDataType,
   isKnownDataType,
   isTypeVariable,
+  parameterReadType,
   parseDataType,
   type DataType,
 } from "./data-types.js";
@@ -296,8 +297,10 @@ export class GraphView {
     switch (binding.from) {
       case "config":
         return value;
-      case "parameter":
-        return this.model.testcase.parameters.find(({ name }) => name === value)?.type;
+      case "parameter": {
+        const type = this.model.testcase.parameters.find(({ name }) => name === value)?.type;
+        return type === undefined ? undefined : parameterReadType(type);
+      }
       case "variable": {
         // A variable of the function hides a variable of the test case with the same name.
         const scopes = [this.definition?.variables ?? [], this.model.testcase.variables];

@@ -8,6 +8,7 @@ import {
   SETTING_DEFINITIONS,
   type FoundRecoveryCopy,
   type JsonObject,
+  type RunFile,
   type RunSecret,
   type SessionCloseReason,
   type TestCaseLocation,
@@ -34,9 +35,12 @@ export interface HostRequests {
       method: "run" | "debug";
       params: JsonObject;
       secrets: Record<string, RunSecret>;
+      /** For each file parameter, the id of a file that `runtime.pick_run_file` gave. */
+      files: Record<string, string>;
     };
     value: JsonObject;
   };
+  "runtime.pick_run_file": { payload: Record<string, never>; value: RunFile | null };
   "runtime.close": { payload: { session: string }; value: null };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
@@ -145,10 +149,13 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
           ],
         },
       },
+      // For each file parameter, the id of a file chosen in a dialog of the main process.
+      files: { type: "object", additionalProperties: { type: "string" } },
     },
-    required: ["session", "method", "params", "secrets"],
+    required: ["session", "method", "params", "secrets", "files"],
     additionalProperties: false,
   },
+  "runtime.pick_run_file": noProperties,
   "runtime.close": {
     type: "object",
     properties: { session: sessionId },

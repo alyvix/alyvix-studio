@@ -157,6 +157,7 @@ export const parameterTypes: readonly Parameter["type"][] = [
   "duration",
   "datetime",
   "secret",
+  "file",
 ];
 
 /**

@@ -21,7 +21,7 @@ export type {
 } from "./commands.js";
 export { checkConnection } from "./compatibility.js";
 export type { ConnectionCheck, ConnectionOptions, ConnectionRefusal } from "./compatibility.js";
-export { parseDataType, typeFits } from "./data-types.js";
+export { parameterReadType, parseDataType, typeFits } from "./data-types.js";
 export type { DataType, TypeFit } from "./data-types.js";
 export { DocumentError } from "./documents.js";
 export { collapsedGroups } from "./groups.js";

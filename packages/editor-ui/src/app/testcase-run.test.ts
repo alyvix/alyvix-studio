@@ -61,7 +61,12 @@ function fake(): Fake {
   return state;
 }
 
-const request = { arguments: { base_url: "http://127.0.0.1:8080" }, secrets: {}, headed: false };
+const request = {
+  arguments: { base_url: "http://127.0.0.1:8080" },
+  secrets: {},
+  files: {},
+  headed: false,
+};
 const nodeSpan = (status?: string): JsonObject => ({
   span_id: 2,
   parent_span_id: null,

@@ -155,6 +155,7 @@
     "default_help": "Empty: no default value.",
     "no_default": "A value of this type has no default: a node sets it.",
     "secret": "A secret has no default value: its value is given when the test case runs, and it is never written into the file.",
+    "file": "A file has no default value: it is chosen when the test case runs, and a node reads the parameter as the path of a copy of it.",
     "remove": "Remove",
     "named_in_code": "The code of this test case names it, in {{files}}. Code that reads it fails once it is removed.",
     "remove_anyway": "Remove anyway",
@@ -323,6 +324,9 @@
       "title": "Run the test case",
       "no_parameters": "This test case has no parameters.",
       "secret_help": "Used for this run only: Studio does not keep it.",
+      "file_choose": "Choose a file",
+      "file_none": "No file chosen",
+      "file_help": "The run works on a copy of the file.",
       "headed": "Show the browser",
       "cancel": "Cancel"
     },
