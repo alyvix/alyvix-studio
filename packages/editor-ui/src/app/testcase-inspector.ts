@@ -41,7 +41,8 @@ export interface TestcaseInspector {
   dispose(): void;
 }
 
-export function useTestcaseInspector(t: Translate): TestcaseInspector {
+/** `browserOf` gives the browser settings of the test case in the editor, for "Inspect at URL". */
+export function useTestcaseInspector(t: Translate, browserOf: () => JsonObject): TestcaseInspector {
   const browser = ref(false);
   const picking = ref(false);
   const inspected = shallowRef<Inspected>();
@@ -114,6 +115,7 @@ export function useTestcaseInspector(t: Translate): TestcaseInspector {
       ...(url === "" ? {} : { url }),
       wait_for_user: true,
       screenshots: false,
+      browser: browserOf(),
     });
     if (answer === undefined) browser.value = false;
   }

@@ -37,6 +37,16 @@ export interface RecordRequest {
   readonly screenshots: boolean;
 }
 
+/**
+ * The browser settings of the test case in the editor, for a recording in a new browser. The
+ * runtime may hold another test case, or none: with these settings a picture of the recording has
+ * the size that a run of this test case gives.
+ */
+export function browserSettings(model: TestcaseModel): JsonObject {
+  // The settings follow the schema of the test case, so they are JSON.
+  return model.testcase.settings.browser as unknown as JsonObject;
+}
+
 /** A node that a recording added, and its graph. */
 export interface AddedNode {
   readonly graph: GraphRef;
@@ -227,6 +237,7 @@ export function useTestcaseRecorder(
       ...(url === "" ? {} : { url }),
       ...(waitForUser ? { wait_for_user: true } : {}),
       screenshots,
+      browser: browserSettings(editor.value.model),
     });
   }
 

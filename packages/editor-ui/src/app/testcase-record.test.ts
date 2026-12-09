@@ -66,7 +66,15 @@ test("a new recording adds the nodes as they come, takes changes of the user, an
   const { runtime, editor, recorder, nodes } = setUp();
   await recorder.start(request, "http://127.0.0.1/login", false);
   expect(runtime.requests).toEqual([
-    { method: "record.start", params: { url: "http://127.0.0.1/login", screenshots: true } },
+    {
+      method: "record.start",
+      // The browser of the test case in the editor, which the runtime may not have loaded.
+      params: {
+        url: "http://127.0.0.1/login",
+        screenshots: true,
+        browser: editor.value.model.testcase.settings.browser,
+      },
+    },
   ]);
   expect(recorder.phase.value).toBe("recording");
   expect(recorder.live.value).toBe(true);
@@ -147,7 +155,7 @@ test("record at URL waits for the user in the page and puts the nodes after the 
     position: { x: 300, y: 0 },
   });
   await recorder.start({ ...request, anchor: "n2" }, "", true);
-  expect(runtime.requests[0]?.params).toEqual({ wait_for_user: true, screenshots: true });
+  expect(runtime.requests[0]?.params).toMatchObject({ wait_for_user: true, screenshots: true });
   runtime.emit("record.action", action("rec_1", "A"));
   const edges = editor.value.model.graph(main)?.edges.map(({ from, to }) => `${from[0]}>${to[0]}`);
   expect(edges).toEqual(["n2>n3"]);

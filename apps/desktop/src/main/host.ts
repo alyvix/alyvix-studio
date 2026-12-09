@@ -112,7 +112,7 @@ const WINDOW_RUN_PARAMS = new Set([
  * protocol names them; it may send no other command of these two kinds.
  */
 const WINDOW_BROWSER_PARAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ["record.start", new Set(["url", "headed", "screenshots", "wait_for_user"])],
+  ["record.start", new Set(["url", "headed", "screenshots", "wait_for_user", "browser"])],
   ["record.stop", new Set()],
   ["inspect.start", new Set()],
   ["inspect.stop", new Set()],

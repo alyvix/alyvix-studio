@@ -67,7 +67,7 @@ import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf, type ShortcutAction } from "./shortcuts.js";
 import { graphOfProblem, useTestcaseFile, withStarterCode, type Problem } from "./testcase-file.js";
 import { useTestcaseInspector } from "./testcase-inspector.js";
-import { useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
+import { browserSettings, useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
 import { useTestcaseRun, type GoOnCommand, type RunRequest } from "./testcase-run.js";
 import VariablesPanel from "./VariablesPanel.vue";
 
@@ -145,7 +145,10 @@ const recorder = useTestcaseRecorder(editor, (key, values = {}) => i18next.t(key
 const { phase: recordPhase, live: recordingLive, notice: recordNotice } = recorder;
 // The inspector works on the browser of a recording, of a run that waits at a node, or of its own
 // "Inspect at URL", which is a recording that puts nothing into the test case.
-const inspector = useTestcaseInspector((key, values = {}) => i18next.t(key, values));
+const inspector = useTestcaseInspector(
+  (key, values = {}) => i18next.t(key, values),
+  () => browserSettings(editor.value.model),
+);
 const { browser: inspectBrowser } = inspector;
 // The pictures of the definition screenshots, for the nodes of the canvas and the panels.
 const screenshots = useTestcaseScreenshots(editor);

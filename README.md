@@ -747,7 +747,9 @@ view, and during a run the view is read-only.
 
 **Record** in the top bar asks for a start address (the one of the first Go to node, when it is
 written in) and opens a browser; "Start recording from the page" lets the user bring the page to
-the right place first ("record at URL"). **Record from here** in the menu of a node runs the test
+the right place first ("record at URL"). The browser has the settings of the test case in the
+editor (`browserSettings`), also when the test case is new or was never saved, so the pictures
+of the recording have the size that a run gives. **Record from here** in the menu of a node runs the test
 case up to that node and records in the same browser; "and replace the rest" leaves the nodes
 after it unplugged. `useTestcaseRecorder` (`packages/editor-ui/src/app/testcase-record.ts`)
 follows the recording from the events of the session, and `recordedAction` (`record-nodes.ts`)

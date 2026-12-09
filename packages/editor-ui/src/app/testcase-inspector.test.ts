@@ -45,9 +45,14 @@ function fake(): Fake {
   return state;
 }
 
+const BROWSER = { engine: "chromium", viewport: { width: 1280, height: 800 } };
+
 function setUp() {
   const runtime = fake();
-  const inspector = useTestcaseInspector((key) => key);
+  const inspector = useTestcaseInspector(
+    (key) => key,
+    () => BROWSER,
+  );
   inspector.useSession(runtime.session);
   return { runtime, inspector };
 }
@@ -71,7 +76,12 @@ test("Inspect at URL opens a browser that records nothing into the test case", a
   expect(runtime.requests).toEqual([
     {
       method: "record.start",
-      params: { url: "http://127.0.0.1/login", wait_for_user: true, screenshots: false },
+      params: {
+        url: "http://127.0.0.1/login",
+        wait_for_user: true,
+        screenshots: false,
+        browser: BROWSER,
+      },
     },
   ]);
   expect(inspector.browser.value).toBe(true);
@@ -93,7 +103,7 @@ test("a browser that cannot start is closed again, with the sentence of the runt
   const { runtime, inspector } = setUp();
   runtime.answer = new HostError("wrong_state", "The command is not allowed now.");
   await inspector.open("");
-  expect(runtime.requests[0]?.params).toEqual({ wait_for_user: true, screenshots: false });
+  expect(runtime.requests[0]?.params).toMatchObject({ wait_for_user: true, screenshots: false });
   expect(inspector.browser.value).toBe(false);
   expect(inspector.message.value).toBe("inspector.wrong_state");
 
