@@ -1549,6 +1549,137 @@ describe.skipIf(realPython === "")("a recording from Studio, with a runtime", ()
   });
 });
 
+// A pick with the mouse happens inside the browser of the runtime, which a test of the window
+// cannot click: the unit tests of the inspector cover it.
+describe.skipIf(realPython === "")("the inspector, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let site: string;
+  const server = createServer((_, response) => {
+    response.writeHead(200, { "content-type": "text/html" }).end(LOGIN_PAGE);
+  });
+  const inspector = '[data-test="inspector"]';
+  const text = async (selector: string): Promise<string | undefined> =>
+    (await page.textContent(selector))?.trim();
+
+  beforeAll(async () => {
+    site = await listen(server);
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await page.waitForSelector(canvasNode("n1"));
+  });
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+  });
+
+  test("Inspect at URL: the outline lists the page, a row gives locators, one is tried and put on a node", async () => {
+    await page.click('[data-test="bottom-inspector"]');
+    await page.waitForSelector(`${inspector} [data-test="inspector-unavailable"]`);
+    await page.click('[data-test="inspect-at-url"]');
+    await page.fill('[data-test="inspect-url"]', `${site}/login`);
+    await page.click('[data-test="inspect-open"]');
+    await page.waitForSelector('[data-test="inspect-close"]');
+    expect(await page.isDisabled('[data-test="run-start"]')).toBe(true);
+
+    // The browser takes a moment to start: the outline is asked again until it answers.
+    const rows = page.locator('[data-test="outline-row"]');
+    await expect
+      .poll(
+        async () => {
+          await page.click('[data-test="inspect-outline"]');
+          return rows.count();
+        },
+        { timeout: 60_000, interval: 2000 },
+      )
+      .toBeGreaterThan(0);
+    await page.fill('[data-test="outline-search"]', "Password");
+    // The field itself: the text of its label is a row of its own, which names no element.
+    const row = rows.filter({ hasText: "textbox" }).first();
+    await row.click();
+
+    // The row gives its locators, and the best one is tried in the page.
+    const candidates = page.locator('[data-test="candidate"]');
+    await expect.poll(() => candidates.count(), { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(await candidates.first().textContent()).toContain('name="Password"');
+    await expect
+      .poll(() => text('[data-test="inspector-count"]'), { timeout: 30_000 })
+      .toBe("Matches in the page now: 1");
+    // Another locator is tried when it is chosen.
+    await candidates.last().locator("button").click();
+    await expect
+      .poll(() => text('[data-test="inspector-locator"]'))
+      .toBe((await candidates.last().locator("code").textContent())?.trim());
+    await expect
+      .poll(() => text('[data-test="inspector-count"]'), { timeout: 30_000 })
+      .toMatch(/^Matches in the page now: \d+$/);
+    // A locator typed by hand that is not one is refused before it is sent.
+    await page.fill('[data-test="inspector-typed"]', '{"strategy": "css"}');
+    await page.click('[data-test="inspector-try"]');
+    await page.waitForSelector(`${inspector} [role="alert"]`);
+
+    // The best locator goes on a Click node dropped from the palette.
+    await page
+      .locator('aside [data-test="palette"] [data-type="web.click"]')
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 160 } });
+    await page.waitForSelector(canvasNode("n2"));
+    await candidates.first().dragTo(page.locator(canvasNode("n2")));
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    await expect
+      .poll(() =>
+        page.inputValue(
+          '[data-test="properties"] [data-test="input-locator"] [data-test="locator-name"]',
+        ),
+      )
+      .toBe("Password");
+    expect(await page.locator('[data-test="refusal"]').count()).toBe(0);
+
+    await page.click('[data-test="inspect-close"]');
+    await page.waitForSelector('[data-test="inspect-at-url"]', { timeout: 30_000 });
+    // Nothing of the browser went into the test case: Start and the Click node.
+    expect(await page.locator(".vue-flow__node").count()).toBe(2);
+  });
+
+  test("the window sends an inspecting command only with the parameters of the protocol", async () => {
+    const replies = await page.evaluate(async () => {
+      const api = window.alyvixDesktop;
+      const opened = await api.invoke("runtime.start", {});
+      if (!opened.ok) return [opened];
+      const { session } = opened.value;
+      await api.invoke("runtime.request", {
+        session,
+        method: "initialize",
+        params: { protocol_version: 1, host: { name: "test", version: "1.0.0" } },
+      });
+      const answers = [
+        await api.invoke("runtime.request", {
+          session,
+          method: "inspect.test_locator",
+          params: { locator: { strategy: "css", value: "a" }, script: "alert(1)" },
+        }),
+        await api.invoke("runtime.request", {
+          session,
+          method: "inspect.outline",
+          params: { depth: 2 },
+        }),
+        await api.invoke("runtime.request", { session, method: "inspect.highlight", params: {} }),
+        // A command of the protocol passes the filter: the runtime refuses it, as it has no page.
+        await api.invoke("runtime.request", { session, method: "inspect.outline", params: {} }),
+      ];
+      await api.invoke("runtime.close", { session });
+      return answers;
+    });
+    expect(replies).toMatchObject([
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "wrong_state" } },
+    ]);
+  });
+});
+
 // A whole journey of a user in the window, from a new test case to a run and back to the file.
 describe.skipIf(realPython === "")("a test case made from nothing, with a runtime", () => {
   let started: Started;

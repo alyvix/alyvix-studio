@@ -54,10 +54,18 @@ const WINDOW_RUN_PARAMS = new Set([
   "store_screenshots",
 ]);
 
-/** The parameters of each recording command that a window may send; it may send no other. */
-const WINDOW_RECORD_PARAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+/**
+ * The parameters of each recording and inspecting command that a window may send, as the
+ * protocol names them; it may send no other command of these two kinds.
+ */
+const WINDOW_BROWSER_PARAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["record.start", new Set(["url", "headed", "screenshots", "wait_for_user"])],
   ["record.stop", new Set()],
+  ["inspect.start", new Set()],
+  ["inspect.stop", new Set()],
+  ["inspect.pick", new Set(["x", "y", "ref"])],
+  ["inspect.test_locator", new Set(["locator"])],
+  ["inspect.outline", new Set()],
 ]);
 
 /** The files each window got from a dialog of this process: the only ones it may name. */
@@ -149,12 +157,12 @@ export function registerHostHandlers(
     if (RUN_COMMANDS.has(method)) {
       throw new HostError("not_allowed", "A run is started through its own request.");
     }
-    const recordParams = WINDOW_RECORD_PARAMS.get(method);
+    const browserParams = WINDOW_BROWSER_PARAMS.get(method);
     if (
-      method.startsWith("record.") &&
-      (recordParams === undefined || !Object.keys(params).every((name) => recordParams.has(name)))
+      (method.startsWith("record.") || method.startsWith("inspect.")) &&
+      (browserParams === undefined || !Object.keys(params).every((name) => browserParams.has(name)))
     ) {
-      throw new HostError("not_allowed", "Studio does not send this recording command.");
+      throw new HostError("not_allowed", "Studio does not send this command.");
     }
     const path = params["path"];
     if (

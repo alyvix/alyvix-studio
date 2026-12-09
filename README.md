@@ -14,7 +14,7 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > on the canvas with the palette of node types, the outline of the test case, the properties of
 > the selected node and the problems the runtime finds; runs a test case through the runtime and
 > shows the run live on the canvas, with its steps, log and measures; records browser actions as
-> nodes; and a small view of the
+> nodes; inspects the page of a browser for the locators of an element; and a small view of the
 > settings of the user. The other packages below are added step by step.
 
 ## Architecture
@@ -573,9 +573,10 @@ write through the canvas._
 - **In the node.** An input without an edge whose literal is a text, a number, a switch or a
   drop-down shows that small editor under its name, except in the far view and for the inputs
   the descriptor marks as advanced.
-- **Not built yet:** the locator candidates, "Test" and "Pick" (they need the inspector), the
-  preview of the definition screenshot, the properties of groups and functions, the Measures
-  view of the bottom panel. The locator editor shows the strategy fields and `nth`; other
+- **A locator from the inspector** dropped on an input of type `locator` becomes its value.
+- **Not built yet:** the locator candidates and "Test" inside the locator editor (the inspector
+  of the bottom panel does both), the preview of the definition screenshot, the properties of
+  groups and functions, the Measures view of the bottom panel. The locator editor shows the strategy fields and `nth`; other
   properties of a locator (filters such as `has_text`, `and`, `or`) are kept as they are.
 
 ### Opening, saving and checking a test case
@@ -681,6 +682,21 @@ recorded node. The user can change the test case while recording; one undo takes
 recording back. The flows and the rules are in [docs/desktop.md](docs/desktop.md) ("A
 recording"); the settings of the recorder in [docs/settings.md](docs/settings.md).
 
+### Inspecting
+
+The **Inspector** tab of the bottom panel works on the page of an open browser: of a recording,
+of a run that waits at a node, or of **Inspect at URL**, which opens a browser at an address and
+records nothing. **Pick in the page** lets the user click an element in the browser; a row of
+**Read the page outline** (a tree with a search) does the same from Studio. The panel shows the
+properties of the element and its locators, best first, with their matches, score and reason.
+The chosen locator is tried in the page (the browser highlights the matches) and can be refined
+with a text it must have, another locator it is inside, and an index among the matches. It is
+used by dragging it onto a node or onto a locator field, with "Set on the selected node", or as
+code of a code node with "Copy as code". `useTestcaseInspector`
+(`packages/editor-ui/src/app/testcase-inspector.ts`) speaks with the runtime, `inspector.ts`
+checks its answers and holds the rules; the flow is in [docs/desktop.md](docs/desktop.md)
+("Inspecting").
+
 ## Getting started
 
 ### Requirements
@@ -767,8 +783,10 @@ packages/editor-ui/         the editor
   src/host/                 HostBridge, the companion messages, the list of settings
   src/app/                  mountEditor, the layout of the window (EditorApp), the left panel, the settings
                             view, the first command to a runtime, opening and saving (testcase-file.ts),
-                            the bottom panel with Problems, Run and Measures, running a test case
-                            (testcase-run.ts, run-record.ts, RunForm), the search for a node,
+                            the bottom panel with Problems, Run, Measures and Inspector, running a test
+                            case (testcase-run.ts, run-record.ts, RunForm), recording (testcase-record.ts,
+                            record-nodes.ts, RecordForm), the inspector (testcase-inspector.ts,
+                            inspector.ts, InspectorPanel), the search for a node,
                             the recovery notice, the keys, the borders that resize and hide the three
                             panels (PanelBorder, panel-size.ts; setting `editor.panels`)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,

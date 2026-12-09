@@ -46,6 +46,7 @@ import {
   shallowRef,
   watch,
 } from "vue";
+import { LOCATOR_DRAG_TYPE, parsedLocator } from "../app/inspector.js";
 import { actionOf, DEFAULT_SHORTCUTS, type Shortcuts } from "../app/shortcuts.js";
 import type { ClipboardAccess } from "../host/index.js";
 import { droppedNode, OUTLINE_DRAG_TYPE } from "../outline/outline.js";
@@ -645,7 +646,11 @@ function connectEnded({ event, connectionState }: ConnectEndEvent<CanvasBox>): v
 function draggedOver(event: DragEvent): void {
   const transfer = event.dataTransfer;
   if (transfer === null) return;
-  if (!transfer.types.includes(NODE_DRAG_TYPE) && !transfer.types.includes(OUTLINE_DRAG_TYPE)) {
+  if (
+    ![NODE_DRAG_TYPE, OUTLINE_DRAG_TYPE, LOCATOR_DRAG_TYPE].some((type) =>
+      transfer.types.includes(type),
+    )
+  ) {
     return;
   }
   event.preventDefault();
@@ -654,9 +659,14 @@ function draggedOver(event: DragEvent): void {
 
 /**
  * A node type dropped from the palette, or an item of the outline (Alt: the node that writes a
- * variable): on an execution edge it goes between its two ends.
+ * variable): on an execution edge it goes between its two ends. A locator of the inspector goes
+ * to the node under it.
  */
 function droppedType(event: DragEvent): void {
+  if (event.dataTransfer?.types.includes(LOCATOR_DRAG_TYPE) === true) {
+    droppedLocator(event);
+    return;
+  }
   const type = event.dataTransfer?.getData(NODE_DRAG_TYPE) ?? "";
   const node =
     type === ""
@@ -674,6 +684,21 @@ function droppedType(event: DragEvent): void {
     hit?.classList.contains("vue-flow__edge") === true ? hit.getAttribute("data-id") : null;
   const edge = edges.value.find(({ id }) => id === edgeId);
   run(dropCommands(props.editor.model, props.graph, node, point.at, edge));
+}
+
+/** A locator of the inspector dropped on a node becomes its `locator` input. */
+function droppedLocator(event: DragEvent): void {
+  const locator = parsedLocator(event.dataTransfer?.getData(LOCATOR_DRAG_TYPE) ?? "");
+  const node = document
+    .elementsFromPoint(event.clientX, event.clientY)
+    .map((element) => element.closest(".vue-flow__node"))
+    .find((element) => element !== null)
+    ?.getAttribute("data-id");
+  if (locator === undefined || node === undefined || node === null) return;
+  event.preventDefault();
+  run([
+    { type: "set_input", graph: props.graph, node, input: "locator", source: { value: locator } },
+  ]);
 }
 
 /**

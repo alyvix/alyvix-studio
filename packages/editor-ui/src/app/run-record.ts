@@ -64,6 +64,8 @@ export interface RunEnd {
 export interface RunState {
   readonly phase: RunPhase;
   readonly runId?: string | undefined;
+  /** The run waits at a node (event `paused`) until it goes on (`resumed`) or ends. */
+  readonly paused?: boolean | undefined;
   readonly end?: RunEnd | undefined;
   /** Why the run did not start, as a sentence for the user. */
   readonly refusal?: string | undefined;
@@ -152,6 +154,9 @@ export function runEvent(state: RunState, event: SessionEvent): RunState {
         ? state
         : { ...state, log: [...state.log, line].slice(-MAX_LOG_LINES) };
     }
+    case "paused":
+    case "resumed":
+      return { ...state, paused: event.method === "paused" };
     case "run.finished":
       return finished(state, params);
     default:

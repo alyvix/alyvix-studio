@@ -39,6 +39,8 @@ import BottomPanel from "./BottomPanel.vue";
 import MeasuresPanel from "./MeasuresPanel.vue";
 import PanelBorder from "./PanelBorder.vue";
 import { DEFAULT_PANEL_SIZES, panelSizesOf, type PanelName } from "./panel-size.js";
+import InspectorPanel from "./InspectorPanel.vue";
+import { inspectorAvailability } from "./inspector.js";
 import RecordForm from "./RecordForm.vue";
 import { startAddress } from "./record-nodes.js";
 import RecoveryNotice from "./RecoveryNotice.vue";
@@ -49,6 +51,7 @@ import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf } from "./shortcuts.js";
 import { graphOfProblem, useTestcaseFile, type Problem } from "./testcase-file.js";
+import { useTestcaseInspector } from "./testcase-inspector.js";
 import { useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
 import { useTestcaseRun, type RunRequest } from "./testcase-run.js";
 
@@ -104,13 +107,24 @@ const runFormOpen = ref(false);
 // case too, also when the recording is in the browser of a run that waits after a node.
 const recorder = useTestcaseRecorder(editor, (key, values = {}) => i18next.t(key, values));
 const { phase: recordPhase, live: recordingLive, notice: recordNotice } = recorder;
-const recording = computed(() => recordPhase.value !== undefined);
+// The inspector works on the browser of a recording, of a run that waits at a node, or of its own
+// "Inspect at URL", which is a recording that puts nothing into the test case.
+const inspector = useTestcaseInspector((key, values = {}) => i18next.t(key, values));
+const { browser: inspectBrowser } = inspector;
+const recording = computed(() => recordPhase.value !== undefined || inspectBrowser.value);
+const inspectable = computed(() =>
+  inspectorAvailability(hasRuntime.value, recordPhase.value, inspectBrowser.value, runState.value),
+);
+// The runtime ends the picking when a recording starts.
+watch(recordPhase, (phase) => {
+  if (phase === "starting") inspector.picking.value = false;
+});
 /** The user cannot change the test case: a run goes on, and no recording takes changes. */
 const locked = computed(() => running.value && !recordingLive.value);
 const recordFormOpen = ref(false);
 /** "Record from here" on this node, once the run form is filled in. */
 const recordFrom = shallowRef<{ node: string; replaceRest: boolean }>();
-const bottomTab = ref<"problems" | "run" | "measures">("problems");
+const bottomTab = ref<"problems" | "run" | "measures" | "inspector">("problems");
 const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "main", label: t("graphs.main") },
   { id: "fail", label: t("graphs.fail") },
@@ -142,6 +156,25 @@ const canUndo = ref(false);
 const canRedo = ref(false);
 /** Why the last thing the user did on the canvas was not accepted. */
 const refusal = ref("");
+
+/** The locator of the inspector becomes the `locator` input of the selected node. */
+function useLocator(locator: JsonObject): void {
+  const node = selection.value.length === 1 ? selection.value[0] : undefined;
+  if (node === undefined) {
+    refusal.value = t("inspector.select_node");
+    return;
+  }
+  const result = locked.value
+    ? { ok: false as const, message: t("run.no_changes") }
+    : editor.value.execute({
+        type: "set_input",
+        graph: graph.value,
+        node,
+        input: "locator",
+        source: { value: locator },
+      });
+  refusal.value = result.ok ? "" : result.message;
+}
 watch(
   editor,
   (current, before, onCleanup) => {
@@ -321,6 +354,7 @@ async function startRuntime(): Promise<void> {
   file.useSession(undefined);
   run.useSession(undefined);
   recorder.useSession(undefined);
+  inspector.useSession(undefined);
   previous?.closed.dispose();
   await previous?.session.close().catch(() => undefined);
   if (host.capabilities.runtime !== "local") {
@@ -340,11 +374,13 @@ async function startRuntime(): Promise<void> {
       file.useSession(undefined);
       run.useSession(undefined);
       recorder.useSession(undefined);
+      inspector.useSession(undefined);
     });
     runtime = { session: opened.session, closed };
     file.useSession(opened.session);
     run.useSession(opened.session);
     recorder.useSession(opened.session);
+    inspector.useSession(opened.session);
     status.value = t("runtime.version", { version: opened.runtimeVersion });
   } catch (error) {
     if (mine === attempt) {
@@ -382,6 +418,7 @@ onBeforeUnmount(() => {
   file.dispose();
   run.dispose();
   recorder.dispose();
+  inspector.dispose();
   settingsListener.dispose();
   stopTheme();
   void runtime?.session.close();
@@ -636,6 +673,15 @@ onBeforeUnmount(() => {
       </template>
       <template #measures>
         <MeasuresPanel :run="runState" @choose="showProblem" />
+      </template>
+      <template #inspector>
+        <InspectorPanel
+          :inspector="inspector"
+          :availability="inspectable"
+          :url="startAddress(editor.model.graph(graph))"
+          :clipboard="host.clipboard"
+          @use="useLocator"
+        />
       </template>
     </BottomPanel>
 

@@ -120,6 +120,7 @@ export const COMPANION_ALLOWED_METHODS = [
   "inspect.stop",
   "inspect.pick",
   "inspect.test_locator",
+  "inspect.outline",
   "capture.screenshot",
   "vision.test",
 ] as const;

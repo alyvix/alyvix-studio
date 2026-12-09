@@ -66,23 +66,24 @@ copies in "The recovery copy" below._
 The window shows the editor and nothing else. Each rule below is checked by the tests that start
 the built application (`apps/desktop/e2e`).
 
-| Rule                                                                                                                              | Where                                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| The page runs in the sandbox of the operating system, without Node.js                                                             | `app.enableSandbox()`, `webPreferences` in `main.ts`                  |
-| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                                     | `contextIsolation`, `contextBridge` in `preload.ts`                   |
-| Only files of the application are loaded and run: no inline script, no code made from text                                        | `CONTENT_SECURITY_POLICY` in `pages.ts`                               |
-| The page cannot reach the network                                                                                                 | The same policy: there is no `connect-src`                            |
-| The page cannot go to another address, open a window or embed another page                                                        | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview`        |
-| No permission is given (camera, microphone, place, notifications, ...)                                                            | The two permission handlers of the session                            |
-| The files come from an address of the application, never from `file:`; a path cannot leave them                                   | `alyvix-studio://app`, `editorFile` in `pages.ts`                     |
-| A request is answered only for the main frame of a page of the application                                                        | `handle` in `host.ts`                                                 |
-| Every request is checked against the JSON schema of its channel before anything is done                                           | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                         |
-| A failure reaches the page as a code and a safe message; the details stay in the main process                                     | `handle` in `host.ts`                                                 |
-| The runtime reads and writes only files the user chose in a dialog of the main process                                            | `chosenFiles`, `runtime.request` in `host.ts`                         |
-| A run writes its report only into the folder the main process chose; the window cannot name one                                   | `runtime.start_run` in `host.ts`, `main.ts`                           |
-| A recovery copy names only a file the user chose; the window never learns where copies are kept                                   | `chosenFiles`, `recovery.keep` in `host.ts`                           |
-| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                 | `WINDOW_RECORD_PARAMS`, `runtime.request` in `host.ts`                |
-| A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts` |
+| Rule                                                                                                                                                                             | Where                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| The page runs in the sandbox of the operating system, without Node.js                                                                                                            | `app.enableSandbox()`, `webPreferences` in `main.ts`                  |
+| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                                                                                    | `contextIsolation`, `contextBridge` in `preload.ts`                   |
+| Only files of the application are loaded and run: no inline script, no code made from text                                                                                       | `CONTENT_SECURITY_POLICY` in `pages.ts`                               |
+| The page cannot reach the network                                                                                                                                                | The same policy: there is no `connect-src`                            |
+| The page cannot go to another address, open a window or embed another page                                                                                                       | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview`        |
+| No permission is given (camera, microphone, place, notifications, ...)                                                                                                           | The two permission handlers of the session                            |
+| The files come from an address of the application, never from `file:`; a path cannot leave them                                                                                  | `alyvix-studio://app`, `editorFile` in `pages.ts`                     |
+| A request is answered only for the main frame of a page of the application                                                                                                       | `handle` in `host.ts`                                                 |
+| Every request is checked against the JSON schema of its channel before anything is done                                                                                          | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                         |
+| A failure reaches the page as a code and a safe message; the details stay in the main process                                                                                    | `handle` in `host.ts`                                                 |
+| The runtime reads and writes only files the user chose in a dialog of the main process                                                                                           | `chosenFiles`, `runtime.request` in `host.ts`                         |
+| A run writes its report only into the folder the main process chose; the window cannot name one                                                                                  | `runtime.start_run` in `host.ts`, `main.ts`                           |
+| A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                  | `chosenFiles`, `recovery.keep` in `host.ts`                           |
+| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
+| Only the five inspecting commands pass, each with the parameters of the protocol (`x`, `y`, `ref` for `inspect.pick`; `locator` for `inspect.test_locator`; none for the others) | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
+| A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths                                                | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts` |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -348,6 +349,71 @@ parameters._
 - **Record at URL** is "Start recording from the page" in the form of Record: the runtime waits
   until the user presses "Start recording" in the page, and the nodes go after the selected node.
 
+## Inspecting
+
+The inspector of the runtime finds the locators of an element of the open page and tries them
+(section "Inspecting" of `spec/session-protocol.md` of the runtime). Its commands are served only
+while a browser is open: in the session states `Recording` and `Paused`.
+
+```mermaid
+sequenceDiagram
+    participant P as InspectorPanel
+    participant I as useTestcaseInspector (testcase-inspector.ts)
+    participant H as host.ts (main process)
+    participant X as Runtime process
+    P->>I: open(url) (Inspect at URL)
+    I->>H: invoke("runtime.request", { method: "record.start", params: { url, wait_for_user, screenshots: false } })
+    Note over H: refuses any record. or inspect. method or parameter<br/>that is not of the protocol (not_allowed)
+    H->>X: record.start
+    X-->>I: {} (session state Recording)
+    P->>I: setPicking(true)
+    I->>X: inspect.start
+    X--)I: event inspect.candidates { candidates, rect, properties }
+    Note over I: inspectedOf (inspector.ts) checks it, else it is left out
+    P->>I: readOutline()
+    I->>X: inspect.outline
+    X-->>I: { rows, truncated }
+    P->>I: pickRow(ref) (a row of the outline)
+    I->>X: inspect.pick { ref }
+    X-->>I: { candidates, rect, properties }
+    P->>I: test(locator) (the chosen locator, after a pause of 300 ms)
+    I->>X: inspect.test_locator { locator }
+    X-->>I: { count, rects }, and the page highlights the matches
+    P->>I: close()
+    I->>X: record.stop
+    X--)I: event record.finished { reason }
+```
+
+_The inspector in "Inspect at URL". Every command goes through `runtime.request` of `host.ts`,
+drawn only for the first one. Every answer and event goes through a check of
+`inspector.ts` (`inspectedOf`, `outlineOf`, `matchCountOf`) before the panel uses it. In a
+recording, or in a run that waits at a node, the same commands work on that browser, without
+`record.start` and `record.stop` of the inspector._
+
+- **When it works.** `inspectorAvailability` (`inspector.ts`) reads what the editor already knows:
+  the phase of `useTestcaseRecorder` (a recording that started, `Recording`), the browser of
+  "Inspect at URL" (`Recording` too), and the run of `useTestcaseRun`, which follows the events
+  `paused` and `resumed` (`Paused`). In any other state the tab says why it cannot work.
+- **Inspect at URL** is a recording that waits for the user (`wait_for_user`) and takes no
+  pictures. The recorder does not follow it, so none of its actions becomes a node, also when
+  the user presses "Start recording" in the page. While it is open, New, Open, Save, Run and
+  Record are turned off, as in a recording.
+- **Pick in the page** sends `inspect.start` and `inspect.stop`. A recording that starts turns
+  it off, because `record.start` ends the picking in the runtime; so do the end of a recording
+  and the end of a run.
+- **Refine** adds `has_text` and `nth` to the locator of the element itself (the innermost one,
+  also through frames), and "inside another locator" puts the whole locator as the child
+  `locator` of the innermost locator of the other one. The result is checked against the schema
+  before it is tried.
+- **Use it.** A locator dragged onto a node of the canvas, or onto an input of type `locator` in
+  the properties panel, becomes the input `locator` of that node (command `set_input`); the
+  command refuses a node without one. "Set on the selected node" does the same with the keyboard.
+  "Copy as code" writes the call of `alyvix.web` for a simple locator, such as
+  `web.label("Password")`, and the object as a Python literal for any other (inside a frame,
+  with a filter or `nth`), to the clipboard of the host.
+- **Messages.** `wrong_state`, `browser_not_ready` and `locator_invalid` are short sentences in
+  the panel; any other refusal shows the safe message of the runtime.
+
 ## The runtime process
 
 `RuntimeProcess` (`main/runtime/process.ts`) owns one runtime process and speaks the session
@@ -389,17 +455,17 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| `capabilities` | Local files and a local runtime; no IDE yet                                                         |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                             |
-| `runtime`      | Sessions, commands, events, runs with typed secrets and chosen files, recordings; no vault keys yet |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                               |
-| `clipboard`    | Plain text of the clipboard of the system                                                           |
-| `recovery`     | The recovery copies of this section                                                                 |
-| `secrets`      | Not built: `not_available`                                                                          |
-| `ide`          | Not built: `not_available`                                                                          |
-| `servers`      | Not built: `not_available`                                                                          |
+| Part           | State                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `capabilities` | Local files and a local runtime; no IDE yet                                                                        |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                            |
+| `runtime`      | Sessions, commands, events, runs with typed secrets and chosen files, recordings, the inspector; no vault keys yet |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                              |
+| `clipboard`    | Plain text of the clipboard of the system                                                                          |
+| `recovery`     | The recovery copies of this section                                                                                |
+| `secrets`      | Not built: `not_available`                                                                                         |
+| `ide`          | Not built: `not_available`                                                                                         |
+| `servers`      | Not built: `not_available`                                                                                         |
 
 ## Running it
 

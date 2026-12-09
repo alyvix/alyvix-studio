@@ -22,6 +22,7 @@ import {
   sourceKindOf,
   type SourceKind,
 } from "./editors.js";
+import { LOCATOR_DRAG_TYPE, parsedLocator } from "../app/inspector.js";
 import ValueEditor from "./ValueEditor.vue";
 
 // One data input of a node: where its value comes from, and the editor of that source. Every
@@ -157,6 +158,23 @@ function commitValue(value: unknown): void {
   write({ value });
 }
 
+/** A locator of the inspector dropped on a locator input becomes its value. */
+function draggedOver(event: DragEvent): void {
+  if (type.value !== "locator" || event.dataTransfer?.types.includes(LOCATOR_DRAG_TYPE) !== true) {
+    return;
+  }
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+}
+
+function dropped(event: DragEvent): void {
+  const locator = parsedLocator(event.dataTransfer?.getData(LOCATOR_DRAG_TYPE) ?? "");
+  if (type.value !== "locator" || locator === undefined) return;
+  event.preventDefault();
+  chosen.value = "value";
+  commitValue(locator);
+}
+
 function commitName(kind: "param" | "var" | "expr", name: string): void {
   if (kind === "param") write({ param: name });
   else if (kind === "var") write({ var: name });
@@ -165,7 +183,12 @@ function commitName(kind: "param" | "var" | "expr", name: string): void {
 </script>
 
 <template>
-  <fieldset class="input-field" :data-test="`input-${pin.id}`">
+  <fieldset
+    class="input-field"
+    :data-test="`input-${pin.id}`"
+    @dragover="draggedOver"
+    @drop="dropped"
+  >
     <legend class="input-field__legend">
       {{ pin.label }} <span class="input-field__type">{{ pin.type }}</span>
     </legend>
