@@ -23,6 +23,7 @@ import { withGroups } from "../canvas/run-status.js";
 import { CANVAS_BREAKPOINTS, RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import { TESTCASE_SCREENSHOTS, useTestcaseScreenshots } from "../screenshots/screenshots.js";
+import VisionEditor from "../vision/VisionEditor.vue";
 import {
   HostError,
   type Disposable,
@@ -241,8 +242,43 @@ function closeCode(closed: string): void {
   if (codeFile.value === closed) codeFile.value = undefined;
 }
 
-// Any graph that is shown takes the place of the code.
-watch(graph, () => (codeFile.value = undefined));
+/** The vision node whose picture has a tab: one picture at a time. */
+const picture = ref<{ graph: GraphRef; node: string; label: string }>();
+/** The picture is shown in the place of the canvas. */
+const pictureShown = ref(false);
+/** The canvas is what the tabs show: neither a code file nor the picture is in its place. */
+const onCanvas = computed(() => codeTab.value === undefined && !pictureShown.value);
+
+function pictureLabel(node: string, target: GraphRef): string {
+  const found = editor.value.model.graph(target)?.node(node);
+  return t("vision.tab", { node: found?.title ?? node });
+}
+
+function showPicture(): void {
+  codeFile.value = undefined;
+  pictureShown.value = true;
+}
+
+/** Opens the picture of a vision node of the graph on the canvas, to draw its components. */
+function openPicture(node: string): void {
+  picture.value = { graph: graph.value, node, label: pictureLabel(node, graph.value) };
+  showPicture();
+}
+
+function closePicture(): void {
+  picture.value = undefined;
+  pictureShown.value = false;
+}
+
+// Any graph that is shown takes the place of the code and of the picture, and so does a code
+// file the place of the picture.
+watch(graph, () => {
+  codeFile.value = undefined;
+  pictureShown.value = false;
+});
+watch(codeFile, (shown) => {
+  if (shown !== undefined) pictureShown.value = false;
+});
 
 /** "Update the pins" in the code view: the pins of the function become the pins of its node. */
 function takePinsOfCode(): void {
@@ -303,12 +339,19 @@ watch(
         ...tab,
         label: codeTabLabel(tab.node, tab.graph),
       }));
+      // So does its picture.
+      const drawn = picture.value;
+      if (drawn !== undefined) {
+        if (current.model.graph(drawn.graph)?.node(drawn.node) === undefined) closePicture();
+        else picture.value = { ...drawn, label: pictureLabel(drawn.node, drawn.graph) };
+      }
     };
     // Another test case starts on its main graph, without the tabs of the one before, and
     // without the run that waited for the packages of the one before.
     if (before !== undefined) {
       functionTabs.value = [];
       codeTabs.value = [];
+      closePicture();
       graph.value = { kind: "event", id: "main" };
       waitingRun.value = undefined;
     }
@@ -847,7 +890,7 @@ onBeforeUnmount(() => {
           role="tab"
           class="editor__tab"
           :data-test="`graph-${tab.id}`"
-          :aria-selected="codeTab === undefined && graph.kind === 'event' && graph.id === tab.id"
+          :aria-selected="onCanvas && graph.kind === 'event' && graph.id === tab.id"
           @click="graph = { kind: 'event', id: tab.id }"
         >
           {{ tab.label }}
@@ -863,9 +906,7 @@ onBeforeUnmount(() => {
             role="tab"
             class="editor__tab"
             :data-test="`function-${tab.id}`"
-            :aria-selected="
-              codeTab === undefined && graph.kind === 'function' && graph.id === tab.id
-            "
+            :aria-selected="onCanvas && graph.kind === 'function' && graph.id === tab.id"
             @click="graph = { kind: 'function', id: tab.id }"
           >
             {{ tab.label }}
@@ -901,7 +942,39 @@ onBeforeUnmount(() => {
             ×
           </button>
         </span>
+        <span v-if="picture !== undefined" class="editor__closable" role="presentation">
+          <button
+            type="button"
+            role="tab"
+            class="editor__tab"
+            data-test="picture-tab"
+            :aria-selected="pictureShown"
+            @click="showPicture"
+          >
+            {{ picture.label }}
+          </button>
+          <button
+            type="button"
+            class="editor__close"
+            data-test="close-picture"
+            :aria-label="$t('graphs.close', { name: picture.label })"
+            @click="closePicture"
+          >
+            ×
+          </button>
+        </span>
       </div>
+      <VisionEditor
+        v-if="picture !== undefined && pictureShown"
+        class="editor__canvas"
+        role="tabpanel"
+        :editor="editor"
+        :graph="picture.graph"
+        :node="picture.node"
+        :read-only="locked"
+        @close="closePicture"
+        @refused="refusal = $event"
+      />
       <CodeView
         v-if="codeTab !== undefined"
         :key="codeTab.file"
@@ -920,7 +993,7 @@ onBeforeUnmount(() => {
         @update-pins="takePinsOfCode"
       />
       <GraphCanvas
-        v-show="codeTab === undefined"
+        v-show="onCanvas"
         ref="canvas"
         class="editor__canvas"
         role="tabpanel"
@@ -954,6 +1027,7 @@ onBeforeUnmount(() => {
         :nodes="selection"
         :code-pins="codePins"
         @edit-code="openCode"
+        @edit-picture="openPicture"
       >
         <template #code>
           <PackagesField

@@ -1,0 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Alan Pipitone
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+html,
+body {
+  margin: 0;
+}
+
+/* A surface of a known size at the corner of the window: the picture of 800 by 500 pixels is
+   then at its real size, 100 pixels from the left and 50 from the top. */
+.vision-surface {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1000px;
+  height: 600px;
+}

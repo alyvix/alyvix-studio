@@ -767,6 +767,70 @@ tab; one undo brings it back with the nodes that used it. The list is part of th
 from the host. The flow and the rules are in [docs/desktop.md](docs/desktop.md) ("A picture,
 from the recording to the file and back").
 
+### Drawing on the picture of a vision node
+
+"Draw on the picture" in the properties panel of a `vision.object` node opens the definition
+screenshot of the node as a tab next to the graph tabs, one picture at a time. The user draws the
+**components** the node looks for on it: the first rectangle is the main, each next one a sub
+with a region of interest around it. A node that has no picture yet says so in the tab.
+
+```mermaid
+flowchart LR
+  subgraph ui["packages/editor-ui/src"]
+    panel["properties/PropertiesPanel.vue"]
+    app["app/EditorApp.vue"]
+    wrapper["vision/VisionEditor.vue"]
+    surface["vision/VisionSurface.vue"]
+    geometry["vision/surface.ts"]
+    shots["screenshots/screenshots.ts"]
+  end
+  model["graph-model: TestcaseEditor"]
+  panel -- "event edit-picture: the id of the node" --> app
+  app -- "props editor, graph, node, readOnly" --> wrapper
+  shots -- "pictureOf: the picture of screenshot_id" --> wrapper
+  wrapper -- "props src, size, components, create" --> surface
+  surface -- "pointer and keys: hitTest, withDrawn, moved, resized" --> geometry
+  geometry -- "the new list of components" --> surface
+  surface -- "event change: the components" --> wrapper
+  wrapper -- "command update_node: config.components" --> model
+  model -- "onChange: the new model" --> wrapper
+  wrapper -- "event close" --> app
+```
+
+_From the button to the test case: the surface has no rule of its own and writes nothing; each
+finished gesture is one command of the editor, so one undo takes it back._
+
+- **`surface.ts`** is the geometry, in plain TypeScript without a canvas: what lies under the
+  pointer (`hitTest`, with zones that keep their size on the screen at any zoom), one function
+  for each gesture (`withDrawn`, `moved`, `resized`, `regionResized`, `withUnlimited`,
+  `withDefaultRegion`, `without`, `withPoint`) and the limits (a component stays inside the
+  picture and inside its region, and is never smaller than 4 × 4 pixels). The eight handles of a
+  box are data (`HANDLES`: which sides a handle moves).
+- **`VisionSurface.vue`** draws the picture and the components on a canvas at the pixel ratio of
+  the display, and turns the pointer and the keys into calls of the geometry. The colors are
+  values of the theme (`--vision-*` in `packages/theme/scss/styles.scss`); the opacities are
+  constants of the surface (main 50 %, sub 30 %, region 20 %).
+- **`VisionEditor.vue`** joins the surface to a node: it reads the components from the config of
+  the node (`components.ts`), gives a new component its type (an image, with a template named by
+  the node and the component), and sends every change as `update_node`.
+
+| On the picture                              | What it does                                                        |
+| ------------------------------------------- | ------------------------------------------------------------------- |
+| Drag on free space                          | Draws a component (at least 4 pixels on each axis)                  |
+| Drag inside a component                     | Moves it, with its region                                           |
+| Drag a border or a corner                   | Resizes the component, or the region of a sub                       |
+| Right click on a border of a region         | That side has no limit: it reaches the edge of the picture          |
+| Arrow keys                                  | The same, for the selected component                                |
+| `Alt` + arrow keys                          | Move the selected component by one pixel                            |
+| `Ctrl` + click inside a component           | The default region again                                            |
+| `Ctrl` + right click inside a component     | Deletes it (the main only when it is alone)                         |
+| `Space`                                     | Shows or hides the proposed boxes; a right click takes one          |
+| Wheel, `+`, `-`, `0`, `Home`, middle button | Zoom at the pointer, zoom in and out, real size, fit, move          |
+| `Enter`, `Escape`                           | Back to the graph (`Escape` during a drag only gives the drag up)   |
+| `Ctrl+Z`, `Ctrl+Y`                          | Undo and redo of the editor: they cover every change on the picture |
+
+During a run the picture is shown and not changed.
+
 ### Inspecting
 
 The **Inspector** tab of the bottom panel works on the page of an open browser: of a recording,
@@ -888,8 +952,11 @@ packages/editor-ui/         the editor
   src/properties/           the properties panel, the editors of values (locator, keys, JSON), their rules
   src/screenshots/          the pictures of a test case: reading them from the host, the crop of a thumbnail,
                             the picture with its control (ScreenshotPicture), the Screenshots tab
-  e2e/                      the test page of the left panel, the canvas and the properties panel, and the
-                            tests that use it in the browser of Electron
+  src/vision/               drawing the components of a vision node on its picture: the geometry
+                            (surface.ts), the canvas (VisionSurface), the node it changes (VisionEditor,
+                            components.ts)
+  e2e/                      the test pages (the left panel, the canvas and the properties panel; the
+                            drawing surface alone) and the tests that use them in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
   scss/                     styles.scss and the overrides of Carbon components
@@ -983,6 +1050,17 @@ npx electron packages/editor-ui/e2e/canvas/window.mjs
 Set `CANVAS_TEST_QUERY=nodes=2000` before the second command for the large graph, or
 `CANVAS_TEST_QUERY=theme=dark` for the dark theme, or `CANVAS_TEST_QUERY=unplaced` for a graph
 whose layout has no places.
+
+The drawing surface of a vision node has a test page of its own (`e2e/canvas/surface.html`): a
+grey picture of 800 × 500 pixels at a known place of the window, so a test can press at a pixel of
+the picture and read the color of a pixel of the canvas. `packages/editor-ui/e2e/surface.test.ts`
+draws, moves and resizes with the mouse, uses the right button and the keys, checks the colors
+and opacities of the main, the subs, the regions, the proposals and the size range, zooms and
+pans, and measures the frames while a node with thirty subs is edited (the limits are written in
+the test with the machine they were set on). The rules themselves are unit tests of the geometry
+(`src/vision/surface.test.ts`). To look at the surface by hand, set `CANVAS_TEST_PAGE=surface.html`
+before the second command above; `CANVAS_TEST_QUERY=subs=30` gives thirty subs,
+`proposals=1` the proposed boxes, `type=rectangle` components of the rectangle type.
 
 The licenses allowed for dependencies are listed in `tests/dependency-licenses.test.ts`. The IBM
 Plex fonts are under the SIL Open Font License, which that test allows for the two font packages

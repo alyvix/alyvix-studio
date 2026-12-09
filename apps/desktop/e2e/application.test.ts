@@ -253,6 +253,43 @@ describe("the window", () => {
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
   });
 
+  test("a vision node has a tab for its picture, which goes away with the node", async () => {
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n1"));
+    await page
+      .locator('aside [data-test="palette"] [data-type="vision.object"]')
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 60 } });
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    const open = '[data-test="properties"] [data-test="edit-picture"]';
+    await page.click(open);
+
+    // The picture takes the place of the canvas; a new node has none yet, and the tab says so.
+    const tab = page.locator('[data-test="picture-tab"]');
+    await expect.poll(() => tab.getAttribute("aria-selected")).toBe("true");
+    expect(await page.getAttribute('[data-test="graph-main"]', "aria-selected")).toBe("false");
+    await page.waitForSelector('[data-test="vision-missing"]');
+    expect(await page.isVisible(".graph-canvas")).toBe(false);
+
+    // A graph takes the place back, and the tab stays.
+    await page.click('[data-test="graph-main"]');
+    await expect.poll(() => tab.getAttribute("aria-selected")).toBe("false");
+    expect(await page.isVisible(".graph-canvas")).toBe(true);
+    await tab.click();
+    await page.waitForSelector('[data-test="vision-missing"]');
+
+    await page.click('[data-test="close-picture"]');
+    await expect.poll(() => tab.count()).toBe(0);
+    expect(await page.isVisible(".graph-canvas")).toBe(true);
+
+    // Without its node there is nothing to draw on.
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    await page.click(open);
+    await page.waitForSelector('[data-test="vision-missing"]');
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => tab.count()).toBe(0);
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
+  });
+
   test("a function has a tab of its own, which goes away with the function", async () => {
     await page.click('[data-test="graph-main"]');
     await page.waitForSelector(canvasNode("n1"));

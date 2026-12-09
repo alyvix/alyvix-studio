@@ -88,6 +88,16 @@
     "update_pins": "Update the pins",
     "help": "Click left of a line number, or press {{key}}, to set or remove a breakpoint on a line. Press Escape, then Tab, to leave the code."
   },
+  "vision": {
+    "edit": "Draw on the picture",
+    "tab": "{{node}} (picture)",
+    "label": "The picture of the node. Components on it: {{count}}.",
+    "no_picture": "This node has no picture yet: its components are drawn on the picture of the screen it looks for.",
+    "not_readable": "The components of this node cannot be shown: its settings are not the ones of a vision node.",
+    "hint": "Drag to draw a component. Enter or Escape: back to the graph. Space: the proposals.",
+    "hint_point": "Click where the pointer acts on this component. Ctrl+Z: its center again.",
+    "hint_proposals": "Right click on a proposal to take it as a component. Space: hide the proposals."
+  },
   "packages": {
     "title": "Python packages",
     "help": "The packages that the code of the test case imports: one on a line, with its exact version, like requests==2.32.3.",

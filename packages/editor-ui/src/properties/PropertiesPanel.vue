@@ -18,6 +18,7 @@ import { changedPins, updatePins, type CodePins } from "../app/code-pins.js";
 import { groupOf } from "../canvas/adapter.js";
 import ScreenshotPicture from "../screenshots/ScreenshotPicture.vue";
 import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
+import { VISION_OBJECT } from "../vision/components.js";
 import { configEditor, inputEditor, type ConfigEditor } from "./editors.js";
 import { MAX_NAME_LENGTH, measureWith } from "./fields.js";
 import FunctionProperties from "./FunctionProperties.vue";
@@ -43,7 +44,7 @@ const props = withDefaults(
   }>(),
   { codePins: () => [] },
 );
-const emit = defineEmits<{ "edit-code": [node: string] }>();
+const emit = defineEmits<{ "edit-code": [node: string]; "edit-picture": [node: string] }>();
 
 const { t } = useTranslation();
 
@@ -334,6 +335,17 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
       </section>
       <!-- What belongs to the code of the whole test case, shown with every code node. -->
       <slot v-if="isCode" name="code" />
+
+      <section v-if="node.type === VISION_OBJECT" class="properties__section">
+        <cv-button
+          kind="secondary"
+          size="sm"
+          data-test="edit-picture"
+          @click="emit('edit-picture', node.id)"
+        >
+          {{ t("vision.edit") }}
+        </cv-button>
+      </section>
 
       <section v-if="preview !== undefined" class="properties__section">
         <h3 class="properties__heading">{{ t("screenshots.preview") }}</h3>

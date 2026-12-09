@@ -1,0 +1,22 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Alan Pipitone
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The policy of the desktop application, without the nonce of a page answer: the drawing
+         surface must work under it. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Drawing surface test page</title>
+    <link rel="stylesheet" href="./surface.css" />
+  </head>
+  <body>
+    <div id="surface"></div>
+    <script type="module" src="./surface.ts"></script>
+  </body>
+</html>
