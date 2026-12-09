@@ -38,6 +38,8 @@ export const DEFAULT_SHORTCUTS = {
   debug_step_out: "Shift+F8",
   debug_pause: "F6",
   debug_stop: "Control+F2",
+  // In the code view, on the line of the cursor.
+  debug_toggle_breakpoint: "Control+F8",
 } as const;
 
 export type ShortcutAction = keyof typeof DEFAULT_SHORTCUTS;

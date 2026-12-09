@@ -17,7 +17,9 @@ import {
   type UnsavedAnswer,
 } from "@alyvix/editor-ui/host";
 import {
+  CODE_FILE_PATTERN,
   HOST_PAYLOAD_SCHEMAS,
+  MAX_CODE_FILE_BYTES,
   SAVE_CHANNEL,
   SESSION_CHANNEL,
   type HostChannel,
@@ -25,11 +27,18 @@ import {
   type HostRequests,
   type SessionMessage,
 } from "../shared/ipc.js";
-import { ideCommand, startIde, workspaceFolder, writeAttachConfiguration } from "./ide.js";
+import {
+  ideCommand,
+  startIde,
+  workspaceFolder,
+  writeAttachConfiguration,
+  type CodeStop,
+} from "./ide.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
 import type { SettingsStore } from "./settings.js";
+import { checkOut, CodeWatcher } from "./workspace.js";
 
 const TEST_CASE_FILTERS = [
   { name: "Alyvix test cases and reports", extensions: ["alyvix"] },
@@ -47,8 +56,12 @@ interface OwnedSession {
   readonly pictures: Set<string>;
   /** The id of the test case that the runtime loaded or saved last: it names the folder of its code. */
   testcaseId: string | undefined;
+  /** The code of that test case: the runtime writes it into the workspace at a debug run. */
+  code: Readonly<Record<string, string>>;
   /** The folder where the runtime wrote the code of the debug run that is going on. */
   workspace: string | undefined;
+  /** Watches the workspace of the test case, once its code was given to the IDE or to a debug run. */
+  watcher: CodeWatcher | undefined;
 }
 
 const sessions = new Map<string, OwnedSession>();
@@ -132,7 +145,7 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
           items: {
             type: "object",
             properties: {
-              file: { type: "string", pattern: "^code/(lib/)?[A-Za-z0-9_]+\\.py$" },
+              file: { type: "string", pattern: CODE_FILE_PATTERN },
               line: { type: "integer", minimum: 1 },
             },
             required: ["file", "line"],
@@ -296,6 +309,7 @@ export function registerHostHandlers(
         }
       },
       closed: (reason) => {
+        sessions.get(session)?.watcher?.close();
         sessions.delete(session);
         tell({ session, kind: "closed", reason });
       },
@@ -305,7 +319,9 @@ export function registerHostHandlers(
       owner: sender,
       pictures,
       testcaseId: undefined,
+      code: {},
       workspace: undefined,
+      watcher: undefined,
     });
     // A window that goes away takes its runtime with it.
     sender.once("destroyed", () => void process.close());
@@ -343,7 +359,14 @@ export function registerHostHandlers(
     const manifest = result["manifest"];
     if ((method === "load" || method === "save") && result["kind"] !== "report") {
       const id = isObject(manifest) ? manifest["testcase_id"] : undefined;
-      owned.testcaseId = typeof id === "string" ? id : undefined;
+      const testcaseId = typeof id === "string" ? id : undefined;
+      // The code in the workspace of another test case is not the code of this one.
+      if (testcaseId !== owned.testcaseId) {
+        owned.watcher?.close();
+        owned.watcher = undefined;
+      }
+      owned.testcaseId = testcaseId;
+      owned.code = codeOf(method === "save" ? params["code"] : result["code"]);
     }
     return result;
   });
@@ -406,11 +429,48 @@ export function registerHostHandlers(
     // The runtime writes the code of the test case here, and the IDE of the user opens it there.
     const workspace = workspaceFolder(workspaces, owned.testcaseId ?? "") ?? undefined;
     owned.workspace = workspace;
+    // What the runtime writes there now does not come back to the window as a change.
+    if (workspace !== undefined) (await watching(session, owned, workspace)).expect(owned.code);
     return owned.process.request(method, {
       ...params,
       options: full,
       ...(workspace === undefined ? {} : { workspace }),
     });
+  });
+
+  handle(appOrigin, "runtime.open_in_ide", async ({ session, code, file, line }, sender) => {
+    const owned = sessionOf(session, sender);
+    if (
+      !Object.hasOwn(code, file) ||
+      Object.values(code).some((text) => Buffer.byteLength(text) > MAX_CODE_FILE_BYTES)
+    ) {
+      throw new HostError("invalid_request", "Studio got a request it does not understand.");
+    }
+    const workspace = workspaceFolder(workspaces, owned.testcaseId ?? "");
+    if (workspace === null) {
+      throw new HostError(
+        "not_saved",
+        "Save the test case first: the IDE opens the code of a saved test case.",
+      );
+    }
+    try {
+      (await watching(session, owned, workspace)).expect(code);
+      await checkOut(workspace, code);
+    } catch (error) {
+      console.error("The code of a test case could not be written for the IDE.", error);
+      throw new HostError(
+        "workspace_not_written",
+        "Studio could not write the code for your IDE. Close programs that hold its files, then try again.",
+      );
+    }
+    const path = join(workspace, ...file.split("/"));
+    if (!(await openInIde({ workspace, file: path, line }, settings.values))) {
+      throw new HostError(
+        "ide_not_opened",
+        "Studio could not open your IDE. Check the IDE in the settings, then try again.",
+      );
+    }
+    return null;
   });
 
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {
@@ -554,19 +614,62 @@ async function showInIde(
   if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return false;
   try {
     await writeAttachConfiguration(workspace, port);
-    const command = ideCommand(String(values["debug.ide"]), String(values["debug.ide_command"]), {
-      workspace,
-      file,
-      line,
-      port,
-    });
-    if (command !== null) return await startIde(command);
-    shell.showItemInFolder(file);
-    return true;
   } catch (error) {
-    console.error("The code file of a breakpoint could not be shown.", error);
+    console.error("The attach configuration of a breakpoint could not be written.", error);
     return false;
   }
+  return openInIde({ workspace, file, line, port }, values);
+}
+
+/**
+ * Opens a code file of the workspace on a line, in the IDE of the settings; without an IDE the
+ * file is shown in its folder. False when the command of the IDE could not start.
+ */
+function openInIde(stop: CodeStop, values: JsonObject): Promise<boolean> {
+  const command = ideCommand(
+    String(values["debug.ide"]),
+    String(values["debug.ide_command"]),
+    stop,
+  );
+  if (command !== null) return startIde(command);
+  shell.showItemInFolder(stop.file);
+  return Promise.resolve(true);
+}
+
+/**
+ * The watcher of the workspace of a session, started when it watches no folder or another one.
+ * A code file that the IDE changed there goes to the window of the session.
+ */
+async function watching(
+  session: string,
+  owned: OwnedSession,
+  folder: string,
+): Promise<CodeWatcher> {
+  const current = owned.watcher;
+  if (current?.folder === folder) return current;
+  const started = await CodeWatcher.start(folder, (file, text) => {
+    const message: SessionMessage = { session, kind: "code", file, text };
+    if (!owned.owner.isDestroyed()) owned.owner.send(SESSION_CHANNEL, message);
+  });
+  // Another request may have started one for this folder meanwhile.
+  const meanwhile = owned.watcher;
+  if (meanwhile !== current && meanwhile?.folder === folder) {
+    started.close();
+    return meanwhile;
+  }
+  meanwhile?.close();
+  owned.watcher = started;
+  return started;
+}
+
+/** The code files in a message of the runtime or of the window: only texts are kept. */
+function codeOf(value: JsonValue | undefined): Record<string, string> {
+  if (!isObject(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
 }
 
 /** Asks a window to save its test case, and closes the window when it answers that it did. */

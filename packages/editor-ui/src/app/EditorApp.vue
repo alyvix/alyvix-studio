@@ -32,6 +32,8 @@ import {
   type RuntimeSession,
 } from "../host/index.js";
 import { useBreakpoints } from "./breakpoints.js";
+import { changedPins, updatePins } from "./code-pins.js";
+import CodeView from "./CodeView.vue";
 import { useHost } from "./host.js";
 import LeftPanel from "./LeftPanel.vue";
 import NodeFinder from "./NodeFinder.vue";
@@ -53,7 +55,7 @@ import { useRunVariables } from "./run-variables.js";
 import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf, type ShortcutAction } from "./shortcuts.js";
-import { graphOfProblem, useTestcaseFile, type Problem } from "./testcase-file.js";
+import { graphOfProblem, useTestcaseFile, withStarterCode, type Problem } from "./testcase-file.js";
 import { useTestcaseInspector } from "./testcase-inspector.js";
 import { useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
 import { useTestcaseRun, type GoOnCommand, type RunRequest } from "./testcase-run.js";
@@ -101,6 +103,7 @@ const {
   failure,
   code,
   problems,
+  codePins,
   validationFailure,
 } = file;
 // The runs of the test case. While one goes on, the test case takes no changes.
@@ -171,6 +174,78 @@ function closeFunction(id: string): void {
     graph.value = { kind: "event", id: "main" };
   }
 }
+
+/** The test case as it is now: each step of the editor gives a new one. */
+const model = shallowRef(editor.value.model);
+/** The code files that have a tab, each with the code node it belongs to. */
+const codeTabs = ref<{ file: string; graph: GraphRef; node: string; label: string }[]>([]);
+/** The code file whose tab is shown in the place of the canvas. */
+const codeFile = ref<string>();
+const codeTab = computed(() => codeTabs.value.find((tab) => tab.file === codeFile.value));
+const NO_LINES: ReadonlySet<number> = new Set();
+/** The text of the code tab: the starter file while the node has none. */
+const codeText = computed(() =>
+  codeTab.value === undefined
+    ? ""
+    : (withStarterCode(model.value.testcase, code.value)[codeTab.value.file] ?? ""),
+);
+/** The pins of the function in the code of the tab, when its node has other ones. */
+const codeTabPins = computed(() => {
+  const tab = codeTab.value;
+  const node = tab === undefined ? undefined : model.value.graph(tab.graph)?.node(tab.node);
+  return tab === undefined ? undefined : changedPins(codePins.value, tab.graph.id, node);
+});
+const openCodeInIde = computed(() => {
+  const tab = codeTab.value;
+  return host.capabilities.externalIde && hasRuntime.value && tab !== undefined
+    ? (line: number) => file.openInIde(tab.file, line)
+    : undefined;
+});
+
+function codeTabLabel(node: string, target: GraphRef): string {
+  const found = editor.value.model.graph(target)?.node(node);
+  return t("code.tab", { node: found?.title ?? node, file: `code/${node}.py` });
+}
+
+function codeChanged(text: string): void {
+  if (codeTab.value !== undefined) file.changeCode(codeTab.value.file, text);
+}
+
+function codeLinesChanged(lines: ReadonlySet<number>): void {
+  if (codeTab.value !== undefined) breakpoints.setLines(codeTab.value.file, lines);
+}
+
+/** Opens the code of a node of the graph on the canvas in a tab of its own. */
+function openCode(node: string): void {
+  const codeOf = `code/${node}.py`;
+  if (!codeTabs.value.some((tab) => tab.file === codeOf)) {
+    codeTabs.value.push({
+      file: codeOf,
+      graph: graph.value,
+      node,
+      label: codeTabLabel(node, graph.value),
+    });
+  }
+  codeFile.value = codeOf;
+}
+
+function closeCode(closed: string): void {
+  codeTabs.value = codeTabs.value.filter((tab) => tab.file !== closed);
+  if (codeFile.value === closed) codeFile.value = undefined;
+}
+
+// Any graph that is shown takes the place of the code.
+watch(graph, () => (codeFile.value = undefined));
+
+/** "Update the pins" in the code view: the pins of the function become the pins of its node. */
+function takePinsOfCode(): void {
+  const tab = codeTab.value;
+  const node = tab === undefined ? undefined : model.value.graph(tab.graph)?.node(tab.node);
+  const pins = codeTabPins.value;
+  if (tab === undefined || node === undefined || pins === undefined) return;
+  const result = editor.value.execute(updatePins(tab.graph, node, pins));
+  refusal.value = result.ok ? "" : result.message;
+}
 const canvas = useTemplateRef("canvas");
 /** The nodes selected on the canvas, whose properties the right panel shows. */
 const selection = ref<readonly string[]>([]);
@@ -201,6 +276,7 @@ watch(
   editor,
   (current, before, onCleanup) => {
     const follow = (): void => {
+      model.value = current.model;
       canUndo.value = current.canUndo;
       canRedo.value = current.canRedo;
       refusal.value = "";
@@ -212,10 +288,19 @@ watch(
         id,
         label: current.model.function(id)?.name ?? id,
       }));
+      // The code of a node goes away with the node, and has the title of the node.
+      for (const tab of codeTabs.value) {
+        if (current.model.graph(tab.graph)?.node(tab.node) === undefined) closeCode(tab.file);
+      }
+      codeTabs.value = codeTabs.value.map((tab) => ({
+        ...tab,
+        label: codeTabLabel(tab.node, tab.graph),
+      }));
     };
     // Another test case starts on its main graph, without the tabs of the one before.
     if (before !== undefined) {
       functionTabs.value = [];
+      codeTabs.value = [];
       graph.value = { kind: "event", id: "main" };
     }
     follow();
@@ -717,7 +802,7 @@ onBeforeUnmount(() => {
           role="tab"
           class="editor__tab"
           :data-test="`graph-${tab.id}`"
-          :aria-selected="graph.kind === 'event' && graph.id === tab.id"
+          :aria-selected="codeTab === undefined && graph.kind === 'event' && graph.id === tab.id"
           @click="graph = { kind: 'event', id: tab.id }"
         >
           {{ tab.label }}
@@ -733,7 +818,9 @@ onBeforeUnmount(() => {
             role="tab"
             class="editor__tab"
             :data-test="`function-${tab.id}`"
-            :aria-selected="graph.kind === 'function' && graph.id === tab.id"
+            :aria-selected="
+              codeTab === undefined && graph.kind === 'function' && graph.id === tab.id
+            "
             @click="graph = { kind: 'function', id: tab.id }"
           >
             {{ tab.label }}
@@ -748,8 +835,47 @@ onBeforeUnmount(() => {
             ×
           </button>
         </span>
+        <span v-for="tab in codeTabs" :key="tab.file" class="editor__closable" role="presentation">
+          <button
+            type="button"
+            role="tab"
+            class="editor__tab"
+            :data-test="`code-tab-${tab.node}`"
+            :aria-selected="codeFile === tab.file"
+            @click="codeFile = tab.file"
+          >
+            {{ tab.label }}
+          </button>
+          <button
+            type="button"
+            class="editor__close"
+            :data-test="`close-code-${tab.node}`"
+            :aria-label="$t('graphs.close', { name: tab.label })"
+            @click="closeCode(tab.file)"
+          >
+            ×
+          </button>
+        </span>
       </div>
+      <CodeView
+        v-if="codeTab !== undefined"
+        :key="codeTab.file"
+        class="editor__canvas"
+        role="tabpanel"
+        :file="codeTab.file"
+        :text="codeText"
+        :read-only="locked"
+        :lines="breakpoints.lines.value.get(codeTab.file) ?? NO_LINES"
+        :shortcuts="shortcuts"
+        :pins="codeTabPins"
+        :open-in-ide="openCodeInIde"
+        :has-file="hasFile"
+        @change="codeChanged"
+        @lines="codeLinesChanged"
+        @update-pins="takePinsOfCode"
+      />
       <GraphCanvas
+        v-show="codeTab === undefined"
         ref="canvas"
         class="editor__canvas"
         role="tabpanel"
@@ -781,6 +907,8 @@ onBeforeUnmount(() => {
         :editor="editor"
         :graph="graph"
         :nodes="selection"
+        :code-pins="codePins"
+        @edit-code="openCode"
       />
     </main>
 

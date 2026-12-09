@@ -41,6 +41,14 @@ test("the payloads the window sends are accepted", () => {
   ).toBe(true);
   expect(accepts("runtime.pick_run_file", {})).toBe(true);
   expect(accepts("runtime.read_picture", { session, path: "C:\\session\\rec_1.png" })).toBe(true);
+  expect(
+    accepts("runtime.open_in_ide", {
+      session,
+      code: { "code/n1.py": "x = 1\n", "code/lib/tools.py": "" },
+      file: "code/n1.py",
+      line: 4,
+    }),
+  ).toBe(true);
   expect(accepts("settings.read", {})).toBe(true);
   expect(
     accepts("settings.write", {
@@ -94,6 +102,43 @@ test.each<[string, HostChannel, unknown]>([
     { session, method: "run", params: {}, secrets: {} },
   ],
   ["a picture without a path", "runtime.read_picture", { session, path: "" }],
+  [
+    "code for the IDE with a name that leaves the code folder",
+    "runtime.open_in_ide",
+    { session, code: { "code/../../x.py": "" }, file: "code/n1.py", line: 1 },
+  ],
+  [
+    "code for the IDE that names a folder",
+    "runtime.open_in_ide",
+    { session, code: {}, file: "code/n1.py", line: 1, folder: "C:/x" },
+  ],
+  [
+    "a file for the IDE that is not a code file",
+    "runtime.open_in_ide",
+    { session, code: {}, file: "testcase.json", line: 1 },
+  ],
+  [
+    "a line for the IDE before the first one",
+    "runtime.open_in_ide",
+    { session, code: { "code/n1.py": "" }, file: "code/n1.py", line: 0 },
+  ],
+  [
+    "more code files than the IDE takes",
+    "runtime.open_in_ide",
+    {
+      session,
+      code: Object.fromEntries(
+        Array.from({ length: 501 }, (_, index) => [`code/n${index}.py`, ""]),
+      ),
+      file: "code/n1.py",
+      line: 1,
+    },
+  ],
+  [
+    "a code file for the IDE that is too long",
+    "runtime.open_in_ide",
+    { session, code: { "code/n1.py": "x".repeat(1024 * 1024 + 1) }, file: "code/n1.py", line: 1 },
+  ],
   ["an unsaved state that is not true or false", "testcases.set_unsaved", { unsaved: "yes" }],
   ["no setting to change", "settings.write", { changes: {} }],
   ["a setting that does not exist", "settings.write", { changes: { "editor.snap": true } }],

@@ -77,6 +77,17 @@
     "exit": "Exit",
     "close": "Close {{name}}"
   },
+  "code": {
+    "edit": "Edit code",
+    "tab": "{{node}} ({{file}})",
+    "label": "Code of {{file}}",
+    "open_in_ide": "Open in the IDE",
+    "save_first": "Save the test case first: then its code can be opened in your IDE.",
+    "ide_failed": "The code was not opened in the IDE. {{reason}}",
+    "pins_changed": "The function in the code has other pins than the node.",
+    "update_pins": "Update the pins",
+    "help": "Click left of a line number, or press {{key}}, to set or remove a breakpoint on a line. Press Escape, then Tab, to leave the code."
+  },
   "find": {
     "label": "Find a node",
     "placeholder": "Find a node…",
@@ -123,7 +134,8 @@
     "debug_step_into": "Debugging: step into",
     "debug_step_out": "Debugging: step out",
     "debug_pause": "Debugging: pause the run",
-    "debug_stop": "Debugging: stop the run"
+    "debug_stop": "Debugging: stop the run",
+    "debug_toggle_breakpoint": "Debugging: set or remove a breakpoint on the line of the code"
   },
   "screenshots": {
     "title": "Screenshots",

@@ -50,6 +50,7 @@ const labels: Record<ShortcutAction, string> = {
   debug_step_out: t("shortcuts.debug_step_out"),
   debug_pause: t("shortcuts.debug_pause"),
   debug_stop: t("shortcuts.debug_stop"),
+  debug_toggle_breakpoint: t("shortcuts.debug_toggle_breakpoint"),
 };
 
 const shortcuts = computed(() => shortcutsOf(props.settings["editor.shortcuts"]));

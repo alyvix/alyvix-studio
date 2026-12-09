@@ -18,7 +18,7 @@ flowchart LR
     end
     RT["Alyvix runtime process"]
     SRV["Alyvix Server"]
-    UI -->|"testCases, runtime, settings, clipboard, recovery, secrets, ide, servers"| HB
+    UI -->|"testCases, runtime, settings, clipboard, recovery, secrets, servers"| HB
     DESK -->|"implements"| HB
     WEB -->|"implements"| HB
     IDE -->|"implements"| HB
@@ -30,17 +30,16 @@ flowchart LR
 
 _The editor depends only on the interface. Each host implements it with what it has._
 
-| Part           | What the editor can ask                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------- |
-| `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not |
-| `testCases`    | Choose a file to open or save; the name of a location; ask before unsaved changes are lost      |
-| `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one         |
-| `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes  |
-| `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes      |
-| `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used          |
-| `secrets`      | Store a secret, ask whether it exists, remove it. **There is no method to read one**            |
-| `ide`          | Open a code file in the IDE of the user                                                         |
-| `servers`      | List the profiles, sign in and out, call the API of a server                                    |
+| Part           | What the editor can ask                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not                                                                          |
+| `testCases`    | Choose a file to open or save; the name of a location; ask before unsaved changes are lost                                                                               |
+| `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one; open the code in the IDE of the user and be told when a code file changes there |
+| `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes                                                                           |
+| `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes                                                                               |
+| `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used                                                                                   |
+| `secrets`      | Store a secret, ask whether it exists, remove it. **There is no method to read one**                                                                                     |
+| `servers`      | List the profiles, sign in and out, call the API of a server                                                                                                             |
 
 Rules that every implementation follows:
 
@@ -61,6 +60,11 @@ Rules that every implementation follows:
 - **The host brings the IDE to a breakpoint in the code.** The host chooses the folder where
   the runtime writes the code of a debug run and adds it to `debug` (`workspace`); the editor
   never names it. At `debug.attach` the host opens the file in the IDE of the settings.
+- **The IDE belongs to a session.** `RuntimeSession.openInIde` gives the code files of the test
+  case, the file to open and a line, never a folder. The host writes the code into the folder of
+  the test case of that session (it must be saved) and opens the IDE of the settings there.
+  `onCodeChanged` then gives each code file that the user saves in that folder; the editor takes
+  it as a typed change, and the last writer wins.
 - **The editor names only locations its host gave it.** A path for `load` or `save` comes from
   `pickToOpen` or `pickToSave`; the desktop host refuses any other one (`not_allowed`).
 - **The editor never reads a file.** `RuntimeSession.readPicture` gives a picture as a `data:`

@@ -21,9 +21,11 @@ import {
   type HostBridge,
   type JsonObject,
   type JsonValue,
+  type Disposable,
   type RuntimeSession,
   type TestCaseLocation,
 } from "../host/index.js";
+import { codePinsOf, type CodePins } from "./code-pins.js";
 
 /** How long the editor waits after the last change before the runtime checks the test case. */
 export const VALIDATION_DELAY_MS = 500;
@@ -232,6 +234,8 @@ export interface TestcaseFile {
   readonly code: ShallowRef<CodeFiles>;
   /** What the last validation found. */
   readonly problems: ShallowRef<readonly Problem[]>;
+  /** The pins of the `code.python` nodes as their files have them, from the last validation. */
+  readonly codePins: ShallowRef<readonly CodePins[]>;
   /** Why the last validation could not be done; empty when it was done. */
   readonly validationFailure: Ref<string>;
   newTestcase(): Promise<void>;
@@ -242,6 +246,19 @@ export interface TestcaseFile {
   useSession(session: RuntimeSession | undefined): void;
   /** Remembers where the canvas of a graph is, to write it into `layout.json` when saving. */
   viewportChanged(graph: GraphRef, viewport: Viewport): void;
+  /**
+   * A new text of a code file, typed in the code view or saved by the IDE of the user: like any
+   * change, the test case is not saved, and it is checked and kept in the recovery copy. It is no
+   * step of the undo list of the graphs.
+   */
+  changeCode(file: string, text: string): void;
+  /**
+   * Gives the code files to the IDE of the user, which opens `file` at `line`; from then on what
+   * the IDE saves comes back as a change of the code. Nothing happens for a test case without a
+   * file: the host would write into the folder of the test case it loaded last. Rejects with a
+   * HostError.
+   */
+  openInIde(file: string, line: number): Promise<void>;
   /**
    * Opens the changes that an earlier session did not save, as changes that are not saved yet.
    * The host then keeps them as the copy of this editor and forgets the old copy. `cancelled`:
@@ -261,11 +278,15 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const busy = ref(false);
   const failure = ref("");
   const problems = shallowRef<readonly Problem[]>([]);
+  const codePins = shallowRef<readonly CodePins[]>([]);
   const validationFailure = ref("");
 
   let session: RuntimeSession | undefined;
+  let codeListener: Disposable | undefined;
   let location: FileLocation | null = null;
   const code = shallowRef<CodeFiles>({});
+  /** The code files as the file has them; each change makes a new object. */
+  let savedCode = code.value;
   const viewports = new Map<string, Viewport>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let keepTimer: ReturnType<typeof setTimeout> | undefined;
@@ -277,7 +298,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   let indexWanted = false;
 
   function followModified(): void {
-    const unsaved = editor.value.isModified;
+    const unsaved = editor.value.isModified || code.value !== savedCode;
     if (unsaved === modified.value) return;
     modified.value = unsaved;
     // The question before the window closes is a help: a host that cannot ask loses nothing else.
@@ -293,7 +314,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
 
   /** Gives the host a copy of the test case while it has changes; true when the host kept it. */
   async function keep(): Promise<boolean> {
-    if (!editor.value.isModified) return false;
+    if (!modified.value) return false;
     const model = editor.value.model;
     try {
       await host.recovery.keep({
@@ -324,6 +345,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     location = nextLocation;
     hasFile.value = nextLocation !== null;
     code.value = nextCode;
+    savedCode = nextCode;
+    codePins.value = [];
     indexWanted = false;
     viewports.clear();
     followModified();
@@ -345,6 +368,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       });
       if (mine !== validations) return;
       problems.value = problemsOf(answer["problems"]);
+      codePins.value = codePinsOf(answer["code_pins"]);
       validationFailure.value = "";
     } catch (error) {
       if (!(error instanceof HostError)) throw error;
@@ -381,7 +405,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
 
   /** True when there is nothing to lose: no changes, or the user saved them or gave them up. */
   async function mayDiscard(): Promise<boolean> {
-    if (!editor.value.isModified) return true;
+    if (!modified.value) return true;
     const answer = await host.testCases.askAboutChanges();
     if (answer !== "save") return answer === "discard";
     const target = location ?? (await host.testCases.pickToSave(name.value));
@@ -394,7 +418,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       return false;
     }
     // Without a runtime nothing was written, and a change made meanwhile is not in the file.
-    return !editor.value.isModified;
+    return !modified.value;
   }
 
   /** Runs one file action at a time; a failure becomes a sentence for the user. */
@@ -452,12 +476,15 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       name.value = displayed;
       problems.value = opened.problems;
       validationFailure.value = "";
+      // The answer of `load` has no pins of the code: a validation gives them.
+      validateSoon();
     }, openFailed);
 
   async function write(target: FileLocation): Promise<void> {
     if (session === undefined) return;
     const current = editor.value;
     const model = current.model;
+    const files = code.value;
     // Every save says which screenshots the file has from now on; without the list the file
     // keeps the ones it has.
     const sent = indexWanted ? undefined : model.screenshots;
@@ -465,7 +492,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       path: target.path,
       testcase: asJson(model.testcase),
       layout: asJson(layoutWithViewports(model, viewports)),
-      code: withStarterCode(model.testcase, code.value),
+      code: withStarterCode(model.testcase, files),
       ...(sent === undefined ? {} : { screenshots: sent.map(sentScreenshot) }),
       // A new test case has an identity of its own and nothing of the last file loaded: no
       // picture, no file that a step sends.
@@ -486,6 +513,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     name.value = await host.testCases.displayName(target);
     // A change made while the file was written is not in the file.
     if (current.model === model) current.markSaved();
+    if (code.value === files) savedCode = files;
     // The new pictures are in the file now: a later save keeps them by their id.
     current.replaceScreenshots(
       sent === undefined ? stored : savedScreenshots(current.model.screenshots, sent, stored),
@@ -538,12 +566,28 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   // The host asks for a save when the user chose it in a question of the host, before closing.
   const saveRequests = host.testCases.onSaveRequested(async () => {
     await save();
-    return !editor.value.isModified;
+    return !modified.value;
   });
+
+  function changeCode(file: string, text: string): void {
+    if (code.value[file] === text) return;
+    code.value = { ...code.value, [file]: text };
+    changed();
+  }
+
+  async function openInIde(file: string, line: number): Promise<void> {
+    if (session === undefined || location === null) return;
+    await session.openInIde(withStarterCode(editor.value.model.testcase, code.value), file, line);
+  }
 
   function useSession(next: RuntimeSession | undefined): void {
     session = next;
     hasRuntime.value = next !== undefined;
+    codeListener?.dispose();
+    // Only a test case with a file has a workspace: a new one is not the test case of the folder.
+    codeListener = next?.onCodeChanged((file, text) => {
+      if (location !== null) changeCode(file, text);
+    });
     if (next !== undefined) {
       void reloadInRuntime(next).then((index) => {
         takeIndex(index);
@@ -562,6 +606,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     failure,
     code,
     problems,
+    codePins,
     validationFailure,
     newTestcase,
     open,
@@ -569,12 +614,15 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     saveAs,
     useSession,
     viewportChanged: (graph, viewport) => viewports.set(viewportKey(graph), viewport),
+    changeCode,
+    openInIde,
     restore,
     dispose: () => {
       clearTimeout(timer);
       clearTimeout(keepTimer);
       stopListening();
       saveRequests.dispose();
+      codeListener?.dispose();
     },
   };
 }

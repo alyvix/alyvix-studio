@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { Command } from "@alyvix/graph-model";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { CONTENT_SECURITY_POLICY } from "../../../apps/desktop/src/main/pages.js";
+import { contentSecurityPolicy } from "../../../apps/desktop/src/main/pages.js";
 import type { Frames } from "./canvas/main.js";
 
 const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
@@ -102,8 +102,11 @@ describe("a small graph", () => {
     const policy = await page
       .locator('meta[http-equiv="Content-Security-Policy"]')
       .getAttribute("content");
-    // A page cannot set frame-ancestors for itself; the rest is the policy of the application.
-    expect(policy).toBe(CONTENT_SECURITY_POLICY.replace("; frame-ancestors 'none'", ""));
+    // A page cannot set frame-ancestors for itself; the rest is the policy of the application,
+    // without the nonce of the style elements of the code view, which this page does not have.
+    expect(policy).toBe(
+      contentSecurityPolicy("n").replace(" 'nonce-n'", "").replace("; frame-ancestors 'none'", ""),
+    );
 
     expect(await page.locator(".testcase-node__title").allTextContents()).toEqual([
       "Start",

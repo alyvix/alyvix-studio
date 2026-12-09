@@ -44,6 +44,14 @@ export interface HostRequests {
   /** A picture that the runtime of the session named, as a `data:image/png;base64,` address. */
   "runtime.read_picture": { payload: { session: string; path: string }; value: string };
   "runtime.close": { payload: { session: string }; value: null };
+  /**
+   * Writes the code files into the workspace of the test case of the session, and opens `file`
+   * there at `line` in the IDE of the settings.
+   */
+  "runtime.open_in_ide": {
+    payload: { session: string; code: Record<string, string>; file: string; line: number };
+    value: null;
+  };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
   "clipboard.read_text": { payload: Record<string, never>; value: string };
@@ -69,6 +77,17 @@ const sessionId = { type: "string", format: "uuid" } as const;
 
 /** The longest text that goes to the clipboard: far more than any copied graph. */
 const MAX_CLIPBOARD_TEXT = 20_000_000;
+
+/** The name of a code file in a test case, as the runtime has it (`CODE_FILE`). */
+export const CODE_FILE_PATTERN = "^code/(lib/)?[A-Za-z0-9_]+\\.py$";
+
+/** The largest code file that goes into or comes back from the workspace of a test case. */
+export const MAX_CODE_FILE_BYTES = 1024 * 1024;
+
+/** The most code files that the window gives for the IDE at once. */
+const MAX_CODE_FILES = 500;
+
+const codeFile = { type: "string", pattern: CODE_FILE_PATTERN } as const;
 
 /** A recovery copy as the window sends it; the main process adds when it was written. */
 export const RECOVERY_COPY_SCHEMA = {
@@ -170,6 +189,23 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     required: ["session"],
     additionalProperties: false,
   },
+  "runtime.open_in_ide": {
+    type: "object",
+    properties: {
+      session: sessionId,
+      // A character takes at least one byte: the main process counts the bytes too.
+      code: {
+        type: "object",
+        propertyNames: codeFile,
+        maxProperties: MAX_CODE_FILES,
+        additionalProperties: { type: "string", maxLength: MAX_CODE_FILE_BYTES },
+      },
+      file: codeFile,
+      line: { type: "integer", minimum: 1 },
+    },
+    required: ["session", "code", "file", "line"],
+    additionalProperties: false,
+  },
   "settings.read": noProperties,
   "settings.write": {
     type: "object",
@@ -223,7 +259,14 @@ export type SessionMessage =
       readonly method: string;
       readonly params: JsonObject;
     }
-  | { readonly session: string; readonly kind: "closed"; readonly reason: SessionCloseReason };
+  | { readonly session: string; readonly kind: "closed"; readonly reason: SessionCloseReason }
+  /** A code file that changed in the workspace of the test case, by its path in the archive. */
+  | {
+      readonly session: string;
+      readonly kind: "code";
+      readonly file: string;
+      readonly text: string;
+    };
 
 /** What the preload script gives to the window, as `window.alyvixDesktop`. */
 export interface DesktopApi {

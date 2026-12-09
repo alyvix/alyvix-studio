@@ -50,6 +50,16 @@ test("the command of the user keeps a quoted program as one word and a path as o
   ).toEqual(["C:\\Program Files\\Editor\\editor.exe", "-l", "12", stop.file, "{unknown}"]);
 });
 
+test("a file opened from the code view has no port", () => {
+  const { port, ...opened } = stop;
+  expect(ideCommand("other", "editor {file} {port}", opened)).toEqual(["editor", stop.file, ""]);
+  expect(ideCommand("other", "editor {file} {port}", stop)).toEqual([
+    "editor",
+    stop.file,
+    String(port),
+  ]);
+});
+
 test("no IDE, or no command for another one: there is nothing to start", () => {
   expect(ideCommand("folder", "code {file}", stop)).toBeNull();
   expect(ideCommand("other", "  ", stop)).toBeNull();

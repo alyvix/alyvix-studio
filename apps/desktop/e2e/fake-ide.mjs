@@ -7,7 +7,8 @@
 //     node fake-ide.mjs <file> <line> <port> <report file>
 //
 // It attaches to the debug server of the runtime with the Debug Adapter Protocol, writes into
-// the report file where it was sent and where the code stands, and lets the code go on.
+// the report file where it was sent and where the code stands, and lets the code go on. A file
+// opened from the code view comes without a port: then it only writes where it was sent.
 
 import { Buffer } from "node:buffer";
 import { writeFile } from "node:fs/promises";
@@ -18,6 +19,11 @@ import { setTimeout } from "node:timers";
 const [file, line, port, report] = process.argv.slice(2);
 // A test that goes wrong must not leave this process behind.
 setTimeout(() => process.exit(1), 60_000).unref();
+
+if (port === "") {
+  await writeFile(report, JSON.stringify({ sent: { file, line: Number(line) } }));
+  process.exit(0);
+}
 
 const socket = connect(Number(port), "127.0.0.1");
 let received = Buffer.alloc(0);

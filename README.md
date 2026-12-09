@@ -15,8 +15,8 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > the selected node and the problems the runtime finds; runs a test case through the runtime and
 > shows the run live on the canvas, with its steps, log and measures; records browser actions as
 > nodes, with a picture of each action on its node and in the Screenshots tab; inspects the page
-> of a browser for the locators of an element; and a small view of the
-> settings of the user. The other packages below are added step by step.
+> of a browser for the locators of an element; edits the code of code nodes, in its own view or in
+> the IDE of the user; and a small view of the settings of the user. The other packages below are added step by step.
 
 ## Architecture
 
@@ -709,8 +709,27 @@ line of code: the node says "Waiting in the IDE" and only Stop is offered._
   the main process (`apps/desktop/src/main/ide.ts`) opens the file there in the IDE of the
   setting `debug.ide`, writes the attach configuration for Visual Studio Code and Cursor into
   the folder, and the Run tab shows the port to attach to. The steps are in
-  [docs/desktop.md](docs/desktop.md) ("A breakpoint in the code"). The code view that marks
-  the lines is not built yet.
+  [docs/desktop.md](docs/desktop.md) ("A breakpoint in the code"). The lines are marked in the
+  code view.
+
+### Editing code
+
+"Edit code" in the properties panel of a code node opens its Python file as a tab next to the
+graph tabs (`CodeView.vue`, with CodeMirror 6). A change there makes the test case unsaved, goes
+into the recovery copy and is saved with the test case; undo and redo of the text stay in the
+view, and during a run the view is read-only.
+
+- **Pins.** When the inputs and outputs that the code declares differ from the ones of the node,
+  the view and the properties panel offer "Update the pins" (`code-pins.ts`): one step of undo,
+  which also removes the edges of the pins that are gone.
+- **Line breakpoints.** A click in the gutter, or `Control+F8` on the line of the cursor, marks a
+  line (`code-editor.ts`). A mark follows its line while the text changes and goes to the runtime
+  with the breakpoints of the nodes; marks are not saved.
+- **Open in the IDE** (a saved test case only) writes the code into the workspace folder of the
+  test case and opens the IDE of the settings at the line of the cursor. From then on, a file
+  saved in the IDE comes back into the test case as if it were typed. The view and the IDE do
+  not merge: **the last writer wins**. The rules are in [docs/desktop.md](docs/desktop.md) ("The
+  code view, and the code that comes back").
 
 ### Recording
 
@@ -800,7 +819,7 @@ builds the desktop application and starts it. The window opens on a new test cas
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Run and Debug, or Pause or the steps, and Stop; Settings                                   |
 | Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above); Screenshots: the pictures of the test case |
-| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function the user opened                                        |
+| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function and each code file the user opened                     |
 | Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                                                                   |
 | Properties | The properties of the selected node (see "The properties panel" above)                                                                                    |
 | Problems   | What the runtime found in the test case; a problem that names a node leads to it                                                                          |
@@ -846,7 +865,9 @@ packages/editor-ui/         the editor
                             record-nodes.ts, RecordForm), the inspector (testcase-inspector.ts,
                             inspector.ts, InspectorPanel), the search for a node,
                             the recovery notice, the keys, the borders that resize and hide the three
-                            panels (PanelBorder, panel-size.ts; setting `editor.panels`)
+                            panels (PanelBorder, panel-size.ts; setting `editor.panels`), the code view
+                            (CodeView.vue, code-view.css), its line breakpoints (code-editor.ts) and the
+                            pins that the code declares (code-pins.ts)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
                             the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts),
@@ -865,7 +886,8 @@ packages/theme/             the look: Carbon 10 with the light and dark themes, 
 apps/desktop/               the desktop application (Electron)
   src/main/                 main process: window, its rules, requests of the window, runtime processes, settings file,
                             recovery copies, atomic writes (files.ts), the pictures the runtime wrote (pictures.ts),
-                            the IDE of the user at a breakpoint in the code (ide.ts)
+                            the IDE of the user at a breakpoint in the code (ide.ts), the code written for
+                            the IDE and watched for changes (workspace.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process
@@ -976,11 +998,12 @@ checks this.
 A test (`tests/dependency-licenses.test.ts`) reads the license of every installed dependency and
 allows only licenses that can be combined with GPL-3.0-or-later. These parts need a word more:
 
-| Part                                                  | Where                              | License                             | Note                                                                                                                                                                                              |
-| ----------------------------------------------------- | ---------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The fonts IBM Plex Sans and IBM Plex Mono             | `@ibm/plex-sans`, `@ibm/plex-mono` | SIL Open Font License 1.1 (OFL-1.1) | Copyright © 2017 IBM Corp. with Reserved Font Name "Plex". Shipped unchanged, as font files next to the program and never linked into it; allowed for these two packages only                     |
-| The theme: tokens, themes and overrides of components | `packages/theme/scss`              | GPL v3                              | Copied from the Alyvix module for NetEye of Würth Phoenix (`src/alyvix-ui/src/styles/scss` of that module), whose authors keep the copyright of the copied parts. Each file says what was changed |
-| The components Carbon 10                              | `carbon-components`, `@carbon/vue` | Apache-2.0                          |                                                                                                                                                                                                   |
-| Starting the program of an IDE                        | `cross-spawn`                      | MIT                                 | On Windows the launcher of an IDE is often a command script (`code` is `code.cmd`), which Node.js does not start without a shell; this library starts it and escapes each argument                |
-| The canvas library Vue Flow                           | `@xyflow/vue`                      | MIT                                 | Its name is not drawn on the canvas (`hideAttribution`); it is named here                                                                                                                         |
-| The layout engine ELK                                 | `elkjs`                            | EPL-2.0 OR GPL-3.0-or-later         | Used under GPL-3.0-or-later, the second of the two licenses its authors offer                                                                                                                     |
+| Part                                                  | Where                                                                                                                                  | License                             | Note                                                                                                                                                                                              |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The fonts IBM Plex Sans and IBM Plex Mono             | `@ibm/plex-sans`, `@ibm/plex-mono`                                                                                                     | SIL Open Font License 1.1 (OFL-1.1) | Copyright © 2017 IBM Corp. with Reserved Font Name "Plex". Shipped unchanged, as font files next to the program and never linked into it; allowed for these two packages only                     |
+| The theme: tokens, themes and overrides of components | `packages/theme/scss`                                                                                                                  | GPL v3                              | Copied from the Alyvix module for NetEye of Würth Phoenix (`src/alyvix-ui/src/styles/scss` of that module), whose authors keep the copyright of the copied parts. Each file says what was changed |
+| The components Carbon 10                              | `carbon-components`, `@carbon/vue`                                                                                                     | Apache-2.0                          |                                                                                                                                                                                                   |
+| Starting the program of an IDE                        | `cross-spawn`                                                                                                                          | MIT                                 | On Windows the launcher of an IDE is often a command script (`code` is `code.cmd`), which Node.js does not start without a shell; this library starts it and escapes each argument                |
+| The canvas library Vue Flow                           | `@xyflow/vue`                                                                                                                          | MIT                                 | Its name is not drawn on the canvas (`hideAttribution`); it is named here                                                                                                                         |
+| The layout engine ELK                                 | `elkjs`                                                                                                                                | EPL-2.0 OR GPL-3.0-or-later         | Used under GPL-3.0-or-later, the second of the two licenses its authors offer                                                                                                                     |
+| The text editor of the code view, CodeMirror 6        | `@codemirror/state`, `@codemirror/view`, `@codemirror/commands`, `@codemirror/language`, `@codemirror/lang-python`, `@lezer/highlight` | MIT                                 | It takes the nonce of the page for its style elements (`EditorView.cspNonce`), so the content security policy needs no `'unsafe-inline'`; Monaco makes style elements without a nonce             |

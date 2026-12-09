@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The IDE of the user, for a breakpoint in the code of a test case: the folder where the runtime
-// writes the code of a debug run, the command that opens a file of it on a line, and the attach
-// configuration that Visual Studio Code and Cursor read from that folder.
+// The IDE of the user, for the code of a test case: the folder where the code is written for the
+// IDE (by the runtime at a debug run, by Studio for "Open in the IDE"), the command that opens a
+// file of it on a line, and the attach configuration that Visual Studio Code and Cursor read from
+// that folder.
 
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,12 +23,16 @@ const IDE_COMMANDS: Readonly<Record<string, string>> = {
 /** How long a started command may take to fail; after that the IDE counts as started. */
 const START_WAIT_MS = 2000;
 
-/** Where the code of a run stopped and waits for the IDE: an event `debug.attach`. */
+/**
+ * A line of a code file in the workspace, to show in the IDE: where the code of a debug run
+ * stopped and waits for the IDE (an event `debug.attach`, with the port of its debug server), or
+ * a file opened from the code view (no port).
+ */
 export interface CodeStop {
   readonly workspace: string;
   readonly file: string;
   readonly line: number;
-  readonly port: number;
+  readonly port?: number | undefined;
 }
 
 /**
@@ -42,7 +47,8 @@ export function workspaceFolder(workspaces: string, testcaseId: string): string 
 /**
  * The program and the arguments that open the stop in an IDE, from the settings `debug.ide` and
  * `debug.ide_command`. Null when the user chose no IDE, or gave no command for another one.
- * A value is put into a word of the command as it is, so a path with spaces stays one argument.
+ * A value is put into a word of the command as it is, so a path with spaces stays one argument;
+ * `{port}` is empty when there is no port.
  */
 export function ideCommand(ide: string, custom: string, stop: CodeStop): string[] | null {
   const template = ide === "other" ? custom : IDE_COMMANDS[ide];
@@ -52,7 +58,7 @@ export function ideCommand(ide: string, custom: string, stop: CodeStop): string[
     workspace: stop.workspace,
     file: stop.file,
     line: String(stop.line),
-    port: String(stop.port),
+    port: stop.port === undefined ? "" : String(stop.port),
   };
   return words.map((word) =>
     word.replace(/^"|"$/g, "").replace(/\{(\w+)\}/g, (all, name: string) => values[name] ?? all),

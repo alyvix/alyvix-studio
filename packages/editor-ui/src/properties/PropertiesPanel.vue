@@ -14,6 +14,7 @@ import {
 } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed, inject, ref, shallowRef, watch } from "vue";
+import { changedPins, updatePins, type CodePins } from "../app/code-pins.js";
 import { groupOf } from "../canvas/adapter.js";
 import ScreenshotPicture from "../screenshots/ScreenshotPicture.vue";
 import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
@@ -31,12 +32,18 @@ import ValueEditor from "./ValueEditor.vue";
 // Nothing, on the graph of a function: `FunctionProperties`. Every change is a command of the
 // editor, so Undo takes it back.
 
-const props = defineProps<{
-  editor: TestcaseEditor;
-  graph: GraphRef;
-  /** The ids of the selected nodes. */
-  nodes: readonly string[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    editor: TestcaseEditor;
+    graph: GraphRef;
+    /** The ids of the selected nodes. */
+    nodes: readonly string[];
+    /** The pins of the code nodes as their files have them, from the last validation. */
+    codePins?: readonly CodePins[];
+  }>(),
+  { codePins: () => [] },
+);
+const emit = defineEmits<{ "edit-code": [node: string] }>();
 
 const { t } = useTranslation();
 
@@ -164,6 +171,15 @@ function firstValueOf(type: unknown): unknown {
   }
 }
 const canFail = computed(() => descriptor.value?.exec?.outputs.includes("on_failure") === true);
+const isCode = computed(() => node.value?.type.startsWith("code.") === true);
+/** The pins of the code of the node, when they differ from the ones of its config. */
+const pinsOfCode = computed(() => changedPins(props.codePins, props.graph.id, node.value));
+
+function takePinsOfCode(): void {
+  if (node.value === undefined || pinsOfCode.value === undefined) return;
+  const result = props.editor.execute(updatePins(props.graph, node.value, pinsOfCode.value));
+  errors.value = { ...errors.value, pins: result.ok ? undefined : result.message };
+}
 const shots = inject(TESTCASE_SCREENSHOTS, undefined);
 /** The definition screenshot of the node, when the test case has it. */
 const preview = computed(() =>
@@ -291,6 +307,31 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
             withName('title', text, (title) => update('title', { title: title ?? null }))
         "
       />
+
+      <section v-if="isCode" class="properties__section">
+        <cv-button
+          kind="secondary"
+          size="sm"
+          data-test="edit-code"
+          @click="emit('edit-code', node.id)"
+        >
+          {{ t("code.edit") }}
+        </cv-button>
+        <template v-if="pinsOfCode !== undefined">
+          <p class="properties__note" data-test="properties-pins-changed">
+            {{ t("code.pins_changed") }}
+          </p>
+          <cv-button
+            kind="secondary"
+            size="sm"
+            data-test="properties-update-pins"
+            @click="takePinsOfCode"
+          >
+            {{ t("code.update_pins") }}
+          </cv-button>
+        </template>
+        <p v-if="errors['pins'] !== undefined" class="properties__error">{{ errors["pins"] }}</p>
+      </section>
 
       <section v-if="preview !== undefined" class="properties__section">
         <h3 class="properties__heading">{{ t("screenshots.preview") }}</h3>

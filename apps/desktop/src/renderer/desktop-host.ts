@@ -17,6 +17,7 @@ import type { DesktopApi, HostChannel, HostRequests } from "../shared/ipc.js";
 interface SessionListeners {
   readonly event: Set<(event: SessionEvent) => void>;
   readonly closed: Set<(reason: SessionCloseReason) => void>;
+  readonly code: Set<(file: string, text: string) => void>;
 }
 
 export function createDesktopHost(api: DesktopApi): HostBridge {
@@ -36,6 +37,8 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
     if (message.kind === "event") {
       const event = { method: message.method, params: message.params };
       for (const listener of listeners.event) listener(event);
+    } else if (message.kind === "code") {
+      for (const listener of listeners.code) listener(message.file, message.text);
     } else {
       sessions.delete(message.session);
       for (const listener of listeners.closed) listener(message.reason);
@@ -59,7 +62,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
 
   async function startSession(): Promise<RuntimeSession> {
     const { session } = await ask("runtime.start", {});
-    const listeners: SessionListeners = { event: new Set(), closed: new Set() };
+    const listeners: SessionListeners = { event: new Set(), closed: new Set(), code: new Set() };
     sessions.set(session, listeners);
     return {
       request: (method, params) => ask("runtime.request", { session, method, params }),
@@ -72,7 +75,11 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
           files: { ...files },
         }),
       readPicture: (path) => ask("runtime.read_picture", { session, path }),
+      openInIde: async (code, file, line) => {
+        await ask("runtime.open_in_ide", { session, code: { ...code }, file, line });
+      },
       onEvent: (listener) => listening(listeners.event, listener),
+      onCodeChanged: (listener) => listening(listeners.code, listener),
       onClosed: (listener) => listening(listeners.closed, listener),
       close: async () => {
         await ask("runtime.close", { session });
@@ -81,7 +88,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
   }
 
   return {
-    capabilities: { localFiles: true, runtime: "local", externalIde: false },
+    capabilities: { localFiles: true, runtime: "local", externalIde: true },
     testCases: {
       pickToOpen: () => ask("testcases.pick_to_open", {}),
       pickToSave: (suggestedName) => ask("testcases.pick_to_save", { suggestedName }),
@@ -139,7 +146,6 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       has: () => notBuilt("Secrets"),
       remove: () => notBuilt("Secrets"),
     },
-    ide: { openFile: () => notBuilt("The link to your IDE") },
     servers: {
       profiles: () => notBuilt("Servers"),
       signIn: () => notBuilt("Servers"),

@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The node breakpoints of the open test case. They belong to the editor, not to the test case:
-// they are not written into its file and are no step of undo. A breakpoint names a box of the
+// The breakpoints of the open test case, on nodes and on lines of code files. They belong to the
+// editor, not to the test case: they are not written into its file and are no step of undo. A
+// line breakpoint goes away with the code node of its file. A node breakpoint names a box of the
 // canvas, in one graph: a node, or a group by `groupNodeId`. The Start node of an event graph and
 // the entry node of a function stand for their graph, so a breakpoint on them is the breakpoint
 // of the event graph or of the function. The runtime knows only nodes: a group becomes each of
@@ -91,10 +92,41 @@ export function breakpointNodes(model: TestcaseModel, breakpoints: Breakpoints):
   return [...found.values()];
 }
 
+/** The lines of code files that have a breakpoint, by the path of the file (`code/n7.py`). */
+export type LineBreakpoints = ReadonlyMap<string, ReadonlySet<number>>;
+
+/** The breakpoints with these lines for a file; no line takes the file away. */
+export function withLines(
+  breakpoints: LineBreakpoints,
+  file: string,
+  lines: ReadonlySet<number>,
+): LineBreakpoints {
+  const all = new Map(breakpoints);
+  if (lines.size === 0) all.delete(file);
+  else all.set(file, lines);
+  return all;
+}
+
+/** The line breakpoints whose file belongs to a code node that the test case still has. */
+export function presentLines(model: TestcaseModel, lines: LineBreakpoints): LineBreakpoints {
+  const files = new Set(
+    model.graphs.flatMap((graph) =>
+      graph.nodes.filter(({ type }) => type.startsWith("code.")).map(({ id }) => `code/${id}.py`),
+    ),
+  );
+  return [...lines.keys()].every((file) => files.has(file))
+    ? lines
+    : new Map([...lines].filter(([file]) => files.has(file)));
+}
+
 export interface NodeBreakpoints {
   readonly all: ShallowRef<Breakpoints>;
+  /** The lines of the code files: set in the code view. */
+  readonly lines: ShallowRef<LineBreakpoints>;
   /** Sets the breakpoint of a box of a graph, or takes it away. */
   toggle(graph: string, box: string): void;
+  /** The lines of a code file that have a breakpoint from now on. */
+  setLines(file: string, lines: ReadonlySet<number>): void;
   /** The runtime to use from now on; it gets the breakpoints at once. */
   useSession(session: RuntimeSession | undefined): void;
   dispose(): void;
@@ -106,36 +138,43 @@ export interface NodeBreakpoints {
  */
 export function useBreakpoints(editor: ShallowRef<TestcaseEditor>): NodeBreakpoints {
   const all = shallowRef<Breakpoints>(new Map());
+  const lines = shallowRef<LineBreakpoints>(new Map());
   let session: RuntimeSession | undefined;
-  /** The nodes the runtime got last, as JSON. */
+  /** The breakpoints the runtime got last, as JSON. */
   let sent: string | undefined;
 
   function send(): void {
     const runtime = session;
-    const nodes = breakpointNodes(editor.value.model, all.value);
-    const text = JSON.stringify(nodes);
+    const params = {
+      nodes: breakpointNodes(editor.value.model, all.value).map(({ graph, node }) => ({
+        graph,
+        node,
+      })),
+      code: [...lines.value].flatMap(([file, numbers]) =>
+        [...numbers].sort((a, b) => a - b).map((line) => ({ file, line })),
+      ),
+    };
+    const text = JSON.stringify(params);
     if (runtime === undefined || text === sent) return;
     sent = text;
-    runtime
-      .request("set_breakpoints", {
-        nodes: nodes.map(({ graph, node }) => ({ graph, node })),
-        // Lines of code files are set in the code view, which a later version brings.
-        code: [],
-      })
-      .catch((error: unknown) => {
-        // The runtime went away: the next one gets the breakpoints when it starts.
-        if (!(error instanceof HostError)) throw error;
-      });
+    runtime.request("set_breakpoints", params).catch((error: unknown) => {
+      // The runtime went away: the next one gets the breakpoints when it starts.
+      if (!(error instanceof HostError)) throw error;
+    });
   }
 
   const stopWatching = watch(
     editor,
     (current, before, onCleanup) => {
-      if (before !== undefined) all.value = new Map();
+      if (before !== undefined) {
+        all.value = new Map();
+        lines.value = new Map();
+      }
       send();
       onCleanup(
         current.onChange(() => {
           all.value = present(current.model, all.value);
+          lines.value = presentLines(current.model, lines.value);
           send();
         }),
       );
@@ -145,8 +184,13 @@ export function useBreakpoints(editor: ShallowRef<TestcaseEditor>): NodeBreakpoi
 
   return {
     all,
+    lines,
     toggle: (graph, box) => {
       all.value = toggled(all.value, graph, box);
+      send();
+    },
+    setLines: (file, numbers) => {
+      lines.value = withLines(lines.value, file, numbers);
       send();
     },
     useSession: (next) => {

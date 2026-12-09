@@ -82,7 +82,8 @@ the built application (`apps/desktop/e2e`).
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | The page runs in the sandbox of the operating system, without Node.js                                                                                                            | `app.enableSandbox()`, `webPreferences` in `main.ts`                  |
 | The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                                                                                    | `contextIsolation`, `contextBridge` in `preload.ts`                   |
-| Only files of the application are loaded and run: no inline script, no code made from text                                                                                       | `CONTENT_SECURITY_POLICY` in `pages.ts`                               |
+| Only files of the application are loaded and run: no inline script, no code made from text                                                                                       | `contentSecurityPolicy` in `pages.ts`                                 |
+| A style element applies only with the nonce of its page, which is new in every answer; no inline style attribute is allowed                                                      | `serveEditor`, `contentSecurityPolicy` in `pages.ts`                  |
 | The page cannot reach the network                                                                                                                                                | The same policy: there is no `connect-src`                            |
 | The page cannot go to another address, open a window or embed another page                                                                                                       | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview`        |
 | No permission is given (camera, microphone, place, notifications, ...)                                                                                                           | The two permission handlers of the session                            |
@@ -95,6 +96,9 @@ the built application (`apps/desktop/e2e`).
 | `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                               | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                      |
 | The code of a test case that is debugged is written only into a folder the main process chose, named by the id of the test case, which must be a UUID                            | `workspaceFolder` in `ide.ts`, `runtime.start_run` in `host.ts`       |
 | At a breakpoint in the code only the command of the settings is started, with a file of that folder; a window changes the command only after the user said yes                   | `showInIde`, `confirmIdeCommand`, `settings.write` in `host.ts`       |
+| "Open in the IDE" gives code files and a file of them, never a folder: at most 500 files with a name of the runtime rule, each at most 1 MiB                                     | `HOST_PAYLOAD_SCHEMAS`, `runtime.open_in_ide` in `host.ts`            |
+| The code goes only into the workspace folder of the test case of that session, and only `code/*.py` and `code/lib/*.py` files are written or removed                             | `checkOut` in `workspace.ts`, `runtime.open_in_ide` in `host.ts`      |
+| A code file comes back to the window only from that folder, with a name of the rule, at most 1 MiB and valid UTF-8                                                               | `CodeWatcher` in `workspace.ts`                                       |
 | The commands of a run that waits carry exactly the parameters of the protocol (`pause`, `resume`, the steps, `set_breakpoints`, `get_variables`, `set_variable`, `evaluate_pin`) | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`           |
 | A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                  | `chosenFiles`, `recovery.keep` in `host.ts`                           |
 | A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
@@ -298,7 +302,7 @@ sequenceDiagram
     participant H as host.ts (main process)
     participant X as Runtime process
     A->>B: toggle(graph, box): the left edge of a node or of a group
-    B->>H: runtime.request set_breakpoints { nodes: breakpointNodes(), code: [] }
+    B->>H: runtime.request set_breakpoints { nodes: breakpointNodes(), code: lines }
     H->>X: set_breakpoints, checked by WINDOW_COMMAND_VALIDATORS
     A->>U: start(name, { ..., debug: { stopOnEntry } })
     U->>H: runtime.start_run { method: "debug", params: { options, stop_on_entry } }
@@ -330,7 +334,7 @@ The runtime answers `get_variables`, `set_variable` and `evaluate_pin` only whil
   their graph, so a breakpoint on them is the one of the event graph or of the function; a group
   is each of its nodes that an execution edge from outside the group enters. The runtime gets
   all of them with `set_breakpoints` when a session starts and each time these nodes change,
-  with `code: []` (lines of code files come with the code view).
+  with the lines that the code view marked in `code` (`file`, `line`).
 - **Where the run waits.** The node of `paused` did not start yet: the canvas shows it as Next,
   not as running (after `until` it is over and keeps its state). The canvas shows its graph,
   opens the tab of a function when the node is in one, and selects the node, or the collapsed
@@ -416,8 +420,76 @@ chooses the folder, and starts only the command of the settings._
 - **A command is a program that Studio starts**, so the main process asks the user before a
   window changes `debug.ide_command` (`confirmIdeCommand`), as it does for the Python
   interpreter. A change made by hand in the settings file is taken as it is.
-- **Not built yet:** the code view that marks the lines (`set_breakpoints` of the editor sends
-  `code: []`), and copying code that was changed in the IDE back into the test case.
+
+## The code view, and the code that comes back
+
+"Edit code" in the properties panel of a code node opens its code file as a tab next to the
+graph tabs (`CodeView.vue`). The text is the `code` of `useTestcaseFile`, or the starter file
+when the node has none yet. A change typed there makes the test case unsaved, goes into the
+recovery copy, is written by Save and is validated; undo and redo of the text stay inside the
+view. During a run the view is read-only. "Open in the IDE" writes the code into the workspace
+folder of the test case and opens the IDE of the settings at the line of the cursor. From then
+on, a file saved in the IDE comes back into the test case.
+
+```mermaid
+sequenceDiagram
+    participant V as CodeView.vue and useTestcaseFile
+    participant D as desktop-host.ts (window)
+    participant H as host.ts (main process)
+    participant W as checkOut and CodeWatcher (workspace.ts)
+    participant E as IDE of the user
+    V->>D: openInIde(code, file, line)
+    D->>H: runtime.open_in_ide { session, code, file, line }
+    Note over H: HOST_PAYLOAD_SCHEMAS: names of the rule,<br/>at most 500 files of at most 1 MiB, file is one of them
+    H->>H: workspaceFolder(workspaces, testcaseId)
+    opt the test case was never saved
+        H-->>D: not_saved: save the test case first
+    end
+    H->>W: CodeWatcher.start(folder), expect(code)
+    H->>W: checkOut(folder, code): write changed files, remove lost ones
+    H->>E: ideCommand and startIde: the folder, the file, the line
+    E->>W: the user saves code/n2.py
+    W->>W: 100 ms of quiet, size, UTF-8, LF, no BOM,<br/>different from what main wrote or sent last
+    W-->>H: changed(file, text)
+    H--)D: runtime.session { kind: "code", file, text }
+    D--)V: onCodeChanged(file, text)
+    Note over V: changeCode: as if typed, the test case is unsaved
+```
+
+_Open in the IDE, and a file saved in the IDE. The window gives code and a file name, never a
+folder; the main process chooses the folder and starts only the command of the settings._
+
+- **The editor of the text** is CodeMirror 6, with Python colours, line numbers, the light and
+  dark theme of the settings and a label for screen readers. Tab indents; Escape and then Tab
+  leaves the text. CodeMirror makes its styles as `<style>` elements, so the main process puts a
+  new nonce into every HTML answer (`serveEditor` in `pages.ts`) and the policy allows only
+  styles of the application and those with that nonce (`style-src 'self' 'nonce-…'`). The build
+  writes a placeholder into `<meta property="csp-nonce">` (`html.cspNonce` of Vite), and the view
+  gives the nonce to `EditorView.cspNonce`.
+- **Pins.** `validate` answers the pins that the code of each `code.python` node declares
+  (`code_pins`). When they differ from the inputs and outputs of the node, the code view and the
+  properties panel offer "Update the pins": one step of undo that writes the pins into the node
+  and removes the edges of the pins that are gone. Studio never does it alone.
+- **Line breakpoints.** A click in the gutter, or the key `debug_toggle_breakpoint` on the line
+  of the cursor, marks or unmarks a line. The marks live in `useBreakpoints` next to the ones of
+  the nodes and go to the runtime in `set_breakpoints.code`. A mark follows its line while the
+  text changes, and goes away with its line, its file or its node. Marks are not saved.
+- **The workspace folder** is the one of the debug run (`workspaceFolder`). A test case that was
+  never saved has no id yet, so "Open in the IDE" asks to save it first. `checkOut` follows the
+  rule of the runtime: a file is written only when its bytes differ, a `code/*.py` or
+  `code/lib/*.py` file that the test case does not have is removed, and nothing else is touched.
+  `{port}` of a command is empty here, because no run waits.
+- **Watching.** From the first "Open in the IDE" or debug run of a session, the main process
+  watches the `code` folder of the workspace, until the session ends or loads another test case.
+  A changed file comes back only when its name follows the rule, it has at most 1 MiB and it is
+  valid UTF-8; its line ends become LF, the BOM goes away, and it is sent only when it differs
+  from what the main process wrote or sent last. A deleted file is left alone: the test case
+  keeps its code.
+- **The last writer wins.** A file that comes back replaces the code of the test case as if it
+  were typed, also during a run, and with no question. The view and the IDE do not merge: a
+  change typed in the view and not yet written into the folder is lost when the IDE saves the
+  same file, and the next "Open in the IDE" or debug run overwrites a file changed in the IDE
+  that did not come back.
 
 ## A recording
 
@@ -672,17 +744,16 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                                                                                                                  |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities` | Local files and a local runtime; no IDE yet                                                                                                                            |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                |
-| `runtime`      | Sessions, commands, events, runs and debug runs with typed secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote; no vault keys yet |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                  |
-| `clipboard`    | Plain text of the clipboard of the system                                                                                                                              |
-| `recovery`     | The recovery copies of this section                                                                                                                                    |
-| `secrets`      | Not built: `not_available`                                                                                                                                             |
-| `ide`          | Not built: `not_available`                                                                                                                                             |
-| `servers`      | Not built: `not_available`                                                                                                                                             |
+| Part           | State                                                                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                    |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                     |
+| `runtime`      | Sessions, commands, events, runs and debug runs with typed secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE; no vault keys yet |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                       |
+| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                   |
+| `recovery`     | The recovery copies of this section                                                                                                                                                         |
+| `secrets`      | Not built: `not_available`                                                                                                                                                                  |
+| `servers`      | Not built: `not_available`                                                                                                                                                                  |
 
 ## Running it
 

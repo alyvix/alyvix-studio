@@ -122,6 +122,10 @@ interface Fake {
   answer: UnsavedAnswer;
   /** Asks for a save, as a host does before it closes the editor. */
   requestSave: () => Promise<boolean>;
+  /** Tells the editor that the IDE saved a code file. */
+  codeChanged: ((file: string, text: string) => void) | undefined;
+  /** What the editor gave to the IDE. */
+  readonly opened: { code: Readonly<Record<string, string>>; file: string; line: number }[];
 }
 
 function fake(): Fake {
@@ -139,6 +143,8 @@ function fake(): Fake {
     savePick: { kind: "file", path: "C:\\cases\\copy.alyvix" },
     answer: "cancel",
     requestSave: () => Promise.resolve(false),
+    codeChanged: undefined,
+    opened: [],
     session: {} as RuntimeSession,
     host: {} as HostBridge,
   };
@@ -149,6 +155,14 @@ function fake(): Fake {
       return answer === undefined
         ? Promise.reject(new HostError("not_found", "No such command."))
         : Promise.resolve(answer(params));
+    },
+    openInIde: (code: Readonly<Record<string, string>>, file: string, line: number) => {
+      state.opened.push({ code, file, line });
+      return Promise.resolve();
+    },
+    onCodeChanged: (listener: (file: string, text: string) => void) => {
+      state.codeChanged = listener;
+      return { dispose: () => (state.codeChanged = undefined) };
     },
   } as unknown as RuntimeSession;
   const host = {
@@ -261,6 +275,64 @@ describe("useTestcaseFile", () => {
     expect(file.editor.value.model.layout.graphs.main?.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
     expect(file.modified.value).toBe(false);
     expect(runtime.unsaved).toEqual([true, false]);
+  });
+
+  test("a change of the code is a change of the test case: marked, checked, kept and saved", async () => {
+    const file = await opened();
+    await vi.advanceTimersByTimeAsync(VALIDATION_DELAY_MS);
+    runtime.sent.length = 0;
+    file.changeCode("code/n7.py", "print(1)\n");
+    expect(file.modified.value).toBe(false);
+    file.changeCode("code/n7.py", "print(2)\n");
+    expect(file.modified.value).toBe(true);
+    expect(runtime.unsaved).toEqual([true]);
+    // The graphs have nothing to undo.
+    expect(file.editor.value.canUndo).toBe(false);
+
+    const pins = { graph: "main", node: "n7", inputs: [], outputs: [{ id: "x", type: "string" }] };
+    runtime.answers["validate"] = () => ({
+      problems: [],
+      required_capabilities: [],
+      declared_measures: [],
+      code_pins: [pins],
+    });
+    await vi.advanceTimersByTimeAsync(RECOVERY_DELAY_MS);
+    expect(runtime.sent.find(({ method }) => method === "validate")?.params["code"]).toEqual({
+      "code/n7.py": "print(2)\n",
+    });
+    expect(file.codePins.value).toEqual([pins]);
+    expect(runtime.kept.at(-1)?.code).toEqual({ "code/n7.py": "print(2)\n" });
+
+    await file.save();
+    expect(runtime.sent.find(({ method }) => method === "save")?.params["code"]).toEqual({
+      "code/n7.py": "print(2)\n",
+    });
+    expect(file.modified.value).toBe(false);
+    expect(runtime.unsaved).toEqual([true, false]);
+  });
+
+  test("code that the IDE saved comes back as a change, only for a test case with a file", async () => {
+    const file = useTestcaseFile(runtime.host, t);
+    file.useSession(runtime.session);
+    // A new test case is not the test case of any workspace.
+    runtime.codeChanged?.("code/n7.py", "from_another_test_case = 1\n");
+    expect(file.code.value).toEqual({});
+    expect(file.modified.value).toBe(false);
+    await file.openInIde("code/n7.py", 1);
+    expect(runtime.opened).toEqual([]);
+
+    await file.open();
+    await file.openInIde("code/n7.py", 3);
+    expect(runtime.opened).toEqual([
+      { code: { "code/n7.py": "print(1)\n" }, file: "code/n7.py", line: 3 },
+    ]);
+    runtime.codeChanged?.("code/n7.py", "print('from the IDE')\n");
+    expect(file.code.value).toEqual({ "code/n7.py": "print('from the IDE')\n" });
+    expect(file.modified.value).toBe(true);
+
+    // Without a runtime nothing comes any more.
+    file.useSession(undefined);
+    expect(runtime.codeChanged).toBeUndefined();
   });
 
   test("the screenshots of the file come with it; a save sends them all and takes what was stored", async () => {
@@ -440,6 +512,8 @@ describe("useTestcaseFile", () => {
 
   test("a new runtime gets the open file again, and the panel learns when checking fails", async () => {
     const file = await opened();
+    // The validation after the opening, which gives the pins of the code.
+    await vi.runAllTimersAsync();
     runtime.sent.length = 0;
     runtime.answers["validate"] = () => {
       throw new HostError("runtime_closed", "The Alyvix runtime is not running any more.");

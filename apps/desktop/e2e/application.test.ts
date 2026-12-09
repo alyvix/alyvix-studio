@@ -520,6 +520,20 @@ describe("the window", () => {
     expect(seen).toEqual({ inline: "refused", fromText: "refused" });
   });
 
+  test("applies a style element only with the nonce of the page, which is never empty", async () => {
+    const seen = await page.evaluate(() => {
+      const style = document.createElement("style");
+      style.textContent = "body { outline: 7px solid red; }";
+      document.head.append(style);
+      const outline = getComputedStyle(document.body).outlineStyle;
+      style.remove();
+      const nonce = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce;
+      return { outline, nonce: (nonce ?? "").length };
+    });
+    expect(seen.outline).toBe("none");
+    expect(seen.nonce).toBeGreaterThan(16);
+  });
+
   test("cannot reach the network", async () => {
     const outcome = await page.evaluate(() =>
       fetch("https://alyvix.invalid/").then(
@@ -1747,6 +1761,159 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
     expect(second.events).toContain("host.ide_not_opened");
     expect(second.events).not.toContain("paused");
     expect(second.events.at(-1)).toBe("run.finished");
+  });
+
+  test("the code view: typed code, its pins, Open in the IDE, a change made there, and a line marked in the gutter", async () => {
+    // The test before left a command that cannot start in the settings.
+    await writeFile(started.settingsFile, JSON.stringify(ideSettings(process.execPath)));
+    await expect
+      .poll(async () => {
+        const read = await page.evaluate(() => window.alyvixDesktop.invoke("settings.read", {}));
+        return read.ok ? read.value["debug.ide_command"] : undefined;
+      })
+      .toContain("fake-ide.mjs");
+    const errors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    // A session that loaded no test case has no workspace, and the file to open must be given.
+    const refused = await page.evaluate(async () => {
+      const api = window.alyvixDesktop;
+      const opened = await api.invoke("runtime.start", {});
+      if (!opened.ok) return [];
+      const { session } = opened.value;
+      const code = { "code/n2.py": "x = 1\n" };
+      const answers = [
+        await api.invoke("runtime.open_in_ide", { session, code, file: "code/n2.py", line: 1 }),
+        await api.invoke("runtime.open_in_ide", { session, code, file: "code/n3.py", line: 1 }),
+      ];
+      await api.invoke("runtime.close", { session });
+      return answers;
+    });
+    expect(refused).toMatchObject([
+      { ok: false, error: { code: "not_saved" } },
+      { ok: false, error: { code: "invalid_request" } },
+    ]);
+    const text = '[data-test="code-text"]';
+    const openCode = async (): Promise<void> => {
+      await page.click(`${canvasNode("n2")} .testcase-node__title`);
+      await page.click('[data-test="edit-code"]');
+      await page.waitForSelector(text);
+    };
+    await openCode();
+    expect(await page.textContent(text)).toContain("def run(ctx):");
+    // The styles of the text editor apply under the policy of the window, with its nonce.
+    expect(
+      await page
+        .locator(".code-view .cm-gutters")
+        .evaluate((gutters) => getComputedStyle(gutters).display),
+    ).toBe("flex");
+    expect(await page.locator(".code-view .tok-keyword").count()).toBeGreaterThan(0);
+
+    // Pasted code with an optional input and an output: the node gets them when the user says so.
+    // A paste, because text with line breaks typed by the test would go through the editing of
+    // the browser, not through the keys of the code view.
+    const typed = [
+      "from alyvix import node",
+      "",
+      "",
+      "@node",
+      'def run(ctx, name: str = "Ada") -> {"greeting": str}:',
+      '    greeting = "Hello " + name',
+      '    return {"greeting": greeting}',
+      "",
+    ].join("\n");
+    await page.click(text);
+    await page.keyboard.press("Control+A");
+    await page.locator(text).evaluate((content, pasted) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", pasted);
+      content.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    }, typed);
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="code-update-pins"]', { timeout: 10_000 });
+    await page.waitForSelector('[data-test="code-pins-changed"]', { state: "detached" });
+    await page.click('[data-test="graph-main"]');
+    await expect
+      .poll(() => page.locator(`${canvasNode("n2")} .node-pins__label`).allTextContents())
+      .toEqual(expect.arrayContaining(["name", "greeting"]));
+    // Saved, and found again in the file.
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    await answerDialogs(started.application, { open: join(folder, "code.alyvix") });
+    // The tab of the code is shown, so that its end tells when the file was opened again.
+    await page.click('[data-test="code-tab-n2"]');
+    await page.waitForSelector(text);
+    await page.click('[data-test="file-open"]');
+    await page.waitForSelector('[data-test="code-view"]', { state: "detached" });
+    await page.waitForSelector(canvasNode("n2"));
+    await openCode();
+    expect(await page.textContent(text)).toContain('greeting = "Hello " + name');
+    expect(await page.locator('[data-test="code-pins-changed"]').count()).toBe(0);
+
+    // Open in the IDE writes the code into the workspace and sends the IDE to the line of the cursor.
+    const userData = await started.application.evaluate(({ app }) => app.getPath("userData"));
+    const [id = ""] = await readdir(join(userData, "workspaces"));
+    const code = join(userData, "workspaces", id, "code", "n2.py");
+    await rm(report, { force: true });
+    await page.locator(".cm-line").nth(5).click();
+    await page.click('[data-test="code-open-in-ide"]');
+    await expect
+      .poll(() => readFile(report, "utf8").catch(() => ""))
+      .toBe(JSON.stringify({ sent: { file: code, line: 6 } }));
+    expect(await readFile(code, "utf8")).toContain('greeting = "Hello " + name');
+
+    // A change saved in the IDE comes back into the view, as a change that is not saved.
+    await writeFile(
+      code,
+      (await readFile(code, "utf8")).replace('"Hello "', '"Hi "').replaceAll("\n", "\r\n"),
+    );
+    await expect.poll(() => page.textContent(text)).toContain('greeting = "Hi " + name');
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+
+    // The key of the settings sets and removes a breakpoint on the line of the cursor.
+    const marked = (): Promise<number> =>
+      page
+        .locator(".code-view__breakpoints .cm-gutterElement")
+        .evaluateAll(
+          (all) =>
+            all.filter(
+              (one) =>
+                one instanceof HTMLElement &&
+                one.style.visibility !== "hidden" &&
+                one.querySelector(".code-view__breakpoint") !== null,
+            ).length,
+        );
+    await page.locator(".cm-line").nth(6).click();
+    await page.keyboard.press("Control+F8");
+    await expect.poll(marked).toBe(1);
+    await page.keyboard.press("Control+F8");
+    await expect.poll(marked).toBe(0);
+
+    // A click in the gutter marks line 6, where a debug run stops in the IDE.
+    const line = await page.locator(".cm-line").nth(5).boundingBox();
+    const gutter = await page.locator(".code-view__breakpoints").boundingBox();
+    if (line === null || gutter === null) throw new Error("the code view is not on the page");
+    await page.mouse.click(gutter.x + gutter.width / 2, line.y + line.height / 2);
+    await expect.poll(marked).toBe(1);
+    await rm(report, { force: true });
+    await page.click('[data-test="debug-start"]');
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    expect(JSON.parse(await readFile(report, "utf8"))).toEqual({
+      sent: { file: code, line: 6 },
+      stopped: { file: realpathSync.native(code), line: 6 },
+    });
+    // The runtime wrote the saved code; it did not come back as a change.
+    expect(await readFile(code, "utf8")).toContain('greeting = "Hi " + name');
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    expect(errors).toEqual([]);
   });
 
   test("the settings take the command of an IDE only when the user says yes", async () => {

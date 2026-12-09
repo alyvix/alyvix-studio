@@ -21,7 +21,6 @@ export interface HostBridge {
   readonly clipboard: ClipboardAccess;
   readonly recovery: RecoveryAccess;
   readonly secrets: SecretAccess;
-  readonly ide: IdeAccess;
   readonly servers: ServerAccess;
 }
 
@@ -30,7 +29,7 @@ export interface HostCapabilities {
   readonly localFiles: boolean;
   /** Runs, recording and inspecting work, directly or through a paired companion. */
   readonly runtime: RuntimeAvailability;
-  /** Code files can be opened in an IDE of the user, also at a breakpoint. */
+  /** Code files can be opened in an IDE of the user (`RuntimeSession.openInIde`), also at a breakpoint. */
   readonly externalIde: boolean;
 }
 
@@ -196,6 +195,21 @@ export interface RuntimeSession {
    */
   readPicture(path: string): Promise<string>;
 
+  /**
+   * Gives the code files of the test case to the IDE of the user: the host writes them into the
+   * workspace folder of the test case that this session loaded or saved last, and opens `file`
+   * (a path in the archive, `code/n7.py`) there at `line`. The editor never names a folder. Fails
+   * with `not_saved` when the test case was never saved, and with `ide_not_opened` when the IDE
+   * could not start.
+   */
+  openInIde(code: Readonly<Record<string, string>>, file: string, line: number): Promise<void>;
+
+  /**
+   * A code file that changed in that workspace (the IDE saved it), by its path in the archive,
+   * with its new text. The host's own writes, and those of the runtime, do not come back.
+   */
+  onCodeChanged(listener: (file: string, text: string) => void): Disposable;
+
   onEvent(listener: (event: SessionEvent) => void): Disposable;
 
   /** Called once, when the runtime process has ended, whatever the reason. */
@@ -255,13 +269,6 @@ export interface SecretAccess {
   store(key: SecretKey, value: string): Promise<void>;
   has(key: SecretKey): Promise<boolean>;
   remove(key: SecretKey): Promise<void>;
-}
-
-// ----------------------------------------------------------------------------------------- IDE
-
-export interface IdeAccess {
-  /** Opens a code file of the test case workspace in the IDE the user configured. */
-  openFile(path: string, line?: number): Promise<void>;
 }
 
 // ------------------------------------------------------------------------------------- servers

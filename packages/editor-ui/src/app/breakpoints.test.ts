@@ -151,3 +151,42 @@ test("the runtime gets every breakpoint as nodes, when a session starts and when
   expect(next.sent.at(-1)).toEqual({ nodes: [], code: [] });
   breakpoints.dispose();
 });
+
+test("lines of code files go to the runtime with the nodes, and go away with their code node", async () => {
+  const editor = shallowRef(new TestcaseEditor(portalLogin()));
+  const added = editor.value.execute({
+    type: "add_node",
+    graph: main,
+    node: { id: "n7", type: "code.python", config: { inputs: [], outputs: [] } },
+    position: { x: 0, y: 300 },
+  });
+  if (!added.ok) throw new Error(added.message);
+  const breakpoints = useBreakpoints(editor);
+  const { session, sent } = fakeSession();
+  breakpoints.useSession(session);
+  breakpoints.toggle("main", "n2");
+  breakpoints.setLines("code/n7.py", new Set([9, 4]));
+  expect(sent.at(-1)).toEqual({
+    nodes: [{ graph: "main", node: "n2" }],
+    code: [
+      { file: "code/n7.py", line: 4 },
+      { file: "code/n7.py", line: 9 },
+    ],
+  });
+  breakpoints.setLines("code/n7.py", new Set());
+  expect(breakpoints.lines.value.size).toBe(0);
+  expect(sent.at(-1)).toEqual({ nodes: [{ graph: "main", node: "n2" }], code: [] });
+
+  // A line of a file whose node goes away goes with it.
+  breakpoints.setLines("code/n7.py", new Set([2]));
+  editor.value.execute({ type: "remove_nodes", graph: main, nodes: ["n7"] });
+  expect(breakpoints.lines.value.size).toBe(0);
+  expect(sent.at(-1)).toEqual({ nodes: [{ graph: "main", node: "n2" }], code: [] });
+
+  // Another test case starts without lines.
+  breakpoints.setLines("code/n2.py", new Set([1]));
+  editor.value = new TestcaseEditor(portalLogin());
+  await nextTick();
+  expect(breakpoints.lines.value.size).toBe(0);
+  breakpoints.dispose();
+});

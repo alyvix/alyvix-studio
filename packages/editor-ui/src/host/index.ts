@@ -11,7 +11,6 @@ export type {
   FoundRecoveryCopy,
   HostBridge,
   HostCapabilities,
-  IdeAccess,
   RecoveryAccess,
   RecoveryCopy,
   RuntimeAccess,
