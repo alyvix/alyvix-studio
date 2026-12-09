@@ -782,6 +782,8 @@ flowchart LR
     wrapper["vision/VisionEditor.vue"]
     surface["vision/VisionSurface.vue"]
     geometry["vision/surface.ts"]
+    list["vision/ComponentList.vue"]
+    rules["vision/component-list.ts"]
     shots["screenshots/screenshots.ts"]
   end
   model["graph-model: TestcaseEditor"]
@@ -792,13 +794,18 @@ flowchart LR
   surface -- "pointer and keys: hitTest, withDrawn, moved, resized" --> geometry
   geometry -- "the new list of components" --> surface
   surface -- "event change: the components" --> wrapper
+  surface -- "event picture: the loaded image" --> wrapper
+  wrapper -- "props components, selected, image" --> list
+  list -- "events select, act, move" --> wrapper
+  wrapper -- "reordered, duplicated, asMain, withType" --> rules
   wrapper -- "command update_node: config.components" --> model
   model -- "onChange: the new model" --> wrapper
   wrapper -- "event close" --> app
 ```
 
-_From the button to the test case: the surface has no rule of its own and writes nothing; each
-finished gesture is one command of the editor, so one undo takes it back._
+_From the button to the test case: the surface and the list have no rule of their own and write
+nothing; each finished gesture and each action of the list is one command of the editor, so one
+undo takes it back._
 
 - **`surface.ts`** is the geometry, in plain TypeScript without a canvas: what lies under the
   pointer (`hitTest`, with zones that keep their size on the screen at any zoom), one function
@@ -830,6 +837,36 @@ finished gesture is one command of the editor, so one undo takes it back._
 | `Ctrl+Z`, `Ctrl+Y`                          | Undo and redo of the editor: they cover every change on the picture |
 
 During a run the picture is shown and not changed.
+
+Next to the picture, the **component list** (`ComponentList.vue`, which a button hides and
+shows) has one row for each component: the main first, then the subs in the order the engine
+looks for them. A row shows the icon of the type, a thumbnail cut in the window from the picture
+the surface loaded (nothing is stored), and the name or the id. The list and the picture share
+the selection. The rules are plain functions in `component-list.ts` (`reordered`, `duplicated`,
+`asMain`, `withType`, `withPins`, `rectangleSettings`), so the list, like the surface, only says
+what the user wants. Only the rows on screen are in the page, so a node with hundreds of subs
+scrolls as fast as one with three; over twenty rows a filter by name or id appears.
+
+| In the list                        | What it does                                                          |
+| ---------------------------------- | --------------------------------------------------------------------- |
+| Click, arrow keys, `Home`, `End`   | Select a component, on the picture too                                |
+| Drag a row, `Alt` + up or down     | Change the order of the subs; the main stays first                    |
+| Right click, `Shift+F10`, menu key | The menu of the row, which has every action below                     |
+| `Ctrl+N`                           | New component: the picture gets the keyboard and draws on free space  |
+| `Ctrl+X`                           | Remove (the main only when it is alone); "Remove all" in the menu     |
+| `Ctrl+D`                           | Duplicate: a copy right after it, with a new id and template file     |
+| `Ctrl+I`, `Ctrl+R`, `Ctrl+T`       | Detect as image, rectangle (with the preset of its shape), text       |
+| `Ctrl+M`                           | Set as main: the sub and the main change places                       |
+| Menu: Set point                    | The next click on the picture sets the point; `Escape` gives it up    |
+| Menu: Show as pins                 | The outputs of the sub become pins of the node on the canvas          |
+| Menu: Add click here               | A Click at node wired to the point of the component, in one step      |
+| Menu: Add typing here              | The same click, then a Type keys node: typing goes where the focus is |
+
+The keys of the list work while the picture or the list has the keyboard, and they do not reach
+the editor behind (`Ctrl+X` is "cut" on the canvas). Every sub has the outputs `<id>_rect`,
+`<id>_point` and `<id>_text`; the node on the canvas shows them when the sub is shown as pins
+(`expose_pins`), and any of them that has an edge (`hiddenPins` in `components.ts`, used by the
+adapter of the canvas). When a sub is removed, the edges of its pins go away in the same step.
 
 ### Inspecting
 
@@ -954,9 +991,11 @@ packages/editor-ui/         the editor
                             the picture with its control (ScreenshotPicture), the Screenshots tab
   src/vision/               drawing the components of a vision node on its picture: the geometry
                             (surface.ts), the canvas (VisionSurface), the node it changes (VisionEditor,
-                            components.ts)
+                            components.ts), the component list (ComponentList, ComponentThumbnail) and
+                            its rules (component-list.ts)
   e2e/                      the test pages (the left panel, the canvas and the properties panel; the
-                            drawing surface alone) and the tests that use them in the browser of Electron
+                            drawing surface alone; the node editor of a vision node) and the tests that
+                            use them in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
   scss/                     styles.scss and the overrides of Carbon components
@@ -1061,6 +1100,16 @@ the test with the machine they were set on). The rules themselves are unit tests
 (`src/vision/surface.test.ts`). To look at the surface by hand, set `CANVAS_TEST_PAGE=surface.html`
 before the second command above; `CANVAS_TEST_QUERY=subs=30` gives thirty subs,
 `proposals=1` the proposed boxes, `type=rectangle` components of the rectangle type.
+
+The component list has a test page too (`e2e/canvas/vision.html`): the node editor of a vision
+node with a test case in memory, the same picture at the same place, and the list next to it.
+`packages/editor-ui/e2e/vision.test.ts` changes the order with the mouse and the keys, uses every
+item of the menu with the mouse and the keyboard, presses every key of the list on the picture
+and on the list and checks that none of them reaches the window, checks that a run changes
+nothing, and measures the frames while the list of a node with 200 subs is scrolled and a row is
+dragged (the same limits as the test of thirty subs). The rules are unit tests of
+`src/vision/component-list.test.ts`. Set `CANVAS_TEST_PAGE=vision.html` to look at it by hand;
+`CANVAS_TEST_QUERY=subs=200` gives 200 subs.
 
 The licenses allowed for dependencies are listed in `tests/dependency-licenses.test.ts`. The IBM
 Plex fonts are under the SIL Open Font License, which that test allows for the two font packages

@@ -1,9 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { TestcaseEditor, TestcaseModel, type GraphRef, type Node } from "@alyvix/graph-model";
+import {
+  TestcaseEditor,
+  TestcaseModel,
+  type GraphRef,
+  type GraphView,
+  type Node,
+} from "@alyvix/graph-model";
 import { expect, test } from "vitest";
-import { componentsOf, newImageComponent, VISION_OBJECT } from "./components.js";
+import {
+  clickHereCommands,
+  componentsOf,
+  hiddenPins,
+  newImageComponent,
+  typeHereCommands,
+  VISION_OBJECT,
+  type VisionComponent,
+} from "./components.js";
 import { withDrawn, without } from "./surface.js";
 
 const main: GraphRef = { kind: "event", id: "main" };
@@ -86,6 +100,105 @@ test("a second component of a node gets a region and a template of its own", () 
   const [, sub] = withDrawn(alone, { x: 300, y: 200, width: 30, height: 30 }, picture, create);
   expect(sub).toMatchObject({ id: "c2", image: { template: "n2_c2.png" } });
   expect(sub?.region).toBeDefined();
+});
+
+test("the canvas leaves out the pins of a sub that is not shown as pins, unless they have an edge", () => {
+  const create = newImageComponent("n2");
+  const components = [
+    { x: 100, y: 80, width: 40, height: 20 },
+    { x: 300, y: 200, width: 30, height: 30 },
+    { x: 400, y: 200, width: 30, height: 30 },
+  ].reduce<readonly VisionComponent[]>(
+    (drawn, rect) => withDrawn(drawn, rect, picture, create),
+    [],
+  );
+  const shown = components.map((component, index) =>
+    index === 2 ? { ...component, expose_pins: true } : component,
+  );
+  const node: Node = { id: "n2", type: VISION_OBJECT, config: { components: shown } };
+  expect([...hiddenPins(node)]).toEqual(["c2_rect", "c2_point", "c2_text"]);
+  expect(hiddenPins({ id: "n3", type: "web.click" }).size).toBe(0);
+
+  // The pins are in the model whether they are shown or not.
+  const editor = withVisionNode({ components: shown });
+  const pins = editor.model.graph(main)?.pins("n2");
+  const outputs = pins?.found === true ? pins.pins.map(({ id }) => id) : [];
+  expect(outputs).toEqual(expect.arrayContaining(["c2_rect", "c2_point", "c3_text"]));
+});
+
+test("add click here: a click node beside the vision node, wired to the point, in one step", () => {
+  const create = newImageComponent("n2");
+  const alone = withDrawn([], { x: 100, y: 80, width: 40, height: 20 }, picture, create);
+  const components = withDrawn(alone, { x: 300, y: 200, width: 30, height: 30 }, picture, create);
+  const editor = withVisionNode({ components });
+  const graph = (): GraphView => {
+    const found = editor.model.graph(main);
+    if (found === undefined) throw new Error("The graph is missing.");
+    return found;
+  };
+  expect(editor.execute(...clickHereCommands(graph(), "n2", 1)).ok).toBe(true);
+  expect(graph().node("n3")).toMatchObject({ type: "vision.click_at" });
+  expect(graph().layout?.nodes["n3"]).toEqual({ x: 360, y: 200 });
+  const edges = (): string[] =>
+    graph().edges.map(({ from, to }) => `${from.join(".")}>${to.join(".")}`);
+  expect(edges()).toEqual(["n2.c2_point>n3.point", "n2.then>n3.in"]);
+
+  // The execution output of the vision node is taken now: the next click is not on it.
+  expect(editor.execute(...clickHereCommands(graph(), "n2", 0)).ok).toBe(true);
+  expect(edges()).toEqual(["n2.c2_point>n3.point", "n2.then>n3.in", "n2.main_point>n4.point"]);
+
+  editor.undo();
+  editor.undo();
+  expect(edges()).toEqual([]);
+  expect(graph().node("n3")).toBeUndefined();
+  expect(clickHereCommands(graph(), "n2", 5)).toEqual([]);
+});
+
+test("add typing here: a click on the component, then a node that types, in one step", () => {
+  const components = withDrawn(
+    [],
+    { x: 100, y: 80, width: 40, height: 20 },
+    picture,
+    newImageComponent("n2"),
+  );
+  const editor = withVisionNode({ components });
+  const graph = (): GraphView => {
+    const found = editor.model.graph(main);
+    if (found === undefined) throw new Error("The graph is missing.");
+    return found;
+  };
+  expect(editor.execute(...typeHereCommands(graph(), "n2", 0)).ok).toBe(true);
+  expect(graph().node("n3")).toMatchObject({ type: "vision.click_at" });
+  expect(graph().node("n4")).toMatchObject({ type: "vision.type_keys" });
+  expect(graph().layout?.nodes["n4"]).toEqual({ x: 720, y: 200 });
+  expect(graph().edges.map(({ from, to }) => `${from.join(".")}>${to.join(".")}`)).toEqual([
+    "n2.main_point>n3.point",
+    "n2.then>n3.in",
+    "n3.then>n4.in",
+  ]);
+
+  editor.undo();
+  expect(graph().nodes.map(({ id }) => id)).toEqual(["n1", "n2"]);
+  expect(typeHereCommands(graph(), "n2", 5)).toEqual([]);
+});
+
+test("removing a sub takes the edges of its pins away in the same step", () => {
+  const create = newImageComponent("n2");
+  const alone = withDrawn([], { x: 100, y: 80, width: 40, height: 20 }, picture, create);
+  const components = withDrawn(alone, { x: 300, y: 200, width: 30, height: 30 }, picture, create);
+  const editor = withVisionNode({ components });
+  const graph = editor.model.graph(main);
+  if (graph === undefined) throw new Error("The graph is missing.");
+  editor.execute(...clickHereCommands(graph, "n2", 1));
+  editor.execute({
+    type: "update_node",
+    graph: main,
+    node: "n2",
+    changes: { config: { components: without(components, 1) } },
+  });
+  expect(editor.model.graph(main)?.edges.map(({ from }) => from.join("."))).toEqual(["n2.then"]);
+  editor.undo();
+  expect(editor.model.graph(main)?.edges).toHaveLength(2);
 });
 
 test.each([

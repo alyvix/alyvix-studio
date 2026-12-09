@@ -18,6 +18,7 @@ export default defineConfig({
       input: {
         index: join(import.meta.dirname, "index.html"),
         surface: join(import.meta.dirname, "surface.html"),
+        vision: join(import.meta.dirname, "vision.html"),
       },
     },
   },

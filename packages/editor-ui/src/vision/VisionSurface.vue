@@ -82,6 +82,8 @@ const emit = defineEmits<{
   /** The interaction point was set or put back: the mode "set point" is over. */
   "point-set": [];
   close: [];
+  /** The picture once it is loaded, for the thumbnails of the component list. */
+  picture: [image: HTMLImageElement | undefined];
 }>();
 
 /** How transparent each fill is; the colors come from the theme. */
@@ -514,6 +516,7 @@ watch(
   },
   { immediate: true },
 );
+watch(image, (loaded) => emit("picture", loaded));
 watch(() => [props.size.width, props.size.height], fit);
 watch(
   [

@@ -132,6 +132,41 @@ test("a pin says how it is drawn: label, color, shape, and whether it has an edg
   });
 });
 
+test("a vision node shows the pins of a sub when the sub says so, or when they have an edge", () => {
+  const editor = portalLogin();
+  const box = (x: number) => ({ x, y: 10, width: 20, height: 20 });
+  const unlimited = { left: false, up: false, right: false, down: false };
+  const region = { rect: { x: 0, y: 0, width: 400, height: 100 }, unlimited };
+  const components = [
+    { id: "main", type: "rectangle", rect: box(10) },
+    { id: "a", type: "rectangle", rect: box(50), region },
+    { id: "b", type: "rectangle", rect: box(90), region, expose_pins: true },
+  ].map((component) => ({
+    ...component,
+    rectangle: { width: { min: 10, max: 30 }, height: { min: 10, max: 30 } },
+  }));
+  const shownPins = () =>
+    canvasNodes(mainOf(editor))
+      .find((node) => node.id === "v")
+      ?.data.pins.filter((pin) => pin.side === "output" && pin.kind === "data")
+      .map((pin) => pin.id);
+  const vision: Command = {
+    type: "add_node",
+    graph: main,
+    node: { id: "v", type: "vision.object", config: { components } },
+    position: { x: 0, y: 0 },
+  };
+  expect(editor.execute(vision).ok).toBe(true);
+  const fixed = ["found", "main_rect", "main_point", "sub_rects", "sub_points", "sub_texts"];
+  expect(shownPins()).toEqual([...fixed, "measure", "b_rect", "b_point", "b_text"]);
+
+  add(editor, "click", "vision.click_at");
+  const wire = connectCommands(mainOf(editor), link("v.a_point", "click.point"));
+  expect(editor.execute(...wire).ok).toBe(true);
+  // The pins keep the order of the descriptor: the rectangles, the points, the texts.
+  expect(shownPins()).toEqual([...fixed, "measure", "b_rect", "a_point", "b_point", "b_text"]);
+});
+
 test("a data input without an edge carries the small editor of its literal", () => {
   const editor = portalLogin();
   const literalOf = (pin: string) =>

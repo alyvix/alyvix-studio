@@ -219,6 +219,62 @@ describe("a small graph", () => {
     await expect.poll(() => countOf(page, ".vue-flow__edge")).toBe(2);
   });
 
+  test("a vision node shows the pins of the subs that ask for it, and every pin with an edge", async () => {
+    const box = (x: number) => ({ x, y: 300, width: 40, height: 20 });
+    const region = {
+      rect: { x: 0, y: 280, width: 600, height: 60 },
+      unlimited: { left: false, up: false, right: false, down: false },
+    };
+    const components = [
+      { id: "main", type: "image", rect: box(10) },
+      { id: "a", type: "image", rect: box(100), region },
+      { id: "b", type: "image", rect: box(200), region, expose_pins: true },
+    ].map((component) => ({
+      ...component,
+      image: { template: `n4_${component.id}.png`, threshold: 0.9, colors: true },
+    }));
+    const added = await page.evaluate(
+      (config) =>
+        window.canvasTest?.execute(
+          {
+            type: "add_node",
+            graph: { kind: "event", id: "main" },
+            node: { id: "n4", type: "vision.object", config },
+            position: { x: 400, y: 0 },
+          },
+          {
+            type: "add_node",
+            graph: { kind: "event", id: "main" },
+            node: { id: "n5", type: "vision.click_at" },
+            position: { x: 400, y: 400 },
+          },
+        ),
+      { components },
+    );
+    expect(added).toBe(true);
+    await page.waitForSelector(node("n4"));
+    for (const shown of ["main_point", "b_rect", "b_point", "b_text"]) {
+      expect(await countOf(page, pin("n4", "output", shown)), shown).toBe(1);
+    }
+    expect(await countOf(page, pin("n4", "output", "a_point"))).toBe(0);
+
+    // An edge on a pin of a sub that is not shown as pins: the pin is drawn for it.
+    const wired = await page.evaluate(() =>
+      window.canvasTest?.execute({
+        type: "connect",
+        graph: { kind: "event", id: "main" },
+        from: ["n4", "a_point"],
+        to: ["n5", "point"],
+      }),
+    );
+    expect(wired).toBe(true);
+    await expect.poll(() => countOf(page, pin("n4", "output", "a_point"))).toBe(1);
+    await expect
+      .poll(() => countOf(page, '.vue-flow__edge[data-id="n4.a_point>n5.point"]'))
+      .toBe(1);
+    expect(started.errors).toEqual([]);
+  });
+
   test("the letter O turns the selected node, and its edges follow the pins", async () => {
     const edge = '.vue-flow__edge[data-id="n1.then>n2.in"] .vue-flow__edge-path';
     const input = pin("n2", "input", "in");

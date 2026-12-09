@@ -1,0 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Alan Pipitone
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+html,
+body {
+  margin: 0;
+}
+
+/* The picture of 800 by 500 pixels at its real size, 100 pixels from the left and 50 from the
+   top, as on the page of the surface; the list to the right of it. */
+body .vision-editor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 600px;
+  grid-template-columns: 1000px auto;
+}

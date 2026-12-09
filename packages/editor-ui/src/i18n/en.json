@@ -96,7 +96,35 @@
     "not_readable": "The components of this node cannot be shown: its settings are not the ones of a vision node.",
     "hint": "Drag to draw a component. Enter or Escape: back to the graph. Space: the proposals.",
     "hint_point": "Click where the pointer acts on this component. Ctrl+Z: its center again.",
-    "hint_proposals": "Right click on a proposal to take it as a component. Space: hide the proposals."
+    "hint_proposals": "Right click on a proposal to take it as a component. Space: hide the proposals.",
+    "list": {
+      "title": "Components",
+      "show": "Show the components",
+      "hide": "Hide the components",
+      "label": "The components of the node: the main first, then the subs in the order they are looked for",
+      "hint": "Arrow keys choose a component. Alt+Up and Alt+Down change the order of the subs. Shift+F10 opens the menu.",
+      "filter": "Filter by name or id",
+      "empty": "No components yet: drag on the picture to draw one.",
+      "main": "Main",
+      "image": "Image",
+      "rectangle": "Rectangle",
+      "text": "Text"
+    },
+    "action": {
+      "new": "New component",
+      "remove": "Remove",
+      "duplicate": "Duplicate",
+      "image": "Detect as image",
+      "rectangle": "Detect as rectangle",
+      "text": "Detect as text",
+      "main": "Set as main",
+      "point": "Set point",
+      "pins": "Show as pins",
+      "hide_pins": "Hide the pins",
+      "click": "Add click here",
+      "type": "Add typing here",
+      "remove_all": "Remove all"
+    }
   },
   "packages": {
     "title": "Python packages",

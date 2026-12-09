@@ -1,0 +1,159 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Alan Pipitone
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/* The node editor of a vision node: the picture, and the component list next to it. */
+
+.vision-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.vision-editor__side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--cds-ui-03);
+  background: var(--cds-ui-01);
+}
+
+.vision-editor__toggle {
+  padding: var(--cds-spacing-03) var(--cds-spacing-05);
+  border: 0;
+  border-bottom: 1px solid var(--cds-ui-03);
+  background: none;
+  color: var(--cds-text-01);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vision-editor__toggle:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+/* The menu of a row is the one of the canvas, in the colors of the page. */
+.component-list {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 16rem;
+  min-height: 0;
+  color: var(--cds-text-01);
+  font-size: 0.875rem;
+  --canvas-menu-background: var(--cds-ui-01);
+  --canvas-menu-hover: var(--cds-hover-ui);
+  --canvas-node-border: var(--cds-ui-04);
+  --canvas-node-text: var(--cds-text-01);
+  --canvas-focus: var(--cds-focus);
+}
+
+.component-list__filter {
+  margin: var(--cds-spacing-03);
+  padding: var(--cds-spacing-02) var(--cds-spacing-03);
+  border: 0;
+  border-bottom: 1px solid var(--cds-ui-04);
+  background: var(--cds-field-01);
+  color: inherit;
+  font: inherit;
+}
+
+.component-list__empty,
+.component-list__hint {
+  margin: 0;
+  padding: var(--cds-spacing-03) var(--cds-spacing-05);
+  color: var(--cds-text-02);
+  font-size: 0.75rem;
+}
+
+.component-list__rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  user-select: none;
+}
+
+.component-list__rows:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+/* Every row has the height that ComponentList.vue counts with (ROW). */
+.component-list__space {
+  position: relative;
+}
+
+.component-list__row {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  gap: var(--cds-spacing-03);
+  align-items: center;
+  height: 36px;
+  padding: 0 var(--cds-spacing-05);
+  box-sizing: border-box;
+  cursor: grab;
+}
+
+.component-list__row:hover {
+  background: var(--cds-hover-ui);
+}
+
+.component-list__row[aria-selected="true"] {
+  background: var(--cds-selected-ui);
+  box-shadow: inset 3px 0 0 var(--vision-border);
+}
+
+.component-list__type {
+  width: 1rem;
+  text-align: center;
+}
+
+.component-list__type[data-type="image"]::before {
+  content: "\25A3";
+}
+
+.component-list__type[data-type="rectangle"]::before {
+  content: "\25AD";
+}
+
+.component-list__type[data-type="text"]::before {
+  content: "T";
+  font-weight: 600;
+}
+
+.component-list__thumbnail {
+  width: 48px;
+  height: 28px;
+  border: 1px solid var(--cds-ui-03);
+  background: var(--cds-ui-background);
+}
+
+.component-list__name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.component-list__main {
+  color: var(--cds-text-02);
+  font-size: 0.75rem;
+}
+
+/* Where a dragged row would go. */
+.component-list__drop {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--cds-interactive-01);
+  pointer-events: none;
+}

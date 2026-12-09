@@ -3,7 +3,7 @@
 
 // The Electron program of the canvas tests: one window with a built test page. The tests start
 // it; `CANVAS_TEST_PAGE` is the page (`index.html` without it, see main.ts; `surface.html`, see
-// surface.ts) and `CANVAS_TEST_QUERY` its query.
+// surface.ts; `vision.html`, see vision.ts) and `CANVAS_TEST_QUERY` its query.
 
 import { join } from "node:path";
 import process from "node:process";

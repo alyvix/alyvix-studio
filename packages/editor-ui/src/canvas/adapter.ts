@@ -34,6 +34,7 @@ import type {
   XYPosition,
 } from "@xyflow/vue";
 import { inlineLiteral, type InlineLiteral } from "../properties/editors.js";
+import { hiddenPins } from "../vision/components.js";
 
 /** The node type that the canvas registers its node component under. */
 export const NODE_TYPE = "testcase-node";
@@ -260,8 +261,14 @@ function canvasNode(graph: GraphView, node: Node, fallback: Orientation): Testca
     category: graph.catalog.category(node.type) ?? "",
     orientation: place?.orientation ?? fallback,
   };
+  const hidden = hiddenPins(node);
   const data: CanvasNodeData = pins.found
-    ? { ...shared, pins: pins.pins.map((pin) => canvasPin(graph, node, pins.descriptor, pin)) }
+    ? {
+        ...shared,
+        pins: pins.pins
+          .map((pin) => canvasPin(graph, node, pins.descriptor, pin))
+          .filter((pin) => pin.side === "input" || pin.connected || !hidden.has(pin.id)),
+      }
     : {
         ...shared,
         pins: [],
