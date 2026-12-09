@@ -369,6 +369,8 @@
       "stopping": "Stopping: the exit graph still runs…",
       "paused": "Waiting before the next node. Continue or step with the buttons of the top bar.",
       "in_ide": "Waiting in the IDE. Let the code go on there; Stop ends the run once it does.",
+      "attach": "Waiting for your IDE at line {{line}} of {{file}}: attach it to port {{port}} of this machine. Stop ends the wait.",
+      "ide_not_opened": "Studio could not open your IDE: check the Debug section of the settings, or open the file yourself.",
       "call_stack": "Called from",
       "call": "{{graph}} › {{node}}",
       "refused": "The run did not start.",
@@ -531,6 +533,18 @@
       "python": "Python interpreter",
       "python_help": "Full path of the Python interpreter of an environment where the alyvix package is installed.",
       "python_invalid": "Enter a full path, for example C:\\envs\\alyvix\\Scripts\\python.exe."
+    },
+    "debug": {
+      "title": "Debug",
+      "ide": "IDE for breakpoints in code files",
+      "ide_folder": "None: show the file in its folder",
+      "ide_vscode": "Visual Studio Code",
+      "ide_cursor": "Cursor",
+      "ide_pycharm": "PyCharm",
+      "ide_other": "Other, with a command",
+      "ide_help": "When a debug run stops on a line of a code file, Studio opens the file there and shows the port to attach to. Visual Studio Code and Cursor find a ready attach configuration in the folder: start it with F5. In PyCharm use a configuration \"Attach to DAP\" with the port shown.",
+      "ide_command": "Command of the IDE",
+      "ide_command_help": "The program and its arguments, for example: myeditor {file}:{line}. {file}, {line}, {workspace} and {port} stand for the place of the stop. Put a program path with spaces in double quotes."
     },
     "editor": {
       "title": "Editor",

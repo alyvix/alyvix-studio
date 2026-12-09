@@ -17,6 +17,8 @@ const DEFAULTS = {
   "recorder.group_by_page": false,
   "recorder.screenshots": true,
   "runtime.python": "",
+  "debug.ide": "folder",
+  "debug.ide_command": "",
   "advanced.far_view": true,
   "advanced.far_view_zoom": 0.35,
   "advanced.only_visible_nodes": true,

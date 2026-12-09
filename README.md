@@ -704,6 +704,13 @@ line of code: the node says "Waiting in the IDE" and only Stop is offered._
   "Hidden") and the values of the pins of the node; a variable can be changed in its field.
   `useRunVariables` (`run-variables.ts`) asks the runtime. The flow is in
   [docs/desktop.md](docs/desktop.md) ("Debugging").
+- **A breakpoint in the code.** A debug run gets a folder for the code of the test case
+  (`workspaces/<testcase_id>` in the user data folder). When the code stops on a marked line,
+  the main process (`apps/desktop/src/main/ide.ts`) opens the file there in the IDE of the
+  setting `debug.ide`, writes the attach configuration for Visual Studio Code and Cursor into
+  the folder, and the Run tab shows the port to attach to. The steps are in
+  [docs/desktop.md](docs/desktop.md) ("A breakpoint in the code"). The code view that marks
+  the lines is not built yet.
 
 ### Recording
 
@@ -857,11 +864,12 @@ packages/theme/             the look: Carbon 10 with the light and dark themes, 
   src/                      applyTheme: the class of the chosen theme on an element
 apps/desktop/               the desktop application (Electron)
   src/main/                 main process: window, its rules, requests of the window, runtime processes, settings file,
-                            recovery copies, atomic writes (files.ts), the pictures the runtime wrote (pictures.ts)
+                            recovery copies, atomic writes (files.ts), the pictures the runtime wrote (pictures.ts),
+                            the IDE of the user at a breakpoint in the code (ide.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process
-  e2e/                      tests that start the built application
+  e2e/                      tests that start the built application; fake-ide.mjs stands in for an IDE
 docs/host-bridge.md         the interface between the editor and its host, the companion pairing
 docs/desktop.md             the desktop application: processes, rules of the window, runtime process
 docs/settings.md            the settings file of the user: where it is, its sections, wrong values
@@ -973,5 +981,6 @@ allows only licenses that can be combined with GPL-3.0-or-later. These parts nee
 | The fonts IBM Plex Sans and IBM Plex Mono             | `@ibm/plex-sans`, `@ibm/plex-mono` | SIL Open Font License 1.1 (OFL-1.1) | Copyright © 2017 IBM Corp. with Reserved Font Name "Plex". Shipped unchanged, as font files next to the program and never linked into it; allowed for these two packages only                     |
 | The theme: tokens, themes and overrides of components | `packages/theme/scss`              | GPL v3                              | Copied from the Alyvix module for NetEye of Würth Phoenix (`src/alyvix-ui/src/styles/scss` of that module), whose authors keep the copyright of the copied parts. Each file says what was changed |
 | The components Carbon 10                              | `carbon-components`, `@carbon/vue` | Apache-2.0                          |                                                                                                                                                                                                   |
+| Starting the program of an IDE                        | `cross-spawn`                      | MIT                                 | On Windows the launcher of an IDE is often a command script (`code` is `code.cmd`), which Node.js does not start without a shell; this library starts it and escapes each argument                |
 | The canvas library Vue Flow                           | `@xyflow/vue`                      | MIT                                 | Its name is not drawn on the canvas (`hideAttribution`); it is named here                                                                                                                         |
 | The layout engine ELK                                 | `elkjs`                            | EPL-2.0 OR GPL-3.0-or-later         | Used under GPL-3.0-or-later, the second of the two licenses its authors offer                                                                                                                     |

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 export type { JsonObject, JsonValue } from "./json.js";
-export { HostError } from "./host-bridge.js";
+export { HostError, IDE_NOT_OPENED_EVENT } from "./host-bridge.js";
 export { SETTING_DEFINITIONS, SETTINGS } from "./settings.js";
 export type { SettingName } from "./settings.js";
 export type {

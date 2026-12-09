@@ -42,6 +42,19 @@ async function savePython(): Promise<void> {
   }
 }
 
+const ideCommand = ref(String(props.settings["debug.ide_command"]));
+watch(
+  () => props.settings["debug.ide_command"],
+  (value) => (ideCommand.value = String(value)),
+);
+async function saveIdeCommand(): Promise<void> {
+  if (ideCommand.value === props.settings["debug.ide_command"]) return;
+  // The host asks the user before it takes a command to start: without a yes the old one stays.
+  if (!(await save({ "debug.ide_command": ideCommand.value }))) {
+    ideCommand.value = String(props.settings["debug.ide_command"]);
+  }
+}
+
 const zoom = ref(Number(props.settings["advanced.far_view_zoom"]));
 const zoomValid = ref(true);
 watch(
@@ -106,6 +119,57 @@ function restoreAdvanced(): void {
       :helper-text="$t('settings.runtime.python_help')"
       :invalid-message="pythonValid ? undefined : $t('settings.runtime.python_invalid')"
       @change="savePython"
+    />
+
+    <h3>{{ $t("settings.debug.title") }}</h3>
+    <cv-radio-group
+      :legend-text="$t('settings.debug.ide')"
+      @change="(ide: string) => save({ 'debug.ide': ide })"
+    >
+      <cv-radio-button
+        name="debug-ide"
+        value="folder"
+        data-test="debug-ide-folder"
+        :label="$t('settings.debug.ide_folder')"
+        :model-value="settings['debug.ide']"
+      />
+      <cv-radio-button
+        name="debug-ide"
+        value="vscode"
+        data-test="debug-ide-vscode"
+        :label="$t('settings.debug.ide_vscode')"
+        :model-value="settings['debug.ide']"
+      />
+      <cv-radio-button
+        name="debug-ide"
+        value="cursor"
+        data-test="debug-ide-cursor"
+        :label="$t('settings.debug.ide_cursor')"
+        :model-value="settings['debug.ide']"
+      />
+      <cv-radio-button
+        name="debug-ide"
+        value="pycharm"
+        data-test="debug-ide-pycharm"
+        :label="$t('settings.debug.ide_pycharm')"
+        :model-value="settings['debug.ide']"
+      />
+      <cv-radio-button
+        name="debug-ide"
+        value="other"
+        data-test="debug-ide-other"
+        :label="$t('settings.debug.ide_other')"
+        :model-value="settings['debug.ide']"
+      />
+    </cv-radio-group>
+    <p class="bx--form__helper-text">{{ $t("settings.debug.ide_help") }}</p>
+    <cv-text-input
+      v-if="settings['debug.ide'] === 'other'"
+      v-model="ideCommand"
+      data-test="debug-ide-command"
+      :label="$t('settings.debug.ide_command')"
+      :helper-text="$t('settings.debug.ide_command_help')"
+      @change="saveIdeCommand"
     />
 
     <h3>{{ $t("settings.editor.title") }}</h3>

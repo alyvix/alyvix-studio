@@ -139,7 +139,8 @@ async function start(): Promise<void> {
   // earlier start of Studio are not kept.
   const reports = join(userData, "reports");
   await rm(reports, { recursive: true, force: true });
-  registerHostHandlers(APP_ORIGIN, settings, reports, recovery);
+  // The code of a test case that is debugged, by the id of the test case, for the IDE.
+  registerHostHandlers(APP_ORIGIN, settings, reports, join(userData, "workspaces"), recovery);
   openAnotherWindow = () => openWindow(recovery);
   openWindow(recovery);
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test } from "vitest";
-import type { JsonObject, SessionEvent } from "../host/index.js";
+import { IDE_NOT_OPENED_EVENT, type JsonObject, type SessionEvent } from "../host/index.js";
 import {
   isActive,
   isWaiting,
@@ -365,6 +365,23 @@ test("a stop on a line of code is a wait in the IDE: the run takes no command me
   expect(statusesOf(state, "main").get("n2")).toBe("ide");
   expect(isWaiting(state)).toBe(false);
   expect(resumeRequested(state)).toBe(state);
+});
+
+test("code that waits for the IDE says where and on which port, until the IDE has it", () => {
+  const place = { file: "C:\\workspaces\\w\\code\\n2.py", line: 12, port: 50712 };
+  const waiting = play([reached("n2"), event("debug.attach", place)], runStarted(newRun(), RUN_ID));
+  expect(waiting.attach).toEqual(place);
+  // An event of the host alone says nothing; after `debug.attach` it says the IDE did not open.
+  expect(play([event(IDE_NOT_OPENED_EVENT, {})], runStarted(newRun(), RUN_ID)).attach).toBe(
+    undefined,
+  );
+  const alone = play([event(IDE_NOT_OPENED_EVENT, {})], waiting);
+  expect(alone.attach).toEqual({ ...place, notOpened: true });
+  expect(play([event("debug.attach", { file: 1, line: 12, port: 50712 })], alone)).toBe(alone);
+  // The IDE attached: the code stands on the line, and goes on.
+  const stopped = play([paused("code_breakpoint")], alone);
+  expect(stopped.attach).toBe(undefined);
+  expect(statusesOf(stopped, "main").get("n2")).toBe("ide");
 });
 
 test("a wait inside a function names the calls that lead there; the end of the run ends the wait", () => {

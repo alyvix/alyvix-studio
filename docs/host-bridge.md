@@ -55,7 +55,12 @@ Rules that every implementation follows:
   `store_screenshots`); any other one, such as `secrets` or `report_dir`, is refused
   (`not_allowed`). The host adds `secrets` and `report_dir` itself.
 - **A session speaks the session protocol** of the Alyvix specification unchanged. `request` and
-  `onEvent` carry its commands and events; the host only moves them.
+  `onEvent` carry its commands and events; the host only moves them. One event is the host's
+  own: `host.ide_not_opened` (`IDE_NOT_OPENED_EVENT`), after `debug.attach`, when the host could
+  not bring the IDE of the user to the line where the code stopped.
+- **The host brings the IDE to a breakpoint in the code.** The host chooses the folder where
+  the runtime writes the code of a debug run and adds it to `debug` (`workspace`); the editor
+  never names it. At `debug.attach` the host opens the file in the IDE of the settings.
 - **The editor names only locations its host gave it.** A path for `load` or `save` comes from
   `pickToOpen` or `pickToSave`; the desktop host refuses any other one (`not_allowed`).
 - **The editor never reads a file.** `RuntimeSession.readPicture` gives a picture as a `data:`

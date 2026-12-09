@@ -5,11 +5,12 @@
 
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { basename, join, parse } from "node:path";
+import { basename, isAbsolute, join, parse, relative } from "node:path";
 import { Validator } from "@cfworker/json-schema";
-import { BrowserWindow, clipboard, dialog, ipcMain, type WebContents } from "electron";
+import { BrowserWindow, clipboard, dialog, ipcMain, shell, type WebContents } from "electron";
 import {
   HostError,
+  IDE_NOT_OPENED_EVENT,
   type JsonObject,
   type JsonValue,
   type TestCaseLocation,
@@ -24,6 +25,7 @@ import {
   type HostRequests,
   type SessionMessage,
 } from "../shared/ipc.js";
+import { ideCommand, startIde, workspaceFolder, writeAttachConfiguration } from "./ide.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
@@ -43,6 +45,10 @@ interface OwnedSession {
    * answer to `screenshot.read`: the only files whose bytes the window may get.
    */
   readonly pictures: Set<string>;
+  /** The id of the test case that the runtime loaded or saved last: it names the folder of its code. */
+  testcaseId: string | undefined;
+  /** The folder where the runtime wrote the code of the debug run that is going on. */
+  workspace: string | undefined;
 }
 
 const sessions = new Map<string, OwnedSession>();
@@ -217,13 +223,15 @@ const closingAfterSave = new WeakSet<WebContents>();
 
 /**
  * Registers the handler of every channel. Only pages of `appOrigin` are answered. The report of
- * the last run of a window is written into a folder of its own in `reportFolder`, never into a
- * folder that a window names.
+ * the last run of a window is written into a folder of its own in `reportFolder`, and the code of
+ * a test case that is debugged into a folder of its own in `workspaces`, never into a folder that
+ * a window names.
  */
 export function registerHostHandlers(
   appOrigin: string,
   settings: SettingsStore,
   reportFolder: string,
+  workspaces: string,
   recovery: RecoveryStore,
 ): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
@@ -277,13 +285,28 @@ export function registerHostHandlers(
         const shot = method === "record.action" ? params["screenshot"] : undefined;
         if (isObject(shot) && typeof shot["path"] === "string") pictures.add(shot["path"]);
         tell({ session, kind: "event", method, params });
+        if (method === "debug.attach") {
+          // The code of the run stopped on a line and waits for the IDE of the user.
+          void showInIde(sessions.get(session)?.workspace, params, settings.values).then(
+            (shown) => {
+              if (!shown)
+                tell({ session, kind: "event", method: IDE_NOT_OPENED_EVENT, params: {} });
+            },
+          );
+        }
       },
       closed: (reason) => {
         sessions.delete(session);
         tell({ session, kind: "closed", reason });
       },
     });
-    sessions.set(session, { process, owner: sender, pictures });
+    sessions.set(session, {
+      process,
+      owner: sender,
+      pictures,
+      testcaseId: undefined,
+      workspace: undefined,
+    });
     // A window that goes away takes its runtime with it.
     sender.once("destroyed", () => void process.close());
     return { session };
@@ -317,6 +340,11 @@ export function registerHostHandlers(
     const result = await owned.process.request(method, params);
     const written = result["path"];
     if (method === "screenshot.read" && typeof written === "string") owned.pictures.add(written);
+    const manifest = result["manifest"];
+    if ((method === "load" || method === "save") && result["kind"] !== "report") {
+      const id = isObject(manifest) ? manifest["testcase_id"] : undefined;
+      owned.testcaseId = typeof id === "string" ? id : undefined;
+    }
     return result;
   });
 
@@ -341,7 +369,7 @@ export function registerHostHandlers(
 
   handle(appOrigin, "runtime.start_run", async (payload, sender) => {
     const { session, method, params, secrets } = payload;
-    const { process } = sessionOf(session, sender);
+    const owned = sessionOf(session, sender);
     // `debug` has the options of a run inside, and whether it waits before its first node.
     const debugging = method === "debug";
     const options = debugging ? params["options"] : params;
@@ -374,7 +402,15 @@ export function registerHostHandlers(
     const folder = join(reportFolder, String(sender.id));
     await rm(folder, { recursive: true, force: true });
     const full = { ...options, secrets: values, files, report_dir: folder };
-    return process.request(method, debugging ? { ...params, options: full } : full);
+    if (!debugging) return owned.process.request(method, full);
+    // The runtime writes the code of the test case here, and the IDE of the user opens it there.
+    const workspace = workspaceFolder(workspaces, owned.testcaseId ?? "") ?? undefined;
+    owned.workspace = workspace;
+    return owned.process.request(method, {
+      ...params,
+      options: full,
+      ...(workspace === undefined ? {} : { workspace }),
+    });
   });
 
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {
@@ -425,6 +461,15 @@ export function registerHostHandlers(
     ) {
       throw new HostError("cancelled", "The Python interpreter stays as it was.");
     }
+    const command = changes["debug.ide_command"];
+    if (
+      typeof command === "string" &&
+      command !== "" &&
+      command !== settings.values["debug.ide_command"] &&
+      !(await confirmIdeCommand(windowOf(sender), command))
+    ) {
+      throw new HostError("cancelled", "The command of the IDE stays as it was.");
+    }
     await settings.write(changes);
     return null;
   });
@@ -470,6 +515,58 @@ async function confirmRuntime(window: BrowserWindow, python: string): Promise<bo
     cancelId: 1,
   });
   return response === 0;
+}
+
+/** Asks the user whether Studio may start this command at a breakpoint in a code file. */
+async function confirmIdeCommand(window: BrowserWindow, command: string): Promise<boolean> {
+  const { response } = await dialog.showMessageBox(window, {
+    type: "question",
+    message: "Use this command to open your IDE?",
+    detail: `${command}\n\nStudio starts this program when a debug run stops on a line of a code file. Choose only a program that you trust.`,
+    buttons: ["Use this command", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  return response === 0;
+}
+
+/**
+ * Brings the IDE of the user to the line where the code of a debug run stopped (`debug.attach`),
+ * and writes the attach configuration with the port into the workspace. Without an IDE in the
+ * settings the file is shown in its folder. False when nothing could be shown.
+ */
+async function showInIde(
+  workspace: string | undefined,
+  params: JsonObject,
+  values: JsonObject,
+): Promise<boolean> {
+  const { file, line, port } = params;
+  if (
+    workspace === undefined ||
+    typeof file !== "string" ||
+    typeof line !== "number" ||
+    typeof port !== "number"
+  ) {
+    return false;
+  }
+  // Only a file of the folder that this process gave to the runtime is opened.
+  const inside = relative(workspace, file);
+  if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return false;
+  try {
+    await writeAttachConfiguration(workspace, port);
+    const command = ideCommand(String(values["debug.ide"]), String(values["debug.ide_command"]), {
+      workspace,
+      file,
+      line,
+      port,
+    });
+    if (command !== null) return await startIde(command);
+    shell.showItemInFolder(file);
+    return true;
+  } catch (error) {
+    console.error("The code file of a breakpoint could not be shown.", error);
+    return false;
+  }
 }
 
 /** Asks a window to save its test case, and closes the window when it answers that it did. */

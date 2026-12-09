@@ -210,6 +210,12 @@ export interface SessionEvent {
   readonly params: JsonObject;
 }
 
+/**
+ * An event that the host adds to the ones of the runtime, after `debug.attach`: it could not
+ * bring the IDE of the user to the line where the code stopped. The run still waits for an IDE.
+ */
+export const IDE_NOT_OPENED_EVENT = "host.ide_not_opened";
+
 export type SessionCloseReason = "closed_by_host" | "process_ended" | "connection_lost";
 
 // ------------------------------------------------------------------------------------ settings

@@ -5,7 +5,12 @@
 // the run, its spans and log lines, and what the canvas shows on each node. The events come from
 // the runtime, so each one is checked before it is used; an event of another shape is left out.
 
-import type { JsonObject, JsonValue, SessionEvent } from "../host/index.js";
+import {
+  IDE_NOT_OPENED_EVENT,
+  type JsonObject,
+  type JsonValue,
+  type SessionEvent,
+} from "../host/index.js";
 import { groupNodeId } from "../canvas/adapter.js";
 import type { NodeRunStatus } from "../canvas/run-status.js";
 
@@ -74,6 +79,17 @@ export type PausedAt = NodeReference & {
   readonly callStack: readonly NodeReference[];
 };
 
+/** Where the code of a debug run waits for the IDE of the user, from the event `debug.attach`. */
+export interface IdeWait {
+  /** The code file in the workspace folder of the test case, as a full path. */
+  readonly file: string;
+  readonly line: number;
+  /** The port of the debug server on this machine, for the attach configuration of the IDE. */
+  readonly port: number;
+  /** The host could not bring the IDE to the line: the user opens the file and attaches. */
+  readonly notOpened?: boolean | undefined;
+}
+
 export interface RunState {
   readonly phase: RunPhase;
   readonly runId?: string | undefined;
@@ -81,6 +97,8 @@ export interface RunState {
   readonly paused?: PausedAt | undefined;
   /** A command that lets the waiting run go on is sent; `resumed` has not come yet. */
   readonly resuming?: boolean | undefined;
+  /** The code of the run reached a marked line and no IDE is attached yet. */
+  readonly attach?: IdeWait | undefined;
   readonly end?: RunEnd | undefined;
   /** Why the run did not start, as a sentence for the user. */
   readonly refusal?: string | undefined;
@@ -192,10 +210,22 @@ export function runEvent(state: RunState, event: SessionEvent): RunState {
     }
     case "paused": {
       const at = pausedOf(params);
-      return at === undefined ? state : { ...state, paused: at, resuming: false };
+      return at === undefined
+        ? state
+        : { ...state, paused: at, resuming: false, attach: undefined };
     }
     case "resumed":
-      return { ...state, paused: undefined, resuming: false };
+      return { ...state, paused: undefined, resuming: false, attach: undefined };
+    case "debug.attach": {
+      const { file, line, port } = params;
+      return typeof file === "string" && typeof line === "number" && typeof port === "number"
+        ? { ...state, attach: { file, line, port } }
+        : state;
+    }
+    case IDE_NOT_OPENED_EVENT:
+      return state.attach === undefined
+        ? state
+        : { ...state, attach: { ...state.attach, notOpened: true } };
     case "run.finished":
       return finished(state, params);
     default:
@@ -418,6 +448,7 @@ function settled(state: RunState): RunState {
     ...state,
     paused: undefined,
     resuming: false,
+    attach: undefined,
     spans: state.spans.map((span) =>
       span.status === "running" ? { ...span, status: "failed" } : span,
     ),

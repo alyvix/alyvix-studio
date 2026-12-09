@@ -23,7 +23,10 @@ flowchart LR
         RS["main/recovery.ts: RecoveryStore"]
         FS["main/files.ts: writeAtomically"]
         PIC["main/pictures.ts: pictureAddress"]
+        IDE["main/ide.ts: workspaceFolder, ideCommand, startIde"]
     end
+    EXT["IDE of the user"]
+    WS[("workspaces/&lt;testcase_id&gt;: code/*.py, .vscode/launch.json")]
     RT["Alyvix runtime: python -m alyvix session --stdio"]
     FILE[("settings.json")]
     COPIES[("recovery/*.json")]
@@ -51,6 +54,11 @@ flowchart LR
     RP -->|"JSON-RPC on standard input and output"| RT
     HOST -->|"a path that the runtime named"| PIC
     PIC -->|"reads, checks size and PNG signature"| PNG
+    HOST -->|"the folder of a test case, the place of a stop"| IDE
+    IDE -->|"writes the attach configuration"| WS
+    RT -->|"writes the code of a debug run"| WS
+    IDE -->|"starts the command of the settings"| EXT
+    EXT -->|"attaches to the debug server on a loopback port"| RT
 ```
 
 _The files of `apps/desktop/src` and what passes between them. The names of the channels, their
@@ -85,6 +93,8 @@ the built application (`apps/desktop/e2e`).
 | The runtime reads and writes only files the user chose in a dialog of the main process                                                                                           | `chosenFiles`, `runtime.request` in `host.ts`                         |
 | A run writes its report only into the folder the main process chose; the window cannot name one                                                                                  | `runtime.start_run` in `host.ts`, `main.ts`                           |
 | `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                               | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                      |
+| The code of a test case that is debugged is written only into a folder the main process chose, named by the id of the test case, which must be a UUID                            | `workspaceFolder` in `ide.ts`, `runtime.start_run` in `host.ts`       |
+| At a breakpoint in the code only the command of the settings is started, with a file of that folder; a window changes the command only after the user said yes                   | `showInIde`, `confirmIdeCommand`, `settings.write` in `host.ts`       |
 | The commands of a run that waits carry exactly the parameters of the protocol (`pause`, `resume`, the steps, `set_breakpoints`, `get_variables`, `set_variable`, `evaluate_pin`) | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`           |
 | A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                  | `chosenFiles`, `recovery.keep` in `host.ts`                           |
 | A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
@@ -337,7 +347,77 @@ The runtime answers `get_variables`, `set_variable` and `evaluate_pin` only whil
   `not_found`, a value of the wrong type, a secret) is the sentence of the runtime.
 - **A stop on a line of code** (`paused` with `code_breakpoint`) leaves the run `Running`: the node
   says "Waiting in the IDE", the top bar offers only Stop, and the Variables tab asks nothing.
-  Studio does not send `workspace` yet and does not open an IDE: that comes with the code view.
+  The next section says how the IDE gets there.
+
+## A breakpoint in the code
+
+A debug run can stop on a line of a code file, in the IDE of the user (bullet "Breakpoints in
+code files" of `spec/session-protocol.md` of the runtime). The runtime needs a folder for the
+code, and somebody must bring the IDE to the line: both are work of the main process.
+
+```mermaid
+sequenceDiagram
+    participant W as Window (run-record.ts, RunPanel.vue)
+    participant H as host.ts (main process)
+    participant I as ide.ts (main process)
+    participant X as Runtime process
+    participant E as IDE of the user
+    W->>H: runtime.request load or save
+    H->>X: load or save
+    X-->>H: manifest with testcase_id
+    Note over H: OwnedSession.testcaseId
+    W->>H: runtime.start_run { method: "debug", params: { options } }
+    H->>I: workspaceFolder(workspaces, testcaseId)
+    H->>X: debug { options, workspace }
+    Note over X: writes code/*.py into the workspace<br/>runs the code under those file names
+    X--)H: debug.attach { file, line, port } on a marked line
+    H--)W: debug.attach: the Run tab shows the file, the line and the port
+    H->>I: writeAttachConfiguration(workspace, port): .vscode/launch.json
+    H->>I: ideCommand(debug.ide, debug.ide_command, stop), startIde(command)
+    I->>E: the program of the settings, with the folder, the file and the line
+    opt the program did not start
+        H--)W: host.ide_not_opened: the Run tab says so
+    end
+    E->>X: attach with the Debug Adapter Protocol, on the loopback port
+    X--)W: paused { reason: "code_breakpoint" } (through host.ts)
+    Note over E,X: the user steps in the IDE
+    E->>X: continue
+    X--)W: resumed, then the rest of the run
+```
+
+_A stop on a marked line. The window sends no path and starts no program: the main process
+chooses the folder, and starts only the command of the settings._
+
+- **The workspace folder** is `workspaces/<testcase_id>` in the user data folder of Studio: the
+  same folder at every debug run of a test case, so the IDE keeps what it knows about it. The id
+  comes from the manifest that the runtime answers to `load` and `save` of that window
+  (`OwnedSession.testcaseId`); it must be a UUID, because it becomes a part of a path
+  (`workspaceFolder`). The runtime writes the code there before the run and removes a code file
+  that the test case does not have any more. The folder is a copy for the IDE: the code of the
+  test case is the one in its file.
+- **The IDE** is the setting `debug.ide` ([settings.md](settings.md)). `ideCommand` makes the
+  program and its arguments from a command with `{workspace}`, `{file}`, `{line}` and `{port}`:
+  Studio has one for Visual Studio Code, Cursor and PyCharm, and `debug.ide_command` is the one
+  of the user for any other. Each word of the command is one argument and the values are put in
+  as they are, so no shell reads the path of a file. `startIde` starts the program and leaves it
+  alone. Without an IDE in the settings the file is shown in its folder
+  (`shell.showItemInFolder`); the program that the operating system has for a Python file is
+  never started, because on Windows it is often Python itself, which would run the file.
+- **Attaching.** Every IDE attaches in the same way, to the debug server of the runtime on the
+  loopback port of the event. `writeAttachConfiguration` writes `.vscode/launch.json` with the
+  port into the workspace at every `debug.attach` (the port is another one in every runtime
+  process): in Visual Studio Code and Cursor the user starts "Alyvix: attach to the run" with F5.
+  In PyCharm the user makes a configuration "Attach to DAP" with the port that the Run tab
+  shows. An IDE that stays attached is used again by the next stop without a new `debug.attach`.
+- **When the IDE does not come.** The main process adds an event of its own to the ones of the
+  runtime, `host.ide_not_opened` (`IDE_NOT_OPENED_EVENT`), and the Run tab says to check the
+  settings or to open the file by hand. The run still waits: an IDE that attaches lets it go
+  on, and Stop ends the wait.
+- **A command is a program that Studio starts**, so the main process asks the user before a
+  window changes `debug.ide_command` (`confirmIdeCommand`), as it does for the Python
+  interpreter. A change made by hand in the settings file is taken as it is.
+- **Not built yet:** the code view that marks the lines (`set_breakpoints` of the editor sends
+  `code: []`), and copying code that was changed in the IDE back into the test case.
 
 ## A recording
 

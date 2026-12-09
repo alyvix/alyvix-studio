@@ -5,6 +5,7 @@
 // `npm run test:e2e` does both.
 
 import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { copyFile, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
@@ -91,7 +92,10 @@ interface DialogAnswers {
   readonly save?: string;
   /** The answer to the question about changes that are not saved; false means Cancel. */
   readonly discard?: boolean | "save";
-  /** The answer to "use this Python interpreter?"; no answer given means Cancel. */
+  /**
+   * The answer to "use this Python interpreter?" and to "use this command to open your IDE?";
+   * no answer given means Cancel.
+   */
   readonly interpreter?: boolean;
 }
 
@@ -124,7 +128,7 @@ async function answerDialogs(
     dialog.showMessageBox = ((...given: unknown[]) => {
       const { buttons = [] } = given.at(-1) as { buttons?: string[] };
       let response: number;
-      if (buttons[0] === "Use this interpreter") {
+      if (buttons[0] === "Use this interpreter" || buttons[0] === "Use this command") {
         response = main.interpreter === true ? 0 : 1;
       } else {
         main.questions = (main.questions ?? 0) + 1;
@@ -1605,6 +1609,168 @@ describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () =
       { ok: false, error: { code: "wrong_state" } },
     ]);
     expect(await readdir(folder)).toEqual(["portal.alyvix"]);
+  });
+});
+
+describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let report: string;
+
+  /** The command of the IDE in the settings: a program that attaches as an IDE does. */
+  const ideSettings = (program: string): object => ({
+    debug: {
+      ide: "other",
+      ide_command: `"${program}" "${join(import.meta.dirname, "fake-ide.mjs")}" {file} {line} {port} "${report}"`,
+    },
+  });
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), "studio-code-"));
+    report = join(folder, "ide.json");
+    started = await start({ runtimePython: realPython, settings: ideSettings(process.execPath) });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await page.waitForSelector(canvasNode("n1"));
+  });
+  afterAll(async () => {
+    await started.stop();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("Studio gives the code to the IDE of the settings on the marked line, and says so when the IDE does not start", async () => {
+    // A test case with one code node, which starts with the code that Studio gives it.
+    await page
+      .locator('aside [data-test="palette"] [data-type="code.python"]')
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 30, y: 30 } });
+    await page.waitForSelector(canvasNode("n2"));
+    const pin = async (selector: string): Promise<{ x: number; y: number }> => {
+      const box = await page.locator(selector).boundingBox();
+      if (box === null) throw new Error("a pin is not on the page");
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const from = await pin('[data-nodeid="n1"][data-handleid="output:then"]');
+    const to = await pin('[data-nodeid="n2"][data-handleid="input:in"]');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForSelector('.vue-flow__edge[data-id="n1.then>n2.in"]');
+    const file = join(folder, "code.alyvix");
+    await answerDialogs(started.application, { save: file });
+    await page.click('[data-test="file-save"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("code");
+
+    // The code view that marks lines comes later: a session of the test marks the first line
+    // of the code, through the same main process as the editor.
+    const debugOnce = (): Promise<{ id?: string; events: string[]; attach?: JsonObject }> =>
+      page.evaluate(async (path) => {
+        const api = window.alyvixDesktop;
+        const opened = await api.invoke("runtime.start", {});
+        if (!opened.ok) return { events: ["no runtime"] };
+        const { session } = opened.value;
+        const events: string[] = [];
+        let attach: JsonObject | undefined;
+        const request = (method: string, params: JsonObject) =>
+          api.invoke("runtime.request", { session, method, params });
+        const ended = new Promise<void>((resolve) => {
+          api.onSessionMessage((message) => {
+            if (message.session !== session || message.kind !== "event") return;
+            if (!message.method.startsWith("span.") && message.method !== "log") {
+              events.push(message.method);
+            }
+            if (message.method === "debug.attach") attach = message.params;
+            // No IDE came: the user stops the run, which ends the wait.
+            if (message.method === "host.ide_not_opened") void request("stop", {});
+            if (message.method === "run.finished") resolve();
+          });
+        });
+        await request("initialize", {
+          protocol_version: 1,
+          host: { name: "test", version: "1.0.0" },
+        });
+        const loaded = await request("load", { path });
+        await request("set_breakpoints", { nodes: [], code: [{ file: "code/n2.py", line: 1 }] });
+        await api.invoke("runtime.start_run", {
+          session,
+          method: "debug",
+          params: { options: { trigger: "editor", testcase_name: "code" } },
+          secrets: {},
+          files: {},
+        });
+        await ended;
+        await api.invoke("runtime.close", { session });
+        const manifest = loaded.ok ? loaded.value["manifest"] : undefined;
+        const id =
+          typeof manifest === "object" && manifest !== null && !Array.isArray(manifest)
+            ? manifest["testcase_id"]
+            : undefined;
+        return { ...(typeof id === "string" ? { id } : {}), events, ...(attach ? { attach } : {}) };
+      }, file);
+
+    const first = await debugOnce();
+    const userData = await started.application.evaluate(({ app }) => app.getPath("userData"));
+    const workspace = join(userData, "workspaces", first.id ?? "");
+    const code = join(workspace, "code", "n2.py");
+    expect(first.attach).toMatchObject({ file: code, line: 1 });
+    // The IDE was sent to the line, found the code standing there, and let it go on.
+    expect(JSON.parse(await readFile(report, "utf8"))).toEqual({
+      sent: { file: code, line: 1 },
+      // The debugger names the file by its real path: a temporary folder can have a short name.
+      stopped: { file: realpathSync.native(code), line: 1 },
+    });
+    expect(first.events.filter((method) => !method.startsWith("node."))).toEqual([
+      "run.started",
+      "debug.attach",
+      "paused",
+      "resumed",
+      "run.finished",
+    ]);
+    expect(await readFile(code, "utf8")).toContain("def run(ctx):");
+    const launch: unknown = JSON.parse(
+      await readFile(join(workspace, ".vscode", "launch.json"), "utf8"),
+    );
+    expect(launch).toMatchObject({
+      configurations: [{ request: "attach", connect: { port: first.attach?.["port"] } }],
+    });
+
+    // A command of the settings that cannot start: the window hears it, and the run still waits.
+    await writeFile(started.settingsFile, JSON.stringify(ideSettings(join(folder, "no-such-ide"))));
+    await expect
+      .poll(async () => {
+        const read = await page.evaluate(() => window.alyvixDesktop.invoke("settings.read", {}));
+        return read.ok ? read.value["debug.ide_command"] : undefined;
+      })
+      .toContain("no-such-ide");
+    const second = await debugOnce();
+    expect(second.events).toContain("host.ide_not_opened");
+    expect(second.events).not.toContain("paused");
+    expect(second.events.at(-1)).toBe("run.finished");
+  });
+
+  test("the settings take the command of an IDE only when the user says yes", async () => {
+    await openSettings(page);
+    await page.locator('[data-test="debug-ide-vscode"]').check({ force: true });
+    await expect
+      .poll(async () => (await settingsOnDisk(started.settingsFile)) as object)
+      .toMatchObject({ debug: { ide: "vscode" } });
+    expect(await page.locator('[data-test="debug-ide-command"]').count()).toBe(0);
+    await page.locator('[data-test="debug-ide-other"]').check({ force: true });
+    const command = '[data-test="debug-ide-command"]';
+    await page.waitForSelector(command);
+    await answerDialogs(started.application, { interpreter: false });
+    await page.fill(command, "myeditor {file}:{line}");
+    await page.locator(command).blur();
+    await expect
+      .poll(() => page.textContent('[data-test="settings"]'))
+      .toContain("The command of the IDE stays as it was.");
+    await answerDialogs(started.application, { interpreter: true });
+    await page.fill(command, "myeditor {file}:{line}");
+    await page.locator(command).blur();
+    await expect
+      .poll(async () => (await settingsOnDisk(started.settingsFile)) as object)
+      .toMatchObject({ debug: { ide: "other", ide_command: "myeditor {file}:{line}" } });
   });
 });
 

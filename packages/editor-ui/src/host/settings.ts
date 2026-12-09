@@ -63,6 +63,22 @@ export const SETTINGS = {
       default: "",
     },
   },
+  debug: {
+    /**
+     * The IDE that opens a code file when a debug run stops on one of its lines. `folder`: no
+     * IDE, the file is shown in its folder. The program that the operating system has for a
+     * Python file is not offered: on Windows it is often Python itself, which would run the file.
+     */
+    ide: {
+      schema: { enum: ["folder", "vscode", "cursor", "pycharm", "other"] },
+      default: "folder",
+    },
+    /**
+     * The command of the IDE `other`: a program and its arguments, where `{file}`, `{line}`,
+     * `{workspace}` and `{port}` stand for the stop.
+     */
+    ide_command: { schema: { type: "string", maxLength: 1024 }, default: "" },
+  },
   // The rendering of large graphs. A wrong value here can make a large graph slow.
   advanced: {
     /** Below `far_view_zoom` the nodes are drawn as plain boxes. */

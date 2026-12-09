@@ -25,6 +25,11 @@ const state = computed((): string => {
     case "starting":
       return t("run.panel.starting");
     case "running":
+      if (run.attach !== undefined) {
+        const { file, line, port } = run.attach;
+        const wait = t("run.panel.attach", { file, line: String(line), port: String(port) });
+        return run.attach.notOpened === true ? `${wait} ${t("run.panel.ide_not_opened")}` : wait;
+      }
       if (run.paused === undefined || run.paused.reason === "until") return t("run.panel.running");
       return run.paused.reason === "code_breakpoint"
         ? t("run.panel.in_ide")

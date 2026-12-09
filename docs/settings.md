@@ -26,19 +26,30 @@ The file has one object per section. A setting that is not in the file has its d
 }
 ```
 
-| Setting                             | Values                          | Default    | Meaning                                                                                                                                  |
-| ----------------------------------- | ------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `appearance.theme`                  | `"light"`, `"dark"`, `"system"` | `"system"` | The theme of the window; `system` follows the operating system                                                                           |
-| `runtime.python`                    | `""` or a full path             | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the environment variable `ALYVIX_STUDIO_PYTHON` |
-| `editor.minimap`                    | `true`, `false`                 | `true`     | The small map of the graph in a corner of the canvas. The far view never shows it                                                        |
-| `editor.panels`                     | an object of panel and size     | see below  | The width of the left and of the right panel and the height of the bottom one, in CSS pixels; 0 hides a panel                            |
-| `recorder.group_by_page`            | `true`, `false`                 | `false`    | A recording puts its nodes into a group for each page of the site, named by its address; `false` leaves them flat                        |
-| `recorder.screenshots`              | `true`, `false`                 | `true`     | A recording takes a definition screenshot for each action                                                                                |
-| `editor.shortcuts`                  | an object of action and key     | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                |
-| `advanced.far_view`                 | `true`, `false`                 | `true`     | Below the zoom level of the far view, nodes are drawn as plain boxes                                                                     |
-| `advanced.far_view_zoom`            | a number above 0, at most 1     | `0.35`     | The zoom level below which the far view starts                                                                                           |
-| `advanced.only_visible_nodes`       | `true`, `false`                 | `true`     | At a working zoom, only the nodes on screen are in the page                                                                              |
-| `advanced.far_view_keeps_all_nodes` | `true`, `false`                 | `true`     | In the far view, every node stays in the page                                                                                            |
+| Setting                             | Values                                                     | Default    | Meaning                                                                                                                                  |
+| ----------------------------------- | ---------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `appearance.theme`                  | `"light"`, `"dark"`, `"system"`                            | `"system"` | The theme of the window; `system` follows the operating system                                                                           |
+| `runtime.python`                    | `""` or a full path                                        | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the environment variable `ALYVIX_STUDIO_PYTHON` |
+| `debug.ide`                         | `"folder"`, `"vscode"`, `"cursor"`, `"pycharm"`, `"other"` | `"folder"` | The IDE that opens a code file when a debug run stops on one of its lines. `folder`: no IDE, the file is shown in its folder             |
+| `debug.ide_command`                 | a text, at most 1024 characters                            | `""`       | The command of the IDE `other`: a program and its arguments (see below)                                                                  |
+| `editor.minimap`                    | `true`, `false`                                            | `true`     | The small map of the graph in a corner of the canvas. The far view never shows it                                                        |
+| `editor.panels`                     | an object of panel and size                                | see below  | The width of the left and of the right panel and the height of the bottom one, in CSS pixels; 0 hides a panel                            |
+| `recorder.group_by_page`            | `true`, `false`                                            | `false`    | A recording puts its nodes into a group for each page of the site, named by its address; `false` leaves them flat                        |
+| `recorder.screenshots`              | `true`, `false`                                            | `true`     | A recording takes a definition screenshot for each action                                                                                |
+| `editor.shortcuts`                  | an object of action and key                                | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                |
+| `advanced.far_view`                 | `true`, `false`                                            | `true`     | Below the zoom level of the far view, nodes are drawn as plain boxes                                                                     |
+| `advanced.far_view_zoom`            | a number above 0, at most 1                                | `0.35`     | The zoom level below which the far view starts                                                                                           |
+| `advanced.only_visible_nodes`       | `true`, `false`                                            | `true`     | At a working zoom, only the nodes on screen are in the page                                                                              |
+| `advanced.far_view_keeps_all_nodes` | `true`, `false`                                            | `true`     | In the far view, every node stays in the page                                                                                            |
+
+`debug.ide_command` is read word by word: each word is one argument of the program, and a word
+in double quotes may hold spaces (a program path, for example). `{file}`, `{line}`, `{workspace}`
+and `{port}` stand for the code file, its line, the folder of the code of the test case and the
+port of the debug server; they are put in as they are, so a path with spaces stays one argument.
+An example: `"C:\Program Files\My Editor\editor.exe" {file}:{line}`. Studio starts this program,
+so the window asks the user before it takes a new command; a command written by hand into the
+file is taken as it is. How the IDE gets to the line and attaches is in
+[desktop.md](desktop.md) ("A breakpoint in the code").
 
 The four settings of `advanced` decide how large graphs are drawn. Their defaults come from
 measures with 2 000 nodes: with other values a large graph can become slow, and "Restore
