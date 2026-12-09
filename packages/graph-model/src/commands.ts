@@ -26,7 +26,7 @@ import {
 } from "./command-support.js";
 import { checkConnection } from "./compatibility.js";
 import { configIssues } from "./documents.js";
-import { startConfig } from "./start-config.js";
+import { isStartConfig, startConfig } from "./start-config.js";
 import { expandFunction, functionFromNodes } from "./functions.js";
 import type {
   Edge,
@@ -625,7 +625,11 @@ function updateNode(graph: GraphView, nodeId: string, changes: NodeChanges): Gra
   const node = existingNode(graph, nodeId);
   const updated = checked("node", withChanges(node, editableNodeProperties, changes));
   const schema = graph.catalog.get(node.type)?.config_schema;
-  if (changes.config !== undefined && schema !== undefined) {
+  if (
+    changes.config !== undefined &&
+    schema !== undefined &&
+    !isStartConfig(node.type, schema, changes.config)
+  ) {
     const issue = configIssues(schema, changes.config ?? {})[0];
     if (issue !== undefined) {
       throw new Refused(

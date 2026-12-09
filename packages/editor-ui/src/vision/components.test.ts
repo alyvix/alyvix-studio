@@ -4,7 +4,7 @@
 import { TestcaseEditor, TestcaseModel, type GraphRef, type Node } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
 import { componentsOf, newImageComponent, VISION_OBJECT } from "./components.js";
-import { withDrawn } from "./surface.js";
+import { withDrawn, without } from "./surface.js";
 
 const main: GraphRef = { kind: "event", id: "main" };
 const picture = { width: 800, height: 500 };
@@ -54,6 +54,28 @@ test("a node without components has none, and a drawn one is an image the editor
     },
   ]);
 
+  // Settings that are not the ones of a vision node are still refused.
+  const small = { ...drawn[0], rect: { x: 0, y: 0, width: 2, height: 2 } };
+  const refused = editor.execute({
+    type: "update_node",
+    graph: main,
+    node: "n2",
+    changes: { config: { components: [small] } },
+  });
+  expect(refused.ok).toBe(false);
+
+  // The main can be deleted when it is alone: the node is as a new one again.
+  const emptied = editor.execute({
+    type: "update_node",
+    graph: main,
+    node: "n2",
+    changes: { config: { components: without(drawn, 0) } },
+  });
+  expect(emptied.ok).toBe(true);
+  expect(componentsOf(nodeOf(editor))).toEqual([]);
+
+  editor.undo();
+  expect(componentsOf(nodeOf(editor))).toHaveLength(1);
   editor.undo();
   expect(componentsOf(nodeOf(editor))).toEqual([]);
 });

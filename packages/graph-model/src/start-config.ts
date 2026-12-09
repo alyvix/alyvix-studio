@@ -59,3 +59,13 @@ export function startConfig(
     required.map((name: string) => [name, startValue(properties[name])] as const),
   );
 }
+
+/**
+ * True for the settings a new node of the type starts with. A node may always get them back,
+ * also when its schema does not take them: a Vision object whose last component was deleted is
+ * a new one again, and the validation says what it misses.
+ */
+export function isStartConfig(type: string, schema: unknown, config: unknown): boolean {
+  // The settings are JSON; with their members in another order they are checked as any others.
+  return JSON.stringify(config) === JSON.stringify(startConfig(type, schema));
+}
