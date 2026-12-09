@@ -116,14 +116,15 @@ export class RecoveryStore {
       if (mine !== undefined) this.#offeredNames.delete(mine);
       this.#offered.set(owner, name);
       this.#offeredNames.add(name);
-      const { name: testcaseName, path, testcase, layout, code, saved_at: savedAt } = stored;
+      const { name: testcaseName, path, testcase, layout, code, requirements } = stored;
       return {
         name: testcaseName,
         ...(path === undefined ? {} : { location: { kind: "file", path } }),
         testcase,
         layout,
         code,
-        savedAt,
+        ...(requirements === undefined ? {} : { requirements }),
+        savedAt: stored.saved_at,
       };
     }
     return null;

@@ -97,9 +97,13 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
         </button>
       </span>
     </p>
-    <p v-if="failure !== undefined" class="run-panel__failure" role="alert" data-test="run-failure">
-      {{ failure }}
-    </p>
+    <div v-if="failure !== undefined" class="run-panel__ending">
+      <p class="run-panel__failure" role="alert" data-test="run-failure">
+        {{ failure }}
+      </p>
+      <!-- What the window offers after this failure, when it offers something. -->
+      <slot />
+    </div>
     <div v-if="run !== undefined" class="run-panel__columns">
       <ol class="run-panel__spans" :aria-label="t('run.panel.steps')">
         <li v-for="span in run.spans" :key="span.id">
@@ -157,7 +161,7 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
   color: var(--cds-text-error);
 }
 
-.run-panel__failure {
+.run-panel__ending {
   padding: 0 var(--cds-spacing-05) var(--cds-spacing-02);
 }
 

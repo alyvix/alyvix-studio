@@ -6,7 +6,7 @@
 
 import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { copyFile, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -52,18 +52,22 @@ interface StartOptions {
   readonly settings?: object;
   /** A user data folder to use again, which the test removes itself. */
   readonly userData?: string;
+  /** Variables of the environment of the application, and of the programs it starts. */
+  readonly environment?: Readonly<Record<string, string>>;
 }
 
 async function start({
   runtimePython,
   settings,
   userData: given,
+  environment = {},
 }: StartOptions = {}): Promise<Started> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && name !== RUNTIME_PYTHON_VARIABLE) env[name] = value;
   }
   if (runtimePython !== undefined) env[RUNTIME_PYTHON_VARIABLE] = runtimePython;
+  Object.assign(env, environment);
   // Never the settings of the person who runs the tests.
   const userData = given ?? (await mkdtemp(join(tmpdir(), "studio-e2e-")));
   const settingsFile = join(userData, "settings.json");
@@ -97,6 +101,11 @@ interface DialogAnswers {
    * no answer given means Cancel.
    */
   readonly interpreter?: boolean;
+  /**
+   * The answer to "install the Python packages of this test case?"; no answer given means
+   * Cancel. The text of the last such question is in `installQuestion` of the main process.
+   */
+  readonly install?: boolean;
 }
 
 /**
@@ -109,7 +118,7 @@ async function answerDialogs(
   application: ElectronApplication,
   answers: DialogAnswers,
 ): Promise<void> {
-  await application.evaluate(({ dialog }, { open, save, discard, interpreter }) => {
+  await application.evaluate(({ dialog }, { open, save, discard, interpreter, install }) => {
     if (open !== undefined) {
       dialog.showOpenDialog = (() =>
         Promise.resolve({ canceled: false, filePaths: [open] })) as typeof dialog.showOpenDialog;
@@ -122,14 +131,20 @@ async function answerDialogs(
       questions?: number;
       discard?: boolean | "save";
       interpreter?: boolean;
+      install?: boolean;
+      installQuestion?: string;
     };
     if (discard !== undefined) main.discard = discard;
     if (interpreter !== undefined) main.interpreter = interpreter;
+    if (install !== undefined) main.install = install;
     dialog.showMessageBox = ((...given: unknown[]) => {
-      const { buttons = [] } = given.at(-1) as { buttons?: string[] };
+      const { buttons = [], detail = "" } = given.at(-1) as { buttons?: string[]; detail?: string };
       let response: number;
       if (buttons[0] === "Use this interpreter" || buttons[0] === "Use this command") {
         response = main.interpreter === true ? 0 : 1;
+      } else if (buttons[0] === "Install") {
+        main.installQuestion = detail;
+        response = main.install === true ? 0 : 1;
       } else {
         main.questions = (main.questions ?? 0) + 1;
         // The buttons: Save, Discard changes, Cancel.
@@ -1941,6 +1956,182 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
   });
 });
 
+// Two versions of one small package, built as the package index would give them. The installer
+// takes them from a folder of the test, never from the internet.
+const EXTRA = "alyvix_studio_extra";
+const BUILD_WHEELS = `
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+shelf = Path(sys.argv[1])
+for version, answer in (("1.0", "version one"), ("2.0", "version two")):
+    about = f"${EXTRA}-{version}.dist-info"
+    with ZipFile(shelf / f"${EXTRA}-{version}-py3-none-any.whl", "w") as wheel:
+        wheel.writestr("${EXTRA}.py", f"ANSWER = {answer!r}\\n")
+        wheel.writestr(
+            f"{about}/METADATA", f"Metadata-Version: 2.1\\nName: ${EXTRA}\\nVersion: {version}\\n"
+        )
+        wheel.writestr(
+            f"{about}/WHEEL",
+            "Wheel-Version: 1.0\\nGenerator: test\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n",
+        )
+        wheel.writestr(f"{about}/RECORD", "")
+`;
+
+describe.skipIf(realPython === "")("the Python packages of the code, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let installed: () => Promise<string[]>;
+  const panel = '[data-test="properties"]';
+  const offer = '[data-test="run-panel"]';
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), "studio-packages-"));
+    const shelf = join(folder, "shelf");
+    await mkdir(shelf);
+    await promisify(execFile)(realPython, ["-I", "-c", BUILD_WHEELS, shelf]);
+    const data = join(folder, "data");
+    installed = () => readdir(join(data, "packages")).catch(() => []);
+    started = await start({
+      runtimePython: realPython,
+      // The data folder of Alyvix and the settings of the installer of this machine stay out.
+      environment: {
+        ALYVIX_DATA_DIR: data,
+        PIP_NO_INDEX: "1",
+        PIP_FIND_LINKS: shelf,
+        PIP_CONFIG_FILE: join(folder, "no-settings.ini"),
+      },
+    });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await page.waitForSelector(canvasNode("n1"));
+  });
+  afterAll(async () => {
+    await started.stop();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  /** Runs the saved test case from the top bar; it has no parameters. */
+  async function runIt(): Promise<void> {
+    await page.click('[data-test="run-start"]');
+    await page.click('[data-test="run-confirm"]');
+  }
+
+  const phase = (): Promise<string | null> =>
+    page.locator('[data-test="run-state"]').getAttribute("data-phase");
+
+  test("a run that needs packages is refused, installs them after the question, runs, and runs again in a new runtime with other ones", async () => {
+    // A session without a file has nothing to install.
+    const refused = await page.evaluate(async () => {
+      const api = window.alyvixDesktop;
+      const opened = await api.invoke("runtime.start", {});
+      if (!opened.ok) return opened;
+      const answer = await api.invoke("runtime.install_packages", opened.value);
+      await api.invoke("runtime.close", opened.value);
+      return answer;
+    });
+    expect(refused).toMatchObject({ ok: false, error: { code: "not_saved" } });
+
+    // A code node after Start, whose code imports the package.
+    await page
+      .locator('aside [data-test="palette"] [data-type="code.python"]')
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 30, y: 30 } });
+    await page.waitForSelector(canvasNode("n2"));
+    const from = await page
+      .locator('[data-nodeid="n1"][data-handleid="output:then"]')
+      .boundingBox();
+    const to = await page.locator('[data-nodeid="n2"][data-handleid="input:in"]').boundingBox();
+    if (from === null || to === null) throw new Error("a pin is not on the page");
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForSelector('.vue-flow__edge[data-id="n1.then>n2.in"]');
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    await page.click('[data-test="edit-code"]');
+    const text = '[data-test="code-text"]';
+    await page.waitForSelector(text);
+    await page.click(text);
+    await page.keyboard.press("Control+A");
+    // A paste, as in the test of the code view: typed line breaks would indent.
+    await page.locator(text).evaluate((content, pasted) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", pasted);
+      content.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    }, `import ${EXTRA}\n\nfrom alyvix import node\n\n\n@node\ndef run(ctx):\n    ctx.log(${EXTRA}.ANSWER)\n`);
+
+    // The list is written in the panel of the node; a line that is not one exact version is a
+    // problem, at the field and in the Problems panel.
+    const field = `${panel} [data-test="packages-text"]`;
+    await page.fill(field, `${EXTRA}>=1.0\n`);
+    await page.waitForSelector(`${panel} [data-test="packages-invalid"]`);
+    expect(await page.textContent(`${panel} [data-test="packages-invalid"]`)).toContain("Line 1");
+    await page.locator('[data-test="problem"]', { hasText: "Line 1" }).waitFor();
+    await page.fill(field, `# for the log\n${EXTRA}==1.0\n`);
+    await page.waitForSelector(`${panel} [data-test="packages-invalid"]`, { state: "detached" });
+
+    // Run saves first; the runtime refuses the run until the packages are installed.
+    await answerDialogs(started.application, { save: join(folder, "extra.alyvix") });
+    await runIt();
+    await expect.poll(phase, { timeout: 30_000 }).toBe("refused");
+    expect(await page.textContent('[data-test="run-failure"]')).toContain("not installed");
+
+    // The same install is offered there. Cancel in the question installs nothing.
+    await page.click(`${offer} [data-test="packages-install"]`);
+    await page.waitForSelector(`${offer} [data-test="packages-state"][data-phase="cancelled"]`);
+    expect(await installed()).toEqual([]);
+    expect(
+      await started.application.evaluate(
+        () => (globalThis as { installQuestion?: string }).installQuestion,
+      ),
+    ).toMatch(new RegExp(`^${EXTRA}==1\\.0\\n\\n.*downloaded from the internet`));
+
+    // Install: the run that waited starts by itself, with the package.
+    await answerDialogs(started.application, { install: true });
+    await page.click(`${offer} [data-test="packages-install"]`);
+    await expect.poll(phase, { timeout: 120_000 }).toBe("finished");
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Passed");
+    expect(await page.textContent('[data-test="run-log"]')).toContain("version one");
+    expect(await installed()).toHaveLength(1);
+    await page.waitForSelector(`${panel} [data-test="packages-state"][data-phase="installed"]`);
+
+    // Another version: the runtime that loaded the first one cannot take it. After the install
+    // the window starts a new runtime by itself, and the run takes the new package.
+    await page.fill(field, `${EXTRA}==2.0\n`);
+    await page.waitForSelector('[data-test="unsaved"]');
+    await runIt();
+    await expect.poll(phase, { timeout: 30_000 }).toBe("refused");
+    await page.click(`${offer} [data-test="packages-install"]`);
+    await expect.poll(phase, { timeout: 120_000 }).toBe("finished");
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Passed");
+    expect(await page.textContent('[data-test="run-log"]')).toContain("version two");
+    expect(await installed()).toHaveLength(2);
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+  }, 300_000);
+
+  test("a package that the installer cannot find: the failure, and what the installer wrote", async () => {
+    await page.click('[data-test="graph-main"]');
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    await page.fill(`${panel} [data-test="packages-text"]`, "alyvix_studio_missing==1.0\n");
+    await page.click(`${panel} [data-test="packages-install"]`);
+    await page.waitForSelector(`${panel} [data-test="packages-state"][data-phase="failed"]`, {
+      timeout: 120_000,
+    });
+    expect(await page.textContent(`${panel} [data-test="packages-state"]`)).toBe(
+      "The packages could not be installed.",
+    );
+    await page.click(`${panel} .packages-install__output summary`);
+    expect(await page.textContent(`${panel} [data-test="packages-output"]`)).toContain(
+      "alyvix-studio-missing",
+    );
+    // The test case was saved before the install.
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+  }, 180_000);
+});
+
 describe.skipIf(realPython === "")("a recording from Studio, with a runtime", () => {
   let started: Started;
   let page: Page;
@@ -2300,7 +2491,7 @@ describe.skipIf(realPython === "")("definition screenshots, with a runtime", () 
         protocol_version: 1,
         host: { name: "test", version: "1.0.0" },
       });
-      const document = { path, testcase: {}, layout: {}, code: {} };
+      const document = { path, testcase: {}, layout: {}, code: {}, requirements: "" };
       const answers = [
         // A file of the machine that no runtime named.
         await api.invoke("runtime.read_picture", { session, path }),

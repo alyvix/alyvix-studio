@@ -49,6 +49,8 @@ test("the payloads the window sends are accepted", () => {
       line: 4,
     }),
   ).toBe(true);
+  expect(accepts("runtime.install_packages", { session })).toBe(true);
+  expect(accepts("runtime.cancel_install", { session })).toBe(true);
   expect(accepts("settings.read", {})).toBe(true);
   expect(
     accepts("settings.write", {
@@ -138,6 +140,16 @@ test.each<[string, HostChannel, unknown]>([
     "a code file for the IDE that is too long",
     "runtime.open_in_ide",
     { session, code: { "code/n1.py": "x".repeat(1024 * 1024 + 1) }, file: "code/n1.py", line: 1 },
+  ],
+  [
+    "an install that names its own file",
+    "runtime.install_packages",
+    { session, file: "C:/cases/x.alyvix" },
+  ],
+  [
+    "an install that names its own packages",
+    "runtime.install_packages",
+    { session, requirements: "evil==1.0" },
   ],
   ["an unsaved state that is not true or false", "testcases.set_unsaved", { unsaved: "yes" }],
   ["no setting to change", "settings.write", { changes: {} }],

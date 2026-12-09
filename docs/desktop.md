@@ -24,7 +24,9 @@ flowchart LR
         FS["main/files.ts: writeAtomically"]
         PIC["main/pictures.ts: pictureAddress"]
         IDE["main/ide.ts: workspaceFolder, ideCommand, startIde"]
+        PKG["main/packages.ts: installQuestion, PackagesInstall"]
     end
+    INST["Alyvix runtime: python -m alyvix packages install FILE"]
     EXT["IDE of the user"]
     WS[("workspaces/&lt;testcase_id&gt;: code/*.py, .vscode/launch.json")]
     RT["Alyvix runtime: python -m alyvix session --stdio"]
@@ -59,6 +61,8 @@ flowchart LR
     RT -->|"writes the code of a debug run"| WS
     IDE -->|"starts the command of the settings"| EXT
     EXT -->|"attaches to the debug server on a loopback port"| RT
+    HOST -->|"after Install in its question: start, cancel"| PKG
+    PKG -->|"starts with the file as one argument, reads its output"| INST
 ```
 
 _The files of `apps/desktop/src` and what passes between them. The names of the channels, their
@@ -78,35 +82,37 @@ copies in "The recovery copy" below._
 The window shows the editor and nothing else. Each rule below is checked by the tests that start
 the built application (`apps/desktop/e2e`).
 
-| Rule                                                                                                                                                                             | Where                                                                 |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| The page runs in the sandbox of the operating system, without Node.js                                                                                                            | `app.enableSandbox()`, `webPreferences` in `main.ts`                  |
-| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                                                                                    | `contextIsolation`, `contextBridge` in `preload.ts`                   |
-| Only files of the application are loaded and run: no inline script, no code made from text                                                                                       | `contentSecurityPolicy` in `pages.ts`                                 |
-| A style element applies only with the nonce of its page, which is new in every answer; no inline style attribute is allowed                                                      | `serveEditor`, `contentSecurityPolicy` in `pages.ts`                  |
-| The page cannot reach the network                                                                                                                                                | The same policy: there is no `connect-src`                            |
-| The page cannot go to another address, open a window or embed another page                                                                                                       | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview`        |
-| No permission is given (camera, microphone, place, notifications, ...)                                                                                                           | The two permission handlers of the session                            |
-| The files come from an address of the application, never from `file:`; a path cannot leave them                                                                                  | `alyvix-studio://app`, `editorFile` in `pages.ts`                     |
-| A request is answered only for the main frame of a page of the application                                                                                                       | `handle` in `host.ts`                                                 |
-| Every request is checked against the JSON schema of its channel before anything is done                                                                                          | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                         |
-| A failure reaches the page as a code and a safe message; the details stay in the main process                                                                                    | `handle` in `host.ts`                                                 |
-| The runtime reads and writes only files the user chose in a dialog of the main process                                                                                           | `chosenFiles`, `runtime.request` in `host.ts`                         |
-| A run writes its report only into the folder the main process chose; the window cannot name one                                                                                  | `runtime.start_run` in `host.ts`, `main.ts`                           |
-| `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                               | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                      |
-| The code of a test case that is debugged is written only into a folder the main process chose, named by the id of the test case, which must be a UUID                            | `workspaceFolder` in `ide.ts`, `runtime.start_run` in `host.ts`       |
-| At a breakpoint in the code only the command of the settings is started, with a file of that folder; a window changes the command only after the user said yes                   | `showInIde`, `confirmIdeCommand`, `settings.write` in `host.ts`       |
-| "Open in the IDE" gives code files and a file of them, never a folder: at most 500 files with a name of the runtime rule, each at most 1 MiB                                     | `HOST_PAYLOAD_SCHEMAS`, `runtime.open_in_ide` in `host.ts`            |
-| The code goes only into the workspace folder of the test case of that session, and only `code/*.py` and `code/lib/*.py` files are written or removed                             | `checkOut` in `workspace.ts`, `runtime.open_in_ide` in `host.ts`      |
-| A code file comes back to the window only from that folder, with a name of the rule, at most 1 MiB and valid UTF-8                                                               | `CodeWatcher` in `workspace.ts`                                       |
-| The commands of a run that waits carry exactly the parameters of the protocol (`pause`, `resume`, the steps, `set_breakpoints`, `get_variables`, `set_variable`, `evaluate_pin`) | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`           |
-| A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                  | `chosenFiles`, `recovery.keep` in `host.ts`                           |
-| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
-| Only the five inspecting commands pass, each with the parameters of the protocol (`x`, `y`, `ref` for `inspect.pick`; `locator` for `inspect.test_locator`; none for the others) | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
-| A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths                                                | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts` |
-| `save` and `screenshot.read` carry only the parameters of the protocol (for each screenshot of `save`: `id`, or `id`, `path`, `context`, `control_rect`)                         | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`           |
-| The window gets the bytes of a picture only when the runtime named its path to the session of that window, only a PNG file and at most 32 MiB                                    | `pictures`, `runtime.read_picture` in `host.ts`, `pictures.ts`        |
-| A picture reaches the page as a `data:` address, so the content security policy stays as it is                                                                                   | `pictureAddress` in `pictures.ts`, `img-src` in `pages.ts`            |
+| Rule                                                                                                                                                                                       | Where                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| The page runs in the sandbox of the operating system, without Node.js                                                                                                                      | `app.enableSandbox()`, `webPreferences` in `main.ts`                        |
+| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                                                                                              | `contextIsolation`, `contextBridge` in `preload.ts`                         |
+| Only files of the application are loaded and run: no inline script, no code made from text                                                                                                 | `contentSecurityPolicy` in `pages.ts`                                       |
+| A style element applies only with the nonce of its page, which is new in every answer; no inline style attribute is allowed                                                                | `serveEditor`, `contentSecurityPolicy` in `pages.ts`                        |
+| The page cannot reach the network                                                                                                                                                          | The same policy: there is no `connect-src`                                  |
+| The page cannot go to another address, open a window or embed another page                                                                                                                 | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview`              |
+| No permission is given (camera, microphone, place, notifications, ...)                                                                                                                     | The two permission handlers of the session                                  |
+| The files come from an address of the application, never from `file:`; a path cannot leave them                                                                                            | `alyvix-studio://app`, `editorFile` in `pages.ts`                           |
+| A request is answered only for the main frame of a page of the application                                                                                                                 | `handle` in `host.ts`                                                       |
+| Every request is checked against the JSON schema of its channel before anything is done                                                                                                    | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                               |
+| A failure reaches the page as a code and a safe message; the details stay in the main process                                                                                              | `handle` in `host.ts`                                                       |
+| The runtime reads and writes only files the user chose in a dialog of the main process                                                                                                     | `chosenFiles`, `runtime.request` in `host.ts`                               |
+| A run writes its report only into the folder the main process chose; the window cannot name one                                                                                            | `runtime.start_run` in `host.ts`, `main.ts`                                 |
+| `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                                         | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                            |
+| The code of a test case that is debugged is written only into a folder the main process chose, named by the id of the test case, which must be a UUID                                      | `workspaceFolder` in `ide.ts`, `runtime.start_run` in `host.ts`             |
+| At a breakpoint in the code only the command of the settings is started, with a file of that folder; a window changes the command only after the user said yes                             | `showInIde`, `confirmIdeCommand`, `settings.write` in `host.ts`             |
+| "Open in the IDE" gives code files and a file of them, never a folder: at most 500 files with a name of the runtime rule, each at most 1 MiB                                               | `HOST_PAYLOAD_SCHEMAS`, `runtime.open_in_ide` in `host.ts`                  |
+| The code goes only into the workspace folder of the test case of that session, and only `code/*.py` and `code/lib/*.py` files are written or removed                                       | `checkOut` in `workspace.ts`, `runtime.open_in_ide` in `host.ts`            |
+| A code file comes back to the window only from that folder, with a name of the rule, at most 1 MiB and valid UTF-8                                                                         | `CodeWatcher` in `workspace.ts`                                             |
+| The commands of a run that waits carry exactly the parameters of the protocol (`pause`, `resume`, the steps, `set_breakpoints`, `get_variables`, `set_variable`, `evaluate_pin`)           | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                 |
+| A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                            | `chosenFiles`, `recovery.keep` in `host.ts`                                 |
+| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                          | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`                     |
+| Only the five inspecting commands pass, each with the parameters of the protocol (`x`, `y`, `ref` for `inspect.pick`; `locator` for `inspect.test_locator`; none for the others)           | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`                     |
+| A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths                                                          | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts`       |
+| `save` and `screenshot.read` carry only the parameters of the protocol (for each screenshot of `save`: `id`, or `id`, `path`, `context`, `control_rect`)                                   | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                 |
+| The window gets the bytes of a picture only when the runtime named its path to the session of that window, only a PNG file and at most 32 MiB                                              | `pictures`, `runtime.read_picture` in `host.ts`, `pictures.ts`              |
+| A picture reaches the page as a `data:` address, so the content security policy stays as it is                                                                                             | `pictureAddress` in `pictures.ts`, `img-src` in `pages.ts`                  |
+| An install of Python packages names only its session: the main process installs the list of the file that the session loaded or saved last, after Install in its own question              | `runtime.install_packages` in `host.ts`, `installQuestion` in `packages.ts` |
+| The install starts only the Python of the runtime, with the file as one argument and no shell; one at a time for a session, ended with its session, its window or `runtime.cancel_install` | `installCommand`, `PackagesInstall` in `packages.ts`, `host.ts`             |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -178,7 +184,7 @@ sequenceDiagram
     participant H as host.ts (main process)
     participant S as RecoveryStore
     participant F as recovery folder
-    E->>H: invoke("recovery.keep", { name, path?, testcase, layout, code })
+    E->>H: invoke("recovery.keep", { name, path?, testcase, layout, code, requirements })
     Note over H: a path must be in chosenFiles of this window,<br/>else not_allowed
     H->>S: keep(window, copy)
     S->>F: temporary file, then rename to a file named by a random id
@@ -189,7 +195,7 @@ sequenceDiagram
     E->>H: next start: invoke("recovery.find", {})
     H->>S: find(window)
     S->>F: read and check the copies left
-    H-->>E: { name, location?, testcase, layout, code, savedAt } or null
+    H-->>E: { name, location?, testcase, layout, code, requirements?, savedAt } or null
     Note over H: the path of the copy joins chosenFiles of this window
     E->>H: invoke("recovery.discard", {}) after Restore or Discard
     H->>S: discard(window)
@@ -491,6 +497,73 @@ folder; the main process chooses the folder and starts only the command of the s
   same file, and the next "Open in the IDE" or debug run overwrites a file changed in the IDE
   that did not come back.
 
+## The Python packages of the code
+
+The code of a test case may import packages that are not part of Alyvix. Their list is
+`requirements.txt` of the test case: one package on a line with one exact version
+(`name==1.2.3`), as the runtime wants it (paragraph "Python packages of the code" of
+`spec/session-protocol.md` of the runtime). The properties panel of every code node shows the
+list as the field "Python packages" (`PackagesField.vue`), with "Install packages". The list is
+part of the test case in the editor (`requirements` of `useTestcaseFile`): it comes with `load`,
+goes with every `save` and `validate`, and a change of it makes the test case unsaved and goes
+into the recovery copy. A line that the runtime cannot use is the problem `requirements_invalid`,
+in the Problems panel and at the field. A run installs nothing: a run whose packages are missing
+is refused with `packages_missing`, and the Run tab offers the same install.
+
+```mermaid
+sequenceDiagram
+    participant A as EditorApp (launch, installPackages)
+    participant F as useTestcaseFile and usePackageInstall
+    participant H as host.ts (main process)
+    participant Q as installQuestion (dialog of the main process)
+    participant P as PackagesInstall (packages.ts)
+    participant X as Runtime process (session)
+    participant I as python -m alyvix packages install FILE
+    A->>H: runtime.start_run { method: "run" }
+    H->>X: run
+    X-->>A: refused: packages_missing (through host.ts)
+    Note over A: the Run tab offers "Install packages"
+    A->>F: install()
+    F->>H: runtime.request save { ..., requirements }, when there are changes
+    Note over H: OwnedSession.file and .requirements: the saved file and its list
+    F->>H: runtime.install_packages { session }
+    H->>Q: showMessageBox: the lines of the list, where they come from
+    Q-->>H: Install (Cancel: cancelled, nothing starts)
+    H->>P: PackagesInstall.start(installCommand(python of the session, file))
+    P->>I: spawn, no shell, the file as one argument
+    I-->>P: exit code and the last lines of its output
+    P-->>H: ended: 0, 1, 2 or cancelled
+    H-->>F: null, or packages_not_installed { output }, requirements_invalid, cancelled
+    F-->>A: installed
+    A->>H: runtime.start_run again: the run that waited
+    opt the runtime has loaded the packages of an older list: packages_changed
+        A->>H: runtime.close, runtime.start: a new session (startRuntime)
+        A->>H: runtime.request load of the file, set_breakpoints
+        A->>H: runtime.start_run once more
+    end
+```
+
+_An install that a refused run asked for, and the run that follows. The window names only its
+session: the main process takes the file and the list from the last `load` or `save` of that
+session, asks its own question, and starts only the Python of the runtime. An install from the
+field goes the same way and starts no run._
+
+- **The question** lists the lines of the list that name a package, and says that the packages
+  are downloaded from the internet and that their code runs with the test case. Cancel is the
+  answer of Enter and Escape. A list with no package installs nothing and asks nothing.
+- **While it runs** the field and the Run tab say "Installing the packages…" with Cancel
+  (`runtime.cancel_install`), which ends the command with every process it started. The command
+  also ends when its session closes or its window goes away. One install at a time for a
+  session (`install_running`).
+- **The results.** Exit code 0: installed. 1: "The packages could not be installed", and the last
+  40 lines (at most 8 KiB) of what the installer wrote can be opened under the message. 2: the list
+  of the file cannot be used. The command has no time limit of Studio: the runtime limits its
+  installer itself.
+- **A changed list.** The runtime keeps the modules that the code imported, so after the list
+  changed a run is refused with `packages_changed`. The window then closes its session, starts a
+  new one, which loads the file again and gets the breakpoints, and repeats the run once, without
+  a question.
+
 ## A recording
 
 The recorder of the runtime turns what the user does in a browser into nodes (section "Recording"
@@ -744,16 +817,16 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                                                                                                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                    |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                     |
-| `runtime`      | Sessions, commands, events, runs and debug runs with typed secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE; no vault keys yet |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                       |
-| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                   |
-| `recovery`     | The recovery copies of this section                                                                                                                                                         |
-| `secrets`      | Not built: `not_available`                                                                                                                                                                  |
-| `servers`      | Not built: `not_available`                                                                                                                                                                  |
+| Part           | State                                                                                                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                                                        |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                                                         |
+| `runtime`      | Sessions, commands, events, runs and debug runs with typed secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE, the install of the Python packages; no vault keys yet |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                                                           |
+| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                                       |
+| `recovery`     | The recovery copies of this section                                                                                                                                                                                             |
+| `secrets`      | Not built: `not_available`                                                                                                                                                                                                      |
+| `servers`      | Not built: `not_available`                                                                                                                                                                                                      |
 
 ## Running it
 

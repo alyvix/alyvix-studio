@@ -22,6 +22,7 @@ const copy = {
   testcase: { format: 1 },
   layout: { format: 1 },
   code: { "code/n7.py": "print(1)\n" },
+  requirements: "requests==2.32.3\n",
 };
 
 test("a window has one copy, written again on every change and removed when it is forgotten", async () => {
@@ -55,6 +56,7 @@ test("the next start offers a copy left behind once, and discarding it deletes i
     location: { kind: "file", path: copy.path },
     testcase: copy.testcase,
     code: copy.code,
+    requirements: copy.requirements,
   });
   expect(Date.parse(found?.savedAt ?? "")).not.toBeNaN();
   // Another window is not offered the same copy; the files that are not copies stay, but a write

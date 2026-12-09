@@ -178,7 +178,7 @@ export class RuntimeProcess {
     const exited = once(this.child, "exit");
     if (this.state === "open") {
       this.state = "closing";
-      const timer = setTimeout(() => this.killTree(), this.timeouts.shutdownMs);
+      const timer = setTimeout(() => endProcessTree(this.child), this.timeouts.shutdownMs);
       // The answer does not matter: the wait is for the end of the process.
       this.request("shutdown", {}, this.timeouts.shutdownMs).catch(() => undefined);
       await exited;
@@ -222,26 +222,7 @@ export class RuntimeProcess {
   private breakConnection(): void {
     if (this.state === "ended") return;
     if (this.state === "open") this.state = "broken";
-    this.killTree();
-  }
-
-  private killTree(): void {
-    const pid = this.child.pid;
-    if (pid === undefined) return;
-    if (process.platform === "win32") {
-      // Node.js can end one process, not its children, and Windows has no process groups to
-      // signal: the system tool is the only way without a native module.
-      const taskkill = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "taskkill.exe");
-      execFile(taskkill, ["/pid", String(pid), "/t", "/f"], { windowsHide: true }, (error) => {
-        if (error !== null) this.child.kill();
-      });
-      return;
-    }
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      // The group is already gone.
-    }
+    endProcessTree(this.child);
   }
 
   private ended(): void {
@@ -258,6 +239,29 @@ export class RuntimeProcess {
     }
     this.pending.clear();
     this.listeners.closed(reason);
+  }
+}
+
+/**
+ * Ends a process with every process it started. Elsewhere than on Windows the process must lead
+ * a group of its own (`detached`).
+ */
+export function endProcessTree(child: ChildProcess): void {
+  const pid = child.pid;
+  if (pid === undefined) return;
+  if (process.platform === "win32") {
+    // Node.js can end one process, not its children, and Windows has no process groups to
+    // signal: the system tool is the only way without a native module.
+    const taskkill = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "taskkill.exe");
+    execFile(taskkill, ["/pid", String(pid), "/t", "/f"], { windowsHide: true }, (error) => {
+      if (error !== null) child.kill();
+    });
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // The group is already gone.
   }
 }
 

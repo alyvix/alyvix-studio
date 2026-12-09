@@ -198,6 +198,8 @@ export type Opened =
       readonly kind: "testcase";
       readonly model: TestcaseModel;
       readonly code: CodeFiles;
+      /** The list of Python packages; empty when the file has none. */
+      readonly requirements: string;
       readonly problems: Problem[];
     }
   | { readonly kind: "report" };
@@ -212,6 +214,7 @@ export async function loadFile(session: RuntimeSession, path: string): Promise<O
       screenshotsOf(answer["screenshots"]),
     ),
     code: codeFilesOf(answer["code"]),
+    requirements: text(answer["requirements"]) ?? "",
     problems: problemsOf(answer["problems"]),
   };
 }
@@ -232,6 +235,8 @@ export interface TestcaseFile {
   readonly failure: Ref<string>;
   /** The code files of the test case, by their path in the archive. */
   readonly code: ShallowRef<CodeFiles>;
+  /** The list of Python packages that the code imports (`requirements.txt`); empty for none. */
+  readonly requirements: Ref<string>;
   /** What the last validation found. */
   readonly problems: ShallowRef<readonly Problem[]>;
   /** The pins of the `code.python` nodes as their files have them, from the last validation. */
@@ -242,8 +247,11 @@ export interface TestcaseFile {
   open(): Promise<void>;
   save(): Promise<void>;
   saveAs(): Promise<void>;
-  /** The runtime to use from now on; undefined while there is none. */
-  useSession(session: RuntimeSession | undefined): void;
+  /**
+   * The runtime to use from now on; undefined while there is none. A new runtime gets the file of
+   * the test case: the promise resolves once it has it.
+   */
+  useSession(session: RuntimeSession | undefined): Promise<void>;
   /** Remembers where the canvas of a graph is, to write it into `layout.json` when saving. */
   viewportChanged(graph: GraphRef, viewport: Viewport): void;
   /**
@@ -252,6 +260,16 @@ export interface TestcaseFile {
    * step of the undo list of the graphs.
    */
   changeCode(file: string, text: string): void;
+  /** A new list of Python packages: a change of the test case like one of the code. */
+  changeRequirements(text: string): void;
+  /**
+   * Saves the test case when it has changes or no file, then asks the host to install the packages
+   * of its list. False when nothing was asked, because the test case was not saved (the reason is
+   * in `failure`). Rejects with the HostError of `RuntimeSession.installPackages`.
+   */
+  installPackages(): Promise<boolean>;
+  /** Ends the install of the packages that is going on. */
+  cancelInstall(): Promise<void>;
   /**
    * Gives the code files to the IDE of the user, which opens `file` at `line`; from then on what
    * the IDE saves comes back as a change of the code. Nothing happens for a test case without a
@@ -287,6 +305,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const code = shallowRef<CodeFiles>({});
   /** The code files as the file has them; each change makes a new object. */
   let savedCode = code.value;
+  const requirements = ref("");
+  let savedRequirements = "";
   const viewports = new Map<string, Viewport>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let keepTimer: ReturnType<typeof setTimeout> | undefined;
@@ -298,7 +318,10 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   let indexWanted = false;
 
   function followModified(): void {
-    const unsaved = editor.value.isModified || code.value !== savedCode;
+    const unsaved =
+      editor.value.isModified ||
+      code.value !== savedCode ||
+      requirements.value !== savedRequirements;
     if (unsaved === modified.value) return;
     modified.value = unsaved;
     // The question before the window closes is a help: a host that cannot ask loses nothing else.
@@ -323,6 +346,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         testcase: asJson(model.testcase),
         layout: asJson(layoutWithViewports(model, viewports)),
         code: withStarterCode(model.testcase, code.value),
+        requirements: requirements.value,
       });
       return true;
     } catch (error) {
@@ -338,6 +362,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     next: TestcaseEditor,
     nextLocation: FileLocation | null,
     nextCode: CodeFiles,
+    nextRequirements: string,
   ): void {
     stopListening();
     editor.value = next;
@@ -346,6 +371,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     hasFile.value = nextLocation !== null;
     code.value = nextCode;
     savedCode = nextCode;
+    requirements.value = nextRequirements;
+    savedRequirements = nextRequirements;
     codePins.value = [];
     indexWanted = false;
     viewports.clear();
@@ -365,6 +392,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       const answer = await runtime.request("validate", {
         testcase: asJson(editor.value.model.testcase),
         code: withStarterCode(editor.value.model.testcase, code.value),
+        requirements: requirements.value,
       });
       if (mine !== validations) return;
       problems.value = problemsOf(answer["problems"]);
@@ -446,7 +474,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const newTestcase = (): Promise<void> =>
     exclusive(async () => {
       if (!(await mayDiscard())) return;
-      replace(new TestcaseEditor(TestcaseModel.blank()), null, {});
+      replace(new TestcaseEditor(TestcaseModel.blank()), null, {}, "");
       name.value = t("file.untitled");
       problems.value = [];
       validateSoon();
@@ -472,7 +500,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         return;
       }
       const displayed = await host.testCases.displayName(chosen);
-      replace(new TestcaseEditor(opened.model), chosen, opened.code);
+      replace(new TestcaseEditor(opened.model), chosen, opened.code, opened.requirements);
       name.value = displayed;
       problems.value = opened.problems;
       validationFailure.value = "";
@@ -485,6 +513,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     const current = editor.value;
     const model = current.model;
     const files = code.value;
+    const listed = requirements.value;
     // Every save says which screenshots the file has from now on; without the list the file
     // keeps the ones it has.
     const sent = indexWanted ? undefined : model.screenshots;
@@ -493,6 +522,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       testcase: asJson(model.testcase),
       layout: asJson(layoutWithViewports(model, viewports)),
       code: withStarterCode(model.testcase, files),
+      // An empty list takes `requirements.txt` out of the file.
+      requirements: listed,
       ...(sent === undefined ? {} : { screenshots: sent.map(sentScreenshot) }),
       // A new test case has an identity of its own and nothing of the last file loaded: no
       // picture, no file that a step sends.
@@ -514,6 +545,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     // A change made while the file was written is not in the file.
     if (current.model === model) current.markSaved();
     if (code.value === files) savedCode = files;
+    if (requirements.value === listed) savedRequirements = listed;
     // The new pictures are in the file now: a later save keeps them by their id.
     current.replaceScreenshots(
       sent === undefined ? stored : savedScreenshots(current.model.screenshots, sent, stored),
@@ -545,7 +577,12 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     }
     const restored = new TestcaseEditor(model);
     restored.markUnsaved();
-    replace(restored, copy.location?.kind === "file" ? copy.location : null, copy.code);
+    replace(
+      restored,
+      copy.location?.kind === "file" ? copy.location : null,
+      copy.code,
+      copy.requirements ?? "",
+    );
     name.value = copy.name;
     problems.value = [];
     failure.value = "";
@@ -575,12 +612,27 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     changed();
   }
 
+  function changeRequirements(text: string): void {
+    if (requirements.value === text) return;
+    requirements.value = text;
+    changed();
+  }
+
+  async function installPackages(): Promise<boolean> {
+    // The host installs the list of the file, as the runtime runs the file.
+    if (modified.value || location === null) await save();
+    const runtime = session;
+    if (runtime === undefined || modified.value || location === null) return false;
+    await runtime.installPackages();
+    return true;
+  }
+
   async function openInIde(file: string, line: number): Promise<void> {
     if (session === undefined || location === null) return;
     await session.openInIde(withStarterCode(editor.value.model.testcase, code.value), file, line);
   }
 
-  function useSession(next: RuntimeSession | undefined): void {
+  async function useSession(next: RuntimeSession | undefined): Promise<void> {
     session = next;
     hasRuntime.value = next !== undefined;
     codeListener?.dispose();
@@ -588,12 +640,9 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     codeListener = next?.onCodeChanged((file, text) => {
       if (location !== null) changeCode(file, text);
     });
-    if (next !== undefined) {
-      void reloadInRuntime(next).then((index) => {
-        takeIndex(index);
-        return validate();
-      });
-    }
+    if (next === undefined) return;
+    takeIndex(await reloadInRuntime(next));
+    void validate();
   }
 
   return {
@@ -605,6 +654,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     busy,
     failure,
     code,
+    requirements,
     problems,
     codePins,
     validationFailure,
@@ -615,6 +665,11 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     useSession,
     viewportChanged: (graph, viewport) => viewports.set(viewportKey(graph), viewport),
     changeCode,
+    changeRequirements,
+    installPackages,
+    cancelInstall: async () => {
+      await session?.cancelInstall();
+    },
     openInIde,
     restore,
     dispose: () => {

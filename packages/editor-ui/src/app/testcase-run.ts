@@ -59,8 +59,11 @@ export interface TestcaseRun {
   readonly active: ComputedRef<boolean>;
   /** What the last run got as parameters; the runtime does not list them with the variables. */
   readonly parameters: ShallowRef<SentParameters | undefined>;
-  /** Starts a run of the test case that the runtime keeps; `name` goes into the report. */
-  start(name: string, request: RunRequest): Promise<void>;
+  /**
+   * Starts a run of the test case that the runtime keeps; `name` goes into the report. Resolves
+   * with the code of the HostError when the run was refused (`packages_missing`, for example).
+   */
+  start(name: string, request: RunRequest): Promise<string | undefined>;
   /** Asks the runtime to end the run; it still runs the exit graph. */
   stop(): Promise<void>;
   /** Asks the run to wait before its next node. */
@@ -102,9 +105,9 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
   async function start(
     name: string,
     { arguments: values, secrets, files, headed, until, debug }: RunRequest,
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     const runtime = session;
-    if (runtime === undefined || active.value) return;
+    if (runtime === undefined || active.value) return undefined;
     state.value = newRun();
     parameters.value = {
       arguments: values,
@@ -130,6 +133,7 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
       if (state.value !== undefined && typeof runId === "string") {
         state.value = runStarted(state.value, runId);
       }
+      return undefined;
     } catch (error) {
       // Whatever went wrong, the run did not start and the test case can be changed again.
       if (state.value !== undefined) {
@@ -139,6 +143,7 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
         );
       }
       if (!(error instanceof HostError)) throw error;
+      return error.code;
     }
   }
 

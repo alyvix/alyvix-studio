@@ -10,6 +10,7 @@ import {
   type FoundRecoveryCopy,
   type HostBridge,
   type JsonObject,
+  type JsonValue,
   type RecoveryCopy,
   type RuntimeSession,
   type TestCaseLocation,
@@ -126,6 +127,9 @@ interface Fake {
   codeChanged: ((file: string, text: string) => void) | undefined;
   /** What the editor gave to the IDE. */
   readonly opened: { code: Readonly<Record<string, string>>; file: string; line: number }[];
+  /** How the host answers an install of the packages, and how many it was asked for. */
+  install: () => Promise<void>;
+  installs: number;
 }
 
 function fake(): Fake {
@@ -145,6 +149,8 @@ function fake(): Fake {
     requestSave: () => Promise.resolve(false),
     codeChanged: undefined,
     opened: [],
+    install: () => Promise.resolve(),
+    installs: 0,
     session: {} as RuntimeSession,
     host: {} as HostBridge,
   };
@@ -159,6 +165,10 @@ function fake(): Fake {
     openInIde: (code: Readonly<Record<string, string>>, file: string, line: number) => {
       state.opened.push({ code, file, line });
       return Promise.resolve();
+    },
+    installPackages: () => {
+      state.installs++;
+      return state.install();
     },
     onCodeChanged: (listener: (file: string, text: string) => void) => {
       state.codeChanged = listener;
@@ -309,6 +319,68 @@ describe("useTestcaseFile", () => {
     });
     expect(file.modified.value).toBe(false);
     expect(runtime.unsaved).toEqual([true, false]);
+  });
+
+  test("the list of packages comes with the file; a change of it is checked, kept and saved like one of the code", async () => {
+    runtime.answers["load"] = () => ({ ...portalLogin(), requirements: "requests==2.32.3\n" });
+    const file = await opened();
+    expect(file.requirements.value).toBe("requests==2.32.3\n");
+    await vi.advanceTimersByTimeAsync(VALIDATION_DELAY_MS);
+    const validated = (): JsonObject | undefined =>
+      runtime.sent.findLast(({ method }) => method === "validate")?.params;
+    expect(validated()?.["requirements"]).toBe("requests==2.32.3\n");
+
+    file.changeRequirements("requests==2.32.3\n");
+    expect(file.modified.value).toBe(false);
+    file.changeRequirements("requests==2.32.4\n");
+    expect(file.modified.value).toBe(true);
+    expect(runtime.unsaved).toEqual([true]);
+    // The field has its own undo, as the code view has.
+    expect(file.editor.value.canUndo).toBe(false);
+    await vi.advanceTimersByTimeAsync(RECOVERY_DELAY_MS);
+    expect(validated()?.["requirements"]).toBe("requests==2.32.4\n");
+    expect(runtime.kept.at(-1)?.requirements).toBe("requests==2.32.4\n");
+
+    await file.save();
+    const saved = (): JsonValue | undefined =>
+      runtime.sent.findLast(({ method }) => method === "save")?.params["requirements"];
+    expect(saved()).toBe("requests==2.32.4\n");
+    expect(file.modified.value).toBe(false);
+    // An empty list takes `requirements.txt` out of the file.
+    file.changeRequirements("");
+    await file.save();
+    expect(saved()).toBe("");
+    expect(file.modified.value).toBe(false);
+
+    // A file without a list has an empty one.
+    runtime.answers["load"] = () => portalLogin();
+    await file.open();
+    expect(file.requirements.value).toBe("");
+  });
+
+  test("Install packages saves the test case first, and asks the host only for a saved one", async () => {
+    const file = useTestcaseFile(runtime.host, t);
+    file.useSession(runtime.session);
+    file.changeRequirements("requests==2.32.3\n");
+    // The user cancels the choice of a file: nothing is installed.
+    runtime.savePick = null;
+    expect(await file.installPackages()).toBe(false);
+    expect(runtime.installs).toBe(0);
+
+    runtime.savePick = { kind: "file", path: "C:\\cases\\new.alyvix" };
+    expect(await file.installPackages()).toBe(true);
+    expect(runtime.sent.at(-1)).toMatchObject({
+      method: "save",
+      params: { path: "C:\\cases\\new.alyvix", requirements: "requests==2.32.3\n" },
+    });
+    expect(runtime.installs).toBe(1);
+
+    // Saved already: the host is asked at once, and its refusal comes back.
+    runtime.sent.length = 0;
+    runtime.install = () => Promise.reject(new HostError("cancelled", "Not installed."));
+    await expect(file.installPackages()).rejects.toMatchObject({ code: "cancelled" });
+    expect(runtime.sent).toEqual([]);
+    expect(runtime.installs).toBe(2);
   });
 
   test("code that the IDE saved comes back as a change, only for a test case with a file", async () => {
@@ -555,6 +627,7 @@ describe("useTestcaseFile", () => {
       testcase: fixture("testcase.json"),
       layout: fixture("layout.json"),
       code: { "code/n7.py": "print(2)\n" },
+      requirements: "requests==2.32.3\n",
       savedAt: "2026-12-08T09:30:00.000Z",
     };
     expect(await file.restore({ ...found, layout: { format: 1 } })).toBe("not_valid");
@@ -580,6 +653,7 @@ describe("useTestcaseFile", () => {
       params: {
         path: "C:\\cases\\portal_login.alyvix",
         code: { "code/n7.py": "print(2)\n" },
+        requirements: "requests==2.32.3\n",
         screenshots: [{ id: "s0" }],
       },
     });

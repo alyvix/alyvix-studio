@@ -156,8 +156,11 @@ test("a run the runtime refuses says why; any other failure ends the start too",
   const { runtime, editor } = setUp();
   const run = useTestcaseRun(editor);
   run.useSession(runtime.session);
+  runtime.refuse = new HostError("packages_missing", "No packages.");
+  // The window learns the code: it offers to install the packages.
+  expect(await run.start("login", request)).toBe("packages_missing");
   runtime.refuse = new HostError("not_found", "No test case is loaded.");
-  await run.start("login", request);
+  expect(await run.start("login", request)).toBe("not_found");
   expect(run.state.value).toMatchObject({ phase: "refused", refusal: "No test case is loaded." });
   expect(run.active.value).toBe(false);
 

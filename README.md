@@ -16,7 +16,8 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > shows the run live on the canvas, with its steps, log and measures; records browser actions as
 > nodes, with a picture of each action on its node and in the Screenshots tab; inspects the page
 > of a browser for the locators of an element; edits the code of code nodes, in its own view or in
-> the IDE of the user; and a small view of the settings of the user. The other packages below are added step by step.
+> the IDE of the user, and installs the Python packages that the code imports, after it asked the
+> user; and a small view of the settings of the user. The other packages below are added step by step.
 
 ## Architecture
 
@@ -730,6 +731,15 @@ view, and during a run the view is read-only.
   saved in the IDE comes back into the test case as if it were typed. The view and the IDE do
   not merge: **the last writer wins**. The rules are in [docs/desktop.md](docs/desktop.md) ("The
   code view, and the code that comes back").
+- **Python packages.** The properties panel of a code node has the field "Python packages": the
+  `requirements.txt` of the test case, one package on a line with its exact version
+  (`name==1.2.3`). It is saved, checked and kept in the recovery copy with the test case; a line
+  that cannot be used is a problem. "Install packages", or a run that is refused because the
+  packages are missing, saves the test case, and the main process asks the user before it starts
+  `python -m alyvix packages install` of the runtime (`apps/desktop/src/main/packages.ts`). After
+  the install the run starts; when the runtime still holds the packages of an older list, Studio
+  starts a new runtime and runs again. The steps are in [docs/desktop.md](docs/desktop.md) ("The
+  Python packages of the code").
 
 ### Recording
 
@@ -866,8 +876,9 @@ packages/editor-ui/         the editor
                             inspector.ts, InspectorPanel), the search for a node,
                             the recovery notice, the keys, the borders that resize and hide the three
                             panels (PanelBorder, panel-size.ts; setting `editor.panels`), the code view
-                            (CodeView.vue, code-view.css), its line breakpoints (code-editor.ts) and the
-                            pins that the code declares (code-pins.ts)
+                            (CodeView.vue, code-view.css), its line breakpoints (code-editor.ts), the
+                            pins that the code declares (code-pins.ts), the Python packages of the test
+                            case and their install (PackagesField, PackagesInstall, packages.ts)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
                             the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts),
@@ -887,7 +898,8 @@ apps/desktop/               the desktop application (Electron)
   src/main/                 main process: window, its rules, requests of the window, runtime processes, settings file,
                             recovery copies, atomic writes (files.ts), the pictures the runtime wrote (pictures.ts),
                             the IDE of the user at a breakpoint in the code (ide.ts), the code written for
-                            the IDE and watched for changes (workspace.ts)
+                            the IDE and watched for changes (workspace.ts), the install of the Python
+                            packages of a test case (packages.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process
@@ -929,7 +941,11 @@ a run that passes, one that fails and one that is stopped, and checks that the w
 choose the report folder or the secrets of a run. One more test is a whole journey of a user: a
 new test case, two nodes from the palette connected with the mouse, an address, a locator, a
 measure and a new variable set in the panels, the two nodes grouped, the file saved, a run that
-passes with its states and its measure, and the file opened again with all of it.
+passes with its states and its measure, and the file opened again with all of it. The test of the
+Python packages builds two versions of a small package in a temporary folder and gives the
+application `PIP_NO_INDEX`, `PIP_FIND_LINKS`, `PIP_CONFIG_FILE` and `ALYVIX_DATA_DIR`: the
+installer never uses the network, the settings of the installer of the machine or the data folder
+of the user.
 
 A native file dialog cannot be driven by a test. The tests replace the functions of Electron that
 show the dialogs (`dialog.showOpenDialog`, `showSaveDialog`, `showMessageBox`) from inside the

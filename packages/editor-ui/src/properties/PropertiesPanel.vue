@@ -332,6 +332,8 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
         </template>
         <p v-if="errors['pins'] !== undefined" class="properties__error">{{ errors["pins"] }}</p>
       </section>
+      <!-- What belongs to the code of the whole test case, shown with every code node. -->
+      <slot v-if="isCode" name="code" />
 
       <section v-if="preview !== undefined" class="properties__section">
         <h3 class="properties__heading">{{ t("screenshots.preview") }}</h3>

@@ -37,6 +37,9 @@ import CodeView from "./CodeView.vue";
 import { useHost } from "./host.js";
 import LeftPanel from "./LeftPanel.vue";
 import NodeFinder from "./NodeFinder.vue";
+import { usePackageInstall } from "./packages.js";
+import PackagesField from "./PackagesField.vue";
+import PackagesInstall from "./PackagesInstall.vue";
 import { canvasRendering } from "./rendering.js";
 import ProblemsPanel from "./ProblemsPanel.vue";
 import BottomPanel from "./BottomPanel.vue";
@@ -102,10 +105,14 @@ const {
   busy,
   failure,
   code,
+  requirements,
   problems,
   codePins,
   validationFailure,
 } = file;
+// The Python packages of the test case: installed by the host after it asked its user.
+const packages = usePackageInstall(file);
+const { phase: installPhase, failure: installFailure, output: installOutput } = packages;
 // The runs of the test case. While one goes on, the test case takes no changes.
 const run = useTestcaseRun(editor);
 const { state: runState, active: running, parameters: runParameters } = run;
@@ -297,11 +304,13 @@ watch(
         label: codeTabLabel(tab.node, tab.graph),
       }));
     };
-    // Another test case starts on its main graph, without the tabs of the one before.
+    // Another test case starts on its main graph, without the tabs of the one before, and
+    // without the run that waited for the packages of the one before.
     if (before !== undefined) {
       functionTabs.value = [];
       codeTabs.value = [];
       graph.value = { kind: "event", id: "main" };
+      waitingRun.value = undefined;
     }
     follow();
     onCleanup(current.onChange(follow));
@@ -362,6 +371,15 @@ const GO_ON_KEYS: Partial<Record<ShortcutAction, GoOnCommand>> = {
   debug_step_out: "step_out",
 };
 
+/** A run as the user asked for it, with the recording that follows it ("record from here"). */
+interface RunStart {
+  readonly request: RunRequest;
+  readonly record?: RecordRequest | undefined;
+}
+
+/** The run that was refused because the packages are not installed: it starts after the install. */
+const waitingRun = shallowRef<RunStart>();
+
 async function startRun(request: RunRequest): Promise<void> {
   runFormOpen.value = false;
   bottomTab.value = "run";
@@ -369,13 +387,36 @@ async function startRun(request: RunRequest): Promise<void> {
   if (panels.value.bottom === 0) resizePanel("bottom", DEFAULT_PANEL_SIZES.bottom);
   const from = recordFrom.value;
   recordFrom.value = undefined;
-  if (from === undefined) {
-    await run.start(name.value, request);
-    return;
-  }
-  recorder.awaitRun(recordRequest(from.node, from.replaceRest));
-  await run.start(name.value, { ...request, until: { graph: graph.value.id, node: from.node } });
-  if (!running.value) recorder.cancel();
+  await launch(
+    from === undefined
+      ? { request }
+      : {
+          request: { ...request, until: { graph: graph.value.id, node: from.node } },
+          record: recordRequest(from.node, from.replaceRest),
+        },
+  );
+}
+
+/**
+ * Starts a run. The runtime keeps the packages that the code imported: when the list of the test
+ * case changed since, the run is refused, and it starts again once in a new runtime.
+ */
+async function launch(start: RunStart, again = false): Promise<void> {
+  if (start.record !== undefined) recorder.awaitRun(start.record);
+  const refused = await run.start(name.value, start.request);
+  if (start.record !== undefined && !running.value) recorder.cancel();
+  waitingRun.value = refused === "packages_missing" ? start : undefined;
+  if (refused !== "packages_changed" || again) return;
+  await startRuntime();
+  if (runtime !== undefined) await launch(start, true);
+}
+
+/** Installs the packages; a run that waited for them starts. */
+async function installPackages(): Promise<void> {
+  const waiting = waitingRun.value;
+  if (!(await packages.install()) || waiting === undefined) return;
+  waitingRun.value = undefined;
+  await launch(waiting);
 }
 
 function closeRunForm(): void {
@@ -490,7 +531,10 @@ function showTheme(choice: JsonValue | undefined): void {
 let runtime: { session: RuntimeSession; closed: Disposable } | undefined;
 let attempt = 0;
 
-/** Starts the runtime, or starts it again after its setting changed. */
+/**
+ * Starts the runtime, or starts it again: after its setting changed, or for the packages of the
+ * test case. Resolves once the new runtime has the file of the test case and the breakpoints.
+ */
 async function startRuntime(): Promise<void> {
   const mine = ++attempt;
   const previous = runtime;
@@ -527,7 +571,7 @@ async function startRuntime(): Promise<void> {
       variables.useSession(undefined);
     });
     runtime = { session: opened.session, closed };
-    file.useSession(opened.session);
+    const loaded = file.useSession(opened.session);
     run.useSession(opened.session);
     recorder.useSession(opened.session);
     inspector.useSession(opened.session);
@@ -535,6 +579,7 @@ async function startRuntime(): Promise<void> {
     breakpoints.useSession(opened.session);
     variables.useSession(opened.session);
     status.value = t("runtime.version", { version: opened.runtimeVersion });
+    await loaded;
   } catch (error) {
     if (mine === attempt) {
       status.value = error instanceof HostError ? error.message : t("app.failed");
@@ -909,7 +954,21 @@ onBeforeUnmount(() => {
         :nodes="selection"
         :code-pins="codePins"
         @edit-code="openCode"
-      />
+      >
+        <template #code>
+          <PackagesField
+            :text="requirements"
+            :problems="problems"
+            :phase="installPhase"
+            :failure="installFailure"
+            :output="installOutput"
+            :disabled="!hasRuntime || busy || running || recording"
+            @change="file.changeRequirements"
+            @install="installPackages"
+            @cancel="packages.cancel"
+          />
+        </template>
+      </PropertiesPanel>
     </main>
 
     <PanelBorder
@@ -931,7 +990,17 @@ onBeforeUnmount(() => {
         />
       </template>
       <template #run>
-        <RunPanel :run="runState" @choose="showProblem" />
+        <RunPanel :run="runState" @choose="showProblem">
+          <PackagesInstall
+            v-if="waitingRun !== undefined && runState?.phase === 'refused'"
+            :phase="installPhase"
+            :failure="installFailure"
+            :output="installOutput"
+            :disabled="!hasRuntime || busy || recording"
+            @install="installPackages"
+            @cancel="packages.cancel"
+          />
+        </RunPanel>
       </template>
       <template #variables>
         <VariablesPanel

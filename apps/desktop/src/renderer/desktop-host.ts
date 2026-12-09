@@ -78,6 +78,12 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       openInIde: async (code, file, line) => {
         await ask("runtime.open_in_ide", { session, code: { ...code }, file, line });
       },
+      installPackages: async () => {
+        await ask("runtime.install_packages", { session });
+      },
+      cancelInstall: async () => {
+        await ask("runtime.cancel_install", { session });
+      },
       onEvent: (listener) => listening(listeners.event, listener),
       onCodeChanged: (listener) => listening(listeners.code, listener),
       onClosed: (listener) => listening(listeners.closed, listener),

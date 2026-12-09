@@ -52,6 +52,13 @@ export interface HostRequests {
     payload: { session: string; code: Record<string, string>; file: string; line: number };
     value: null;
   };
+  /**
+   * Installs the Python packages of the test case file that the session loaded or saved last,
+   * after the user said yes in a question of the main process.
+   */
+  "runtime.install_packages": { payload: { session: string }; value: null };
+  /** Ends the install of the packages of the session, when one is going on. */
+  "runtime.cancel_install": { payload: { session: string }; value: null };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
   "clipboard.read_text": { payload: Record<string, never>; value: string };
@@ -64,6 +71,7 @@ export interface HostRequests {
       testcase: JsonObject;
       layout: JsonObject;
       code: Record<string, string>;
+      requirements?: string;
     };
     value: null;
   };
@@ -98,12 +106,20 @@ export const RECOVERY_COPY_SCHEMA = {
     testcase: { type: "object" },
     layout: { type: "object" },
     code: { type: "object", additionalProperties: { type: "string" } },
+    // Missing in copies of a version of Studio that did not keep the list.
+    requirements: { type: "string" },
   },
   required: ["name", "testcase", "layout", "code"],
   additionalProperties: false,
 } as const;
 
 const noProperties = { type: "object", additionalProperties: false } as const;
+const onlySession = {
+  type: "object",
+  properties: { session: sessionId },
+  required: ["session"],
+  additionalProperties: false,
+} as const;
 
 /** The JSON schema of the payload of each channel. */
 export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
@@ -183,12 +199,7 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     required: ["session", "path"],
     additionalProperties: false,
   },
-  "runtime.close": {
-    type: "object",
-    properties: { session: sessionId },
-    required: ["session"],
-    additionalProperties: false,
-  },
+  "runtime.close": onlySession,
   "runtime.open_in_ide": {
     type: "object",
     properties: {
@@ -206,6 +217,8 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     required: ["session", "code", "file", "line"],
     additionalProperties: false,
   },
+  "runtime.install_packages": onlySession,
+  "runtime.cancel_install": onlySession,
   "settings.read": noProperties,
   "settings.write": {
     type: "object",

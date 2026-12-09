@@ -116,6 +116,8 @@ export interface RecoveryCopy {
   readonly layout: JsonObject;
   /** The code files, by their path in the archive. */
   readonly code: Readonly<Record<string, string>>;
+  /** The list of Python packages (`requirements.txt`); missing in copies of older versions. */
+  readonly requirements?: string;
 }
 
 /** A copy that an earlier session of the editor left behind, with the time it was written. */
@@ -209,6 +211,20 @@ export interface RuntimeSession {
    * with its new text. The host's own writes, and those of the runtime, do not come back.
    */
   onCodeChanged(listener: (file: string, text: string) => void): Disposable;
+
+  /**
+   * Installs the Python packages that the list (`requirements.txt`) of the test case file names:
+   * the file that this session loaded or saved last. The host asks its user first, and starts the
+   * command itself; the editor never gives a command or a list. Resolves once the packages are
+   * installed, at once when the list names none. Rejects with a `HostError`: `cancelled` (the user
+   * said no, or `cancelInstall`), `not_saved` (no file yet), `install_running`,
+   * `requirements_invalid` (the list of the file cannot be used), and `packages_not_installed`,
+   * whose `data.output` has the last lines that the installer wrote.
+   */
+  installPackages(): Promise<void>;
+
+  /** Ends the install of the packages of this session, when one is going on. */
+  cancelInstall(): Promise<void>;
 
   onEvent(listener: (event: SessionEvent) => void): Disposable;
 

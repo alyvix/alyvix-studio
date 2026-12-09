@@ -80,6 +80,13 @@ test("a session sends its commands with its identifier and hears only its own ev
     "runtime.read_picture",
     { session: "s1", path: "C:\\session\\rec_1.png" },
   ]);
+  // The install of the packages names only the session: the main process knows its file.
+  await session.installPackages();
+  await session.cancelInstall();
+  expect(asked.slice(-2)).toEqual([
+    ["runtime.install_packages", { session: "s1" }],
+    ["runtime.cancel_install", { session: "s1" }],
+  ]);
 
   tell({ session: "s1", kind: "event", method: "run.started", params: {} });
   tell({ session: "other", kind: "event", method: "log", params: {} });

@@ -34,6 +34,13 @@ import {
   writeAttachConfiguration,
   type CodeStop,
 } from "./ide.js";
+import {
+  checkInstall,
+  installCommand,
+  installQuestion,
+  listedPackages,
+  PackagesInstall,
+} from "./packages.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
@@ -47,6 +54,8 @@ const TEST_CASE_FILTERS = [
 
 interface OwnedSession {
   readonly process: RuntimeProcess;
+  /** The Python interpreter of the runtime process: the packages are installed with it. */
+  readonly python: string;
   /** The window that started the session: no other one may use it. */
   readonly owner: WebContents;
   /**
@@ -62,6 +71,12 @@ interface OwnedSession {
   workspace: string | undefined;
   /** Watches the workspace of the test case, once its code was given to the IDE or to a debug run. */
   watcher: CodeWatcher | undefined;
+  /** The file of the test case that the runtime loaded or saved last: its packages are installed. */
+  file: string | undefined;
+  /** The list of Python packages of that file, as it was loaded or saved. */
+  requirements: string;
+  /** The install of the packages: the question to the user, then the command. One at a time. */
+  install: "asking" | PackagesInstall | undefined;
 }
 
 const sessions = new Map<string, OwnedSession>();
@@ -180,6 +195,8 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
         testcase: { type: "object" },
         layout: { type: "object" },
         code: { type: "object" },
+        // Always sent, so that this process knows the list of the file it installs.
+        requirements: { type: "string" },
         new_identity: { type: "boolean" },
         fresh: { type: "boolean" },
         screenshots: {
@@ -207,7 +224,7 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
           },
         },
       },
-      required: ["path", "testcase", "layout", "code"],
+      required: ["path", "testcase", "layout", "code", "requirements"],
       additionalProperties: false,
     },
     "screenshot.read": {
@@ -291,9 +308,12 @@ export function registerHostHandlers(
     const tell = (message: SessionMessage): void => {
       if (!sender.isDestroyed()) sender.send(SESSION_CHANNEL, message);
     };
-    const python = String(settings.values["runtime.python"]);
+    const command = runtimeCommand(
+      String(settings.values["runtime.python"]),
+      globalThis.process.env,
+    );
     const pictures = new Set<string>();
-    const process = await RuntimeProcess.start(runtimeCommand(python, globalThis.process.env), {
+    const process = await RuntimeProcess.start(command, {
       event: (method, params) => {
         const shot = method === "record.action" ? params["screenshot"] : undefined;
         if (isObject(shot) && typeof shot["path"] === "string") pictures.add(shot["path"]);
@@ -309,22 +329,32 @@ export function registerHostHandlers(
         }
       },
       closed: (reason) => {
-        sessions.get(session)?.watcher?.close();
+        const owned = sessions.get(session);
+        owned?.watcher?.close();
+        if (owned !== undefined) endInstall(owned);
         sessions.delete(session);
         tell({ session, kind: "closed", reason });
       },
     });
-    sessions.set(session, {
+    const owned: OwnedSession = {
       process,
+      python: command.file,
       owner: sender,
       pictures,
       testcaseId: undefined,
       code: {},
       workspace: undefined,
       watcher: undefined,
+      file: undefined,
+      requirements: "",
+      install: undefined,
+    };
+    sessions.set(session, owned);
+    // A window that goes away takes its runtime and its install with it.
+    sender.once("destroyed", () => {
+      endInstall(owned);
+      void process.close();
     });
-    // A window that goes away takes its runtime with it.
-    sender.once("destroyed", () => void process.close());
     return { session };
   });
 
@@ -367,6 +397,10 @@ export function registerHostHandlers(
       }
       owned.testcaseId = testcaseId;
       owned.code = codeOf(method === "save" ? params["code"] : result["code"]);
+      owned.file = typeof path === "string" ? path : undefined;
+      const listed = method === "save" ? params["requirements"] : result["requirements"];
+      // `load` gives no list when the file has none.
+      owned.requirements = typeof listed === "string" ? listed : "";
     }
     return result;
   });
@@ -473,6 +507,40 @@ export function registerHostHandlers(
     return null;
   });
 
+  handle(appOrigin, "runtime.install_packages", async ({ session }, sender) => {
+    const owned = sessionOf(session, sender);
+    if (owned.install !== undefined) {
+      throw new HostError("install_running", "The packages of this test case are being installed.");
+    }
+    const file = owned.file;
+    if (file === undefined) {
+      throw new HostError(
+        "not_saved",
+        "Save the test case first: Studio installs the packages of a saved test case.",
+      );
+    }
+    const listed = listedPackages(owned.requirements);
+    if (listed.length === 0) return null;
+    owned.install = "asking";
+    try {
+      const { response } = await dialog.showMessageBox(windowOf(sender), installQuestion(listed));
+      if (response !== 0) throw new HostError("cancelled", "The packages were not installed.");
+      // The session may have ended while the user read the question.
+      sessionOf(session, sender);
+      const install = PackagesInstall.start(installCommand(owned.python, file));
+      owned.install = install;
+      checkInstall(await install.ended);
+      return null;
+    } finally {
+      owned.install = undefined;
+    }
+  });
+
+  handle(appOrigin, "runtime.cancel_install", ({ session }, sender) => {
+    endInstall(sessionOf(session, sender));
+    return Promise.resolve(null);
+  });
+
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {
     await sessionOf(session, sender).process.close();
     return null;
@@ -535,9 +603,21 @@ export function registerHostHandlers(
   });
 }
 
-/** Ends every runtime process. Called before the application quits. */
+/** Ends every runtime process and every install. Called before the application quits. */
 export async function closeAllSessions(): Promise<void> {
-  await Promise.all([...sessions.values()].map(({ process }) => process.close()));
+  await Promise.all(
+    [...sessions.values()].map(async (owned) => {
+      const { install } = owned;
+      endInstall(owned);
+      if (install instanceof PackagesInstall) await install.ended;
+      await owned.process.close();
+    }),
+  );
+}
+
+/** Ends the install command of a session, when one runs; a question that waits stays. */
+function endInstall(owned: OwnedSession): void {
+  if (owned.install instanceof PackagesInstall) owned.install.cancel();
 }
 
 export function hasOpenSessions(): boolean {

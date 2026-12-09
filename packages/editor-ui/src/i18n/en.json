@@ -88,6 +88,16 @@
     "update_pins": "Update the pins",
     "help": "Click left of a line number, or press {{key}}, to set or remove a breakpoint on a line. Press Escape, then Tab, to leave the code."
   },
+  "packages": {
+    "title": "Python packages",
+    "help": "The packages that the code of the test case imports: one on a line, with its exact version, like requests==2.32.3.",
+    "install": "Install packages",
+    "installing": "Installing the packages…",
+    "cancel": "Cancel",
+    "installed": "The packages are installed.",
+    "cancelled": "The packages were not installed.",
+    "output": "What the installer wrote"
+  },
   "find": {
     "label": "Find a node",
     "placeholder": "Find a node…",
