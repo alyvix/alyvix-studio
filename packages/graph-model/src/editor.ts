@@ -8,6 +8,7 @@ import {
   type CommandRefusal,
 } from "./commands.js";
 import type { TestcaseModel } from "./model.js";
+import type { DefinitionScreenshot } from "./screenshots.js";
 
 export type EditResult =
   | { readonly ok: true; readonly created: readonly string[] }
@@ -89,6 +90,17 @@ export class TestcaseEditor {
     if (since === this.current) return;
     const index = this.earlier.lastIndexOf(since);
     if (index >= 0) this.earlier.length = index + 1;
+  }
+
+  /**
+   * Puts these screenshots in the place of the ones of the test case, as no step of the undo
+   * list: they are what the file has after a save. A test case that counted as saved still does.
+   */
+  replaceScreenshots(screenshots: readonly DefinitionScreenshot[]): void {
+    const saved = this.saved === this.current;
+    const model = this.current.withScreenshots(screenshots);
+    if (saved) this.saved = model;
+    this.show(model);
   }
 
   /** Goes back one step. False when there is none. */

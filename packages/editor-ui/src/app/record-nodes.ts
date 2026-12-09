@@ -10,7 +10,9 @@
 import {
   freeId,
   isGraphEntry,
+  newScreenshotId,
   type Command,
+  type DefinitionScreenshot,
   type GraphRef,
   type GraphView,
   type InputSource,
@@ -41,8 +43,11 @@ export interface RecordingPlace {
 
 const GOTO = "web.goto";
 const EXPECT_URL = "web.expect_url";
-/** How far a new node stands from the one before it, along the direction of the graph. */
-const STEP = { vertical: 200, horizontal: 320 } as const;
+/**
+ * How far a new node stands from the one before it, along the direction of the graph: the
+ * vertical step leaves room for the thumbnail of the picture of each action.
+ */
+const STEP = { vertical: 240, horizontal: 320 } as const;
 const MAX_GROUP_NAME = 200;
 
 function isObject(value: JsonValue | undefined): value is JsonObject {
@@ -147,11 +152,26 @@ export function recordedAction(
   const added = Object.fromEntries(
     Object.entries(node).filter(([key]) => key !== "id" && key !== "version"),
   );
+  // The picture of the page before the action. A later event that `replaces` the node keeps the
+  // first one: the runtime writes a new picture of the same node into the same file.
+  const shot = params["screenshot"];
+  const screenshot = isObject(shot) ? newScreenshotId(model) : undefined;
+  if (screenshot !== undefined) {
+    // `add_screenshot` checks it against the schema of an entry of the index.
+    commands.push({
+      type: "add_screenshot",
+      screenshot: { ...(shot as unknown as DefinitionScreenshot), id: screenshot },
+    });
+  }
   // `add_node` checks the node against the schema of a node.
   commands.push({
     type: "add_node",
     graph: place.graph,
-    node: { ...(added as unknown as Pick<Node, "type">), id },
+    node: {
+      ...(added as unknown as Pick<Node, "type">),
+      id,
+      ...(screenshot === undefined ? {} : { screenshot_id: screenshot }),
+    },
     position: at,
   });
 

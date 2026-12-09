@@ -14,6 +14,8 @@ import {
   type CanvasNodeData,
   type CanvasPin,
 } from "./adapter.js";
+import ScreenshotPicture from "../screenshots/ScreenshotPicture.vue";
+import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
 import NodePins from "./NodePins.vue";
 import { statusLabel, type NodeRunStatus } from "./run-status.js";
 import { CANVAS_VIEW, RUN_STATUSES } from "./view.js";
@@ -50,6 +52,12 @@ const comment = computed(() => {
   if (node.value?.type !== COMMENT_TYPE) return undefined;
   const text = node.value.config?.["text"];
   return typeof text === "string" ? text : "";
+});
+/** The definition screenshot of a web node, when the test case has it. */
+const shots = inject(TESTCASE_SCREENSHOTS, undefined);
+const screenshot = computed(() => {
+  const id = node.value?.screenshot_id;
+  return id === undefined || props.data.category !== "web" ? undefined : shots?.byId.value.get(id);
 });
 /** A reroute point shows no names: it is only a point on an edge. */
 const labels = computed(() => !far.value && !reroute.value);
@@ -125,6 +133,16 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
     <p v-if="data.problem !== undefined && !far" class="testcase-node__problem">
       {{ $t("canvas.unknown_node") }}
     </p>
+    <ScreenshotPicture
+      v-if="screenshot !== undefined && !far"
+      class="testcase-node__thumbnail"
+      data-test="node-thumbnail"
+      :screenshot="screenshot"
+      :src="shots?.pictureOf(screenshot)"
+      :label="t('screenshots.thumbnail')"
+      :max-height="40"
+      crop
+    />
     <div v-if="sides.left.length + sides.right.length > 0" class="testcase-node__sides">
       <NodePins
         :node="id"

@@ -8,7 +8,13 @@ import { rm } from "node:fs/promises";
 import { basename, join, parse } from "node:path";
 import { Validator } from "@cfworker/json-schema";
 import { BrowserWindow, clipboard, dialog, ipcMain, type WebContents } from "electron";
-import { HostError, type TestCaseLocation, type UnsavedAnswer } from "@alyvix/editor-ui/host";
+import {
+  HostError,
+  type JsonObject,
+  type JsonValue,
+  type TestCaseLocation,
+  type UnsavedAnswer,
+} from "@alyvix/editor-ui/host";
 import {
   HOST_PAYLOAD_SCHEMAS,
   SAVE_CHANNEL,
@@ -18,6 +24,7 @@ import {
   type HostRequests,
   type SessionMessage,
 } from "../shared/ipc.js";
+import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
 import type { SettingsStore } from "./settings.js";
@@ -31,6 +38,11 @@ interface OwnedSession {
   readonly process: RuntimeProcess;
   /** The window that started the session: no other one may use it. */
   readonly owner: WebContents;
+  /**
+   * The pictures that the runtime named to this session, in a `record.action` event or in the
+   * answer to `screenshot.read`: the only files whose bytes the window may get.
+   */
+  readonly pictures: Set<string>;
 }
 
 const sessions = new Map<string, OwnedSession>();
@@ -67,6 +79,62 @@ const WINDOW_BROWSER_PARAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
   ["inspect.test_locator", new Set(["locator"])],
   ["inspect.outline", new Set()],
 ]);
+
+const identifier = { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]*$", maxLength: 64 } as const;
+
+/**
+ * The commands whose parameters a window sends in exactly the form of the protocol, checked
+ * against these schemas; the runtime checks the content of the documents. `save` also names a
+ * file of a dialog (`FILE_COMMANDS`). The runtime reads the `path` of a new screenshot only when
+ * it is a file of its own session folder.
+ */
+const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
+  Object.entries<object>({
+    save: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        testcase: { type: "object" },
+        layout: { type: "object" },
+        code: { type: "object" },
+        new_identity: { type: "boolean" },
+        fresh: { type: "boolean" },
+        screenshots: {
+          type: "array",
+          items: {
+            oneOf: [
+              {
+                type: "object",
+                properties: { id: identifier },
+                required: ["id"],
+                additionalProperties: false,
+              },
+              {
+                type: "object",
+                properties: {
+                  id: identifier,
+                  path: { type: "string" },
+                  control_rect: { type: "object" },
+                  context: { type: "object" },
+                },
+                required: ["id", "path", "context"],
+                additionalProperties: false,
+              },
+            ],
+          },
+        },
+      },
+      required: ["path", "testcase", "layout", "code"],
+      additionalProperties: false,
+    },
+    "screenshot.read": {
+      type: "object",
+      properties: { id: identifier },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  }).map(([method, schema]) => [method, new Validator(schema, "2020-12")]),
+);
 
 /** The files each window got from a dialog of this process: the only ones it may name. */
 const chosenFiles = new WeakMap<WebContents, Set<string>>();
@@ -139,28 +207,36 @@ export function registerHostHandlers(
       if (!sender.isDestroyed()) sender.send(SESSION_CHANNEL, message);
     };
     const python = String(settings.values["runtime.python"]);
+    const pictures = new Set<string>();
     const process = await RuntimeProcess.start(runtimeCommand(python, globalThis.process.env), {
-      event: (method, params) => tell({ session, kind: "event", method, params }),
+      event: (method, params) => {
+        const shot = method === "record.action" ? params["screenshot"] : undefined;
+        if (isObject(shot) && typeof shot["path"] === "string") pictures.add(shot["path"]);
+        tell({ session, kind: "event", method, params });
+      },
       closed: (reason) => {
         sessions.delete(session);
         tell({ session, kind: "closed", reason });
       },
     });
-    sessions.set(session, { process, owner: sender });
+    sessions.set(session, { process, owner: sender, pictures });
     // A window that goes away takes its runtime with it.
     sender.once("destroyed", () => void process.close());
     return { session };
   });
 
-  handle(appOrigin, "runtime.request", ({ session, method, params }, sender) => {
-    const process = sessionOf(session, sender);
+  handle(appOrigin, "runtime.request", async ({ session, method, params }, sender) => {
+    const owned = sessionOf(session, sender);
     if (RUN_COMMANDS.has(method)) {
       throw new HostError("not_allowed", "A run is started through its own request.");
     }
     const browserParams = WINDOW_BROWSER_PARAMS.get(method);
+    const commandValidator = WINDOW_COMMAND_VALIDATORS.get(method);
     if (
-      (method.startsWith("record.") || method.startsWith("inspect.")) &&
-      (browserParams === undefined || !Object.keys(params).every((name) => browserParams.has(name)))
+      ((method.startsWith("record.") || method.startsWith("inspect.")) &&
+        (browserParams === undefined ||
+          !Object.keys(params).every((name) => browserParams.has(name)))) ||
+      (commandValidator !== undefined && !follows(commandValidator, params))
     ) {
       throw new HostError("not_allowed", "Studio does not send this command.");
     }
@@ -174,7 +250,17 @@ export function registerHostHandlers(
         "Studio opens and saves only files chosen in its own dialogs.",
       );
     }
-    return process.request(method, params);
+    const result = await owned.process.request(method, params);
+    const written = result["path"];
+    if (method === "screenshot.read" && typeof written === "string") owned.pictures.add(written);
+    return result;
+  });
+
+  handle(appOrigin, "runtime.read_picture", ({ session, path }, sender) => {
+    if (!sessionOf(session, sender).pictures.has(path)) {
+      throw new HostError("not_allowed", "Studio shows only pictures that its runtime wrote.");
+    }
+    return pictureAddress(path);
   });
 
   handle(appOrigin, "runtime.pick_run_file", async (_payload, sender) => {
@@ -191,7 +277,7 @@ export function registerHostHandlers(
 
   handle(appOrigin, "runtime.start_run", async (payload, sender) => {
     const { session, method, params, secrets } = payload;
-    const process = sessionOf(session, sender);
+    const { process } = sessionOf(session, sender);
     if (!Object.keys(params).every((name) => WINDOW_RUN_PARAMS.has(name))) {
       throw new HostError("not_allowed", "Studio decides where secrets and reports come from.");
     }
@@ -220,7 +306,7 @@ export function registerHostHandlers(
   });
 
   handle(appOrigin, "runtime.close", async ({ session }, sender) => {
-    await sessionOf(session, sender).close();
+    await sessionOf(session, sender).process.close();
     return null;
   });
 
@@ -385,10 +471,14 @@ function fileLocation(path: string | undefined, sender: WebContents): TestCaseLo
   return { kind: "file", path };
 }
 
-function sessionOf(session: string, sender: WebContents): RuntimeProcess {
+function sessionOf(session: string, sender: WebContents): OwnedSession {
   const owned = sessions.get(session);
   if (owned === undefined || owned.owner !== sender) {
     throw new HostError("runtime_closed", "The Alyvix runtime is not running any more.");
   }
-  return owned.process;
+  return owned;
+}
+
+function isObject(value: JsonValue | undefined): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

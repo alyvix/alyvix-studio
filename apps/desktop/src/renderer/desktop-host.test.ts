@@ -75,6 +75,11 @@ test("a session sends its commands with its identifier and hears only its own ev
     "runtime.request",
     { session: "s1", method: "load", params: { path: "a.alyvix" } },
   ]);
+  await session.readPicture("C:\\session\\rec_1.png");
+  expect(asked.at(-1)).toEqual([
+    "runtime.read_picture",
+    { session: "s1", path: "C:\\session\\rec_1.png" },
+  ]);
 
   tell({ session: "s1", kind: "event", method: "run.started", params: {} });
   tell({ session: "other", kind: "event", method: "log", params: {} });

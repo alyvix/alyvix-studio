@@ -18,6 +18,7 @@ import type {
   Variable,
 } from "./generated/spec-types.js";
 import type { GraphRef, GraphView, TestcaseModel } from "./model.js";
+import type { DefinitionScreenshot } from "./screenshots.js";
 
 export type GraphContent = Graph | TestcaseFunction;
 
@@ -94,6 +95,7 @@ export interface Parts {
   variable: Variable;
   parameter: Parameter;
   identifier: string;
+  screenshot: DefinitionScreenshot;
 }
 
 /** The value as the part of a document it must be; the schema of the part decides. */

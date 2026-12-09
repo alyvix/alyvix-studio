@@ -8,9 +8,11 @@ import { ref } from "vue";
 import type { NewNode } from "../canvas/adapter.js";
 import OutlinePanel from "../outline/OutlinePanel.vue";
 import NodePalette from "../palette/NodePalette.vue";
+import ScreenshotsPanel from "../screenshots/ScreenshotsPanel.vue";
 
-// The left panel of the window, with two tabs: the palette of node types and the outline of the
-// test case. A tab that is not shown keeps its state.
+// The left panel of the window, with three tabs: the palette of node types, the outline of the
+// test case and its definition screenshots. A tab that is not shown
+// keeps its state.
 
 withDefaults(
   defineProps<{
@@ -31,7 +33,7 @@ const emit = defineEmits<{
   openFunction: [id: string];
 }>();
 
-const tab = ref<"nodes" | "outline">("nodes");
+const tab = ref<"nodes" | "outline" | "screenshots">("nodes");
 </script>
 
 <template>
@@ -57,6 +59,16 @@ const tab = ref<"nodes" | "outline">("nodes");
       >
         {{ $t("outline.title") }}
       </button>
+      <button
+        type="button"
+        role="tab"
+        class="left-panel__tab"
+        data-test="left-screenshots"
+        :aria-selected="tab === 'screenshots'"
+        @click="tab = 'screenshots'"
+      >
+        {{ $t("screenshots.title") }}
+      </button>
     </div>
     <NodePalette
       v-show="tab === 'nodes'"
@@ -75,6 +87,7 @@ const tab = ref<"nodes" | "outline">("nodes");
       @show="emit('show', $event)"
       @open-function="emit('openFunction', $event)"
     />
+    <ScreenshotsPanel v-show="tab === 'screenshots'" role="tabpanel" :editor="editor" />
   </aside>
 </template>
 
@@ -94,7 +107,7 @@ const tab = ref<"nodes" | "outline">("nodes");
 
 .left-panel__tab {
   flex: 1;
-  padding: var(--cds-spacing-03) var(--cds-spacing-05);
+  padding: var(--cds-spacing-03);
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;

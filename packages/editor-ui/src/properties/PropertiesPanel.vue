@@ -13,8 +13,10 @@ import {
   type TestcaseModel,
 } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
-import { computed, ref, shallowRef, watch } from "vue";
+import { computed, inject, ref, shallowRef, watch } from "vue";
 import { groupOf } from "../canvas/adapter.js";
+import ScreenshotPicture from "../screenshots/ScreenshotPicture.vue";
+import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
 import { configEditor, inputEditor, type ConfigEditor } from "./editors.js";
 import { MAX_NAME_LENGTH, measureWith } from "./fields.js";
 import FunctionProperties from "./FunctionProperties.vue";
@@ -24,8 +26,8 @@ import MeasureFields from "./MeasureFields.vue";
 import ValueEditor from "./ValueEditor.vue";
 
 // The properties of what is selected on the canvas. One node: its
-// title, its inputs, its config, its time limit and failure policy, its measure and its
-// screenshots. A group, when it is collapsed or all its nodes are selected: `GroupProperties`.
+// title, the preview of its definition screenshot, its inputs, its config, its time limit and
+// failure policy, its measure and its screenshots. A group, when it is collapsed or all its nodes are selected: `GroupProperties`.
 // Nothing, on the graph of a function: `FunctionProperties`. Every change is a command of the
 // editor, so Undo takes it back.
 
@@ -162,6 +164,11 @@ function firstValueOf(type: unknown): unknown {
   }
 }
 const canFail = computed(() => descriptor.value?.exec?.outputs.includes("on_failure") === true);
+const shots = inject(TESTCASE_SCREENSHOTS, undefined);
+/** The definition screenshot of the node, when the test case has it. */
+const preview = computed(() =>
+  model.value.screenshots.find((screenshot) => screenshot.id === node.value?.screenshot_id),
+);
 const measure = computed((): MeasureSettings | undefined => node.value?.measure);
 
 /** Why the last change of a field was not written, by field. */
@@ -284,6 +291,18 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
             withName('title', text, (title) => update('title', { title: title ?? null }))
         "
       />
+
+      <section v-if="preview !== undefined" class="properties__section">
+        <h3 class="properties__heading">{{ t("screenshots.preview") }}</h3>
+        <ScreenshotPicture
+          data-test="screenshot-preview"
+          :screenshot="preview"
+          :src="shots?.pictureOf(preview)"
+          :label="t('screenshots.picture', { id: preview.id })"
+          :max-height="240"
+          mark
+        />
+      </section>
 
       <template v-if="descriptor !== undefined && view !== undefined">
         <section v-if="inputs.length > 0" class="properties__section">

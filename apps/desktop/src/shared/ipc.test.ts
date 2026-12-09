@@ -40,6 +40,7 @@ test("the payloads the window sends are accepted", () => {
     }),
   ).toBe(true);
   expect(accepts("runtime.pick_run_file", {})).toBe(true);
+  expect(accepts("runtime.read_picture", { session, path: "C:\\session\\rec_1.png" })).toBe(true);
   expect(accepts("settings.read", {})).toBe(true);
   expect(
     accepts("settings.write", {
@@ -92,6 +93,7 @@ test.each<[string, HostChannel, unknown]>([
     "runtime.start_run",
     { session, method: "run", params: {}, secrets: {} },
   ],
+  ["a picture without a path", "runtime.read_picture", { session, path: "" }],
   ["an unsaved state that is not true or false", "testcases.set_unsaved", { unsaved: "yes" }],
   ["no setting to change", "settings.write", { changes: {} }],
   ["a setting that does not exist", "settings.write", { changes: { "editor.snap": true } }],

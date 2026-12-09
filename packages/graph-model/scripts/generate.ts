@@ -20,6 +20,7 @@ const documentTypes: Record<string, string> = {
   "testcase.schema.json": "Testcase",
   "layout.schema.json": "Layout",
   "node-descriptor.schema.json": "NodeDescriptorFile",
+  "screenshots-index.schema.json": "ScreenshotsIndex",
 };
 const schemaFiles = ["common.schema.json", ...Object.keys(documentTypes)];
 

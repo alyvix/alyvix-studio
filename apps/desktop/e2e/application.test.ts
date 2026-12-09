@@ -1680,6 +1680,150 @@ describe.skipIf(realPython === "")("the inspector, with a runtime", () => {
   });
 });
 
+// The pictures of a recording go into the file with `save`, and come back with `screenshot.read`.
+describe.skipIf(realPython === "")("definition screenshots, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let site: string;
+  const server = createServer((_, response) => {
+    response.writeHead(200, { "content-type": "text/html" }).end(LOGIN_PAGE);
+  });
+  const thumbnail = (id: string): string => `${canvasNode(id)} [data-test="node-thumbnail"] img`;
+  const rows = (): Promise<number> => page.locator('[data-test="screenshot-row"]').count();
+  /** The address of a picture: a PNG that the main process gave as bytes. */
+  const pictureOf = (selector: string): Promise<string | null> =>
+    page.locator(selector).getAttribute("src");
+
+  beforeAll(async () => {
+    site = await listen(server);
+    folder = await mkdtemp(join(tmpdir(), "studio-screenshots-"));
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await page.waitForSelector(canvasNode("n1"));
+  });
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("a recording gives its nodes a thumbnail, the tab lists them, and they come back from the file", async () => {
+    await page.click('[data-test="record-start"]');
+    await page.fill('[data-test="record-url"]', `${site}/login`);
+    await page.click('[data-test="record-confirm"]');
+    await page.waitForSelector(`${canvasNode("n3")}.selected`, { timeout: 45_000 });
+    await page.click('[data-test="record-stop"]');
+    await page.waitForSelector('[data-test="record-start"]', { timeout: 30_000 });
+    await page.click('[data-test="zoom-to-fit"]');
+    for (const node of ["n2", "n3"]) {
+      await page.waitForSelector(thumbnail(node), { timeout: 30_000 });
+      expect(await pictureOf(thumbnail(node))).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
+    }
+    // A node with its thumbnail still fits in the step between two recorded nodes.
+    const [upper, lower] = await Promise.all(
+      ["n2", "n3"].map((node) => page.locator(canvasNode(node)).boundingBox()),
+    );
+    if (!upper || !lower) throw new Error("A recorded node has no box.");
+    expect(
+      upper.y + upper.height <= lower.y ||
+        upper.x + upper.width <= lower.x ||
+        lower.x + lower.width <= upper.x,
+    ).toBe(true);
+
+    await page.click('[data-test="left-screenshots"]');
+    await expect.poll(rows).toBe(2);
+    expect(await page.textContent('[data-test="screenshots"]')).toContain("(n2)");
+    await page.locator('[data-test="screenshot-choose"]').first().click();
+    await page.waitForSelector('[data-test="screenshot-shown"] img');
+
+    // A new test case is saved where the dialog says, and opened again in a new editor.
+    const file = join(folder, "pictures.alyvix");
+    await answerDialogs(started.application, { save: file, open: file });
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    await page.click('[data-test="file-new"]');
+    await expect.poll(() => page.locator(canvasNode("n2")).count()).toBe(0);
+    await expect.poll(rows).toBe(0);
+    await page.click('[data-test="file-open"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("pictures");
+    await page.click('[data-test="zoom-to-fit"]');
+    for (const node of ["n2", "n3"]) {
+      await page.waitForSelector(thumbnail(node), { timeout: 30_000 });
+      expect(await pictureOf(thumbnail(node))).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
+    }
+    await expect.poll(rows).toBe(2);
+
+    // The properties of a node show its picture.
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    await page.waitForSelector('[data-test="properties"] [data-test="screenshot-preview"] img');
+  });
+
+  test("deleting a screenshot that a node uses asks first, clears the node, and one undo brings both back", async () => {
+    const row = page.locator('[data-test="screenshot-row"]', { hasText: "(n2)" });
+    await row.locator('[data-test="screenshot-delete"]').click();
+    await page.waitForSelector('[data-test="screenshot-in-use"]');
+    await page.click('[data-test="screenshot-keep"]');
+    expect(await rows()).toBe(2);
+
+    await row.locator('[data-test="screenshot-delete"]').click();
+    await page.click('[data-test="screenshot-delete-anyway"]');
+    await expect.poll(rows).toBe(1);
+    await expect.poll(() => page.locator(thumbnail("n2")).count()).toBe(0);
+    expect(await page.locator('[data-test="screenshot-preview"]').count()).toBe(0);
+    await page.waitForSelector('[data-test="unsaved"]');
+
+    await page.click('[data-test="undo"]');
+    await expect.poll(rows).toBe(2);
+    await page.waitForSelector(thumbnail("n2"));
+    await page.waitForSelector('[data-test="screenshot-preview"] img');
+  });
+
+  test("the window gets only pictures that its runtime named, and sends the screenshot commands only as the protocol has them", async () => {
+    const file = join(folder, "pictures.alyvix");
+    const replies = await page.evaluate(async (path) => {
+      const api = window.alyvixDesktop;
+      const opened = await api.invoke("runtime.start", {});
+      if (!opened.ok) return [opened];
+      const { session } = opened.value;
+      const request = (method: string, params: Record<string, unknown>) =>
+        api.invoke("runtime.request", { session, method, params: params as never });
+      await request("initialize", {
+        protocol_version: 1,
+        host: { name: "test", version: "1.0.0" },
+      });
+      const document = { path, testcase: {}, layout: {}, code: {} };
+      const answers = [
+        // A file of the machine that no runtime named.
+        await api.invoke("runtime.read_picture", { session, path }),
+        await request("screenshot.read", { id: "s0", path: "C:/picture.png" }),
+        await request("save", { ...document, folder: "C:/" }),
+        await request("save", {
+          ...document,
+          screenshots: [{ id: "s0", path: "C:/picture.png", context: {}, store: "a.axs" }],
+        }),
+        // Commands of the protocol pass: the runtime answers them itself.
+        await request("screenshot.read", { id: "s0" }),
+        await request("save", { ...document, screenshots: [{ id: "s0" }] }),
+      ];
+      await api.invoke("runtime.close", { session });
+      return answers;
+    }, file);
+    expect(replies.slice(0, 4)).toMatchObject([
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+    ]);
+    for (const reply of replies.slice(4)) {
+      expect(reply).toMatchObject({ ok: false });
+      expect(reply).not.toMatchObject({ error: { code: "not_allowed" } });
+    }
+  });
+});
+
 // A whole journey of a user in the window, from a new test case to a run and back to the file.
 describe.skipIf(realPython === "")("a test case made from nothing, with a runtime", () => {
   let started: Started;

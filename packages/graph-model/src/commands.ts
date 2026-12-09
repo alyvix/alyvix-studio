@@ -48,6 +48,7 @@ import {
   type NameChange,
   type Target,
 } from "./references.js";
+import { addScreenshot, removeScreenshot, type DefinitionScreenshot } from "./screenshots.js";
 import { literalProblem, type LiteralProblem } from "./values.js";
 
 /** A node and one of its pins, as an edge names them. */
@@ -291,6 +292,16 @@ export type Command =
       /** Refused while a node or the settings use the parameter. */
       readonly type: "remove_parameter";
       readonly parameter: string;
+    }
+  | {
+      /** A definition screenshot that nodes can name with `screenshot_id`. */
+      readonly type: "add_screenshot";
+      readonly screenshot: DefinitionScreenshot;
+    }
+  | {
+      /** Takes the screenshot away, and `screenshot_id` from every node that names it. */
+      readonly type: "remove_screenshot";
+      readonly screenshot: string;
     };
 
 export type CommandRefusal =
@@ -303,6 +314,7 @@ export type CommandRefusal =
   | "unknown_function"
   | "unknown_variable"
   | "unknown_parameter"
+  | "unknown_screenshot"
   | "id_in_use"
   | "variable_in_use"
   | "parameter_in_use"
@@ -431,6 +443,10 @@ function testcaseChangeOf(
     case "update_parameter":
     case "remove_parameter":
       return { model: changeParameter(model, command) };
+    case "add_screenshot":
+      return { model: addScreenshot(model, command.screenshot) };
+    case "remove_screenshot":
+      return { model: removeScreenshot(model, command.screenshot) };
   }
 }
 

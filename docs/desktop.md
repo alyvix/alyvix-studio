@@ -22,10 +22,12 @@ flowchart LR
         ST["main/settings.ts: SettingsStore"]
         RS["main/recovery.ts: RecoveryStore"]
         FS["main/files.ts: writeAtomically"]
+        PIC["main/pictures.ts: pictureAddress"]
     end
     RT["Alyvix runtime: python -m alyvix session --stdio"]
     FILE[("settings.json")]
     COPIES[("recovery/*.json")]
+    PNG[("PNG files that the runtime wrote")]
     CLIP["clipboard of the system"]
     UI -->|"HostBridge calls"| DH
     DH -->|"invoke(channel, payload)"| PRE
@@ -47,6 +49,8 @@ flowchart LR
     HOST -->|"start, request, close"| RP
     RP -->|"frames to write, bytes read"| FR
     RP -->|"JSON-RPC on standard input and output"| RT
+    HOST -->|"a path that the runtime named"| PIC
+    PIC -->|"reads, checks size and PNG signature"| PNG
 ```
 
 _The files of `apps/desktop/src` and what passes between them. The names of the channels, their
@@ -84,6 +88,9 @@ the built application (`apps/desktop/e2e`).
 | A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
 | Only the five inspecting commands pass, each with the parameters of the protocol (`x`, `y`, `ref` for `inspect.pick`; `locator` for `inspect.test_locator`; none for the others) | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`               |
 | A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths                                                | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts` |
+| `save` and `screenshot.read` carry only the parameters of the protocol (for each screenshot of `save`: `id`, or `id`, `path`, `context`, `control_rect`)                         | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`           |
+| The window gets the bytes of a picture only when the runtime named its path to the session of that window, only a PNG file and at most 32 MiB                                    | `pictures`, `runtime.read_picture` in `host.ts`, `pictures.ts`        |
+| A picture reaches the page as a `data:` address, so the content security policy stays as it is                                                                                   | `pictureAddress` in `pictures.ts`, `img-src` in `pages.ts`            |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -349,6 +356,67 @@ parameters._
 - **Record at URL** is "Start recording from the page" in the form of Record: the runtime waits
   until the user presses "Start recording" in the page, and the nodes go after the selected node.
 
+## A picture, from the recording to the file and back
+
+With `recorder.screenshots`, the runtime takes a picture for each recorded action and names its
+file in the `record.action` event. The test case keeps its pictures in
+`assets/screenshots/index.json` of the file; a web node names one with `screenshot_id`.
+
+```mermaid
+sequenceDiagram
+    participant X as Runtime process
+    participant H as host.ts (main process)
+    participant P as pictures.ts
+    participant N as recordedAction (record-nodes.ts)
+    participant E as TestcaseEditor
+    participant S as useTestcaseScreenshots (screenshots.ts)
+    participant F as useTestcaseFile (testcase-file.ts)
+    X--)H: record.action { node, screenshot: { path, width, height, context, control_rect? } }
+    Note over H: adds path to the pictures of the session
+    H--)N: the same event, through the session of the window
+    N->>E: add_screenshot { id: shot_..., path, ... }, add_node { screenshot_id }
+    E-->>S: the new list of screenshots
+    S->>H: invoke("runtime.read_picture", { session, path })
+    Note over H: refuses a path that the runtime did not name (not_allowed)
+    H->>P: pictureAddress(path)
+    P-->>S: the PNG as a data address
+    Note over S: the node shows a thumbnail, Properties a preview,<br/>the Screenshots tab a row
+    F->>H: invoke("runtime.request", { method: "save", params: { ..., screenshots: [{ id, path, context }, { id }] } })
+    Note over H: refuses a parameter that the protocol does not have (not_allowed)
+    H->>X: save
+    X-->>F: { screenshots: the index written in the file }
+    F->>E: replaceScreenshots(index): no undo step
+    Note over F,X: later: open, then load answers the same index
+    S->>H: invoke("runtime.request", { method: "screenshot.read", params: { id } })
+    H->>X: screenshot.read
+    X-->>H: { path, width, height }
+    Note over H: adds path to the pictures of the session
+    H-->>S: { path, width, height }
+    S->>H: invoke("runtime.read_picture", { session, path })
+    H->>P: pictureAddress(path)
+    P-->>S: the PNG as a data address
+```
+
+_A picture of a recording goes into the model with the node that uses it, so one undo takes both
+away. At save, a picture the file already has is sent as `{ id }` and a new one with the path of
+the recording; the runtime copies the new ones into the file and answers the index, which replaces
+the list of the editor without an undo step. A stored picture is read from the file with
+`screenshot.read`. The page never reads a file: only the main process does, and only for a path
+that the runtime named to the session of that window._
+
+- **The thumbnail** of a web node shows the part of the picture around `control_rect`, or the
+  whole picture when there is none (the pictures of Go to and of an address reached). The
+  **Preview** in the properties panel and the **Screenshots** tab show the whole picture with the
+  control drawn on it.
+- **Delete.** A screenshot stays in the test case until the user deletes it in the Screenshots
+  tab. When nodes use it, the tab asks first; the delete clears their `screenshot_id` in the same
+  undo step.
+- **Copy and paste.** A pasted node keeps its `screenshot_id` only when the test case has that
+  picture; the ids of new pictures are random, so the picture of another file is never taken.
+- **A recovery copy** does not keep the pictures. When a file is restored from a copy, the editor
+  takes the index of the file from the runtime (`load`); until it has it, a save sends no
+  `screenshots`, and the runtime leaves the pictures of the file as they are.
+
 ## Inspecting
 
 The inspector of the runtime finds the locators of an element of the open page and tries them
@@ -455,17 +523,17 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `capabilities` | Local files and a local runtime; no IDE yet                                                                        |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                            |
-| `runtime`      | Sessions, commands, events, runs with typed secrets and chosen files, recordings, the inspector; no vault keys yet |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                              |
-| `clipboard`    | Plain text of the clipboard of the system                                                                          |
-| `recovery`     | The recovery copies of this section                                                                                |
-| `secrets`      | Not built: `not_available`                                                                                         |
-| `ide`          | Not built: `not_available`                                                                                         |
-| `servers`      | Not built: `not_available`                                                                                         |
+| Part           | State                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities` | Local files and a local runtime; no IDE yet                                                                                                             |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                 |
+| `runtime`      | Sessions, commands, events, runs with typed secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote; no vault keys yet |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                   |
+| `clipboard`    | Plain text of the clipboard of the system                                                                                                               |
+| `recovery`     | The recovery copies of this section                                                                                                                     |
+| `secrets`      | Not built: `not_available`                                                                                                                              |
+| `ide`          | Not built: `not_available`                                                                                                                              |
+| `servers`      | Not built: `not_available`                                                                                                                              |
 
 ## Running it
 

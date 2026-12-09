@@ -41,6 +41,8 @@ export interface HostRequests {
     value: JsonObject;
   };
   "runtime.pick_run_file": { payload: Record<string, never>; value: RunFile | null };
+  /** A picture that the runtime of the session named, as a `data:image/png;base64,` address. */
+  "runtime.read_picture": { payload: { session: string; path: string }; value: string };
   "runtime.close": { payload: { session: string }; value: null };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
@@ -156,6 +158,12 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     additionalProperties: false,
   },
   "runtime.pick_run_file": noProperties,
+  "runtime.read_picture": {
+    type: "object",
+    properties: { session: sessionId, path: { type: "string", minLength: 1, maxLength: 4096 } },
+    required: ["session", "path"],
+    additionalProperties: false,
+  },
   "runtime.close": {
     type: "object",
     properties: { session: sessionId },

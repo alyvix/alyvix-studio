@@ -3,7 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TestcaseModel } from "@alyvix/graph-model";
+import { TestcaseModel, type DefinitionScreenshot } from "@alyvix/graph-model";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   HostError,
@@ -21,6 +21,7 @@ import {
   layoutWithViewports,
   problemsOf,
   RECOVERY_DELAY_MS,
+  savedScreenshots,
   useTestcaseFile,
   VALIDATION_DELAY_MS,
   viewportKey,
@@ -33,6 +34,9 @@ const fixture = (file: string): JsonObject =>
     readFileSync(join(fixtures, "spec", "fixtures", "testcases", "portal_login", file), "utf8"),
   ) as JsonObject;
 
+/** The index of portal_login: one screenshot, s0, which the Go to node n2 names. */
+const index = (): JsonObject => fixture("assets/screenshots/index.json");
+
 const translator = createTranslator();
 const t = (key: string, values: Record<string, string> = {}): string => translator.t(key, values);
 
@@ -41,6 +45,7 @@ const portalLogin = (): JsonObject => ({
   manifest: {},
   testcase: fixture("testcase.json"),
   layout: fixture("layout.json"),
+  screenshots: index(),
   code: { "code/n7.py": "print(1)\n" },
   problems: [
     { severity: "warning", code: "input_not_set", message: "Empty.", graph: "main", node: "n3" },
@@ -258,6 +263,79 @@ describe("useTestcaseFile", () => {
     expect(runtime.unsaved).toEqual([true, false]);
   });
 
+  test("the screenshots of the file come with it; a save sends them all and takes what was stored", async () => {
+    const file = await opened();
+    expect(file.editor.value.model.screenshots.map(({ id }) => id)).toEqual(["s0"]);
+    const [s0] = index()["screenshots"] as JsonObject[];
+    const context = file.editor.value.model.screenshots[0]?.context;
+    if (context === undefined) throw new Error("the screenshot s0 is missing");
+    const picture = { width: 1280, height: 800, context };
+    for (const id of ["shot_1", "shot_2"]) {
+      file.editor.value.execute({
+        type: "add_screenshot",
+        screenshot: {
+          ...picture,
+          id,
+          path: `C:\\session\\${id}.png`,
+          control_rect: { x: 1, y: 2, width: 3, height: 4 },
+        },
+      });
+    }
+    // The runtime stored shot_1, and left shot_2 out: its file was gone.
+    const stored: JsonObject = {
+      ...s0,
+      frame: 1,
+      captured_at: "2026-12-09T10:00:00.000Z",
+      control_rect: { x: 1, y: 2, width: 3, height: 4 },
+    };
+    runtime.answers["save"] = () => ({
+      manifest: {},
+      screenshots: {
+        format: 1,
+        screenshots: [{ ...s0 }, { ...stored, id: "shot_1" }],
+      },
+    });
+    await file.save();
+    expect(runtime.sent.findLast(({ method }) => method === "save")?.params["screenshots"]).toEqual(
+      [
+        { id: "s0" },
+        ...["shot_1", "shot_2"].map((id) => ({
+          id,
+          path: `C:\\session\\${id}.png`,
+          context: picture.context,
+          control_rect: { x: 1, y: 2, width: 3, height: 4 },
+        })),
+      ],
+    );
+    const kept = file.editor.value.model.screenshots;
+    expect(kept.map(({ id }) => id)).toEqual(["s0", "shot_1"]);
+    expect(kept.every(({ path }) => path === undefined)).toBe(true);
+    expect(file.modified.value).toBe(false);
+
+    // The next save keeps them by their id.
+    await file.save();
+    expect(runtime.sent.findLast(({ method }) => method === "save")?.params["screenshots"]).toEqual(
+      [{ id: "s0" }, { id: "shot_1" }],
+    );
+  });
+
+  test("a screenshot added while the file was written stays as it is", () => {
+    const shot = (id: string, path?: string): DefinitionScreenshot => ({
+      id,
+      width: 10,
+      height: 10,
+      context: {} as DefinitionScreenshot["context"],
+      ...(path === undefined ? {} : { path }),
+    });
+    expect(
+      savedScreenshots(
+        [shot("a", "a.png"), shot("b", "b.png"), shot("c", "c.png")],
+        [shot("a", "a.png"), shot("b", "b.png")],
+        [shot("a")],
+      ),
+    ).toEqual([shot("a"), shot("c", "c.png")]);
+  });
+
   test("save as writes another file and takes its name", async () => {
     const file = await opened();
     await file.saveAs();
@@ -418,12 +496,58 @@ describe("useTestcaseFile", () => {
       path: "C:\\cases\\portal_login.alyvix",
     });
 
+    // The screenshots of the file, which the copy does not hold.
+    expect(file.editor.value.model.screenshots.map(({ id }) => id)).toEqual(["s0"]);
+    expect(file.modified.value).toBe(true);
+
     await file.save();
     expect(runtime.sent.at(-1)).toMatchObject({
       method: "save",
-      params: { path: "C:\\cases\\portal_login.alyvix", code: { "code/n7.py": "print(2)\n" } },
+      params: {
+        path: "C:\\cases\\portal_login.alyvix",
+        code: { "code/n7.py": "print(2)\n" },
+        screenshots: [{ id: "s0" }],
+      },
     });
     expect(file.modified.value).toBe(false);
+  });
+
+  test("restored without a runtime, the screenshots of the file are read when one starts", async () => {
+    const file = useTestcaseFile(runtime.host, t);
+    await file.restore({
+      name: "portal_login",
+      location: { kind: "file", path: "C:\\cases\\portal_login.alyvix" },
+      testcase: fixture("testcase.json"),
+      layout: fixture("layout.json"),
+      code: {},
+      savedAt: "2026-12-08T09:30:00.000Z",
+    });
+    expect(file.editor.value.model.screenshots).toEqual([]);
+    file.useSession(runtime.session);
+    await vi.runAllTimersAsync();
+    expect(file.editor.value.model.screenshots.map(({ id }) => id)).toEqual(["s0"]);
+    expect(file.modified.value).toBe(true);
+  });
+
+  test("a save before the screenshots of the file are known leaves them in the file", async () => {
+    const file = useTestcaseFile(runtime.host, t);
+    file.useSession(runtime.session);
+    // The file cannot be read again: the editor does not learn its screenshots.
+    runtime.answers["load"] = () => {
+      throw new HostError("file_not_found", "The file is gone.");
+    };
+    await file.restore({
+      name: "portal_login",
+      location: { kind: "file", path: "C:\\cases\\portal_login.alyvix" },
+      testcase: fixture("testcase.json"),
+      layout: fixture("layout.json"),
+      code: {},
+      savedAt: "2026-12-08T09:30:00.000Z",
+    });
+    runtime.answers["save"] = () => ({ manifest: {}, screenshots: index() });
+    await file.save();
+    expect(runtime.sent.at(-1)?.params).not.toHaveProperty("screenshots");
+    expect(file.editor.value.model.screenshots.map(({ id }) => id)).toEqual(["s0"]);
   });
 });
 

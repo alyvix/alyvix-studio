@@ -71,6 +71,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
           secrets: { ...secrets },
           files: { ...files },
         }),
+      readPicture: (path) => ask("runtime.read_picture", { session, path }),
       onEvent: (listener) => listening(listeners.event, listener),
       onClosed: (listener) => listening(listeners.closed, listener),
       close: async () => {

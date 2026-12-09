@@ -6,8 +6,10 @@
 
 import {
   DocumentError,
+  screenshotsOf,
   TestcaseEditor,
   TestcaseModel,
+  type DefinitionScreenshot,
   type Testcase,
   type GraphRef,
   type Layout,
@@ -167,6 +169,28 @@ function asJson(document: object): JsonObject {
   return document as JsonObject;
 }
 
+/** A screenshot as `save` takes it: the id of one of the file, or a new picture with its file. */
+function sentScreenshot({ id, path, context, control_rect }: DefinitionScreenshot): JsonObject {
+  if (path === undefined) return { id };
+  return asJson({ id, path, context, ...(control_rect === undefined ? {} : { control_rect }) });
+}
+
+/**
+ * The screenshots of the editor after a save: each one that was sent becomes the entry that the
+ * file has now, or goes when the runtime left it out; one added while the file was written stays.
+ */
+export function savedScreenshots(
+  current: readonly DefinitionScreenshot[],
+  sent: readonly DefinitionScreenshot[],
+  stored: readonly DefinitionScreenshot[],
+): DefinitionScreenshot[] {
+  const sentIds = new Set(sent.map(({ id }) => id));
+  const storedById = new Map(stored.map((screenshot) => [screenshot.id, screenshot]));
+  return current.flatMap((screenshot) =>
+    sentIds.has(screenshot.id) ? (storedById.get(screenshot.id) ?? []) : [screenshot],
+  );
+}
+
 export type Opened =
   | {
       readonly kind: "testcase";
@@ -182,7 +206,9 @@ export async function loadFile(session: RuntimeSession, path: string): Promise<O
   if (answer["kind"] === "report") return { kind: "report" };
   return {
     kind: "testcase",
-    model: TestcaseModel.load(answer["testcase"], answer["layout"]),
+    model: TestcaseModel.load(answer["testcase"], answer["layout"]).withScreenshots(
+      screenshotsOf(answer["screenshots"]),
+    ),
     code: codeFilesOf(answer["code"]),
     problems: problemsOf(answer["problems"]),
   };
@@ -244,6 +270,11 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let keepTimer: ReturnType<typeof setTimeout> | undefined;
   let validations = 0;
+  /**
+   * Restored changes of a file whose screenshots the editor has not read yet: until it has, a
+   * save leaves the screenshots of the file as they are.
+   */
+  let indexWanted = false;
 
   function followModified(): void {
     const unsaved = editor.value.isModified;
@@ -293,6 +324,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     location = nextLocation;
     hasFile.value = nextLocation !== null;
     code.value = nextCode;
+    indexWanted = false;
     viewports.clear();
     followModified();
   }
@@ -323,16 +355,28 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   /**
    * Gives the open file to the runtime again. A runtime keeps the archive it loaded last, and
    * `save` takes from it what the JSON documents do not hold (screenshots, the identity of the
-   * test case): it must be the archive of the test case on screen.
+   * test case): it must be the archive of the test case on screen. The screenshots that the file
+   * has, when it could be read.
    */
-  async function reloadInRuntime(runtime: RuntimeSession): Promise<void> {
-    if (location === null) return;
+  async function reloadInRuntime(
+    runtime: RuntimeSession,
+  ): Promise<DefinitionScreenshot[] | undefined> {
+    if (location === null) return undefined;
     try {
-      await runtime.request("load", { path: location.path });
+      const answer = await runtime.request("load", { path: location.path });
+      return screenshotsOf(answer["screenshots"]);
     } catch (error) {
-      // The file may be gone; saving still writes the documents of the editor.
-      if (!(error instanceof HostError)) throw error;
+      // The file may be gone, or be something else now; saving still writes the documents.
+      if (error instanceof HostError || error instanceof DocumentError) return undefined;
+      throw error;
     }
+  }
+
+  /** The screenshots of the file, for restored changes that do not know them yet. */
+  function takeIndex(index: DefinitionScreenshot[] | undefined): void {
+    if (!indexWanted || index === undefined) return;
+    indexWanted = false;
+    editor.value.replaceScreenshots(index);
   }
 
   /** True when there is nothing to lose: no changes, or the user saved them or gave them up. */
@@ -414,20 +458,39 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     if (session === undefined) return;
     const current = editor.value;
     const model = current.model;
-    await session.request("save", {
+    // Every save says which screenshots the file has from now on; without the list the file
+    // keeps the ones it has.
+    const sent = indexWanted ? undefined : model.screenshots;
+    const answer = await session.request("save", {
       path: target.path,
       testcase: asJson(model.testcase),
       layout: asJson(layoutWithViewports(model, viewports)),
       code: withStarterCode(model.testcase, code.value),
+      ...(sent === undefined ? {} : { screenshots: sent.map(sentScreenshot) }),
       // A new test case has an identity of its own and nothing of the last file loaded: no
       // picture, no file that a step sends.
       ...(location === null ? { fresh: true } : {}),
     });
+    let stored: DefinitionScreenshot[];
+    try {
+      stored = screenshotsOf(answer["screenshots"]);
+    } catch (error) {
+      if (!(error instanceof DocumentError)) throw error;
+      throw new HostError(
+        "protocol_error",
+        "The Alyvix runtime sent screenshots Studio cannot read.",
+      );
+    }
     location = target;
     hasFile.value = true;
     name.value = await host.testCases.displayName(target);
     // A change made while the file was written is not in the file.
     if (current.model === model) current.markSaved();
+    // The new pictures are in the file now: a later save keeps them by their id.
+    current.replaceScreenshots(
+      sent === undefined ? stored : savedScreenshots(current.model.screenshots, sent, stored),
+    );
+    indexWanted = false;
     followModified();
   }
 
@@ -458,8 +521,10 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     name.value = copy.name;
     problems.value = [];
     failure.value = "";
-    // The runtime takes what the documents do not hold (the screenshots) from the file.
-    if (session !== undefined) await reloadInRuntime(session);
+    // The runtime takes what the documents do not hold (the screenshots) from the file, and the
+    // editor learns which screenshots that is; without a runtime, when one starts.
+    indexWanted = location !== null;
+    if (session !== undefined) takeIndex(await reloadInRuntime(session));
     validateSoon();
     // The old copy goes only once the new one is kept. One that stays is offered again later.
     if (await keep()) {
@@ -479,7 +544,12 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   function useSession(next: RuntimeSession | undefined): void {
     session = next;
     hasRuntime.value = next !== undefined;
-    if (next !== undefined) void reloadInRuntime(next).then(validate);
+    if (next !== undefined) {
+      void reloadInRuntime(next).then((index) => {
+        takeIndex(index);
+        return validate();
+      });
+    }
   }
 
   return {

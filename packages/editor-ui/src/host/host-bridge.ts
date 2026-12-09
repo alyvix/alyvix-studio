@@ -188,6 +188,14 @@ export interface RuntimeSession {
     files: Readonly<Record<string, string>>,
   ): Promise<JsonObject>;
 
+  /**
+   * A PNG picture that the runtime of this session wrote and named to it, in a `record.action`
+   * event or in the answer to `screenshot.read`, as a `data:image/png;base64,` address that the
+   * page can show. The editor never reads a file: the host refuses any other path with
+   * `not_allowed`, and a picture that is too large or not a PNG.
+   */
+  readPicture(path: string): Promise<string>;
+
   onEvent(listener: (event: SessionEvent) => void): Disposable;
 
   /** Called once, when the runtime process has ended, whatever the reason. */

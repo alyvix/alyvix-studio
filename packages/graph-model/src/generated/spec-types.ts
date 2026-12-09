@@ -583,3 +583,64 @@ export interface TypeBinding {
    */
   config: string;
 }
+
+/**
+ * A node names its screenshot with screenshot_id. This file says in which store and frame the picture is, and how it was captured.
+ */
+export interface ScreenshotsIndex {
+  /**
+   * Version of the file format. A reader refuses a number higher than its own.
+   */
+  format: number;
+  screenshots: Screenshot[];
+}
+export interface Screenshot {
+  /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  id: string;
+  /**
+   * File name of the screenshot store, in the same folder.
+   */
+  store: string;
+  /**
+   * Index of the frame in the store.
+   */
+  frame: number;
+  width: number;
+  height: number;
+  control_rect?: Rect;
+  /**
+   * ISO 8601 in UTC, with milliseconds, for example 2026-12-03T08:15:30.250Z.
+   */
+  captured_at?: string;
+  context: CaptureContext;
+}
+/**
+ * Where the control of the node is in the picture, when the node acts on one element.
+ */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/**
+ * What must be the same at run time for a vision node to find what was drawn on this picture.
+ */
+export interface CaptureContext {
+  viewport: {
+    width: number;
+    height: number;
+  };
+  device_scale_factor: number;
+  browser_engine: "chromium" | "firefox" | "webkit";
+  browser_version?: string;
+  color_scheme: "light" | "dark";
+  locale: string;
+  operating_system: "windows" | "linux" | "macos";
+  /**
+   * Family of text rasterisation, for example directwrite, freetype, coretext.
+   */
+  font_rendering: string;
+}

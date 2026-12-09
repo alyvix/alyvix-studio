@@ -87,8 +87,8 @@ test("each action becomes a node after the one before, connected, and the ids ar
   expect(graph.node("n2")).toMatchObject({ type: "web.goto" });
   expect(graph.node("n3")).toMatchObject({ type: "web.expect_url" });
   expect(edgeIds(graph)).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
-  expect(graph.layout?.nodes["n2"]).toEqual({ x: 0, y: 200 });
-  expect(graph.layout?.nodes["n3"]).toEqual({ x: 0, y: 400 });
+  expect(graph.layout?.nodes["n2"]).toEqual({ x: 0, y: 240 });
+  expect(graph.layout?.nodes["n3"]).toEqual({ x: 0, y: 480 });
   expect([...recording.place().ids]).toEqual([
     ["rec_1", "n2"],
     ["rec_2", "n3"],
@@ -144,6 +144,47 @@ test("a text typed into a field that hides it reads a secret parameter, added on
   expect(recording.graph().node("n2")?.inputs?.["value"]).toEqual({ param: "password" });
 });
 
+test("the picture of an action becomes a screenshot that the node names; more text keeps it", () => {
+  const recording = recordInto(TestcaseModel.blank());
+  const screenshot = {
+    path: "C:\\session\\recording-1\\rec_1.png",
+    width: 1280,
+    height: 800,
+    control_rect: { x: 480, y: 380, width: 120, height: 40 },
+    context: {
+      viewport: { width: 1280, height: 800 },
+      device_scale_factor: 1,
+      browser_engine: "chromium",
+      color_scheme: "light",
+      locale: "en-US",
+      operating_system: "windows",
+      font_rendering: "directwrite",
+    },
+  };
+  const fill = (text: string, replaces?: string): JsonObject => ({
+    ...node("rec_1", "web.fill", { locator: { strategy: "label", name: "User" }, value: text }),
+    screenshot: { ...screenshot, path: `C:\\session\\recording-1\\${text}.png` },
+    ...(replaces === undefined ? {} : { replaces }),
+  });
+  recording.send(fill("a"));
+  recording.send(fill("ab", "rec_1"));
+  const [kept] = recording.editor.model.screenshots;
+  expect(recording.editor.model.screenshots).toHaveLength(1);
+  expect(kept).toEqual({ ...screenshot, path: "C:\\session\\recording-1\\a.png", id: kept?.id });
+  expect(recording.graph().node("n2")?.screenshot_id).toBe(kept?.id);
+
+  // A picture that is not of the protocol refuses the whole action, as any part of it does.
+  expect(() =>
+    recording.send({ ...click("rec_2", "OK"), screenshot: { ...screenshot, width: "wide" } }),
+  ).toThrow();
+  // The node and its picture came in one step, and go back in one: the second undo here.
+  recording.editor.undo();
+  expect(recording.editor.model.screenshots).toEqual([kept]);
+  recording.editor.undo();
+  expect(recording.editor.model.screenshots).toEqual([]);
+  expect(recording.graph().nodes).toHaveLength(1);
+});
+
 test("an event of another shape, or a node the model refuses, changes nothing", () => {
   const recording = recordInto(TestcaseModel.blank());
   expect(recording.send({ node: "web.click" })).toBe(false);
@@ -163,9 +204,9 @@ test("record from here: the nodes go after the node, and the rest follows them, 
     "n4.then>n5.in",
     "n5.then>n3.in",
   ]);
-  expect(graph.layout?.nodes["n4"]).toMatchObject({ x: 0, y: 320 });
-  expect(graph.layout?.nodes["n5"]).toMatchObject({ x: 0, y: 520 });
-  expect(graph.layout?.nodes["n3"]).toMatchObject({ y: 720 });
+  expect(graph.layout?.nodes["n4"]).toMatchObject({ x: 0, y: 360 });
+  expect(graph.layout?.nodes["n5"]).toMatchObject({ x: 0, y: 600 });
+  expect(graph.layout?.nodes["n3"]).toMatchObject({ y: 840 });
 });
 
 test("record from here, replacing the rest: the nodes that followed are left unplugged", () => {

@@ -129,6 +129,10 @@ export function pasteCommands(
     const pasted: Node = { ...node, id: ids.get(node.id) ?? node.id };
     // The version is the one of the node type in this editor.
     delete pasted.version;
+    // A node names only a picture of this test case: one copied from another file loses it.
+    if (!model.screenshots.some(({ id }) => id === node.screenshot_id)) {
+      delete pasted.screenshot_id;
+    }
     const place = places[index] ?? { x: 0, y: 0 };
     return {
       type: "add_node",

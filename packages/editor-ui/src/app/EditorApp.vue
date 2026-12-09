@@ -22,6 +22,7 @@ import { groupNodeId } from "../canvas/adapter.js";
 import { withGroups } from "../canvas/run-status.js";
 import { RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
+import { TESTCASE_SCREENSHOTS, useTestcaseScreenshots } from "../screenshots/screenshots.js";
 import {
   HostError,
   type Disposable,
@@ -111,6 +112,9 @@ const { phase: recordPhase, live: recordingLive, notice: recordNotice } = record
 // "Inspect at URL", which is a recording that puts nothing into the test case.
 const inspector = useTestcaseInspector((key, values = {}) => i18next.t(key, values));
 const { browser: inspectBrowser } = inspector;
+// The pictures of the definition screenshots, for the nodes of the canvas and the panels.
+const screenshots = useTestcaseScreenshots(editor);
+provide(TESTCASE_SCREENSHOTS, screenshots);
 const recording = computed(() => recordPhase.value !== undefined || inspectBrowser.value);
 const inspectable = computed(() =>
   inspectorAvailability(hasRuntime.value, recordPhase.value, inspectBrowser.value, runState.value),
@@ -355,6 +359,7 @@ async function startRuntime(): Promise<void> {
   run.useSession(undefined);
   recorder.useSession(undefined);
   inspector.useSession(undefined);
+  screenshots.useSession(undefined);
   previous?.closed.dispose();
   await previous?.session.close().catch(() => undefined);
   if (host.capabilities.runtime !== "local") {
@@ -375,12 +380,14 @@ async function startRuntime(): Promise<void> {
       run.useSession(undefined);
       recorder.useSession(undefined);
       inspector.useSession(undefined);
+      screenshots.useSession(undefined);
     });
     runtime = { session: opened.session, closed };
     file.useSession(opened.session);
     run.useSession(opened.session);
     recorder.useSession(opened.session);
     inspector.useSession(opened.session);
+    screenshots.useSession(opened.session);
     status.value = t("runtime.version", { version: opened.runtimeVersion });
   } catch (error) {
     if (mine === attempt) {

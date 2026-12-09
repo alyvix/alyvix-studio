@@ -295,6 +295,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The control of a web node, cut out of its definition screenshot. */
+.testcase-node__thumbnail {
+  margin: 0.375rem auto;
+}
+
 /* A reroute point: a dot that an edge goes through, with its pins on its border. */
 .testcase-node--reroute {
   box-sizing: border-box;

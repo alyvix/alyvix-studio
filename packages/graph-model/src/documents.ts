@@ -5,7 +5,7 @@ import { Validator, type OutputUnit, type Schema } from "@cfworker/json-schema";
 import { specSchemas } from "./generated/spec-data.js";
 
 /** A JSON document of a test case that the model reads. */
-export type DocumentName = "testcase.json" | "layout.json";
+export type DocumentName = "testcase.json" | "layout.json" | "assets/screenshots/index.json";
 
 /** One reason why a document was refused, with the place in the document. */
 export interface DocumentIssue {
@@ -27,27 +27,59 @@ export class DocumentError extends Error {
 // The validator interprets the schemas; it never compiles code, so it also works under a
 // content security policy that forbids eval.
 function validatorFor(file: string, part?: string): Validator {
-  const isRoot = (schema: Schema): boolean => schema.$id?.endsWith(`/${file}`) === true;
-  const root = specSchemas.find(isRoot);
-  if (root?.$id === undefined) {
-    throw new Error(`The schema ${file} is not part of the specification.`);
-  }
+  const id = schemaId(file);
   if (part === undefined) {
+    const root = specSchemas.find((schema) => schema.$id === id) as Schema;
     const validator = new Validator(root, "2020-12", false);
     for (const schema of specSchemas) {
-      if (!isRoot(schema)) validator.addSchema(schema);
+      if (schema !== root) validator.addSchema(schema);
     }
     return validator;
   }
-  const validator = new Validator({ $ref: `${root.$id}#${part}` }, "2020-12", false);
-  for (const schema of specSchemas) validator.addSchema(schema);
+  return withSpec({ $ref: `${id}#${part}` });
+}
+
+/** The `$id` of a schema file of the specification. */
+function schemaId(file: string): string {
+  const id = specSchemas.find((schema) => schema.$id?.endsWith(`/${file}`) === true)?.$id;
+  if (id === undefined) throw new Error(`The schema ${file} is not part of the specification.`);
+  return id;
+}
+
+/** A validator of a schema that may name any schema of the specification. */
+function withSpec(schema: Schema): Validator {
+  const validator = new Validator(schema, "2020-12", false);
+  for (const one of specSchemas) validator.addSchema(one);
   return validator;
 }
 
 const validators: Record<DocumentName, Validator> = {
   "testcase.json": validatorFor("testcase.schema.json"),
   "layout.json": validatorFor("layout.schema.json"),
+  "assets/screenshots/index.json": validatorFor("screenshots-index.schema.json"),
 };
+
+/** The properties of an entry of the screenshots index in the schema of the specification. */
+const indexEntry = `${schemaId("screenshots-index.schema.json")}#/$defs/screenshot/properties`;
+
+/**
+ * A definition screenshot as the editor keeps it: an entry of the index without its place in the
+ * store, or a new picture of a recording with the path of its file in the session folder.
+ */
+const screenshotValidator = withSpec({
+  type: "object",
+  properties: {
+    ...Object.fromEntries(
+      ["id", "width", "height", "control_rect", "captured_at", "context"].map((name) => [
+        name,
+        { $ref: `${indexEntry}/${name}` },
+      ]),
+    ),
+    path: { type: "string", minLength: 1 },
+  },
+  required: ["id", "width", "height", "context"],
+  additionalProperties: false,
+});
 
 /**
  * The errors worth showing: those that no deeper error explains. "A subschema had errors" and
@@ -79,7 +111,8 @@ export type DocumentPart =
   | "function"
   | "variable"
   | "parameter"
-  | "identifier";
+  | "identifier"
+  | "screenshot";
 
 const partsOf: Record<DocumentPart, DocumentName> = {
   node: "testcase.json",
@@ -91,6 +124,7 @@ const partsOf: Record<DocumentPart, DocumentName> = {
   variable: "testcase.json",
   parameter: "testcase.json",
   identifier: "testcase.json",
+  screenshot: "assets/screenshots/index.json",
 };
 
 const partValidators: Record<DocumentPart, Validator> = {
@@ -109,6 +143,7 @@ const partValidators: Record<DocumentPart, Validator> = {
   variable: validatorFor("testcase.schema.json", "/$defs/variable"),
   parameter: validatorFor("testcase.schema.json", "/$defs/parameter"),
   identifier: validatorFor("common.schema.json", "/$defs/identifier"),
+  screenshot: screenshotValidator,
 };
 
 /** Validates one part of a document against its part of the schema. */

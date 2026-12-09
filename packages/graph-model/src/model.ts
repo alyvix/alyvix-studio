@@ -25,6 +25,7 @@ import type {
   TestcaseFunction,
   TypeBinding,
 } from "./generated/spec-types.js";
+import type { DefinitionScreenshot } from "./screenshots.js";
 
 export type EventGraphId = keyof Testcase["graphs"];
 
@@ -314,7 +315,10 @@ export class GraphView {
   }
 }
 
-/** A test case as the editor reads it: testcase.json and layout.json, validated. */
+/**
+ * A test case as the editor reads it: testcase.json and layout.json, validated, and what the file
+ * says about its definition screenshots.
+ */
 export class TestcaseModel {
   readonly graphs: readonly GraphView[];
 
@@ -322,6 +326,8 @@ export class TestcaseModel {
     readonly testcase: Testcase,
     readonly layout: Layout,
     readonly catalog: NodeCatalog,
+    /** The pictures are in the file, not here; a node names one with `screenshot_id`. */
+    readonly screenshots: readonly DefinitionScreenshot[],
   ) {
     this.graphs = [
       ...eventGraphIds.map(
@@ -362,20 +368,29 @@ export class TestcaseModel {
     ];
     if (issues.length === 0) issues.push(...duplicateIds(testcase as Testcase));
     if (issues.length > 0) throw new DocumentError(issues);
-    return new TestcaseModel(testcase as Testcase, layout as Layout, catalog);
+    return new TestcaseModel(testcase as Testcase, layout as Layout, catalog, []);
   }
 
   /** A new test case: three event graphs, each with its start node. */
   static blank(catalog: NodeCatalog = builtinCatalog): TestcaseModel {
-    return new TestcaseModel(blankTestcase, blankLayout, catalog);
+    return new TestcaseModel(blankTestcase, blankLayout, catalog, []);
   }
 
   /**
    * The model of documents that a command made from the ones of this model. They are not
    * validated again: a command checks every part it changes (`applyCommand`).
    */
-  changed(testcase: Testcase, layout: Layout): TestcaseModel {
-    return new TestcaseModel(testcase, layout, this.catalog);
+  changed(
+    testcase: Testcase,
+    layout: Layout,
+    screenshots: readonly DefinitionScreenshot[] = this.screenshots,
+  ): TestcaseModel {
+    return new TestcaseModel(testcase, layout, this.catalog, screenshots);
+  }
+
+  /** The same documents with these screenshots, which `screenshotsOf` or a command checked. */
+  withScreenshots(screenshots: readonly DefinitionScreenshot[]): TestcaseModel {
+    return this.changed(this.testcase, this.layout, screenshots);
   }
 
   graph(ref: GraphRef): GraphView | undefined {

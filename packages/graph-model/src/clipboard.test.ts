@@ -4,7 +4,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { copyNodes, pasteCommands, TestcaseEditor, TestcaseModel, type GraphRef } from "./index.js";
+import {
+  copyNodes,
+  pasteCommands,
+  screenshotsOf,
+  TestcaseEditor,
+  TestcaseModel,
+  type GraphRef,
+} from "./index.js";
 
 const fixtures = join(
   import.meta.dirname,
@@ -16,9 +23,15 @@ const fixture = (file: string): unknown =>
 const main: GraphRef = { kind: "event", id: "main" };
 const fail: GraphRef = { kind: "event", id: "fail" };
 
-/** Start (n1), Go to (n2), Fill (n3, horizontal); n2 and n3 in the group g1 "Login". */
+/**
+ * Start (n1), Go to (n2, with the screenshot s0), Fill (n3, horizontal); n2 and n3 in the group
+ * g1 "Login".
+ */
 function portalLogin(): TestcaseEditor {
-  return new TestcaseEditor(TestcaseModel.load(fixture("testcase.json"), fixture("layout.json")));
+  const model = TestcaseModel.load(fixture("testcase.json"), fixture("layout.json"));
+  return new TestcaseEditor(
+    model.withScreenshots(screenshotsOf(fixture("assets/screenshots/index.json"))),
+  );
 }
 
 function graphOf(editor: TestcaseEditor, ref: GraphRef = main) {

@@ -14,7 +14,8 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > on the canvas with the palette of node types, the outline of the test case, the properties of
 > the selected node and the problems the runtime finds; runs a test case through the runtime and
 > shows the run live on the canvas, with its steps, log and measures; records browser actions as
-> nodes; inspects the page of a browser for the locators of an element; and a small view of the
+> nodes, with a picture of each action on its node and in the Screenshots tab; inspects the page
+> of a browser for the locators of an element; and a small view of the
 > settings of the user. The other packages below are added step by step.
 
 ## Architecture
@@ -421,7 +422,7 @@ flowchart LR
         PANEL["OutlinePanel.vue"]
         RULES["outline.ts: outlineSections, dropOf, droppedNode, typeChanges"]
     end
-    LEFT["LeftPanel.vue: tabs Nodes and Outline"]
+    LEFT["LeftPanel.vue: tabs Nodes, Outline and Screenshots"]
     APP["EditorApp.vue"]
     CANVAS["GraphCanvas.vue"]
     ADAPTER["canvas/adapter.ts: dropCommands"]
@@ -682,6 +683,19 @@ recorded node. The user can change the test case while recording; one undo takes
 recording back. The flows and the rules are in [docs/desktop.md](docs/desktop.md) ("A
 recording"); the settings of the recorder in [docs/settings.md](docs/settings.md).
 
+### Screenshots
+
+With the setting `recorder.screenshots`, each recorded action brings a picture of the page. A web
+node shows the part of its picture around the control as a thumbnail, the properties panel shows
+the whole picture with the control drawn on it (**Preview**), and the **Screenshots** tab of the
+left panel lists the pictures of the test case with their size and the nodes that use them. A
+picture is saved in the file with the test case and stays there until the user deletes it in that
+tab; one undo brings it back with the nodes that used it. The list is part of the model
+(`packages/graph-model/src/screenshots.ts`, commands `add_screenshot` and `remove_screenshot`);
+`useTestcaseScreenshots` (`packages/editor-ui/src/screenshots/screenshots.ts`) gets the pictures
+from the host. The flow and the rules are in [docs/desktop.md](docs/desktop.md) ("A picture,
+from the recording to the file and back").
+
 ### Inspecting
 
 The **Inspector** tab of the bottom panel works on the page of an open browser: of a recording,
@@ -740,17 +754,17 @@ npm start
 
 builds the desktop application and starts it. The window opens on a new test case:
 
-| Area       | Content                                                                                                            |
-| ---------- | ------------------------------------------------------------------------------------------------------------------ |
-| Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Run or Stop; Settings                               |
-| Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above)      |
-| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function the user opened |
-| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                            |
-| Properties | The properties of the selected node (see "The properties panel" above)                                             |
-| Problems   | What the runtime found in the test case; a problem that names a node leads to it                                   |
-| Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it               |
-| Measures   | The measures of the run: value, warning and critical limits, state                                                 |
-| Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                 |
+| Area       | Content                                                                                                                                                   |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Run or Stop; Settings                                                                      |
+| Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above); Screenshots: the pictures of the test case |
+| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function the user opened                                        |
+| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                                                                   |
+| Properties | The properties of the selected node (see "The properties panel" above)                                                                                    |
+| Problems   | What the runtime found in the test case; a problem that names a node leads to it                                                                          |
+| Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it                                                      |
+| Measures   | The measures of the run: value, warning and critical limits, state                                                                                        |
+| Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                                                        |
 
 Nodes are added from the palette or from the search menu of the canvas (right click or Tab). A new
 group is called Group and a new function Function, until the user gives them a name in the
@@ -776,7 +790,8 @@ git add alyvix-alpha packages/graph-model/src/generated
 alyvix-alpha/               the runtime repository as a submodule; Studio reads only its alyvix/spec/
 packages/graph-model/       the test case model: generated types, validation, lookups, pin compatibility,
                             editing commands with undo and redo (commands.ts, functions.ts, editor.ts),
-                            the names of variables and parameters in nodes (references.ts)
+                            the names of variables and parameters in nodes (references.ts), the screenshots
+                            of a test case (screenshots.ts)
   scripts/generate.ts       writes src/generated from alyvix-alpha/alyvix/spec; --check compares instead
   src/generated/            generated: types, schemas, node descriptors, the blank test case (do not edit)
 packages/editor-ui/         the editor
@@ -796,6 +811,8 @@ packages/editor-ui/         the editor
   src/palette/              the palette of node types, the list it shares with the search menu, the search
   src/outline/              the outline of the left panel: its sections, what its items add to the canvas
   src/properties/           the properties panel, the editors of values (locator, keys, JSON), their rules
+  src/screenshots/          the pictures of a test case: reading them from the host, the crop of a thumbnail,
+                            the picture with its control (ScreenshotPicture), the Screenshots tab
   e2e/                      the test page of the left panel, the canvas and the properties panel, and the
                             tests that use it in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
@@ -804,7 +821,7 @@ packages/theme/             the look: Carbon 10 with the light and dark themes, 
   src/                      applyTheme: the class of the chosen theme on an element
 apps/desktop/               the desktop application (Electron)
   src/main/                 main process: window, its rules, requests of the window, runtime processes, settings file,
-                            recovery copies, atomic writes (files.ts)
+                            recovery copies, atomic writes (files.ts), the pictures the runtime wrote (pictures.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process

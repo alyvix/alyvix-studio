@@ -119,6 +119,21 @@
     "distribute_vertically": "Spread vertically",
     "tidy_up": "Tidy up: lay out the selected nodes, or the whole graph"
   },
+  "screenshots": {
+    "title": "Screenshots",
+    "list": "Definition screenshots of the test case",
+    "none": "No screenshots yet. A recording takes one for each action, unless it is turned off in the settings of the recorder.",
+    "picture": "Definition screenshot {{id}}",
+    "thumbnail": "Definition screenshot of this node",
+    "preview": "Preview",
+    "size": "{{width}} × {{height}} pixels",
+    "unused": "No node uses it",
+    "used_by": "Used by {{nodes}}",
+    "delete": "Delete screenshot {{id}}",
+    "in_use": "These nodes use the screenshot {{id}}: {{nodes}}. Deleting it takes it from them too.",
+    "delete_anyway": "Delete anyway",
+    "keep": "Keep"
+  },
   "palette": {
     "title": "Nodes",
     "list": "Node types",
