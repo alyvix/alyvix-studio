@@ -65,8 +65,16 @@ const props = withDefaults(
     testable?: boolean;
     /** "Take picture" can be asked now. */
     canTakePicture?: boolean;
+    /** Where a run will differ from the picture: one sentence for each difference. */
+    warnings?: readonly string[];
   }>(),
-  { session: undefined, browserOpen: false, testable: false, canTakePicture: false },
+  {
+    session: undefined,
+    browserOpen: false,
+    testable: false,
+    canTakePicture: false,
+    warnings: () => [],
+  },
 );
 const emit = defineEmits<{
   close: [];
@@ -411,6 +419,14 @@ onBeforeUnmount(() => emit("notice", ""));
             {{ testSummary }}
           </p>
         </div>
+        <ul
+          v-if="warnings.length > 0"
+          class="vision-editor__warnings"
+          data-test="vision-capture-warnings"
+          :aria-label="t('vision.context.title')"
+        >
+          <li v-for="(warning, index) in warnings" :key="index">{{ warning }}</li>
+        </ul>
         <button
           type="button"
           class="vision-editor__toggle"

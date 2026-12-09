@@ -20,7 +20,7 @@ import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
 import { componentsOf, VISION_OBJECT } from "../vision/components.js";
 import NodePins from "./NodePins.vue";
 import { statusLabel, type NodeRunStatus } from "./run-status.js";
-import { CANVAS_BREAKPOINTS, CANVAS_VIEW, RUN_STATUSES } from "./view.js";
+import { CANVAS_BREAKPOINTS, CANVAS_VIEW, CAPTURE_WARNINGS, RUN_STATUSES } from "./view.js";
 
 // One component draws every node type, and a collapsed group: what it shows comes from the
 // descriptor of the node, or from the edges across the border of the group. A comment is a box
@@ -71,6 +71,11 @@ const screenshot = computed(() => {
   const main = components.value?.[0];
   return main === undefined ? undefined : { ...shot, control_rect: main.rect };
 });
+/** Where a run will differ from the picture of a vision node: one sentence for each difference. */
+const captureWarnings = inject(CAPTURE_WARNINGS, undefined);
+// The same empty list each time, so a node without warnings is not drawn again after a change.
+const NO_WARNINGS: readonly string[] = [];
+const warnings = computed(() => captureWarnings?.value.get(props.id) ?? NO_WARNINGS);
 /** A reroute point shows no names: it is only a point on an edge. */
 const labels = computed(() => !far.value && !reroute.value);
 
@@ -185,6 +190,15 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       data-test="node-subs"
     >
       {{ $t("vision.subs", { count: components.length - 1 }) }}
+    </p>
+    <!-- The icon comes from the style sheet; the word is read, and the sentences are its title. -->
+    <p
+      v-if="warnings.length > 0 && !far"
+      class="testcase-node__warning"
+      data-test="node-capture-warning"
+      :title="warnings.join('\n')"
+    >
+      {{ $t("vision.context.mark", { count: warnings.length }) }}
     </p>
     <div v-if="sides.left.length + sides.right.length > 0" class="testcase-node__sides">
       <NodePins

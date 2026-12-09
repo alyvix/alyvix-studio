@@ -3,18 +3,26 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import { computed } from "vue";
 import type { Problem } from "./testcase-file.js";
 
-// What the validation of the runtime found in the test case. A problem that names a node leads
-// to it.
+// What the validation of the runtime found in the test case, and the warnings that Studio finds
+// itself, which need no runtime and never refuse a run. A problem that names a node leads to it.
 
-defineProps<{
+const props = defineProps<{
   problems: readonly Problem[];
+  /** The warnings of the editor: the capture context of the vision nodes. */
+  warnings: readonly Problem[];
   /** A runtime is there to check the test case. */
   hasRuntime: boolean;
   /** Why the last check could not be done; empty when it was done. */
   failure: string;
 }>();
+
+const checked = computed(() => props.hasRuntime && props.failure === "");
+const shown = computed(() =>
+  checked.value ? [...props.problems, ...props.warnings] : props.warnings,
+);
 
 const emit = defineEmits<{
   /** The user chose a problem that names a node. */
@@ -26,15 +34,15 @@ const emit = defineEmits<{
   <section class="problems" data-test="problems" :aria-label="$t('problems.title')">
     <h2 class="problems__title">
       {{ $t("problems.title") }}
-      <span v-if="hasRuntime && failure === ''" class="problems__count">{{ problems.length }}</span>
+      <span v-if="checked" class="problems__count">{{ shown.length }}</span>
     </h2>
     <p v-if="!hasRuntime" class="problems__note">{{ $t("problems.no_runtime") }}</p>
     <p v-else-if="failure !== ''" class="problems__note" role="alert">
       {{ $t("problems.failed", { reason: failure }) }}
     </p>
-    <p v-else-if="problems.length === 0" class="problems__note">{{ $t("problems.none") }}</p>
-    <ul v-else class="problems__list">
-      <li v-for="(problem, index) in problems" :key="index">
+    <p v-else-if="shown.length === 0" class="problems__note">{{ $t("problems.none") }}</p>
+    <ul v-if="shown.length > 0" class="problems__list">
+      <li v-for="(problem, index) in shown" :key="index">
         <button
           type="button"
           class="problems__item"

@@ -47,6 +47,21 @@
   font-size: 0.75rem;
 }
 
+/* The warnings of the capture context: a list of sentences, each after the icon of a warning. */
+.vision-editor__warnings {
+  flex: none;
+  margin: 0;
+  padding: var(--cds-spacing-03) var(--cds-spacing-05);
+  border-bottom: 1px solid var(--cds-ui-03);
+  font-size: 0.75rem;
+  list-style: none;
+}
+
+.vision-editor__warnings li::before {
+  content: "\26A0";
+  margin-right: var(--cds-spacing-02);
+}
+
 /* The settings take at most half of the height: the list stays usable. */
 .vision-editor__side > .component-settings {
   flex: none;

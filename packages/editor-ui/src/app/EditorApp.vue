@@ -20,10 +20,15 @@ import {
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import { groupNodeId } from "../canvas/adapter.js";
 import { withGroups } from "../canvas/run-status.js";
-import { CANVAS_BREAKPOINTS, RUN_STATUSES } from "../canvas/view.js";
+import { CANVAS_BREAKPOINTS, CAPTURE_WARNINGS, RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import { TESTCASE_SCREENSHOTS, useTestcaseScreenshots } from "../screenshots/screenshots.js";
 import VisionEditor from "../vision/VisionEditor.vue";
+import {
+  captureWarnings,
+  differenceText,
+  type OperatingSystem,
+} from "../vision/capture-context.js";
 import { capturedOf, pictureCommands, type CapturedPicture } from "../vision/vision-session.js";
 import {
   HostError,
@@ -400,6 +405,42 @@ provide(CANVAS_BREAKPOINTS, {
   toggle: (box) => breakpoints.toggle(graph.value.id, box),
 });
 
+/** The operating system of the runtime session, as `initialize` named it. */
+const runtimeSystem = ref<OperatingSystem>();
+/**
+ * Where a run will differ from the pictures of the vision nodes. These are warnings of Studio, apart
+ * from the problems of the validation: they never stop a save or a run.
+ */
+const captureProblems = computed(() =>
+  captureWarnings(model.value, runtimeSystem.value).flatMap(({ graph: at, node, differences }) =>
+    differences.map((difference): Problem => ({
+      severity: "warning",
+      code: `capture_${difference.kind}`,
+      message: differenceText(difference, (key, values = {}) => i18next.t(key, values)),
+      graph: at.id,
+      node,
+    })),
+  ),
+);
+/** The sentences of the warnings of a node of a graph. */
+function captureSentences(at: GraphRef, node: string): string[] {
+  return captureProblems.value
+    .filter((problem) => problem.graph === at.id && problem.node === node)
+    .map((problem) => problem.message);
+}
+// The vision nodes of the canvas show a mark with their warnings.
+provide(
+  CAPTURE_WARNINGS,
+  computed(() => {
+    const marks = new Map<string, string[]>();
+    for (const { graph: at, node, message } of captureProblems.value) {
+      if (at === graph.value.id && node !== undefined)
+        marks.set(node, [...(marks.get(node) ?? []), message]);
+    }
+    return marks;
+  }),
+);
+
 // The canvas goes to the node where the run waits, also inside a function or a collapsed group.
 watch(
   () => runState.value?.paused,
@@ -697,6 +738,7 @@ async function startRuntime(): Promise<void> {
   const previous = runtime;
   runtime = undefined;
   session.value = undefined;
+  runtimeSystem.value = undefined;
   file.useSession(undefined);
   run.useSession(undefined);
   recorder.useSession(undefined);
@@ -721,6 +763,7 @@ async function startRuntime(): Promise<void> {
     const closed = opened.session.onClosed(() => {
       status.value = t("runtime.stopped");
       session.value = undefined;
+      runtimeSystem.value = undefined;
       file.useSession(undefined);
       run.useSession(undefined);
       recorder.useSession(undefined);
@@ -731,6 +774,7 @@ async function startRuntime(): Promise<void> {
     });
     runtime = { session: opened.session, closed };
     session.value = opened.session;
+    runtimeSystem.value = opened.platform;
     const loaded = file.useSession(opened.session);
     run.useSession(opened.session);
     recorder.useSession(opened.session);
@@ -1103,6 +1147,7 @@ onBeforeUnmount(() => {
         :browser-open="pageOpen"
         :testable="!running || pageOpen"
         :can-take-picture="canTakePicture"
+        :warnings="captureSentences(picture.graph, picture.node)"
         @close="closePicture"
         @refused="refusal = $event"
         @take-picture="takePicture"
@@ -1191,6 +1236,7 @@ onBeforeUnmount(() => {
       <template #problems>
         <ProblemsPanel
           :problems="problems"
+          :warnings="captureProblems"
           :has-runtime="hasRuntime"
           :failure="validationFailure"
           @choose="showProblem"

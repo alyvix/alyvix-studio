@@ -104,6 +104,16 @@
     "unreadable": "The Alyvix runtime sent an answer Studio cannot read.",
     "thumbnail": "The main component on the picture of this node",
     "subs": "Subs: {{count}}",
+    "context": {
+      "mark": "Warnings of the picture: {{count}}",
+      "title": "The picture and a run of the test case",
+      "scale": "The picture was taken at the scale factor {{picture}}, but the test case uses {{run}}: this node fails at run time. Retake the picture, or change the scale factor in the browser settings of the test case.",
+      "engine": "The picture was taken in {{picture}}, but the test case runs in {{run}}: the page may look different. Retake the picture, or change the browser engine in the browser settings of the test case.",
+      "operating_system": "The picture was taken on {{picture}}, but the runtime runs on {{run}}: text may be drawn differently. Retake the picture on this machine.",
+      "color_scheme": "The picture was taken with the {{picture}} color scheme, but the test case uses {{run}}: the page may look different. Retake the picture, or change the color scheme in the browser settings of the test case.",
+      "locale": "The picture was taken with the locale {{picture}}, but the test case uses {{run}}: the page may show other words or formats. Retake the picture, or change the locale in the browser settings of the test case.",
+      "size": "The picture is {{picture}} pixels, but the viewport of the test case gives pictures of {{run}} pixels: this node fails at run time. Retake the picture, or change the viewport in the browser settings of the test case."
+    },
     "test": {
       "picture": "Test on the picture",
       "page": "Test on the page",

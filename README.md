@@ -626,8 +626,10 @@ of the last file the runtime loaded: no picture and no file that a step sends._
   folder ([docs/desktop.md](docs/desktop.md)). A save, or changes given up, removes it. After a
   crash the next start offers the copy (`RecoveryNotice`): Restore makes it the unsaved changes of
   the window, which save to the file they came from; Discard deletes it.
-- The **Problems** panel at the bottom lists what `validate` found. A problem that names a node
-  shows the graph of that node, selects the node and brings it to the middle of the canvas.
+- The **Problems** panel at the bottom lists what `validate` found, then the warnings of the
+  capture context of the vision nodes, which Studio finds itself ("Drawing on the picture of a
+  vision node"). A problem that names a node shows the graph of that node, selects the node and
+  brings it to the middle of the canvas.
 
 ### Running a test case
 
@@ -957,6 +959,58 @@ it as it places a recorded action._
   actions go after it, and its picture tab opens. The node and its picture are one undo step of
   their own while the recording goes on; at the end, the whole recording is one step as always.
 
+**Warnings of the capture context.** A vision node finds what was drawn only on a page that looks
+like its picture. `capture-context.ts` compares the capture context of the picture of each
+`vision.object` node with what a run will have, by the rule of the runtime (`_same_context` and
+`_same_size` in `alyvix/nodes/vision.py`), so Studio names a difference exactly where a run finds
+one.
+
+```mermaid
+flowchart LR
+  subgraph ui["packages/editor-ui/src"]
+    app["app/EditorApp.vue"]
+    rules["vision/capture-context.ts"]
+    runtimeTs["app/runtime.ts"]
+    node["canvas/TestcaseNode.vue"]
+    problems["app/ProblemsPanel.vue"]
+    wrapper["vision/VisionEditor.vue"]
+  end
+  model["graph-model: TestcaseModel"]
+  runtime["runtime: alyvix session"]
+  runtimeTs -- "initialize" --> runtime
+  runtime -- "platform: windows, linux or macos" --> runtimeTs
+  runtimeTs -- "OpenRuntime.platform" --> app
+  model -- "settings.browser, screenshots, vision nodes" --> app
+  app -- "captureWarnings(model, platform)" --> rules
+  rules -- "the differences of each node" --> app
+  app -- "provide CAPTURE_WARNINGS: sentences by node" --> node
+  app -- "prop warnings: Problem items" --> problems
+  app -- "prop warnings: sentences of its node" --> wrapper
+```
+
+_The window keeps the operating system that `initialize` named, compares every vision node after
+each change of the test case, and gives the sentences to the three places that show them._
+
+| Compared (picture, run)                                         | Difference                                                                 |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `device_scale_factor`, the scale factor of the test case        | The only one named when it differs: the node fails on it at run time first |
+| `browser_engine`, the engine of the test case                   | The page may look different                                                |
+| `operating_system`, the platform of the runtime of the session  | Text may be drawn differently; not compared without a runtime              |
+| `color_scheme`, the color scheme of the test case (none: light) | The page may look different                                                |
+| `locale`, the locale of the test case                           | The page may show other words or formats                                   |
+| the size of the picture, the viewport times the scale factor    | The node fails at run time                                                 |
+
+- The version of the browser and the font rendering are not compared, as the runtime does not
+  compare them. A node whose `image` input has an edge or a value looks at that picture, not at
+  the page, and gets no warning.
+- Each difference is one sentence that says what to do: retake the picture, or change the
+  setting in the browser settings of the test case. A node on the canvas shows "Warnings of the
+  picture" with an icon and their number (its title holds the sentences; the far view hides it),
+  the picture tab lists the sentences, and the Problems panel has one line for each, which leads
+  to the node.
+- The warnings are not problems of the validation: they never stop a save or a run, and they are
+  shown also without a runtime.
+
 ### Inspecting
 
 The **Inspector** tab of the bottom panel works on the page of an open browser: of a recording,
@@ -1022,7 +1076,7 @@ builds the desktop application and starts it. The window opens on a new test cas
 | Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function and each code file the user opened                     |
 | Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                                                                   |
 | Properties | The properties of the selected node (see "The properties panel" above)                                                                                    |
-| Problems   | What the runtime found in the test case; a problem that names a node leads to it                                                                          |
+| Problems   | What the runtime found in the test case, and the warnings of the pictures of vision nodes; a problem that names a node leads to it                        |
 | Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it                                                      |
 | Measures   | The measures of the run: value, warning and critical limits, state                                                                                        |
 | Variables  | While a run waits: its variables (they can be changed), the parameters sent, the values of the pins of the node                                           |
@@ -1081,7 +1135,8 @@ packages/editor-ui/         the editor
   src/vision/               drawing the components of a vision node on its picture: the geometry
                             (surface.ts), the canvas (VisionSurface), the node it changes (VisionEditor,
                             components.ts), the component list (ComponentList, ComponentThumbnail) and
-                            its rules (component-list.ts)
+                            its rules (component-list.ts), the warnings of the capture context
+                            (capture-context.ts)
   e2e/                      the test pages (the left panel, the canvas and the properties panel; the
                             drawing surface alone; the node editor of a vision node) and the tests that
                             use them in the browser of Electron

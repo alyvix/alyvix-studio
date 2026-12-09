@@ -2882,4 +2882,62 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
       await page.locator(`${canvasNode("n4")} .testcase-node`).getAttribute("data-status"),
     ).toBe("ok");
   });
+
+  test("a vision node whose picture was taken with another viewport shows its warning on the node, in its picture and in the Problems panel, and the file still saves", async () => {
+    // The file of the test before gets another viewport, written by a runtime of its own.
+    const file = join(folder, "vision-step.alyvix");
+    const written = await page.evaluate(async (path) => {
+      const api = window.alyvixDesktop;
+      const opened = await api.invoke("runtime.start", {});
+      if (!opened.ok) return opened;
+      const { session } = opened.value;
+      const request = (method: string, params: Record<string, unknown>) =>
+        api.invoke("runtime.request", { session, method, params: params as never });
+      await request("initialize", {
+        protocol_version: 1,
+        host: { name: "test", version: "1.0.0" },
+      });
+      const loaded = await request("load", { path });
+      if (!loaded.ok) return loaded;
+      const { testcase, layout, code } = loaded.value as {
+        testcase: { settings: { browser: { viewport: object } } };
+        layout: object;
+        code: object;
+      };
+      testcase.settings.browser.viewport = { width: 1024, height: 768 };
+      const saved = await request("save", { path, testcase, layout, code, requirements: "" });
+      await api.invoke("runtime.close", { session });
+      return saved;
+    }, file);
+    expect(written).toMatchObject({ ok: true });
+
+    await answerDialogs(started.application, { open: file });
+    await page.click('[data-test="file-open"]');
+    await page.waitForSelector(canvasNode("n4"));
+    await page.click('[data-test="zoom-to-fit"]');
+    const sentence = "but the viewport of the test case gives pictures of 1024 × 768 pixels";
+    const mark = `${canvasNode("n4")} [data-test="node-capture-warning"]`;
+    await expect.poll(() => page.textContent(mark)).toContain("Warnings of the picture: 1");
+    expect(await page.getAttribute(mark, "title")).toContain(sentence);
+
+    await page.click('[data-test="bottom-problems"]');
+    const line = page.locator('[data-test="problems"] [data-test="problem"]', {
+      hasText: sentence,
+    });
+    expect(await line.count()).toBe(1);
+    expect(await line.textContent()).toContain("Retake the picture");
+
+    await select("n4");
+    await page.click(`${panel} [data-test="edit-picture"]`);
+    expect(await page.textContent('[data-test="vision-capture-warnings"]')).toContain(sentence);
+
+    // A warning is no problem of the validation: the test case is saved as always.
+    await answerDialogs(started.application, { save: join(folder, "vision-viewport.alyvix") });
+    await page.click('[data-test="file-save-as"]');
+    await expect
+      .poll(() => page.textContent('[data-test="testcase-name"]'))
+      .toBe("vision-viewport");
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    expect(await page.locator('[data-test="file-failure"]').count()).toBe(0);
+  });
 });

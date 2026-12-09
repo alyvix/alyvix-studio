@@ -38,6 +38,7 @@ test("the first command agrees on the protocol and gives the version of the runt
   });
   const runtime = await openRuntime(host);
   expect(runtime.runtimeVersion).toBe("0.4.0");
+  expect(runtime.platform).toBe("linux");
   expect(sent).toEqual([
     {
       method: "initialize",
@@ -48,6 +49,15 @@ test("the first command agrees on the protocol and gives the version of the runt
     },
   ]);
   expect(closed).toEqual([]);
+});
+
+test("a platform that Studio does not know is no operating system", async () => {
+  const { host } = hostAnswering({
+    protocol_version: PROTOCOL_VERSION,
+    runtime_version: "0.4.0",
+    platform: "plan9",
+  });
+  expect((await openRuntime(host)).platform).toBeUndefined();
 });
 
 test("a runtime that speaks another protocol is closed", async () => {

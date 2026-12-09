@@ -60,6 +60,14 @@ export const CANVAS_VIEW: InjectionKey<CanvasView> = Symbol("canvas view");
 export const RUN_STATUSES: InjectionKey<Readonly<Ref<ReadonlyMap<string, NodeRunStatus>>>> =
   Symbol("run statuses");
 
+/**
+ * The warnings of the capture context of the vision nodes of the graph on the canvas, by node id:
+ * the sentences of the differences between their picture and a run. Provided by the window; each
+ * node reads its own, as it does its run state.
+ */
+export const CAPTURE_WARNINGS: InjectionKey<Readonly<Ref<ReadonlyMap<string, readonly string[]>>>> =
+  Symbol("capture warnings");
+
 /** The node breakpoints of the graph on the canvas, by the id of the box on the canvas. */
 export interface CanvasBreakpoints {
   readonly boxes: Readonly<Ref<ReadonlySet<string>>>;
