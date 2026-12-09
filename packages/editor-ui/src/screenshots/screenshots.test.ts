@@ -136,4 +136,14 @@ describe("useTestcaseScreenshots", () => {
     expect(shots.pictureOf(recorded)).toBeUndefined();
     expect(runtime.read).toHaveLength(1);
   });
+
+  test("the file of a picture for the vision commands: a new one as it is, a stored one written out", async () => {
+    const { shots } = setUp();
+    await expect(shots.fileOf(recorded)).rejects.toBeInstanceOf(HostError);
+    const runtime = fakeRuntime();
+    shots.useSession(runtime.session);
+    expect(await shots.fileOf(recorded)).toBe(recorded.path);
+    expect(await shots.fileOf(stored)).toBe("C:\\session\\stored\\screenshot-s0.png");
+    expect(runtime.requests).toEqual([{ method: "screenshot.read", params: { id: "s0" } }]);
+  });
 });

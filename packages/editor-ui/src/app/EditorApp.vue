@@ -24,6 +24,7 @@ import { CANVAS_BREAKPOINTS, RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import { TESTCASE_SCREENSHOTS, useTestcaseScreenshots } from "../screenshots/screenshots.js";
 import VisionEditor from "../vision/VisionEditor.vue";
+import { capturedOf, pictureCommands } from "../vision/vision-session.js";
 import {
   HostError,
   type Disposable,
@@ -154,6 +155,20 @@ watch(recordPhase, (phase) => {
 });
 /** The user cannot change the test case: a run goes on, and no recording takes changes. */
 const locked = computed(() => running.value && !recordingLive.value);
+/** A browser is open and its page can be looked at: a run that waits, a recording. */
+const pageOpen = computed(() => waiting.value || recordingLive.value || inspectBrowser.value);
+/**
+ * A vision node can get a new picture: from the page of a recording, or from a run to the node
+ * when no browser is open. Never while a run runs or waits without a recording.
+ */
+const canTakePicture = computed(
+  () =>
+    hasRuntime.value &&
+    !busy.value &&
+    !takingPicture.value &&
+    pictureRun.value === undefined &&
+    (recording.value ? !locked.value : !running.value),
+);
 const recordFormOpen = ref(false);
 /** "Record from here" on this node, once the run form is filled in. */
 const recordFrom = shallowRef<{ node: string; replaceRest: boolean }>();
@@ -246,6 +261,11 @@ function closeCode(closed: string): void {
 const picture = ref<{ graph: GraphRef; node: string; label: string }>();
 /** The picture is shown in the place of the canvas. */
 const pictureShown = ref(false);
+/** A quiet line of the picture tab for the status bar: no proposals, for example. */
+const visionNotice = ref("");
+/** The vision node whose picture a run to it takes: "Take picture" without an open browser. */
+const pictureRun = shallowRef<{ graph: GraphRef; node: string }>();
+const takingPicture = ref(false);
 /** The canvas is what the tabs show: neither a code file nor the picture is in its place. */
 const onCanvas = computed(() => codeTab.value === undefined && !pictureShown.value);
 
@@ -429,15 +449,20 @@ async function startRun(request: RunRequest): Promise<void> {
   // A run is followed in the bottom panel: a hidden one comes back.
   if (panels.value.bottom === 0) resizePanel("bottom", DEFAULT_PANEL_SIZES.bottom);
   const from = recordFrom.value;
+  const shot = pictureRun.value;
   recordFrom.value = undefined;
-  await launch(
-    from === undefined
-      ? { request }
-      : {
-          request: { ...request, until: { graph: graph.value.id, node: from.node } },
-          record: recordRequest(from.node, from.replaceRest),
-        },
-  );
+  if (from !== undefined) {
+    await launch({
+      request: { ...request, until: { graph: graph.value.id, node: from.node } },
+      record: recordRequest(from.node, from.replaceRest),
+    });
+  } else if (shot !== undefined) {
+    await launch({ request: { ...request, until: { graph: shot.graph.id, node: shot.node } } });
+    // A run that did not start takes no picture.
+    if (!running.value) pictureRun.value = undefined;
+  } else {
+    await launch({ request });
+  }
 }
 
 /**
@@ -465,7 +490,76 @@ async function installPackages(): Promise<void> {
 function closeRunForm(): void {
   runFormOpen.value = false;
   recordFrom.value = undefined;
+  pictureRun.value = undefined;
 }
+
+/**
+ * "Take picture" in the tab of a vision node: the page of an open browser, or else a run of the
+ * saved test case up to the node, as "Record from here" does, which ends once the picture is
+ * taken.
+ */
+async function takePicture(): Promise<void> {
+  const target = picture.value;
+  if (target === undefined || !canTakePicture.value) return;
+  if (recordingLive.value || inspectBrowser.value) {
+    await capturePicture(target);
+    return;
+  }
+  if (modified.value || !hasFile.value) await file.save();
+  if (modified.value || !hasFile.value) return;
+  pictureRun.value = { graph: target.graph, node: target.node };
+  runFormDebug.value = false;
+  if ((editor.value.model.testcase.parameters ?? []).length > 0) runFormOpen.value = true;
+  else await startRun({ arguments: {}, secrets: {}, files: {}, headed: false });
+}
+
+/** The page of the open browser becomes the definition screenshot of the node, in one step. */
+async function capturePicture(target: { graph: GraphRef; node: string }): Promise<void> {
+  const runtime = session.value;
+  if (runtime === undefined) return;
+  takingPicture.value = true;
+  try {
+    const captured = capturedOf(await runtime.request("capture.screenshot", {}));
+    if (captured === undefined) {
+      refusal.value = t("vision.unreadable");
+      return;
+    }
+    const result = editor.value.execute(
+      ...pictureCommands(editor.value.model, target.graph, target.node, captured),
+    );
+    refusal.value = result.ok ? "" : result.message;
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    refusal.value = error.message;
+  } finally {
+    takingPicture.value = false;
+  }
+}
+
+// The run of "Take picture" waits after the node: the picture is taken there, then the run ends.
+watch(
+  () => runState.value?.paused,
+  async (at) => {
+    const target = pictureRun.value;
+    if (
+      target === undefined ||
+      at?.reason !== "until" ||
+      at.graph !== target.graph.id ||
+      at.node !== target.node
+    ) {
+      return;
+    }
+    await capturePicture(target);
+    pictureRun.value = undefined;
+    await run.stop();
+  },
+);
+watch(running, (active) => {
+  if (active || pictureRun.value === undefined) return;
+  // The run ended before it waited at the node: the node failed, or it was never reached.
+  pictureRun.value = undefined;
+  if (runState.value?.phase !== "refused") refusal.value = t("vision.picture_not_reached");
+});
 
 /** Where the nodes of a recording go, with the settings of the recorder. */
 function recordRequest(anchor?: string, replaceRest = false): RecordRequest {
@@ -573,6 +667,8 @@ function showTheme(choice: JsonValue | undefined): void {
 
 let runtime: { session: RuntimeSession; closed: Disposable } | undefined;
 let attempt = 0;
+/** The session of the runtime, for the picture tab; undefined while there is none. */
+const session = shallowRef<RuntimeSession>();
 
 /**
  * Starts the runtime, or starts it again: after its setting changed, or for the packages of the
@@ -582,6 +678,7 @@ async function startRuntime(): Promise<void> {
   const mine = ++attempt;
   const previous = runtime;
   runtime = undefined;
+  session.value = undefined;
   file.useSession(undefined);
   run.useSession(undefined);
   recorder.useSession(undefined);
@@ -605,6 +702,7 @@ async function startRuntime(): Promise<void> {
     }
     const closed = opened.session.onClosed(() => {
       status.value = t("runtime.stopped");
+      session.value = undefined;
       file.useSession(undefined);
       run.useSession(undefined);
       recorder.useSession(undefined);
@@ -614,6 +712,7 @@ async function startRuntime(): Promise<void> {
       variables.useSession(undefined);
     });
     runtime = { session: opened.session, closed };
+    session.value = opened.session;
     const loaded = file.useSession(opened.session);
     run.useSession(opened.session);
     recorder.useSession(opened.session);
@@ -972,8 +1071,14 @@ onBeforeUnmount(() => {
         :graph="picture.graph"
         :node="picture.node"
         :read-only="locked"
+        :session="session"
+        :browser-open="pageOpen"
+        :testable="!running || pageOpen"
+        :can-take-picture="canTakePicture"
         @close="closePicture"
         @refused="refusal = $event"
+        @take-picture="takePicture"
+        @notice="visionNotice = $event"
       />
       <CodeView
         v-if="codeTab !== undefined"
@@ -1131,6 +1236,7 @@ onBeforeUnmount(() => {
       <span v-if="recordNotice !== ''" role="alert" data-test="record-notice">
         {{ recordNotice }}
       </span>
+      <span v-if="visionNotice !== ''" data-test="vision-notice">{{ visionNotice }}</span>
       <span v-if="refusal !== ''" role="alert" data-test="refusal">{{ refusal }}</span>
     </footer>
   </div>

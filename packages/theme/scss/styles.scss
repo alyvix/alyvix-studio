@@ -174,10 +174,12 @@ $carbon--theme: $carbon--theme--dark;
 @import "components";
 
 // What the drawing surface of a vision node draws on a picture: the colors of the designer of
-// Alyvix 4. They are the same in both themes: they lie on a picture, not on the theme.
+// Alyvix 4. They are the same in both themes: they lie on a picture, not on the theme. "Test now"
+// outlines what it found in its own color.
 :root {
   --vision-border: #ff0000;
   --vision-fill: #ff00ff;
   --vision-proposal-border: #656193;
   --vision-proposal-fill: #515285;
+  --vision-found: #24a148;
 }

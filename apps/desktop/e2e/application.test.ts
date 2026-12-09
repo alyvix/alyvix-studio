@@ -2538,23 +2538,47 @@ describe.skipIf(realPython === "")("definition screenshots, with a runtime", () 
           ...document,
           screenshots: [{ id: "s0", path: "C:/picture.png", context: {}, store: "a.axs" }],
         }),
+        // The vision commands: pictures that no runtime named, parameters that the protocol
+        // does not have.
+        await request("vision.suggest", { image_path: "C:/picture.png" }),
+        await request("vision.test", { config: {}, image_path: "C:/picture.png" }),
+        await request("vision.test", { config: {}, definition_path: "C:/picture.png" }),
+        await request("vision.test", { config: {}, image_path: 1 }),
+        await request("capture.screenshot", { scope: "page" }),
         // Commands of the protocol pass: the runtime answers them itself.
         await request("screenshot.read", { id: "s0" }),
         await request("save", { ...document, screenshots: [{ id: "s0" }] }),
       ];
+      // The file of the earlier test, chosen in a dialog: its first picture, which the runtime
+      // names, can be sent to the vision commands.
+      const loaded = await request("load", { path });
+      if (!loaded.ok) return [...answers, loaded];
+      const index = loaded.value["screenshots"] as { screenshots: { id: string }[] };
+      const read = await request("screenshot.read", { id: index.screenshots[0]?.id ?? "" });
+      if (!read.ok) return [...answers, read];
+      const picture = read.value["path"];
+      const named = [
+        await request("vision.suggest", { image_path: picture, scaling_factor: 1 }),
+        await request("vision.test", {
+          config: { components: [] },
+          image_path: picture,
+          definition_path: picture,
+        }),
+      ];
       await api.invoke("runtime.close", { session });
-      return answers;
+      return [...answers, ...named];
     }, file);
-    expect(replies.slice(0, 4)).toMatchObject([
-      { ok: false, error: { code: "not_allowed" } },
-      { ok: false, error: { code: "not_allowed" } },
-      { ok: false, error: { code: "not_allowed" } },
-      { ok: false, error: { code: "not_allowed" } },
-    ]);
-    for (const reply of replies.slice(4)) {
+    expect(replies).toHaveLength(13);
+    expect(replies.slice(0, 9)).toMatchObject(
+      Array.from({ length: 9 }, () => ({ ok: false, error: { code: "not_allowed" } })),
+    );
+    for (const reply of replies.slice(9, 11)) {
       expect(reply).toMatchObject({ ok: false });
       expect(reply).not.toMatchObject({ error: { code: "not_allowed" } });
     }
+    // The runtime proposes boxes on the named picture.
+    expect(replies[11]).toMatchObject({ ok: true, value: { boxes: expect.any(Array) } });
+    expect(replies[12]).not.toMatchObject({ error: { code: "not_allowed" } });
   });
 });
 
@@ -2695,5 +2719,96 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     await select("n3");
     expect(await page.inputValue(`${locator} input[data-test="locator-name"]`)).toBe("Password");
     expect(await page.inputValue(`${value} select[data-test="name"]`)).toBe("word");
+  });
+
+  test("a vision node from the palette gets its picture from the page, finds what is drawn on it, and runs", async () => {
+    await page.click('[data-test="file-new"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("New test case");
+    await page.click('[data-test="record-start"]');
+    await page.fill('[data-test="record-url"]', `${site}/login`);
+    await page.click('[data-test="record-confirm"]');
+    await page.waitForSelector(`${canvasNode("n3")}.selected`, { timeout: 45_000 });
+
+    // While the browser records, a vision node from the palette after the recorded nodes.
+    const canvas = page.locator(".graph-canvas");
+    const width = (await canvas.boundingBox())?.width ?? 0;
+    await page.click('[data-test="left-nodes"]');
+    await page
+      .locator('aside [data-test="palette"] [data-type="vision.object"]')
+      .dragTo(canvas, { targetPosition: { x: width - 220, y: 30 } });
+    await page.waitForSelector(canvasNode("n4"));
+    await page.click('[data-test="zoom-to-fit"]');
+    await connect(pin("n3", "output", "then"), pin("n4", "input", "in"));
+    await expect.poll(edges).toContain("n3.then>n4.in");
+
+    // Its picture is taken from the page of the recording.
+    await select("n4");
+    await page.click(`${panel} [data-test="edit-picture"]`);
+    await page.waitForSelector('[data-test="vision-missing"]');
+    await page.click('[data-test="vision-take-picture"]');
+    const surface = page.locator('[data-test="vision-surface"]');
+    await surface.waitFor({ timeout: 30_000 });
+
+    // A component on the label and the field of the page. The picture is as large as the page of
+    // the browser, 1280 by 720, in the middle of the surface and never larger than it is.
+    const box = await surface.boundingBox();
+    if (box === null) throw new Error("the picture is not on the page");
+    const zoom = Math.min(1, box.width / 1280, box.height / 720);
+    const onPage = (x: number, y: number): [number, number] => [
+      box.x + Math.round((box.width - 1280 * zoom) / 2) + x * zoom,
+      box.y + Math.round((box.height - 720 * zoom) / 2) + y * zoom,
+    ];
+    await page.mouse.move(...onPage(4, 4));
+    await page.mouse.down();
+    await page.mouse.move(...onPage(120, 20), { steps: 4 });
+    await page.mouse.move(...onPage(240, 36), { steps: 4 });
+    await page.mouse.up();
+    await page.waitForSelector('[data-test="component-c1"]');
+
+    // "Test now" on the picture finds it before anything is saved.
+    await page.click('[data-test="vision-test"]');
+    await expect
+      .poll(() => page.textContent('[data-test="vision-test-result"]'), { timeout: 30_000 })
+      .toMatch(/^\s*Found, in \d+ ms\.\s*$/);
+    expect(
+      await page.textContent('[data-test="component-c1"] [data-test="component-result"]'),
+    ).toContain("Found");
+
+    await page.click('[data-test="record-stop"]');
+    await page.waitForSelector('[data-test="record-start"]', { timeout: 30_000 });
+    const file = join(folder, "vision.alyvix");
+    await answerDialogs(started.application, { save: file, open: file });
+    await page.click('[data-test="file-save"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("vision");
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+
+    // Opened again, the node has its picture and its component, and a run finds it on the page.
+    await page.click('[data-test="file-new"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("New test case");
+    await page.click('[data-test="file-open"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("vision");
+    await page.waitForSelector(canvasNode("n4"));
+    await page.click('[data-test="run-start"]');
+    await page.locator('[data-test="run-headed"] label').click();
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Passed");
+    expect(
+      await page.locator(`${canvasNode("n4")} .testcase-node`).getAttribute("data-status"),
+    ).toBe("ok");
+
+    // Without a browser, a new picture comes from a run to the node; the component stays.
+    await select("n4");
+    await page.click(`${panel} [data-test="edit-picture"]`);
+    await page.waitForSelector('[data-test="component-c1"]');
+    await page.click('[data-test="vision-take-picture"]');
+    await page.waitForSelector('[data-test="unsaved"]', { timeout: 60_000 });
+    await page.waitForSelector('[data-test="vision-take-picture"]:not([disabled])', {
+      timeout: 30_000,
+    });
+    await page.waitForSelector('[data-test="component-c1"]');
+    expect(await page.locator('[data-test="component-not-whole"]').count()).toBe(0);
   });
 });

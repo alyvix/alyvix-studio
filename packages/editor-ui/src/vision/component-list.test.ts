@@ -11,10 +11,18 @@ import {
   rectangleSettings,
   reordered,
   withPins,
+  withPreset,
+  withPresetsAgain,
   withType,
 } from "./component-list.js";
-import { newImageComponent, type VisionComponent } from "./components.js";
-import { defaultRegion, withDrawn, without } from "./surface.js";
+import {
+  newImageComponent,
+  TEXT_EXTRACTS,
+  TEXT_LANGUAGES,
+  TEXT_MODES,
+  type VisionComponent,
+} from "./components.js";
+import { defaultRegion, moved, resized, withDrawn, without } from "./surface.js";
 
 const picture = { width: 800, height: 500 };
 const create = newImageComponent("n2");
@@ -195,4 +203,54 @@ test("show as pins sets the flag of a sub, never of the main", () => {
   expect(withPins(components, 1, true)[1]?.expose_pins).toBe(true);
   expect(withPins(components, 1, false)[1]?.expose_pins).toBe(false);
   expect(withPins(components, 0, true)).toBe(components);
+});
+
+test("a preset button gives a rectangle the sizes of that preset, and nothing to another type", () => {
+  const components = withType(drawn(1), 1, "rectangle", "n2", picture);
+  const region = components[1]?.region?.rect;
+  const boxed = withPreset(components, 1, "box", picture);
+  expect(boxed[1]?.rectangle).toEqual({
+    width: { min: 25, max: region?.width },
+    height: { min: 20, max: 40 },
+    preset: "box",
+  });
+  // The main reaches the edge of the picture.
+  const main = withType(components, 0, "rectangle", "n2", picture);
+  expect(withPreset(main, 0, "window", picture)[0]?.rectangle?.width.max).toBe(800);
+  expect(withPreset(components, 0, "box", picture)).toBe(components);
+});
+
+test("a gesture that changes the box of a rectangle with a preset applies the preset again", () => {
+  const components = withType(drawn(2), 1, "rectangle", "n2", picture);
+  const larger = resized(components, 1, "right", { x: 110, y: 150 }, picture);
+  expect(larger[1]?.rect.width).toBe(80);
+  expect(withPresetsAgain(components, larger, picture)[1]?.rectangle).toEqual({
+    width: { min: 71, max: 89 },
+    height: { min: 21, max: 39 },
+    preset: "button",
+  });
+  // An image, a rectangle whose box did not change, and one without a preset stay as they are.
+  const image = moved(components, 2, { x: 5, y: 0 }, picture);
+  expect(withPresetsAgain(components, image, picture)).toBe(image);
+  const typed = larger.map((component, index) =>
+    index === 1 && component.rectangle !== undefined
+      ? {
+          ...component,
+          rectangle: { width: component.rectangle.width, height: component.rectangle.height },
+        }
+      : component,
+  );
+  expect(withPresetsAgain(components, typed, picture)).toBe(typed);
+});
+
+test("the settings of a text offer the values of the schema", () => {
+  const schema = builtinCatalog.get("vision.object")?.config_schema as unknown as {
+    properties: { components: { items: { properties: { text: { properties: object } } } } };
+  };
+  const text = schema.properties.components.items.properties.text.properties;
+  expect(text).toMatchObject({
+    mode: { enum: [...TEXT_MODES] },
+    language: { enum: [...TEXT_LANGUAGES] },
+    extract: { enum: [...TEXT_EXTRACTS] },
+  });
 });

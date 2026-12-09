@@ -6,6 +6,10 @@
 // component list next to it, and an object on the window that the tests use to read the test
 // case and to measure. The query sets what the node starts with:
 //   subs=200   a main and that many subs (two without it)
+//   runtime    a runtime that answers the vision commands (none without it): one proposal, and
+//              "test now" finds every component where it is drawn; a text reads "Sign in"
+//   browser    a browser is open, so "test now" can also look at its page
+//   outside    one more sub whose box goes past the right edge of the picture
 
 import "@alyvix/theme/styles.scss";
 import {
@@ -16,9 +20,12 @@ import {
   type Node,
 } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
+import CarbonVue from "@carbon/vue";
 import I18NextVue from "i18next-vue";
 import { createApp, h, ref, shallowRef } from "vue";
+import { CARBON_COMPONENTS } from "../../src/app/mount.js";
 import { keyOf } from "../../src/app/shortcuts.js";
+import type { JsonObject, RuntimeSession } from "../../src/host/index.js";
 import { createTranslator } from "../../src/i18n/index.js";
 import { TESTCASE_SCREENSHOTS } from "../../src/screenshots/screenshots.js";
 import { newImageComponent, type VisionComponent } from "../../src/vision/components.js";
@@ -41,6 +48,14 @@ export interface VisionTest {
   readonly reachedWindow: string[];
   closes(): number;
   setReadOnly(readOnly: boolean): void;
+  /** The commands the runtime got, by method, with their parameters. */
+  readonly requests: { method: string; params: JsonObject }[];
+  /** The quiet lines for the status bar, in the order they came. */
+  readonly notices: string[];
+  /** How many times "Take picture" was asked. */
+  pictureAsked(): number;
+  /** The color of a point of the page on the surface. */
+  pixel(x: number, y: number): [number, number, number];
   /** The time between two frames over some seconds, in milliseconds: the median and the worst. */
   watch(seconds: number): Promise<{ medianFrameMs: number; worstFrameMs: number }>;
 }
@@ -82,6 +97,9 @@ function started(subs: number): readonly VisionComponent[] {
     };
     components = withDrawn(components, rect, PICTURE, create);
   }
+  if (query.has("outside")) {
+    components = withDrawn(components, { x: 780, y: 10, width: 50, height: 30 }, PICTURE, create);
+  }
   return components;
 }
 
@@ -116,7 +134,33 @@ if (!added.ok) throw new Error(added.message);
 const readOnly = ref(false);
 const refusals: string[] = [];
 const reachedWindow: string[] = [];
+const requests: { method: string; params: JsonObject }[] = [];
+const notices: string[] = [];
 let closes = 0;
+let pictureAsked = 0;
+
+/** The file of the picture, as a runtime would name it. */
+const PICTURE_FILE = "C:/session/screenshot-s1.png";
+const PROPOSAL = { x: 300, y: 300, width: 80, height: 40 };
+
+/** Answers the vision commands as the runtime of a session does, without looking at a picture. */
+const runtime = {
+  request: (method: string, params: JsonObject): Promise<JsonObject> => {
+    requests.push({ method, params });
+    if (method === "vision.suggest") return Promise.resolve({ boxes: [PROPOSAL] });
+    const config = params["config"] as unknown as { components: VisionComponent[] };
+    return Promise.resolve({
+      found: true,
+      duration_ms: 12.4,
+      matches: config.components.map(({ id, rect, type }) => ({
+        component_id: id,
+        found: true,
+        rect: { ...rect },
+        ...(type === "text" && { text: "Sign in" }),
+      })),
+    });
+  },
+} as unknown as RuntimeSession;
 window.addEventListener("keydown", (event) => {
   const key = keyOf(event);
   if (!event.defaultPrevented && key !== undefined) reachedWindow.push(key);
@@ -138,6 +182,17 @@ window.visionTest = {
   reachedWindow,
   closes: () => closes,
   setReadOnly: (value) => (readOnly.value = value),
+  requests,
+  notices,
+  pictureAsked: () => pictureAsked,
+  pixel: (x, y) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-test="vision-surface"]');
+    const context = canvas?.getContext("2d");
+    if (context === null || context === undefined) throw new Error("the surface is not drawn");
+    const ratio = window.devicePixelRatio;
+    const [red = 0, green = 0, blue = 0] = context.getImageData(x * ratio, y * ratio, 1, 1).data;
+    return [red, green, blue];
+  },
   watch: async (seconds) => {
     const gaps: number[] = [];
     const began = performance.now();
@@ -160,6 +215,7 @@ const address = picture();
 const shots = {
   byId: shallowRef(new Map([[screenshot.id, screenshot]])),
   pictureOf: () => address,
+  fileOf: () => Promise.resolve(PICTURE_FILE),
 };
 
 createApp({
@@ -169,10 +225,18 @@ createApp({
       graph: main,
       node: "n2",
       readOnly: readOnly.value,
+      session: query.has("runtime") ? runtime : undefined,
+      browserOpen: query.has("browser"),
+      testable: !readOnly.value,
+      canTakePicture: !readOnly.value,
       onRefused: (message: string) => refusals.push(message),
       onClose: () => (closes += 1),
+      onNotice: (message: string) => notices.push(message),
+      onTakePicture: () => (pictureAsked += 1),
     }),
 })
   .provide(TESTCASE_SCREENSHOTS, shots)
   .use(I18NextVue, { i18next: createTranslator() })
+  // A CommonJS package: as in Node.js, its default export is the whole module.
+  .use(CarbonVue.default, CARBON_COMPONENTS)
   .mount("#vision");

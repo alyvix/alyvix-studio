@@ -61,6 +61,8 @@ const props = withDefaults(
     settingPoint?: boolean;
     /** The settings of the selected component are open: a rectangle shows its size range. */
     showRange?: boolean;
+    /** Where "test now" found the components on this picture: drawn as outlines. */
+    matches?: readonly Rect[];
     /** A run goes on: the picture is shown, not changed. */
     readOnly?: boolean;
     /** What a screen reader says about the picture. */
@@ -73,6 +75,7 @@ const props = withDefaults(
     suggestions: () => [],
     settingPoint: false,
     showRange: false,
+    matches: () => [],
     readOnly: false,
   },
 );
@@ -92,6 +95,7 @@ const OPACITY = { main: 0.5, sub: 0.3, region: 0.2, drawing: 0.3, crosshair: 0.7
 const FEW_COMPONENTS = 5;
 const OUTLINE_OPACITY = 0.45;
 const POINT_RADIUS = 4;
+const MATCH_LINE = 2;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.25;
@@ -466,6 +470,17 @@ function draw(): void {
     group();
   }
 
+  if (props.matches.length > 0) {
+    context.strokeStyle = color("--vision-found");
+    context.lineWidth = MATCH_LINE;
+    for (const [x, y, width, height] of props.matches.map(placed)) {
+      // A line of two pixels is sharp on whole pixels, without the half pixel.
+      context.strokeRect(x - 0.5, y - 0.5, width, height);
+    }
+    context.lineWidth = 1;
+    group();
+  }
+
   const current = gesture.value;
   if (current?.kind === "draw") {
     // It follows the pointer also while it is too small to become a component.
@@ -526,7 +541,14 @@ watch(
     gesture,
     image,
     proposalsShown,
-    () => [props.selected, props.suggestions, props.settingPoint, props.showRange, props.readOnly],
+    () => [
+      props.selected,
+      props.suggestions,
+      props.settingPoint,
+      props.showRange,
+      props.matches,
+      props.readOnly,
+    ],
   ],
   drawSoon,
 );

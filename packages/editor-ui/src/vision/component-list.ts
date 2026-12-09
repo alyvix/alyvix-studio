@@ -5,12 +5,13 @@
 // the components. No user interface: every function takes the components as they are and gives
 // new ones, or the same list when the action does not apply.
 
-import { imageSettings, type VisionComponent } from "./components.js";
+import { imageSettings, type RectanglePreset, type VisionComponent } from "./components.js";
 import {
   defaultRegion,
   freshId,
   MIN_SIZE,
   regionRect,
+  type Rect,
   type Size,
   type SurfaceComponent,
 } from "./surface.js";
@@ -42,7 +43,6 @@ export const ACTION_KEYS: Readonly<Partial<Record<ListAction, string>>> = {
 };
 
 export type ComponentType = SurfaceComponent["type"];
-export type RectanglePreset = "button" | "box" | "window";
 
 /** The first language of the text components of the schema. */
 const TEXT_SETTINGS = { mode: "read", language: "eng" } as const;
@@ -124,6 +124,52 @@ export function rectangleSettings(
         preset,
       };
   }
+}
+
+/** A rectangle component with the sizes of a preset; any other component stays as it is. */
+export function withPreset(
+  components: readonly VisionComponent[],
+  index: number,
+  preset: RectanglePreset,
+  picture: Size,
+): readonly VisionComponent[] {
+  const component = components[index];
+  if (component?.type !== "rectangle") return components;
+  const rectangle = rectangleSettings(
+    component.rect,
+    limitOf(component, index === 0, picture),
+    preset,
+  );
+  return components.map((old, at) => (at === index ? { ...component, rectangle } : old));
+}
+
+function sameRect(one: Rect, other: Rect): boolean {
+  return (
+    one.x === other.x &&
+    one.y === other.y &&
+    one.width === other.width &&
+    one.height === other.height
+  );
+}
+
+/**
+ * The components after a gesture on the picture: a rectangle component with a preset whose box
+ * changed gets the sizes of its preset again, as the designer of Alyvix 4 did.
+ */
+export function withPresetsAgain(
+  before: readonly VisionComponent[],
+  after: readonly VisionComponent[],
+  picture: Size,
+): readonly VisionComponent[] {
+  let result = after;
+  for (const [index, component] of after.entries()) {
+    const preset = component.rectangle?.preset;
+    const old = before.find(({ id }) => id === component.id);
+    if (preset !== undefined && old !== undefined && !sameRect(old.rect, component.rect)) {
+      result = withPreset(result, index, preset, picture);
+    }
+  }
+  return result;
 }
 
 /** A component without the settings of its type. */

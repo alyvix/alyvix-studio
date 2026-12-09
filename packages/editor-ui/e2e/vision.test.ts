@@ -62,6 +62,15 @@ const focused = (page: Page) =>
 /** A point of the picture as a point of the page. */
 const at = (x: number, y: number): [number, number] => [100 + x, 50 + y];
 
+/** Drags with the mouse on the picture, from one point of the picture to another. */
+async function drag(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  await page.mouse.move(...at(...from));
+  await page.mouse.down();
+  await page.mouse.move(...at((from[0] + to[0]) / 2, (from[1] + to[1]) / 2), { steps: 4 });
+  await page.mouse.move(...at(...to), { steps: 4 });
+  await page.mouse.up();
+}
+
 async function middleOf(page: Page, selector: string): Promise<{ x: number; y: number }> {
   const box = await page.locator(selector).boundingBox();
   if (box === null) throw new Error(`${selector} is not on the page`);
@@ -380,4 +389,239 @@ test("a node with 200 subs: the list builds only the rows on screen, filters, sc
     expect(frames?.medianFrameMs, measured).toBeLessThan(34);
     expect(frames?.worstFrameMs, measured).toBeLessThan(150);
   }
+});
+
+const SETTINGS = '[data-test="component-settings"]';
+const TEST_RESULT = '[data-test="vision-test-result"]';
+
+/** The input or the select of a setting. */
+const setting = (name: string): string =>
+  `:is(input, select)[data-test="setting-${name}"], [data-test="setting-${name}"] :is(input, select)`;
+
+/** Types a value in a setting and leaves the field, which writes it. */
+async function typeSetting(page: Page, name: string, value: string): Promise<void> {
+  await page.fill(setting(name), value);
+  await page.press(setting(name), "Tab");
+}
+
+/** Switches a toggle of the settings by its label, as a user does. */
+async function toggleSetting(page: Page, name: string): Promise<void> {
+  const id = await page.locator(setting(name)).getAttribute("id");
+  await page.click(`label[for="${id}"]`);
+}
+
+const second = (page: Page) => ask(page, (vision) => vision.components()[1]);
+const isGreen = ([red, green]: [number, number, number]): boolean => green - red > 60;
+
+test("the settings of the selected component change it one step at a time, and a refused value stays at its field", async () => {
+  const page = await start();
+  const before = await ask(page, (vision) => vision.components());
+  expect(await page.locator(SETTINGS).count()).toBe(0);
+  await page.click(row("c2"));
+  await page.waitForSelector(SETTINGS);
+
+  await typeSetting(page, "name", "Login");
+  expect((await second(page))?.name).toBe("Login");
+  expect(await page.locator(`${row("c2")} .component-list__name`).textContent()).toBe("Login");
+  await typeSetting(page, "threshold", "0.8");
+  expect((await second(page))?.image?.threshold).toBe(0.8);
+  // The node takes a threshold from 0 to 1: the field says so, and nothing is written.
+  await typeSetting(page, "threshold", "1.5");
+  expect(await page.locator(`${SETTINGS} [role="alert"]`).textContent()).toContain(
+    "This value is not accepted for this component.",
+  );
+  expect((await second(page))?.image?.threshold).toBe(0.8);
+  const colors = (await second(page))?.image?.colors;
+  await toggleSetting(page, "colors");
+  expect((await second(page))?.image?.colors).toBe(colors !== true);
+  await toggleSetting(page, "unlimited-up");
+  expect((await second(page))?.region?.unlimited.up).toBe(true);
+  await toggleSetting(page, "pins");
+  expect((await second(page))?.expose_pins).toBe(true);
+
+  // Five changes, five steps; the refused value was none.
+  for (let step = 0; step < 5; step++) {
+    expect(await ask(page, (vision) => vision.undo())).toBe(true);
+  }
+  expect(await ask(page, (vision) => vision.components())).toEqual(before);
+
+  // A text: its mode, language, pattern and what it extracts.
+  await page.click(row("c3"));
+  await page.locator(LIST).focus();
+  await page.keyboard.press("Control+T");
+  await page.selectOption(setting("mode"), "extract");
+  await page.selectOption(setting("language"), "ita");
+  await typeSetting(page, "pattern", "\\d+");
+  await page.selectOption(setting("extract"), "date");
+  expect(await ask(page, (vision) => vision.components()[2]?.text)).toEqual({
+    mode: "extract",
+    language: "ita",
+    pattern: "\\d+",
+    extract: "date",
+  });
+  await page.selectOption(setting("extract"), "");
+  expect(await ask(page, (vision) => vision.components()[2]?.text)).toEqual({
+    mode: "extract",
+    language: "ita",
+    pattern: "\\d+",
+  });
+
+  // The main has no region and no pins.
+  await page.click(row("c1"));
+  expect(await page.locator('[data-test="setting-region"]').count()).toBe(0);
+  expect(await page.locator(setting("pins")).count()).toBe(0);
+  // During a run the settings are shown and cannot be used.
+  await ask(page, (vision) => vision.setReadOnly(true));
+  await expect.poll(() => page.locator(SETTINGS).getAttribute("inert")).not.toBeNull();
+});
+
+test("a rectangle takes a preset, takes it again after a gesture on the picture, and loses it to a size typed by hand", async () => {
+  const page = await start();
+  await page.click(row("c2"));
+  await page.locator(LIST).focus();
+  await page.keyboard.press("Control+R");
+  // The sub is 50 by 30 in a region of 64 by 44.
+  expect((await second(page))?.rectangle).toEqual({
+    width: { min: 41, max: 59 },
+    height: { min: 21, max: 39 },
+    preset: "button",
+  });
+  expect(await page.getAttribute('[data-test="preset-button"]', "aria-pressed")).toBe("true");
+  await page.click('[data-test="preset-box"]');
+  expect((await second(page))?.rectangle).toEqual({
+    width: { min: 25, max: 64 },
+    height: { min: 20, max: 40 },
+    preset: "box",
+  });
+  await page.click('[data-test="preset-window"]');
+  expect((await second(page))?.rectangle).toEqual({
+    width: { min: 25, max: 64 },
+    height: { min: 15, max: 44 },
+    preset: "window",
+  });
+  expect(await page.getAttribute('[data-test="preset-button"]', "aria-pressed")).toBe("false");
+
+  // The main, a rectangle of 120 by 60: its right border 20 pixels to the right. The preset gives
+  // the sizes of the new box in the same step.
+  const main = () => ask(page, (vision) => vision.components()[0]);
+  await page.click(row("c1"));
+  await page.locator(LIST).focus();
+  await page.keyboard.press("Control+R");
+  expect((await main())?.rectangle).toEqual({
+    width: { min: 111, max: 129 },
+    height: { min: 51, max: 69 },
+    preset: "button",
+  });
+  await drag(page, [140, 50], [160, 50]);
+  expect(await main()).toMatchObject({
+    rect: { x: 20, y: 20, width: 140, height: 60 },
+    rectangle: { width: { min: 131, max: 149 }, height: { min: 51, max: 69 }, preset: "button" },
+  });
+  expect(await ask(page, (vision) => vision.undo())).toBe(true);
+  expect(await main()).toMatchObject({
+    rect: { x: 20, y: 20, width: 120, height: 60 },
+    rectangle: { width: { min: 111, max: 129 }, preset: "button" },
+  });
+
+  // A size typed by hand: the preset goes.
+  await typeSetting(page, "width-max", "130");
+  expect((await main())?.rectangle).toEqual({
+    width: { min: 111, max: 130 },
+    height: { min: 51, max: 69 },
+  });
+  for (const preset of ["button", "box", "window"]) {
+    expect(await page.getAttribute(`[data-test="preset-${preset}"]`, "aria-pressed")).toBe("false");
+  }
+});
+
+test("with a runtime the picture gets proposals, and a test marks what it found until the next change", async () => {
+  const page = await start("runtime&browser");
+  const requests = () => ask(page, (vision) => vision.requests);
+  await expect.poll(async () => (await requests()).length).toBe(1);
+  expect(await requests()).toEqual([
+    {
+      method: "vision.suggest",
+      params: { image_path: "C:/session/screenshot-s1.png", scaling_factor: 1 },
+    },
+  ]);
+  expect(await ask(page, (vision) => vision.notices.at(-1))).toBe("");
+  // The right button on a proposal makes it a component.
+  await page.mouse.click(...at(310, 310), { button: "right" });
+  expect(await ids(page)).toEqual(["c1", "c2", "c3", "c4"]);
+  expect(await ask(page, (vision) => vision.components()[3]?.rect)).toEqual({
+    x: 300,
+    y: 300,
+    width: 80,
+    height: 40,
+  });
+
+  // On the picture: the config as the editor has it, and the picture of the node.
+  await page.click('[data-test="vision-test"]');
+  await expect.poll(() => page.textContent(TEST_RESULT)).toContain("Found, in 12 ms.");
+  const config = await ask(page, (vision) => vision.node()?.config);
+  expect((await requests())[1]).toEqual({
+    method: "vision.test",
+    params: {
+      config,
+      definition_path: "C:/session/screenshot-s1.png",
+      image_path: "C:/session/screenshot-s1.png",
+      scaling_factor: 1,
+    },
+  });
+  expect(
+    await page
+      .locator('[data-test="component-result"]')
+      .evaluateAll((spans) =>
+        spans.map((span) => [span.textContent?.trim(), span.dataset["found"]]),
+      ),
+  ).toEqual([
+    ["Found", "true"],
+    ["Found", "true"],
+    ["Found", "true"],
+    ["Found", "true"],
+  ]);
+  // The outline of what was found, on the left border of the main.
+  await expect
+    .poll(async () => isGreen(await ask(page, (vision) => vision.pixel(119, 100))))
+    .toBe(true);
+
+  // On the page of the browser: no picture, and no outlines on the picture.
+  await page.click('[data-test="vision-test-page"]');
+  await expect.poll(async () => (await requests()).length).toBe(3);
+  expect((await requests())[2]?.params).toEqual({
+    config,
+    definition_path: "C:/session/screenshot-s1.png",
+  });
+  await expect.poll(() => page.textContent(TEST_RESULT)).toContain("Found, in 12 ms.");
+  expect(isGreen(await ask(page, (vision) => vision.pixel(119, 100)))).toBe(false);
+  expect(await page.locator('[data-test="component-result"]').count()).toBe(4);
+
+  // The next change of the node clears what the test found.
+  await page.click(row("c2"));
+  await page.locator(LIST).focus();
+  await page.keyboard.press("Control+T");
+  expect(await page.locator('[data-test="component-result"]').count()).toBe(0);
+  expect((await page.textContent(TEST_RESULT))?.trim()).toBe("");
+  // A text says what it read.
+  await page.click('[data-test="vision-test"]');
+  await expect
+    .poll(() => page.locator(`${row("c2")} [data-test="component-result"]`).textContent())
+    .toContain("Read: Sign in");
+
+  await page.click('[data-test="vision-take-picture"]');
+  expect(await ask(page, (vision) => vision.pictureAsked())).toBe(1);
+  expect(await ask(page, (vision) => vision.refusals)).toEqual([]);
+});
+
+test("without a runtime there are no proposals and no test, and a box past the picture is marked", async () => {
+  const page = await start("outside");
+  await expect
+    .poll(() => ask(page, (vision) => vision.notices.at(-1)))
+    .toBe("No boxes are proposed for this picture: drawing by hand works as always.");
+  expect(await page.locator('[data-test="vision-test"]').count()).toBe(0);
+  expect(await page.locator(`${row("c4")} [data-test="component-not-whole"]`).count()).toBe(1);
+  expect(await page.locator(`${row("c2")} [data-test="component-not-whole"]`).count()).toBe(0);
+  // During a run no picture is taken.
+  await ask(page, (vision) => vision.setReadOnly(true));
+  await expect.poll(() => page.isDisabled('[data-test="vision-take-picture"]')).toBe(true);
 });

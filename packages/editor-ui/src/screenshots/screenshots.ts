@@ -18,6 +18,11 @@ export interface TestcaseScreenshots {
    * runtime, and when it cannot be read.
    */
   pictureOf(screenshot: DefinitionScreenshot): string | undefined;
+  /**
+   * The PNG file of a screenshot in the session folder of the runtime, for a command that reads
+   * a picture (`vision.suggest`, `vision.test`). Rejects with a HostError without a runtime.
+   */
+  fileOf(screenshot: DefinitionScreenshot): Promise<string>;
   /** The runtime to use from now on; undefined while there is none. */
   useSession(session: RuntimeSession | undefined): void;
 }
@@ -96,6 +101,13 @@ export function useTestcaseScreenshots(editor: ShallowRef<TestcaseEditor>): Test
   return {
     byId,
     pictureOf,
+    fileOf: async (screenshot) => {
+      const runtime = session.value;
+      if (runtime === undefined) {
+        throw new HostError("runtime_closed", "The Alyvix runtime is not running.");
+      }
+      return screenshot.path ?? (await writtenOut(runtime, screenshot));
+    },
     useSession: (next) => {
       session.value = next;
       forgetPictures();

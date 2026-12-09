@@ -5,8 +5,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import type { Command, GraphRef, TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
-import { computed, inject, nextTick, ref, shallowRef, useId, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  useId,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { keyOf } from "../app/shortcuts.js";
+import { HostError, type JsonObject, type RuntimeSession } from "../host/index.js";
 import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
 import {
   ACTION_KEYS,
@@ -15,6 +26,7 @@ import {
   duplicated,
   reordered,
   withPins,
+  withPresetsAgain,
   withType,
   type ListAction,
 } from "./component-list.js";
@@ -26,22 +38,44 @@ import {
   typeHereCommands,
   type VisionComponent,
 } from "./components.js";
-import { without } from "./surface.js";
+import ComponentSettings from "./ComponentSettings.vue";
+import { without, type Rect } from "./surface.js";
+import { boxesOf, notWhole, testOutcomeOf, type TestOutcome } from "./vision-session.js";
 import VisionSurface from "./VisionSurface.vue";
 
 // The drawing surface of one `vision.object` node of the test case, in the place of the canvas:
-// the definition screenshot of the node with its components on it, and the list of the
-// components next to it. Each finished gesture on the surface and each action of the list is one
-// step of the undo list of the editor.
+// the definition screenshot of the node with its components on it, the list of the components
+// next to it and the settings of the selected one. Each finished gesture on the surface, each
+// action of the list and each setting is one step of the undo list of the editor. With a runtime
+// the picture gets the proposals of the rectangle finder, and "test now" tries the components
+// before the test case is saved.
 
-const props = defineProps<{
-  editor: TestcaseEditor;
-  graph: GraphRef;
-  node: string;
-  /** A run goes on: the picture and the list are shown, not changed. */
-  readOnly: boolean;
+const props = withDefaults(
+  defineProps<{
+    editor: TestcaseEditor;
+    graph: GraphRef;
+    node: string;
+    /** A run goes on: the picture and the list are shown, not changed. */
+    readOnly: boolean;
+    /** The runtime session; without one there are no proposals and no "test now". */
+    session?: RuntimeSession | undefined;
+    /** A browser is open (a run that waits, a recording): "test now" can look at its page. */
+    browserOpen?: boolean;
+    /** No run is running: "test now" is offered. */
+    testable?: boolean;
+    /** "Take picture" can be asked now. */
+    canTakePicture?: boolean;
+  }>(),
+  { session: undefined, browserOpen: false, testable: false, canTakePicture: false },
+);
+const emit = defineEmits<{
+  close: [];
+  refused: [message: string];
+  /** The node wants a new picture of the page. */
+  "take-picture": [];
+  /** A quiet line for the status bar; empty when there is nothing to say. */
+  notice: [message: string];
 }>();
-const emit = defineEmits<{ close: []; refused: [message: string] }>();
 
 const { t } = useTranslation();
 const shots = inject(TESTCASE_SCREENSHOTS);
@@ -64,6 +98,12 @@ const settingPoint = ref(false);
 const listShown = ref(true);
 /** The picture as the surface loaded it, for the thumbnails. */
 const image = shallowRef<HTMLImageElement>();
+/** The boxes that the rectangle finder of the runtime proposes on the picture. */
+const suggestions = shallowRef<readonly Rect[]>([]);
+/** What the last "test now" found, and whether it looked at the picture or at the page. */
+const tested = shallowRef<TestOutcome & { readonly onPicture: boolean }>();
+const testing = ref(false);
+const testFailure = ref("");
 const found = computed(() => model.value.graph(props.graph)?.node(props.node));
 const components = computed(() => (found.value === undefined ? null : componentsOf(found.value)));
 const screenshot = computed(() => {
@@ -71,6 +111,35 @@ const screenshot = computed(() => {
   return id === undefined ? undefined : shots?.byId.value.get(id);
 });
 const create = computed(() => newImageComponent(props.node));
+const selectedIndex = computed(
+  () => components.value?.findIndex((component) => component.id === selected.value) ?? -1,
+);
+/** The settings of the selected component are open next to the list. */
+const settingsShown = computed(() => listShown.value && selectedIndex.value >= 0);
+const outside = computed(() =>
+  screenshot.value === undefined || components.value === null
+    ? undefined
+    : notWhole(components.value, screenshot.value),
+);
+const matchesOnPicture = computed(() =>
+  tested.value?.onPicture === true
+    ? [...tested.value.matches.values()].flatMap(({ found: seen, rect }) =>
+        seen && rect !== undefined ? [rect] : [],
+      )
+    : [],
+);
+const canTest = computed(
+  () => props.session !== undefined && props.testable && (components.value?.length ?? 0) > 0,
+);
+const testSummary = computed(() => {
+  if (testing.value) return t("vision.test.running");
+  if (testFailure.value !== "") return testFailure.value;
+  const outcome = tested.value;
+  if (outcome === undefined) return "";
+  return outcome.found
+    ? t("vision.test.found", { duration: Math.round(outcome.durationMs) })
+    : t("vision.test.not_found");
+});
 
 function run(...commands: Command[]): void {
   if (commands.length === 0) return;
@@ -78,15 +147,33 @@ function run(...commands: Command[]): void {
   if (!result.ok) emit("refused", result.message);
 }
 
-function changed(next: readonly VisionComponent[]): void {
+function updated(next: readonly VisionComponent[]): Command[] {
   const node = found.value;
-  if (node === undefined || next === components.value) return;
-  run({
-    type: "update_node",
-    graph: props.graph,
-    node: node.id,
-    changes: { config: { ...node.config, components: next } },
-  });
+  if (node === undefined || next === components.value) return [];
+  return [
+    {
+      type: "update_node",
+      graph: props.graph,
+      node: node.id,
+      changes: { config: { ...node.config, components: next } },
+    },
+  ];
+}
+
+function changed(next: readonly VisionComponent[]): void {
+  run(...updated(next));
+}
+
+/** A gesture on the picture: a rectangle with a preset whose box changed takes it again. */
+function drawn(next: readonly VisionComponent[]): void {
+  const shot = screenshot.value;
+  changed(shot === undefined ? next : withPresetsAgain(components.value ?? [], next, shot));
+}
+
+/** A change of the settings; false when the node refused it, so the field says so. */
+function written(next: readonly VisionComponent[]): boolean {
+  const commands = updated(next);
+  return !props.readOnly && commands.length > 0 && props.editor.execute(...commands).ok;
 }
 
 /** The keyboard goes to the picture, which draws a new component on free space. */
@@ -163,10 +250,11 @@ function keyPressed(event: KeyboardEvent): void {
   const action = (Object.keys(ACTION_KEYS) as ListAction[]).find(
     (listed) => ACTION_KEYS[listed] === key,
   );
-  // In the filter of the list, `Ctrl+X` cuts text.
-  if (action === undefined || (event.target instanceof Element && event.target.closest("input"))) {
-    return;
-  }
+  // In the filter of the list and in the settings, the keys edit text.
+  const onPictureOrList =
+    event.target instanceof Element &&
+    event.target.closest('[data-test="vision-surface"], [data-test="component-list"]') !== null;
+  if (action === undefined || !onPictureOrList) return;
   event.preventDefault();
   event.stopPropagation();
   const all = components.value ?? [];
@@ -182,6 +270,88 @@ function escapePressed(event: KeyboardEvent): void {
   event.preventDefault();
   event.stopPropagation();
 }
+
+/** The proposals of the rectangle finder for the picture; undefined when there are none. */
+async function proposals(
+  session: RuntimeSession,
+  shot: NonNullable<typeof screenshot.value>,
+): Promise<readonly Rect[] | undefined> {
+  if (shots === undefined) return undefined;
+  try {
+    const answer = await session.request("vision.suggest", {
+      image_path: await shots.fileOf(shot),
+      scaling_factor: shot.context.device_scale_factor,
+    });
+    return boxesOf(answer);
+  } catch (error) {
+    // No proposals: drawing by hand always works.
+    if (!(error instanceof HostError)) throw error;
+    return undefined;
+  }
+}
+
+watch(
+  [() => props.session, screenshot],
+  async ([session, shot], _before, onCleanup) => {
+    let wanted = true;
+    onCleanup(() => (wanted = false));
+    suggestions.value = [];
+    if (shot === undefined) {
+      emit("notice", "");
+      return;
+    }
+    const boxes = session === undefined ? undefined : await proposals(session, shot);
+    if (!wanted) return;
+    suggestions.value = boxes ?? [];
+    emit("notice", boxes === undefined ? t("vision.no_proposals") : "");
+  },
+  { immediate: true },
+);
+
+/**
+ * "Test now": one look for the components as the editor has them, not saved, on the picture of
+ * the node or on the page of the open browser. The templates are cut from the picture.
+ */
+async function test(onPicture: boolean): Promise<void> {
+  const session = props.session;
+  const shot = screenshot.value;
+  const node = found.value;
+  if (session === undefined || shot === undefined || node === undefined || shots === undefined) {
+    return;
+  }
+  testing.value = true;
+  testFailure.value = "";
+  tested.value = undefined;
+  try {
+    const picture = await shots.fileOf(shot);
+    const answer = await session.request("vision.test", {
+      config: (node.config ?? {}) as JsonObject,
+      definition_path: picture,
+      ...(onPicture && {
+        image_path: picture,
+        scaling_factor: shot.context.device_scale_factor,
+      }),
+    });
+    const outcome = testOutcomeOf(answer);
+    // The node changed meanwhile: the answer is about components it no longer has.
+    if (found.value !== node) return;
+    if (outcome === undefined) testFailure.value = t("vision.unreadable");
+    else tested.value = { ...outcome, onPicture };
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    if (found.value === node) testFailure.value = error.message;
+  } finally {
+    testing.value = false;
+  }
+}
+
+// The next change of the node clears what the last test found.
+watch(found, () => {
+  tested.value = undefined;
+  testFailure.value = "";
+});
+
+onBeforeUnmount(() => emit("notice", ""));
 </script>
 
 <template>
@@ -192,17 +362,55 @@ function escapePressed(event: KeyboardEvent): void {
         :size="{ width: screenshot.width, height: screenshot.height }"
         :components="components"
         :selected="selected"
+        :suggestions="suggestions"
         :setting-point="settingPoint"
+        :show-range="settingsShown"
+        :matches="matchesOnPicture"
         :read-only="readOnly"
         :label="t('vision.label', { count: components.length })"
         :create="create"
-        @change="changed"
+        @change="drawn"
         @select="selected = $event"
         @point-set="settingPoint = false"
         @picture="image = $event"
         @close="emit('close')"
       />
       <div class="vision-editor__side">
+        <div class="vision-editor__tools">
+          <cv-button
+            kind="secondary"
+            size="sm"
+            data-test="vision-take-picture"
+            :disabled="!canTakePicture"
+            @click="emit('take-picture')"
+          >
+            {{ t("vision.retake_picture") }}
+          </cv-button>
+          <template v-if="canTest">
+            <cv-button
+              kind="secondary"
+              size="sm"
+              data-test="vision-test"
+              :disabled="testing"
+              @click="test(true)"
+            >
+              {{ t("vision.test.picture") }}
+            </cv-button>
+            <cv-button
+              v-if="browserOpen"
+              kind="secondary"
+              size="sm"
+              data-test="vision-test-page"
+              :disabled="testing"
+              @click="test(false)"
+            >
+              {{ t("vision.test.page") }}
+            </cv-button>
+          </template>
+          <p class="vision-editor__result" role="status" data-test="vision-test-result">
+            {{ testSummary }}
+          </p>
+        </div>
         <button
           type="button"
           class="vision-editor__toggle"
@@ -220,14 +428,37 @@ function escapePressed(event: KeyboardEvent): void {
           :selected="selected"
           :image="image"
           :read-only="readOnly"
+          :results="tested?.matches"
+          :not-whole="outside"
           @select="selected = $event"
           @act="act"
           @move="moved"
         />
+        <ComponentSettings
+          v-if="settingsShown"
+          :key="selected ?? ''"
+          :inert="readOnly"
+          :components="components"
+          :index="selectedIndex"
+          :picture="screenshot"
+          :write="written"
+        />
       </div>
     </template>
-    <p v-else class="vision-surface__missing" data-test="vision-missing">
-      {{ screenshot === undefined ? t("vision.no_picture") : t("vision.not_readable") }}
-    </p>
+    <div v-else class="vision-editor__missing">
+      <p class="vision-surface__missing" data-test="vision-missing">
+        {{ screenshot === undefined ? t("vision.no_picture") : t("vision.not_readable") }}
+      </p>
+      <cv-button
+        v-if="screenshot === undefined"
+        kind="primary"
+        size="sm"
+        data-test="vision-take-picture"
+        :disabled="!canTakePicture"
+        @click="emit('take-picture')"
+      >
+        {{ t("vision.take_picture") }}
+      </cv-button>
+    </div>
   </div>
 </template>

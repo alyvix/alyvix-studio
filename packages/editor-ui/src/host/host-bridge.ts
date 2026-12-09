@@ -191,7 +191,8 @@ export interface RuntimeSession {
 
   /**
    * A PNG picture that the runtime of this session wrote and named to it, in a `record.action`
-   * event or in the answer to `screenshot.read`, as a `data:image/png;base64,` address that the
+   * event or in the answer to `screenshot.read` or `capture.screenshot`, as a
+   * `data:image/png;base64,` address that the
    * page can show. The editor never reads a file: the host refuses any other path with
    * `not_allowed`, and a picture that is too large or not a PNG.
    */

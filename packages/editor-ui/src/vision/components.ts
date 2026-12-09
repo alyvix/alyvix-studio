@@ -11,13 +11,24 @@ export const VISION_OBJECT = "vision.object";
 const CLICK_AT = "vision.click_at";
 const TYPE_KEYS = "vision.type_keys";
 
+/** The values of the settings of a text component, as the config schema of the node lists them. */
+export const TEXT_MODES = ["read", "check", "extract"] as const;
+export const TEXT_LANGUAGES = ["eng", "deu", "fra", "ita"] as const;
+export const TEXT_EXTRACTS = ["number", "date", "time", "pattern_group"] as const;
+
+export type RectanglePreset = "button" | "box" | "window";
+
 /** A component as the list reads and writes it; the runtime checks the whole config. */
 export interface VisionComponent extends SurfaceComponent {
   readonly name?: string;
   /** A sub shows its outputs as pins of the node on the canvas. */
   readonly expose_pins?: boolean;
   readonly image?: ImageSettings;
-  readonly text?: { readonly mode: "read" | "check" | "extract"; readonly language: string };
+  /** The preset is kept, so it is applied again when the box changes. */
+  readonly rectangle?: NonNullable<SurfaceComponent["rectangle"]> & {
+    readonly preset?: RectanglePreset;
+  };
+  readonly text?: TextSettings;
 }
 
 interface ImageSettings {
@@ -26,11 +37,18 @@ interface ImageSettings {
   readonly colors: boolean;
 }
 
+interface TextSettings {
+  readonly mode: (typeof TEXT_MODES)[number];
+  readonly language: string;
+  readonly pattern?: string;
+  readonly extract?: (typeof TEXT_EXTRACTS)[number];
+}
+
 /** The outputs that every sub has, after its id: `<id>_rect` and so on (see the descriptor). */
 const SUB_OUTPUTS = ["rect", "point", "text"] as const;
 const NO_PINS: ReadonlySet<string> = new Set();
 
-function isRect(value: unknown): value is Rect {
+export function isRect(value: unknown): value is Rect {
   if (typeof value !== "object" || value === null) return false;
   const rect = value as Record<string, unknown>;
   return ["x", "y", "width", "height"].every((side) => Number.isInteger(rect[side]));

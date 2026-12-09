@@ -22,21 +22,29 @@ import type { MenuItem } from "../canvas/menu.js";
 import { ACTION_KEYS, actionsOf, type ComponentType, type ListAction } from "./component-list.js";
 import type { VisionComponent } from "./components.js";
 import ComponentThumbnail from "./ComponentThumbnail.vue";
+import type { ComponentMatch } from "./vision-session.js";
 
 // The component list of a vision node: the main first, then the subs in their order. It has no
 // rule of its own: a row tells what the user wants (`act`, `move`), and the node editor applies
 // the rules of `component-list.ts`. Only the rows on screen are in the page, so a node with
 // hundreds of subs scrolls as fast as one with three.
 
-const props = defineProps<{
-  components: readonly VisionComponent[];
-  /** The id of the selected component, shared with the picture. */
-  selected: string | undefined;
-  /** The picture the surface loaded: the thumbnails are cut from it. */
-  image: HTMLImageElement | undefined;
-  /** A run goes on: the list is shown and changes nothing. */
-  readOnly: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    components: readonly VisionComponent[];
+    /** The id of the selected component, shared with the picture. */
+    selected: string | undefined;
+    /** The picture the surface loaded: the thumbnails are cut from it. */
+    image: HTMLImageElement | undefined;
+    /** A run goes on: the list is shown and changes nothing. */
+    readOnly: boolean;
+    /** What the last "test now" found, by the id of the component. */
+    results?: ReadonlyMap<string, ComponentMatch> | undefined;
+    /** The components whose box is not whole on the picture. */
+    notWhole?: ReadonlySet<string> | undefined;
+  }>(),
+  { results: () => new Map(), notWhole: () => new Set() },
+);
 const emit = defineEmits<{
   select: [id: string | undefined];
   act: [action: ListAction, index: number];
@@ -96,7 +104,11 @@ const visible = computed(() => {
     shown.value.length,
     Math.ceil((scrollTop.value + height.value) / ROW) + OVERSCAN,
   );
-  return shown.value.slice(first, last).map((row, offset) => ({ ...row, place: first + offset }));
+  return shown.value.slice(first, last).map((row, offset) => ({
+    ...row,
+    place: first + offset,
+    match: props.results.get(row.component.id),
+  }));
 });
 
 const selectedPlace = computed(() =>
@@ -150,6 +162,14 @@ function labelOf(action: ListAction, component: VisionComponent): string {
     case "remove_all":
       return t("vision.action.remove_all");
   }
+}
+
+/** What "test now" says about a component. */
+function resultOf(match: ComponentMatch): string {
+  if (!match.found) return t("vision.list.not_found");
+  return match.text === undefined
+    ? t("vision.list.found")
+    : t("vision.list.read", { text: match.text });
 }
 
 function select(place: number): void {
@@ -355,6 +375,23 @@ defineExpose({
           <span class="component-list__name">{{ row.component.name ?? row.component.id }}</span>
           <span v-if="row.index === 0" class="component-list__main">
             {{ t("vision.list.main") }}
+          </span>
+          <span
+            v-if="notWhole.has(row.component.id)"
+            class="component-list__warning"
+            data-test="component-not-whole"
+            :title="t('vision.list.not_whole_help')"
+          >
+            {{ t("vision.list.not_whole") }}
+          </span>
+          <span
+            v-if="row.match !== undefined"
+            class="component-list__result"
+            data-test="component-result"
+            :data-found="row.match.found"
+            :title="resultOf(row.match)"
+          >
+            {{ resultOf(row.match) }}
           </span>
         </div>
         <div

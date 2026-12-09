@@ -97,7 +97,8 @@ export type CompanionMessage =
 
 /**
  * Commands a paired page may send. Everything else is refused: a page never makes the companion
- * read or write a file of the machine.
+ * read or write a file of the machine. The vision commands read pictures, but the runtime reads
+ * only pictures of the folder of its session.
  */
 export const COMPANION_ALLOWED_METHODS = [
   "validate",
@@ -122,5 +123,6 @@ export const COMPANION_ALLOWED_METHODS = [
   "inspect.test_locator",
   "inspect.outline",
   "capture.screenshot",
+  "vision.suggest",
   "vision.test",
 ] as const;

@@ -783,6 +783,7 @@ flowchart LR
     surface["vision/VisionSurface.vue"]
     geometry["vision/surface.ts"]
     list["vision/ComponentList.vue"]
+    settings["vision/ComponentSettings.vue"]
     rules["vision/component-list.ts"]
     shots["screenshots/screenshots.ts"]
   end
@@ -797,15 +798,18 @@ flowchart LR
   surface -- "event picture: the loaded image" --> wrapper
   wrapper -- "props components, selected, image" --> list
   list -- "events select, act, move" --> wrapper
-  wrapper -- "reordered, duplicated, asMain, withType" --> rules
+  wrapper -- "props components, index, picture, write" --> settings
+  settings -- "write: the changed components" --> wrapper
+  settings -- "withPreset, withPins" --> rules
+  wrapper -- "reordered, duplicated, asMain, withType, withPresetsAgain" --> rules
   wrapper -- "command update_node: config.components" --> model
   model -- "onChange: the new model" --> wrapper
   wrapper -- "event close" --> app
 ```
 
-_From the button to the test case: the surface and the list have no rule of their own and write
-nothing; each finished gesture and each action of the list is one command of the editor, so one
-undo takes it back._
+_From the button to the test case: the surface, the list and the settings have no rule of their
+own and write nothing; each finished gesture, each action of the list and each setting is one
+command of the editor, so one undo takes it back._
 
 - **`surface.ts`** is the geometry, in plain TypeScript without a canvas: what lies under the
   pointer (`hitTest`, with zones that keep their size on the screen at any zoom), one function
@@ -867,6 +871,76 @@ the editor behind (`Ctrl+X` is "cut" on the canvas). Every sub has the outputs `
 `<id>_point` and `<id>_text`; the node on the canvas shows them when the sub is shown as pins
 (`expose_pins`), and any of them that has an edge (`hiddenPins` in `components.ts`, used by the
 adapter of the canvas). When a sub is removed, the edges of its pins go away in the same step.
+
+Under the list, the **settings** of the selected component (`ComponentSettings.vue`). Each
+change is one `update_node`; a value that the config schema of the node refuses (a threshold
+of 1.5, for example) is not written, and its field says so.
+
+| Component | Settings                                                                          |
+| --------- | --------------------------------------------------------------------------------- |
+| Any       | The name shown in the list (empty: the id)                                        |
+| Image     | The match threshold (0 to 1) and "compare the colors too"                         |
+| Rectangle | The smallest and largest width and height, and the presets Button, Box and Window |
+| Text      | The mode (read, check, extract), the language, the pattern, and what is extracted |
+| A sub     | The four sides of its region with no limit, and "show as pins"                    |
+
+A preset sets the four sizes from the box (`rectangleSettings`): a button a little smaller and
+larger than the box, a box of any width up to its region, a window of any size from half the box
+up to its region (the picture for the main). The rectangle keeps the name of its preset, so a
+gesture that changes the box sets the sizes of the preset again in the same undo step
+(`withPresetsAgain`); a size typed by hand takes the preset away. While the settings are open,
+the picture shows the size range of a rectangle.
+
+**With the runtime.** The picture also talks to the runtime of the session, through the main
+process, which checks every command (see `docs/desktop.md`).
+
+```mermaid
+flowchart LR
+  subgraph ui["packages/editor-ui/src"]
+    app["app/EditorApp.vue"]
+    wrapper["vision/VisionEditor.vue"]
+    checks["vision/vision-session.ts"]
+    shots["screenshots/screenshots.ts"]
+  end
+  model["graph-model: TestcaseEditor"]
+  host["apps/desktop: main/host.ts"]
+  runtime["runtime: alyvix session"]
+  wrapper -- "fileOf: the file of the picture" --> shots
+  wrapper -- "RuntimeSession.request: vision.suggest, vision.test" --> host
+  host -- "the same commands, when their pictures are files the runtime named" --> runtime
+  runtime -- "boxes, or found and matches" --> host
+  host -- "the answers" --> wrapper
+  wrapper -- "boxesOf, testOutcomeOf: answers checked" --> checks
+  wrapper -- "event take-picture" --> app
+  app -- "capture.screenshot, or run with until: the node" --> host
+  app -- "capturedOf, pictureCommands" --> checks
+  app -- "add_screenshot, update_node, remove_screenshot" --> model
+```
+
+_The node editor asks for proposals and tests; the application takes pictures, because a picture
+may need a run. `vision-session.ts` checks every answer before it is used and builds the
+commands of a new picture._
+
+- **Proposals.** When the tab opens, `vision.suggest` gets the picture with its device scale
+  factor, and the boxes it proposes are drawn on the picture (`Space` shows or hides them, a
+  right click takes one). Without a runtime, or when the runtime refuses, there are no proposals
+  and the status bar has one quiet line.
+- **Test now.** "Test on the picture" sends `vision.test` with the config of the node as the
+  editor has it, not saved, and with the picture of the node as `definition_path`, from which
+  the runtime cuts the templates, and as `image_path`. When a browser is open (a recording, a
+  run that waits, Inspect at URL), "Test on the page" tries the components on its page, without
+  `image_path`. The rows of the list say Found, Not found, or the text that was read; a test on
+  the picture also draws what was found on it. No score is shown. The next change of the node
+  clears the result, and there is no test while a run runs.
+- **The picture of the node.** "Take picture" (or "Retake picture") takes the page of the open
+  browser with `capture.screenshot`. Without a browser it saves the test case and runs it
+  without a window, with `until` the vision node, as "Record from here" does; when the run waits
+  there the picture is taken and the run ends. The runtime does not run a test case that has
+  problems, so a new node needs its first picture from a recording or from Inspect at URL. The
+  new picture is one undo step: `add_screenshot`, `update_node` with the new `screenshot_id`,
+  and `remove_screenshot` when no other node uses the old picture. The components keep their
+  boxes; a box that is not whole on the new picture is marked "Not whole" in the list, because
+  no template can be cut for it.
 
 ### Inspecting
 

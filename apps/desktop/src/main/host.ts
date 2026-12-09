@@ -60,7 +60,8 @@ interface OwnedSession {
   readonly owner: WebContents;
   /**
    * The pictures that the runtime named to this session, in a `record.action` event or in the
-   * answer to `screenshot.read`: the only files whose bytes the window may get.
+   * answer to `screenshot.read` or `capture.screenshot`: the only files whose bytes the window may
+   * get, and the only ones it may name to the vision commands.
    */
   readonly pictures: Set<string>;
   /** The id of the test case that the runtime loaded or saved last: it names the folder of its code. */
@@ -86,6 +87,12 @@ const FILE_COMMANDS = new Set(["load", "save"]);
 
 /** Session commands that start a run: only `runtime.start_run` sends them. */
 const RUN_COMMANDS = new Set(["run", "debug"]);
+
+/** Session commands that write a picture and name it in the `path` of their answer. */
+const PICTURE_COMMANDS = new Set(["screenshot.read", "capture.screenshot"]);
+
+/** The parameters of the vision commands that name a picture for the runtime to read. */
+const PICTURE_PARAMS = ["image_path", "definition_path"] as const;
 
 /**
  * The parameters of a run that a window may send. This process sets the others itself: `secrets`,
@@ -116,6 +123,7 @@ const WINDOW_BROWSER_PARAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
 
 const identifier = { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]*$", maxLength: 64 } as const;
 const noParameters = { type: "object", additionalProperties: false } as const;
+const scalingFactor = { type: "number", exclusiveMinimum: 0 } as const;
 const nodeReference = {
   type: "object",
   properties: { graph: identifier, node: identifier },
@@ -141,7 +149,8 @@ const DEBUG_PARAMS = new Validator(
  * The commands whose parameters a window sends in exactly the form of the protocol, checked
  * against these schemas; the runtime checks the content of the documents. `save` also names a
  * file of a dialog (`FILE_COMMANDS`). The runtime reads the `path` of a new screenshot only when
- * it is a file of its own session folder.
+ * it is a file of its own session folder; the vision commands name only pictures that the
+ * runtime named to the session (`PICTURE_PARAMS`).
  */
 const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
   Object.entries<object>({
@@ -231,6 +240,24 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
       type: "object",
       properties: { id: identifier },
       required: ["id"],
+      additionalProperties: false,
+    },
+    "capture.screenshot": noParameters,
+    "vision.suggest": {
+      type: "object",
+      properties: { image_path: { type: "string" }, scaling_factor: scalingFactor },
+      required: ["image_path"],
+      additionalProperties: false,
+    },
+    "vision.test": {
+      type: "object",
+      properties: {
+        config: { type: "object" },
+        image_path: { type: "string" },
+        definition_path: { type: "string" },
+        scaling_factor: scalingFactor,
+      },
+      required: ["config"],
       additionalProperties: false,
     },
   }).map(([method, schema]) => [method, new Validator(schema, "2020-12")]),
@@ -383,9 +410,19 @@ export function registerHostHandlers(
         "Studio opens and saves only files chosen in its own dialogs.",
       );
     }
+    if (
+      PICTURE_PARAMS.some((name) => {
+        const picture = params[name];
+        return (
+          picture !== undefined && (typeof picture !== "string" || !owned.pictures.has(picture))
+        );
+      })
+    ) {
+      throw new HostError("not_allowed", "Studio tries only pictures that its runtime wrote.");
+    }
     const result = await owned.process.request(method, params);
     const written = result["path"];
-    if (method === "screenshot.read" && typeof written === "string") owned.pictures.add(written);
+    if (PICTURE_COMMANDS.has(method) && typeof written === "string") owned.pictures.add(written);
     const manifest = result["manifest"];
     if ((method === "load" || method === "save") && result["kind"] !== "report") {
       const id = isObject(manifest) ? manifest["testcase_id"] : undefined;
