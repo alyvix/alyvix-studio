@@ -750,8 +750,11 @@ case up to that node and records in the same browser; "and replace the rest" lea
 after it unplugged. `useTestcaseRecorder` (`packages/editor-ui/src/app/testcase-record.ts`)
 follows the recording from the events of the session, and `recordedAction` (`record-nodes.ts`)
 turns each recorded action into commands: the node goes on the canvas at once, after the last
-recorded node. The user can change the test case while recording; one undo takes the whole
-recording back. The flows and the rules are in [docs/desktop.md](docs/desktop.md) ("A
+recorded node. **Add vision step** in the top bar, while the browser records, takes a picture of
+the page and puts a `vision.object` node with it after the last recorded node, wired as a
+recorded action is; its picture opens at once so the user draws the components, and the
+recording goes on (see "Drawing on the picture of a vision node"). The user can change the test
+case while recording; one undo takes the whole recording back. The flows and the rules are in [docs/desktop.md](docs/desktop.md) ("A
 recording"); the settings of the recorder in [docs/settings.md](docs/settings.md).
 
 ### Screenshots
@@ -772,7 +775,10 @@ from the recording to the file and back").
 "Draw on the picture" in the properties panel of a `vision.object` node opens the definition
 screenshot of the node as a tab next to the graph tabs, one picture at a time. The user draws the
 **components** the node looks for on it: the first rectangle is the main, each next one a sub
-with a region of interest around it. A node that has no picture yet says so in the tab.
+with a region of interest around it. A node that has no picture yet says so in the tab. On the
+canvas a vision node shows its main component, cut out of its picture as the control of a web
+node is (`pictureView` of `screenshots.ts`, with the box of the main in the place of the
+control), and the number of its subs; the far view shows neither.
 
 ```mermaid
 flowchart LR
@@ -901,6 +907,7 @@ flowchart LR
     wrapper["vision/VisionEditor.vue"]
     checks["vision/vision-session.ts"]
     shots["screenshots/screenshots.ts"]
+    recorder["app/testcase-record.ts"]
   end
   model["graph-model: TestcaseEditor"]
   host["apps/desktop: main/host.ts"]
@@ -915,11 +922,14 @@ flowchart LR
   app -- "capture.screenshot, or run with until: the node" --> host
   app -- "capturedOf, pictureCommands" --> checks
   app -- "add_screenshot, update_node, remove_screenshot" --> model
+  app -- "Add vision step: addVisionStep with the captured picture" --> recorder
+  recorder -- "recordedAction: add_screenshot, add_node, connect" --> model
 ```
 
 _The node editor asks for proposals and tests; the application takes pictures, because a picture
 may need a run. `vision-session.ts` checks every answer before it is used and builds the
-commands of a new picture._
+commands of a new picture; a vision step of a recording goes through the recorder, which places
+it as it places a recorded action._
 
 - **Proposals.** When the tab opens, `vision.suggest` gets the picture with its device scale
   factor, and the boxes it proposes are drawn on the picture (`Space` shows or hides them, a
@@ -941,6 +951,11 @@ commands of a new picture._
   and `remove_screenshot` when no other node uses the old picture. The components keep their
   boxes; a box that is not whole on the new picture is marked "Not whole" in the list, because
   no template can be cut for it.
+- **Add vision step.** While the browser records, the button of the top bar sends
+  `capture.screenshot` and gives the picture to `addVisionStep` of the recorder: a new
+  `vision.object` node with that picture goes after the last recorded node, the next recorded
+  actions go after it, and its picture tab opens. The node and its picture are one undo step of
+  their own while the recording goes on; at the end, the whole recording is one step as always.
 
 ### Inspecting
 

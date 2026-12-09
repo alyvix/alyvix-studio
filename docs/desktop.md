@@ -692,13 +692,15 @@ sequenceDiagram
     S->>H: invoke("runtime.read_picture", { session, path })
     H->>P: pictureAddress(path)
     P-->>S: the PNG as a data address
-    Note over X,A: a vision node: "Take picture" in the picture tab
+    Note over X,A: a vision node: "Take picture" in the picture tab, or "Add vision step" while recording
     A->>H: invoke("runtime.request", { method: "capture.screenshot", params: {} })
     H->>X: capture.screenshot
     X-->>H: { path, width, height, context }
     Note over H: adds path to the pictures of the session
     H-->>A: { path, width, height, context }
     A->>E: add_screenshot { path, ... }, update_node { screenshot_id }, remove_screenshot of an unused old one
+    A->>N: Add vision step, through addVisionStep of the recorder: the picture for a new vision.object node
+    N->>E: add_screenshot { id: shot_..., path, ... }, add_node { screenshot_id }, connect after the last recorded node
 ```
 
 _A picture of a recording goes into the model with the node that uses it, so one undo takes both
@@ -711,7 +713,8 @@ and only for a path that the runtime named to the session of that window. The vi
 (`vision.suggest`, `vision.test`) may name only such a path too._
 
 - **The thumbnail** of a web node shows the part of the picture around `control_rect`, or the
-  whole picture when there is none (the pictures of Go to and of an address reached). The
+  whole picture when there is none (the pictures of Go to and of an address reached); the
+  thumbnail of a vision node is the same cut around the box of its main component. The
   **Preview** in the properties panel and the **Screenshots** tab show the whole picture with the
   control drawn on it.
 - **Delete.** A screenshot stays in the test case until the user deletes it in the Screenshots

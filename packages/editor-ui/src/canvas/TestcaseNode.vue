@@ -17,6 +17,7 @@ import {
 } from "./adapter.js";
 import ScreenshotPicture from "../screenshots/ScreenshotPicture.vue";
 import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
+import { componentsOf, VISION_OBJECT } from "../vision/components.js";
 import NodePins from "./NodePins.vue";
 import { statusLabel, type NodeRunStatus } from "./run-status.js";
 import { CANVAS_BREAKPOINTS, CANVAS_VIEW, RUN_STATUSES } from "./view.js";
@@ -54,11 +55,21 @@ const comment = computed(() => {
   const text = node.value.config?.["text"];
   return typeof text === "string" ? text : "";
 });
-/** The definition screenshot of a web node, when the test case has it. */
+/** The components of a vision node, the main first; undefined for any other node. */
+const components = computed(() =>
+  node.value?.type === VISION_OBJECT ? (componentsOf(node.value) ?? []) : undefined,
+);
+/**
+ * The definition screenshot of a web node, when the test case has it. A vision node shows the
+ * same cut around the box of its main component, once it has one.
+ */
 const shots = inject(TESTCASE_SCREENSHOTS, undefined);
 const screenshot = computed(() => {
   const id = node.value?.screenshot_id;
-  return id === undefined || props.data.category !== "web" ? undefined : shots?.byId.value.get(id);
+  const shot = id === undefined ? undefined : shots?.byId.value.get(id);
+  if (shot === undefined || props.data.category === "web") return shot;
+  const main = components.value?.[0];
+  return main === undefined ? undefined : { ...shot, control_rect: main.rect };
 });
 /** A reroute point shows no names: it is only a point on an edge. */
 const labels = computed(() => !far.value && !reroute.value);
@@ -164,10 +175,17 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       data-test="node-thumbnail"
       :screenshot="screenshot"
       :src="shots?.pictureOf(screenshot)"
-      :label="t('screenshots.thumbnail')"
+      :label="components === undefined ? t('screenshots.thumbnail') : t('vision.thumbnail')"
       :max-height="40"
       crop
     />
+    <p
+      v-if="components !== undefined && components.length > 0 && !far"
+      class="testcase-node__subs"
+      data-test="node-subs"
+    >
+      {{ $t("vision.subs", { count: components.length - 1 }) }}
+    </p>
     <div v-if="sides.left.length + sides.right.length > 0" class="testcase-node__sides">
       <NodePins
         :node="id"

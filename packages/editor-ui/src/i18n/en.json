@@ -102,6 +102,8 @@
     "retake_picture": "Retake picture",
     "picture_not_reached": "The run did not wait at the vision node, so no picture was taken: the Run panel says why.",
     "unreadable": "The Alyvix runtime sent an answer Studio cannot read.",
+    "thumbnail": "The main component on the picture of this node",
+    "subs": "Subs: {{count}}",
     "test": {
       "picture": "Test on the picture",
       "page": "Test on the page",
@@ -536,6 +538,7 @@
   "record": {
     "start": "Record",
     "stop": "Stop recording",
+    "vision_step": "Add vision step",
     "recording": "Recording: work in the browser, the nodes appear here.",
     "not_reached": "The run did not reach the node, so nothing was recorded. Look at the run panel for the reason.",
     "failed": "The recording stopped because the browser could not go on.",

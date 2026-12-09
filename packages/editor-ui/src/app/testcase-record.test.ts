@@ -95,6 +95,49 @@ test("a new recording adds the nodes as they come, takes changes of the user, an
   expect(nodes()).toBe(1);
 });
 
+test("a vision step goes after the last recorded node with its picture, as a step of undo of its own", async () => {
+  const { runtime, editor, recorder, nodes } = setUp();
+  const picture = {
+    path: "C:/session/captured/capture-1.png",
+    width: 1280,
+    height: 800,
+    context: {
+      viewport: { width: 1280, height: 800 },
+      device_scale_factor: 1,
+      browser_engine: "chromium",
+      color_scheme: "light",
+      locale: "en-US",
+      operating_system: "windows",
+      font_rendering: "directwrite",
+    },
+  } as const;
+  // Only while the browser records.
+  expect(recorder.addVisionStep(picture)).toBeUndefined();
+
+  await recorder.start(request, "", false);
+  runtime.emit("record.action", action("rec_1", "A"));
+  expect(recorder.addVisionStep(picture)).toEqual({ graph: main, node: "n3" });
+  expect(recorder.added.value).toEqual({ graph: main, node: "n3" });
+  runtime.emit("record.action", action("rec_2", "B"));
+
+  const model = (): TestcaseModel => editor.value.model;
+  const vision = model().graph(main)?.node("n3");
+  expect(vision?.type).toBe("vision.object");
+  expect(model().screenshots.find(({ id }) => id === vision?.screenshot_id)).toMatchObject(picture);
+  const edges = (): string[] =>
+    model()
+      .graph(main)
+      ?.edges.map(({ from, to }) => `${from[0]}>${to[0]}`) ?? [];
+  expect(edges()).toEqual(["n1>n2", "n2>n3", "n3>n4"]);
+
+  // The action after it is a step, and the vision step with its picture another one.
+  expect(editor.value.undo()).toBe(true);
+  expect(nodes()).toBe(3);
+  expect(editor.value.undo()).toBe(true);
+  expect(nodes()).toBe(2);
+  expect(model().screenshots).toEqual([]);
+});
+
 test("record at URL waits for the user in the page and puts the nodes after the chosen node", async () => {
   const { runtime, editor, recorder } = setUp();
   editor.value.execute({

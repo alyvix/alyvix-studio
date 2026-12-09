@@ -24,7 +24,7 @@ import { CANVAS_BREAKPOINTS, RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
 import { TESTCASE_SCREENSHOTS, useTestcaseScreenshots } from "../screenshots/screenshots.js";
 import VisionEditor from "../vision/VisionEditor.vue";
-import { capturedOf, pictureCommands } from "../vision/vision-session.js";
+import { capturedOf, pictureCommands, type CapturedPicture } from "../vision/vision-session.js";
 import {
   HostError,
   type Disposable,
@@ -513,27 +513,45 @@ async function takePicture(): Promise<void> {
   else await startRun({ arguments: {}, secrets: {}, files: {}, headed: false });
 }
 
-/** The page of the open browser becomes the definition screenshot of the node, in one step. */
-async function capturePicture(target: { graph: GraphRef; node: string }): Promise<void> {
+/** A picture of the page of the open browser; undefined, with the reason shown, when there is none. */
+async function capturedPage(): Promise<CapturedPicture | undefined> {
   const runtime = session.value;
-  if (runtime === undefined) return;
+  if (runtime === undefined) return undefined;
   takingPicture.value = true;
   try {
     const captured = capturedOf(await runtime.request("capture.screenshot", {}));
-    if (captured === undefined) {
-      refusal.value = t("vision.unreadable");
-      return;
-    }
-    const result = editor.value.execute(
-      ...pictureCommands(editor.value.model, target.graph, target.node, captured),
-    );
-    refusal.value = result.ok ? "" : result.message;
+    if (captured === undefined) refusal.value = t("vision.unreadable");
+    return captured;
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
     refusal.value = error.message;
+    return undefined;
   } finally {
     takingPicture.value = false;
   }
+}
+
+/** The page of the open browser becomes the definition screenshot of the node, in one step. */
+async function capturePicture(target: { graph: GraphRef; node: string }): Promise<void> {
+  const captured = await capturedPage();
+  if (captured === undefined) return;
+  const result = editor.value.execute(
+    ...pictureCommands(editor.value.model, target.graph, target.node, captured),
+  );
+  refusal.value = result.ok ? "" : result.message;
+}
+
+/**
+ * "Add vision step" while recording: a vision node with the picture of the page goes after the
+ * last recorded node, and its picture opens so the user draws at once. The recording goes on.
+ */
+async function addVisionStep(): Promise<void> {
+  if (recordPhase.value !== "recording" || takingPicture.value) return;
+  const captured = await capturedPage();
+  const added = captured === undefined ? undefined : recorder.addVisionStep(captured);
+  if (added === undefined) return;
+  picture.value = { ...added, label: pictureLabel(added.node, added.graph) };
+  showPicture();
 }
 
 // The run of "Take picture" waits after the node: the picture is taken there, then the run ends.
@@ -807,6 +825,16 @@ onBeforeUnmount(() => {
           @click="file.saveAs()"
         >
           {{ $t("file.save_as") }}
+        </cv-button>
+        <cv-button
+          v-if="recordingLive"
+          kind="secondary"
+          size="sm"
+          data-test="record-vision"
+          :disabled="recordPhase !== 'recording' || takingPicture"
+          @click="addVisionStep"
+        >
+          {{ $t("record.vision_step") }}
         </cv-button>
         <cv-button
           v-if="recordingLive"

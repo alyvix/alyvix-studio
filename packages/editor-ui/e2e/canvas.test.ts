@@ -219,7 +219,7 @@ describe("a small graph", () => {
     await expect.poll(() => countOf(page, ".vue-flow__edge")).toBe(2);
   });
 
-  test("a vision node shows the pins of the subs that ask for it, and every pin with an edge", async () => {
+  test("a vision node shows the number of its subs, the pins of the subs that ask for it, and every pin with an edge", async () => {
     const box = (x: number) => ({ x, y: 300, width: 40, height: 20 });
     const region = {
       rect: { x: 0, y: 280, width: 600, height: 60 },
@@ -253,6 +253,8 @@ describe("a small graph", () => {
     );
     expect(added).toBe(true);
     await page.waitForSelector(node("n4"));
+    const subs = await page.textContent(`${node("n4")} [data-test="node-subs"]`);
+    expect(subs?.trim()).toBe("Subs: 2");
     for (const shown of ["main_point", "b_rect", "b_point", "b_text"]) {
       expect(await countOf(page, pin("n4", "output", shown)), shown).toBe(1);
     }

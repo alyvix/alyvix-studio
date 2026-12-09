@@ -14,6 +14,8 @@ import {
   type RuntimeSession,
   type SessionEvent,
 } from "../host/index.js";
+import { VISION_OBJECT } from "../vision/components.js";
+import type { CapturedPicture } from "../vision/vision-session.js";
 import { anchorOf, recordedAction, type RecordingPlace } from "./record-nodes.js";
 import type { Translate } from "./testcase-file.js";
 
@@ -35,6 +37,12 @@ export interface RecordRequest {
   readonly screenshots: boolean;
 }
 
+/** A node that a recording added, and its graph. */
+export interface AddedNode {
+  readonly graph: GraphRef;
+  readonly node: string;
+}
+
 export interface TestcaseRecorder {
   /** Undefined while nothing is recorded. */
   readonly phase: ShallowRef<RecordPhase | undefined>;
@@ -43,7 +51,7 @@ export interface TestcaseRecorder {
   /** Why the last recording did not start or ended badly, or an action that was not added. */
   readonly notice: Ref<string>;
   /** The last node a recording added, for the canvas to show it. */
-  readonly added: ShallowRef<{ readonly graph: GraphRef; readonly node: string } | undefined>;
+  readonly added: ShallowRef<AddedNode | undefined>;
   /**
    * A recording in a new browser at `url`. With `waitForUser` the user brings the page to the
    * right place first and starts the recording in the page ("record at URL").
@@ -58,6 +66,12 @@ export interface TestcaseRecorder {
   cancel(): void;
   /** Asks the runtime to end the recording. */
   stop(): Promise<void>;
+  /**
+   * "Add vision step": a vision node with a picture of the page goes after the last recorded node,
+   * as a recorded action does, in a step of undo of its own. The node, or undefined when the
+   * recording does not record or the node was not added (`notice` says why).
+   */
+  addVisionStep(picture: CapturedPicture): AddedNode | undefined;
   /** The runtime to use from now on; undefined while there is none. */
   useSession(session: RuntimeSession | undefined): void;
   dispose(): void;
@@ -70,7 +84,7 @@ export function useTestcaseRecorder(
   const phase = shallowRef<RecordPhase>();
   const live = computed(() => phase.value !== undefined && phase.value !== "waiting");
   const notice = ref("");
-  const added = shallowRef<{ readonly graph: GraphRef; readonly node: string }>();
+  const added = shallowRef<AddedNode>();
   let session: RuntimeSession | undefined;
   let listening: Disposable | undefined;
   let place: RecordingPlace | undefined;
@@ -139,26 +153,46 @@ export function useTestcaseRecorder(
     inRun = false;
   }
 
-  function apply(params: JsonObject): void {
+  /**
+   * Puts the node of a `record.action` event into the graph; the node it added, if any. With
+   * `ownStep` the change is a step of undo of its own, as a change of the user is.
+   */
+  function apply(params: JsonObject, ownStep = false): AddedNode | undefined {
     const current = editor.value;
     const base = current.model;
     const action = place === undefined ? undefined : recordedAction(base, place, params);
-    if (action === undefined) return;
+    if (action === undefined) return undefined;
     const result = current.execute(...action.commands);
     if (!result.ok) {
       notice.value = result.message;
-      return;
+      return undefined;
     }
     const node =
       params["replaces"] === undefined ? [...action.place.ids.values()].at(-1) : undefined;
-    if (node !== undefined) added.value = { graph: action.place.graph, node };
+    const shown = node === undefined ? undefined : { graph: action.place.graph, node };
+    if (shown !== undefined) added.value = shown;
     place = action.place;
-    if (current.model === base) return;
+    if (current.model === base) return shown;
     // Recorded steps one after the other are one step: a long recording keeps its first model
     // in the undo list, which forgets the oldest steps.
-    if (base === last && mark !== undefined) current.joinSince(mark);
+    if (!ownStep && base === last && mark !== undefined) current.joinSince(mark);
     else mark = base;
-    last = current.model;
+    last = ownStep ? undefined : current.model;
+    return shown;
+  }
+
+  function addVisionStep(picture: CapturedPicture): AddedNode | undefined {
+    if (phase.value !== "recording" || place === undefined) return undefined;
+    // The runtime names its recorded nodes `rec_<n>`, so this id is never one of them.
+    const recordedId = `vision_${place.ids.size + 1}`;
+    return apply(
+      {
+        node: { id: recordedId, type: VISION_OBJECT },
+        // The picture is an answer of the runtime that `capturedOf` checked: it is JSON.
+        screenshot: picture as unknown as JsonObject,
+      },
+      true,
+    );
   }
 
   function heard({ method, params }: SessionEvent): void {
@@ -235,6 +269,7 @@ export function useTestcaseRecorder(
       if (phase.value === "waiting") clear();
     },
     stop,
+    addVisionStep,
     useSession,
     dispose: () => listening?.dispose(),
   };

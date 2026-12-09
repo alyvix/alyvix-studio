@@ -2811,4 +2811,75 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     await page.waitForSelector('[data-test="component-c1"]');
     expect(await page.locator('[data-test="component-not-whole"]').count()).toBe(0);
   });
+
+  test("Add vision step while recording: a vision node with the picture of the page after the recorded nodes, drawn on at once, and a run of it passes", async () => {
+    // The test before leaves a new picture that is not saved.
+    await answerDialogs(started.application, { discard: true });
+    await page.click('[data-test="file-new"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("New test case");
+    await page.click('[data-test="record-start"]');
+    await page.fill('[data-test="record-url"]', `${site}/login`);
+    await page.click('[data-test="record-confirm"]');
+    await page.waitForSelector(`${canvasNode("n3")}.selected`, { timeout: 45_000 });
+
+    // The step takes the picture of the page, goes after the last recorded node, and its picture
+    // opens in the place of the canvas.
+    await page.click('[data-test="record-vision"]');
+    const surface = page.locator('[data-test="vision-surface"]');
+    await surface.waitFor({ timeout: 30_000 });
+    expect(await page.getAttribute('[data-test="picture-tab"]', "aria-selected")).toBe("true");
+
+    // A component on the label and the field of the page, drawn as in the test before.
+    const box = await surface.boundingBox();
+    if (box === null) throw new Error("the picture is not on the page");
+    const zoom = Math.min(1, box.width / 1280, box.height / 720);
+    const onPage = (x: number, y: number): [number, number] => [
+      box.x + Math.round((box.width - 1280 * zoom) / 2) + x * zoom,
+      box.y + Math.round((box.height - 720 * zoom) / 2) + y * zoom,
+    ];
+    await page.mouse.move(...onPage(4, 4));
+    await page.mouse.down();
+    await page.mouse.move(...onPage(120, 20), { steps: 4 });
+    await page.mouse.move(...onPage(240, 36), { steps: 4 });
+    await page.mouse.up();
+    await page.waitForSelector('[data-test="component-c1"]');
+
+    // The recording went on meanwhile; it is stopped now.
+    await page.click('[data-test="record-stop"]');
+    await page.waitForSelector('[data-test="record-start"]', { timeout: 30_000 });
+
+    // On the canvas the node follows the last recorded node, and shows its main component and
+    // the number of its subs.
+    await page.click('[data-test="graph-main"]');
+    await page.click('[data-test="zoom-to-fit"]');
+    await expect.poll(edges).toContain("n3.then>n4.in");
+    const thumbnail = `${canvasNode("n4")} [data-test="node-thumbnail"]`;
+    await page.waitForSelector(`${thumbnail} img`, { timeout: 30_000 });
+    expect(await page.getAttribute(`${thumbnail} img`, "src")).toMatch(
+      /^data:image\/png;base64,iVBORw0KGgo/,
+    );
+    expect(await page.getAttribute(thumbnail, "aria-label")).toBe(
+      "The main component on the picture of this node",
+    );
+    expect((await page.textContent(`${canvasNode("n4")} [data-test="node-subs"]`))?.trim()).toBe(
+      "Subs: 0",
+    );
+
+    const file = join(folder, "vision-step.alyvix");
+    await answerDialogs(started.application, { save: file });
+    await page.click('[data-test="file-save"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("vision-step");
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+
+    await page.click('[data-test="run-start"]');
+    await page.locator('[data-test="run-headed"] label').click();
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Passed");
+    expect(
+      await page.locator(`${canvasNode("n4")} .testcase-node`).getAttribute("data-status"),
+    ).toBe("ok");
+  });
 });
