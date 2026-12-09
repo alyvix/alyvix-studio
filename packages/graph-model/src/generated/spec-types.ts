@@ -124,7 +124,7 @@ export interface Settings {
   };
 }
 /**
- * A typed input of the whole test case. A secret has no default: its value is never in the file.
+ * A typed input of the whole test case. A secret has no default: its value is never in the file. A file has none either: it is given when the run starts.
  */
 export interface Parameter {
   /**
@@ -132,9 +132,9 @@ export interface Parameter {
    */
   name: string;
   /**
-   * Types a parameter of the test case can have: the ones that can be typed by a person or sent by a server.
+   * Types a parameter of the test case can have: the ones that can be typed by a person or sent by a server. A file is a file that the one who starts the run gives; a node reads it as a string, the path of the copy that the run keeps.
    */
-  type: "boolean" | "integer" | "float" | "string" | "duration" | "datetime" | "secret";
+  type: "boolean" | "integer" | "float" | "string" | "duration" | "datetime" | "secret" | "file";
   default?: unknown;
   description?: string;
 }

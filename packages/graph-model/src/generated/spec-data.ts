@@ -48,8 +48,8 @@ export const specSchemas: readonly Schema[] = [
       },
       parameterType: {
         description:
-          "Types a parameter of the test case can have: the ones that can be typed by a person or sent by a server.",
-        enum: ["boolean", "integer", "float", "string", "duration", "datetime", "secret"],
+          "Types a parameter of the test case can have: the ones that can be typed by a person or sent by a server. A file is a file that the one who starts the run gives; a node reads it as a string, the path of the copy that the run keeps.",
+        enum: ["boolean", "integer", "float", "string", "duration", "datetime", "secret", "file"],
       },
       milliseconds: { type: "number", minimum: 0 },
       detailLevel: {
@@ -343,7 +343,7 @@ export const specSchemas: readonly Schema[] = [
       },
       parameter: {
         description:
-          "A typed input of the whole test case. A secret has no default: its value is never in the file.",
+          "A typed input of the whole test case. A secret has no default: its value is never in the file. A file has none either: it is given when the run starts.",
         type: "object",
         properties: {
           name: { $ref: "common.schema.json#/$defs/identifier" },
@@ -353,7 +353,7 @@ export const specSchemas: readonly Schema[] = [
         },
         required: ["name", "type"],
         additionalProperties: false,
-        if: { properties: { type: { const: "secret" } } },
+        if: { properties: { type: { enum: ["secret", "file"] } } },
         then: { properties: { default: false } },
       },
       variable: {
@@ -3181,7 +3181,7 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
         version: 1,
         title: "Upload file",
         description:
-          "Gives a file to a file input: a file of the test case, by its name, or a file that a step of this run wrote.",
+          "Gives a file to a file input: a file of the test case, by its name, the file of a file parameter, or a file that a step of this run wrote.",
         capabilities: ["browser", "filesystem"],
         exec: { inputs: ["in"], outputs: ["then", "on_failure"] },
         data_inputs: [
