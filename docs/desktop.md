@@ -66,21 +66,22 @@ copies in "The recovery copy" below._
 The window shows the editor and nothing else. Each rule below is checked by the tests that start
 the built application (`apps/desktop/e2e`).
 
-| Rule                                                                                            | Where                                                          |
-| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| The page runs in the sandbox of the operating system, without Node.js                           | `app.enableSandbox()`, `webPreferences` in `main.ts`           |
-| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`   | `contextIsolation`, `contextBridge` in `preload.ts`            |
-| Only files of the application are loaded and run: no inline script, no code made from text      | `CONTENT_SECURITY_POLICY` in `pages.ts`                        |
-| The page cannot reach the network                                                               | The same policy: there is no `connect-src`                     |
-| The page cannot go to another address, open a window or embed another page                      | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview` |
-| No permission is given (camera, microphone, place, notifications, ...)                          | The two permission handlers of the session                     |
-| The files come from an address of the application, never from `file:`; a path cannot leave them | `alyvix-studio://app`, `editorFile` in `pages.ts`              |
-| A request is answered only for the main frame of a page of the application                      | `handle` in `host.ts`                                          |
-| Every request is checked against the JSON schema of its channel before anything is done         | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                  |
-| A failure reaches the page as a code and a safe message; the details stay in the main process   | `handle` in `host.ts`                                          |
-| The runtime reads and writes only files the user chose in a dialog of the main process          | `chosenFiles`, `runtime.request` in `host.ts`                  |
-| A run writes its report only into the folder the main process chose; the window cannot name one | `runtime.start_run` in `host.ts`, `main.ts`                    |
-| A recovery copy names only a file the user chose; the window never learns where copies are kept | `chosenFiles`, `recovery.keep` in `host.ts`                    |
+| Rule                                                                                                              | Where                                                          |
+| ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| The page runs in the sandbox of the operating system, without Node.js                                             | `app.enableSandbox()`, `webPreferences` in `main.ts`           |
+| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                     | `contextIsolation`, `contextBridge` in `preload.ts`            |
+| Only files of the application are loaded and run: no inline script, no code made from text                        | `CONTENT_SECURITY_POLICY` in `pages.ts`                        |
+| The page cannot reach the network                                                                                 | The same policy: there is no `connect-src`                     |
+| The page cannot go to another address, open a window or embed another page                                        | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview` |
+| No permission is given (camera, microphone, place, notifications, ...)                                            | The two permission handlers of the session                     |
+| The files come from an address of the application, never from `file:`; a path cannot leave them                   | `alyvix-studio://app`, `editorFile` in `pages.ts`              |
+| A request is answered only for the main frame of a page of the application                                        | `handle` in `host.ts`                                          |
+| Every request is checked against the JSON schema of its channel before anything is done                           | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                  |
+| A failure reaches the page as a code and a safe message; the details stay in the main process                     | `handle` in `host.ts`                                          |
+| The runtime reads and writes only files the user chose in a dialog of the main process                            | `chosenFiles`, `runtime.request` in `host.ts`                  |
+| A run writes its report only into the folder the main process chose; the window cannot name one                   | `runtime.start_run` in `host.ts`, `main.ts`                    |
+| A recovery copy names only a file the user chose; the window never learns where copies are kept                   | `chosenFiles`, `recovery.keep` in `host.ts`                    |
+| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`) | `WINDOW_RECORD_PARAMS`, `runtime.request` in `host.ts`         |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -258,6 +259,92 @@ cannot send `run` or `debug` through `runtime.request`, so this is the only way 
 - **When the runtime goes away** during a run, what was running counts as failed and the run panel
   says that the runtime stopped.
 
+## A recording
+
+The recorder of the runtime turns what the user does in a browser into nodes (section "Recording"
+of `spec/session-protocol.md` of the runtime). Studio puts each node on the canvas while the user
+works, and the user may change the test case meanwhile.
+
+```mermaid
+sequenceDiagram
+    participant A as EditorApp and RecordForm
+    participant U as useTestcaseRecorder (testcase-record.ts)
+    participant N as recordedAction (record-nodes.ts)
+    participant E as TestcaseEditor
+    participant H as host.ts (main process)
+    participant X as Runtime process
+    A->>U: start(request, url, waitForUser)
+    Note over U: anchorOf: the selected node for "start from the page",<br/>else the last node of the chain from Start
+    U->>H: invoke("runtime.request", { method: "record.start", params: { url, screenshots, wait_for_user } })
+    Note over H: refuses any other parameter (not_allowed)
+    H->>X: record.start
+    X-->>U: {}
+    loop for each action of the user in the browser
+        X--)U: record.action { node, replaces?, parameter? }
+        U->>N: recordedAction(model, place, params)
+        N-->>U: commands: add_parameter, add_node, disconnect, connect, move_nodes, add_group or update_group
+        U->>E: execute(...commands), then joinSince: one step with the recorded steps just before
+    end
+    A->>U: stop() (Stop recording)
+    U->>H: invoke("runtime.request", { method: "record.stop", params: {} })
+    H->>X: record.stop
+    X--)U: record.finished { reason }
+    U->>E: joinSince(the model before the recording)
+```
+
+_A new recording from the Record button of the top bar. The runtime gives each node an id of the
+recording (`rec_1`, ...); `recordedAction` gives it the first free id of the graph (`n4`, ...)
+and keeps the pair, because a later event names the old id in `replaces` (more text in the same
+field, one more redirect) and then changes the inputs of that node. When the user deleted that
+node meanwhile, the event is left out._
+
+```mermaid
+sequenceDiagram
+    participant A as EditorApp and RunForm
+    participant U as useTestcaseRecorder (testcase-record.ts)
+    participant R as useTestcaseRun (testcase-run.ts)
+    participant X as Runtime process (through host.ts)
+    A->>A: Record from here (menu of a node): saves the test case first, as Run does
+    A->>U: awaitRun(request with the node as anchor)
+    A->>R: start(name, { arguments, secrets, headed: true, until: { graph, node } })
+    R->>X: run (runtime.start_run)
+    X--)R: node.started, node.finished, span events up to the node
+    X--)U: paused { reason: "until" }
+    U->>X: record.start { screenshots }
+    X--)U: record.action (as above)
+    A->>U: stop()
+    U->>X: record.stop
+    X--)U: record.finished
+    U->>X: stop
+    X--)R: run.finished (the exit graph ran)
+```
+
+_"Record from here": the run brings the browser to the node and waits there, the recording is
+done in that browser, and the run is stopped when the recording ends. A `run.finished` without
+`paused` before it means that the run did not reach the node, or that the node failed: the status
+bar says so, and the run panel says why. The run form is shown only when the test case has
+parameters._
+
+- **Where the nodes go.** Each node goes on the execution edge that leaves the last recorded node
+  (at first the anchor), one step further along the direction of the graph, as a node dropped on
+  that edge. So the nodes that followed the anchor stay connected after the new ones at every
+  moment, and are moved further when the new nodes would lie on them. "Record from here and
+  replace the rest" leaves them unplugged instead. When the user deletes the last recorded node,
+  the next one goes after the last recorded node that is still there, or after the anchor. When
+  the graph of the recording is on screen, the canvas selects each new node and brings it to the
+  middle.
+- **Undo.** One undo takes the whole recording back, with the changes the user made during it.
+  While the recording goes on, recorded steps that follow each other are one step, and a change
+  of the user is a step of its own, so the undo list keeps the model from before the recording.
+- **Changes during a recording.** The canvas, the panels, Undo and Redo work; New, Open, Save,
+  Save as and Run are turned off. In "record from here" the test case takes no change while the
+  run goes to the node and while its exit graph runs.
+- **The settings of the recorder** ([settings.md](settings.md)): `recorder.screenshots` is sent
+  with `record.start`; with `recorder.group_by_page` a new group starts at each Go to node and at
+  each address reached that does not follow a Go to directly, named by the address.
+- **Record at URL** is "Start recording from the page" in the form of Record: the runtime waits
+  until the user presses "Start recording" in the page, and the nodes go after the selected node.
+
 ## The runtime process
 
 `RuntimeProcess` (`main/runtime/process.ts`) owns one runtime process and speaks the session
@@ -299,17 +386,17 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                   |
-| -------------- | ----------------------------------------------------------------------- |
-| `capabilities` | Local files and a local runtime; no IDE yet                             |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost |
-| `runtime`      | Sessions, commands, events, runs with typed secrets; no vault keys yet  |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)   |
-| `clipboard`    | Plain text of the clipboard of the system                               |
-| `recovery`     | The recovery copies of this section                                     |
-| `secrets`      | Not built: `not_available`                                              |
-| `ide`          | Not built: `not_available`                                              |
-| `servers`      | Not built: `not_available`                                              |
+| Part           | State                                                                              |
+| -------------- | ---------------------------------------------------------------------------------- |
+| `capabilities` | Local files and a local runtime; no IDE yet                                        |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost            |
+| `runtime`      | Sessions, commands, events, runs with typed secrets, recordings; no vault keys yet |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)              |
+| `clipboard`    | Plain text of the clipboard of the system                                          |
+| `recovery`     | The recovery copies of this section                                                |
+| `secrets`      | Not built: `not_available`                                                         |
+| `ide`          | Not built: `not_available`                                                         |
+| `servers`      | Not built: `not_available`                                                         |
 
 ## Running it
 

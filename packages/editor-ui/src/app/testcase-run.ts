@@ -27,6 +27,8 @@ export interface RunRequest {
   readonly secrets: Readonly<Record<string, string>>;
   /** The browser shows its window. */
   readonly headed: boolean;
+  /** The run waits after this node until it is stopped: "record from here". */
+  readonly until?: { readonly graph: string; readonly node: string };
 }
 
 /** The longest name the protocol takes for the test case in the report. */
@@ -71,7 +73,7 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
 
   async function start(
     name: string,
-    { arguments: values, secrets, headed }: RunRequest,
+    { arguments: values, secrets, headed, until }: RunRequest,
   ): Promise<void> {
     const runtime = session;
     if (runtime === undefined || active.value) return;
@@ -84,6 +86,7 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
           testcase_name: name.slice(0, MAX_NAME_LENGTH),
           arguments: values,
           headed,
+          ...(until === undefined ? {} : { until }),
         },
         // The values go to the host only here, and are kept nowhere in the page.
         Object.fromEntries(Object.entries(secrets).map(([key, value]) => [key, { value }])),

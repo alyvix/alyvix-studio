@@ -81,6 +81,16 @@ export class TestcaseEditor {
     return { ok: true, created };
   }
 
+  /**
+   * Makes the steps after `since` one step, so that one undo goes back to `since`: a recording is
+   * undone as a whole. Nothing changes when `since` is no longer in the undo list.
+   */
+  joinSince(since: TestcaseModel): void {
+    if (since === this.current) return;
+    const index = this.earlier.lastIndexOf(since);
+    if (index >= 0) this.earlier.length = index + 1;
+  }
+
   /** Goes back one step. False when there is none. */
   undo(): boolean {
     return this.step(this.earlier, this.undone);

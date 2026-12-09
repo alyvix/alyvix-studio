@@ -106,6 +106,14 @@ test("a run is started with the protocol's parameters; a secret goes only to sta
   expect(runtime.started).toHaveLength(1);
 });
 
+test("a run for record from here waits after its node", async () => {
+  const { runtime, editor } = setUp();
+  const run = useTestcaseRun(editor);
+  run.useSession(runtime.session);
+  await run.start("login", { ...request, until: { graph: "main", node: "n2" } });
+  expect(runtime.started[0]?.params["until"]).toEqual({ graph: "main", node: "n2" });
+});
+
 test("the events of the session build the run; Stop asks the runtime to end it", async () => {
   const { runtime, editor } = setUp();
   const run = useTestcaseRun(editor);

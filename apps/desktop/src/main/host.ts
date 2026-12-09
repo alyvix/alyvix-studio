@@ -54,6 +54,12 @@ const WINDOW_RUN_PARAMS = new Set([
   "store_screenshots",
 ]);
 
+/** The parameters of each recording command that a window may send; it may send no other. */
+const WINDOW_RECORD_PARAMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["record.start", new Set(["url", "headed", "screenshots", "wait_for_user"])],
+  ["record.stop", new Set()],
+]);
+
 /** The files each window got from a dialog of this process: the only ones it may name. */
 const chosenFiles = new WeakMap<WebContents, Set<string>>();
 
@@ -136,6 +142,13 @@ export function registerHostHandlers(
     const process = sessionOf(session, sender);
     if (RUN_COMMANDS.has(method)) {
       throw new HostError("not_allowed", "A run is started through its own request.");
+    }
+    const recordParams = WINDOW_RECORD_PARAMS.get(method);
+    if (
+      method.startsWith("record.") &&
+      (recordParams === undefined || !Object.keys(params).every((name) => recordParams.has(name)))
+    ) {
+      throw new HostError("not_allowed", "Studio does not send this recording command.");
     }
     const path = params["path"];
     if (

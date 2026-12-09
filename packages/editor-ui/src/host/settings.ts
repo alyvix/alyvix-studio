@@ -50,6 +50,12 @@ export const SETTINGS = {
       default: {},
     },
   },
+  recorder: {
+    /** A group of the new nodes for each page of the site; else they stay flat. */
+    group_by_page: { schema: { type: "boolean" }, default: false },
+    /** A definition screenshot for each recorded action. */
+    screenshots: { schema: { type: "boolean" }, default: true },
+  },
   runtime: {
     /** The Python interpreter of an environment where the alyvix package is installed. */
     python: {

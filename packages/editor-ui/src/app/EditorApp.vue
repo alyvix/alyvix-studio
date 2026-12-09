@@ -39,6 +39,8 @@ import BottomPanel from "./BottomPanel.vue";
 import MeasuresPanel from "./MeasuresPanel.vue";
 import PanelBorder from "./PanelBorder.vue";
 import { DEFAULT_PANEL_SIZES, panelSizesOf, type PanelName } from "./panel-size.js";
+import RecordForm from "./RecordForm.vue";
+import { startAddress } from "./record-nodes.js";
 import RecoveryNotice from "./RecoveryNotice.vue";
 import { statusesOf } from "./run-record.js";
 import RunForm from "./RunForm.vue";
@@ -47,6 +49,7 @@ import { openRuntime } from "./runtime.js";
 import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf } from "./shortcuts.js";
 import { graphOfProblem, useTestcaseFile, type Problem } from "./testcase-file.js";
+import { useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
 import { useTestcaseRun, type RunRequest } from "./testcase-run.js";
 
 const host = useHost();
@@ -97,6 +100,16 @@ const {
 const run = useTestcaseRun(editor);
 const { state: runState, active: running } = run;
 const runFormOpen = ref(false);
+// Recordings put nodes into the test case. While the browser records, the user may change the test
+// case too, also when the recording is in the browser of a run that waits after a node.
+const recorder = useTestcaseRecorder(editor, (key, values = {}) => i18next.t(key, values));
+const { phase: recordPhase, live: recordingLive, notice: recordNotice } = recorder;
+const recording = computed(() => recordPhase.value !== undefined);
+/** The user cannot change the test case: a run goes on, and no recording takes changes. */
+const locked = computed(() => running.value && !recordingLive.value);
+const recordFormOpen = ref(false);
+/** "Record from here" on this node, once the run form is filled in. */
+const recordFrom = shallowRef<{ node: string; replaceRest: boolean }>();
 const bottomTab = ref<"problems" | "run" | "measures">("problems");
 const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "main", label: t("graphs.main") },
@@ -183,7 +196,50 @@ async function startRun(request: RunRequest): Promise<void> {
   bottomTab.value = "run";
   // A run is followed in the bottom panel: a hidden one comes back.
   if (panels.value.bottom === 0) resizePanel("bottom", DEFAULT_PANEL_SIZES.bottom);
-  await run.start(name.value, request);
+  const from = recordFrom.value;
+  recordFrom.value = undefined;
+  if (from === undefined) {
+    await run.start(name.value, request);
+    return;
+  }
+  recorder.awaitRun(recordRequest(from.node, from.replaceRest));
+  await run.start(name.value, { ...request, until: { graph: graph.value.id, node: from.node } });
+  if (!running.value) recorder.cancel();
+}
+
+function closeRunForm(): void {
+  runFormOpen.value = false;
+  recordFrom.value = undefined;
+}
+
+/** Where the nodes of a recording go, with the settings of the recorder. */
+function recordRequest(anchor?: string, replaceRest = false): RecordRequest {
+  return {
+    graph: graph.value,
+    anchor,
+    replaceRest,
+    groupByPage: settings.value?.["recorder.group_by_page"] === true,
+    screenshots: settings.value?.["recorder.screenshots"] !== false,
+  };
+}
+
+/** A new recording; when it starts from the page, its nodes go after the selected node. */
+async function startRecording(url: string, waitForUser: boolean): Promise<void> {
+  recordFormOpen.value = false;
+  const anchor = waitForUser && selection.value.length === 1 ? selection.value[0] : undefined;
+  await recorder.start(recordRequest(anchor), url, waitForUser);
+}
+
+/**
+ * "Record from here": a run up to the node, then a recording in its browser. The run uses the
+ * saved file, as any run does; the run form asks for the values of the parameters.
+ */
+async function askToRecordFrom(node: string, replaceRest: boolean): Promise<void> {
+  if (modified.value || !hasFile.value) await file.save();
+  if (modified.value || !hasFile.value) return;
+  recordFrom.value = { node, replaceRest };
+  if ((editor.value.model.testcase.parameters ?? []).length > 0) runFormOpen.value = true;
+  else await startRun({ arguments: {}, secrets: {}, headed: true });
 }
 
 /** Shows a graph, and one of its nodes in the middle of the canvas. */
@@ -195,6 +251,14 @@ async function showNode(target: GraphRef, node: string): Promise<void> {
   await nextTick();
   canvas.value?.focusNode(node);
 }
+
+// The canvas follows a recording: the node it added last is selected, in the middle.
+watch(recorder.added, async (added) => {
+  if (added?.graph.kind !== graph.value.kind || added.graph.id !== graph.value.id) return;
+  // The canvas takes the new node first.
+  await nextTick();
+  canvas.value?.focusNode(added.node);
+});
 
 /** Shows the node of a problem, or of a step of a run. */
 function showProblem(problem: Pick<Problem, "graph" | "node">): void {
@@ -213,8 +277,8 @@ function keyPressed(event: KeyboardEvent): void {
   const action = actionOf(shortcuts.value, event);
   if (action === "find") finder.value?.focus();
   // The test case does not change while it runs.
-  else if (action === "undo" && !typing && !running.value) editor.value.undo();
-  else if (action === "redo" && !typing && !running.value) editor.value.redo();
+  else if (action === "undo" && !typing && !locked.value) editor.value.undo();
+  else if (action === "redo" && !typing && !locked.value) editor.value.redo();
   else return;
   event.preventDefault();
 }
@@ -256,6 +320,7 @@ async function startRuntime(): Promise<void> {
   runtime = undefined;
   file.useSession(undefined);
   run.useSession(undefined);
+  recorder.useSession(undefined);
   previous?.closed.dispose();
   await previous?.session.close().catch(() => undefined);
   if (host.capabilities.runtime !== "local") {
@@ -274,10 +339,12 @@ async function startRuntime(): Promise<void> {
       status.value = t("runtime.stopped");
       file.useSession(undefined);
       run.useSession(undefined);
+      recorder.useSession(undefined);
     });
     runtime = { session: opened.session, closed };
     file.useSession(opened.session);
     run.useSession(opened.session);
+    recorder.useSession(opened.session);
     status.value = t("runtime.version", { version: opened.runtimeVersion });
   } catch (error) {
     if (mine === attempt) {
@@ -314,6 +381,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", keyPressed);
   file.dispose();
   run.dispose();
+  recorder.dispose();
   settingsListener.dispose();
   stopTheme();
   void runtime?.session.close();
@@ -328,7 +396,7 @@ onBeforeUnmount(() => {
         kind="ghost"
         size="sm"
         data-test="file-new"
-        :disabled="busy || running"
+        :disabled="busy || running || recording"
         @click="file.newTestcase()"
       >
         {{ $t("file.new") }}
@@ -338,7 +406,7 @@ onBeforeUnmount(() => {
           kind="ghost"
           size="sm"
           data-test="file-open"
-          :disabled="busy || running"
+          :disabled="busy || running || recording"
           @click="file.open()"
         >
           {{ $t("file.open") }}
@@ -347,7 +415,7 @@ onBeforeUnmount(() => {
           kind="ghost"
           size="sm"
           data-test="file-save"
-          :disabled="busy || running"
+          :disabled="busy || running || recording"
           @click="file.save()"
         >
           {{ $t("file.save") }}
@@ -356,21 +424,41 @@ onBeforeUnmount(() => {
           kind="ghost"
           size="sm"
           data-test="file-save-as"
-          :disabled="busy || running"
+          :disabled="busy || running || recording"
           @click="file.saveAs()"
         >
           {{ $t("file.save_as") }}
         </cv-button>
         <cv-button
-          v-if="!running"
-          kind="primary"
+          v-if="recordingLive"
+          kind="danger"
           size="sm"
-          data-test="run-start"
-          :disabled="busy || runFormOpen"
-          @click="askToRun"
+          data-test="record-stop"
+          :disabled="recordPhase === 'stopping'"
+          @click="recorder.stop()"
         >
-          {{ $t("run.start") }}
+          {{ $t("record.stop") }}
         </cv-button>
+        <template v-else-if="!running">
+          <cv-button
+            kind="primary"
+            size="sm"
+            data-test="run-start"
+            :disabled="busy || runFormOpen || recordFormOpen || recording"
+            @click="askToRun"
+          >
+            {{ $t("run.start") }}
+          </cv-button>
+          <cv-button
+            kind="secondary"
+            size="sm"
+            data-test="record-start"
+            :disabled="busy || runFormOpen || recordFormOpen || recording"
+            @click="recordFormOpen = true"
+          >
+            {{ $t("record.start") }}
+          </cv-button>
+        </template>
         <cv-button
           v-else
           kind="danger"
@@ -398,7 +486,7 @@ onBeforeUnmount(() => {
         kind="ghost"
         size="sm"
         data-test="undo"
-        :disabled="!canUndo || running"
+        :disabled="!canUndo || locked"
         @click="editor.undo()"
       >
         {{ $t("edit.undo") }}
@@ -407,7 +495,7 @@ onBeforeUnmount(() => {
         kind="ghost"
         size="sm"
         data-test="redo"
-        :disabled="!canRedo || running"
+        :disabled="!canRedo || locked"
         @click="editor.redo()"
       >
         {{ $t("edit.redo") }}
@@ -428,7 +516,7 @@ onBeforeUnmount(() => {
     <LeftPanel
       v-show="!settingsOpen && panels.left > 0"
       class="editor__left"
-      :inert="running"
+      :inert="locked"
       :editor="editor"
       :graph="graph"
       :code="code"
@@ -497,13 +585,15 @@ onBeforeUnmount(() => {
         :editor="editor"
         :graph="graph"
         :rendering="rendering"
-        :running="running"
+        :running="locked"
         :clipboard="host.clipboard"
         :shortcuts="shortcuts"
+        :recordable="hasRuntime && !running && !recording && !busy"
         @refused="refusal = $event"
         @open-function="openFunction"
         @selected="selection = $event"
         @viewport="file.viewportChanged"
+        @record-from="askToRecordFrom"
       />
       <PanelBorder
         class="editor__right-border"
@@ -516,7 +606,7 @@ onBeforeUnmount(() => {
       <PropertiesPanel
         v-show="panels.right > 0"
         class="editor__properties"
-        :inert="running"
+        :inert="locked"
         :editor="editor"
         :graph="graph"
         :nodes="selection"
@@ -552,8 +642,16 @@ onBeforeUnmount(() => {
     <RunForm
       v-if="runFormOpen"
       :parameters="editor.model.testcase.parameters ?? []"
+      :recording="recordFrom !== undefined"
       @run="startRun"
-      @cancel="runFormOpen = false"
+      @cancel="closeRunForm"
+    />
+
+    <RecordForm
+      v-if="recordFormOpen"
+      :url="startAddress(editor.model.graph(graph))"
+      @record="startRecording"
+      @cancel="recordFormOpen = false"
     />
 
     <RecoveryNotice
@@ -568,6 +666,10 @@ onBeforeUnmount(() => {
     <footer class="editor__status">
       <span role="status" data-test="runtime-status">{{ status }}</span>
       <span v-if="failure !== ''" role="alert" data-test="file-failure">{{ failure }}</span>
+      <span v-if="recordingLive" data-test="record-status">{{ $t("record.recording") }}</span>
+      <span v-if="recordNotice !== ''" role="alert" data-test="record-notice">
+        {{ recordNotice }}
+      </span>
       <span v-if="refusal !== ''" role="alert" data-test="refusal">{{ refusal }}</span>
     </footer>
   </div>

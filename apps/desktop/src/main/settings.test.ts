@@ -14,6 +14,8 @@ const DEFAULTS = {
   "editor.minimap": true,
   "editor.panels": { left: 256, right: 352, bottom: 192 },
   "editor.shortcuts": {},
+  "recorder.group_by_page": false,
+  "recorder.screenshots": true,
   "runtime.python": "",
   "advanced.far_view": true,
   "advanced.far_view_zoom": 0.35,

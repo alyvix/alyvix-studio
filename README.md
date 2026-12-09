@@ -13,7 +13,8 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > window that starts the Alyvix runtime, opens and saves test cases through it, and shows a graph
 > on the canvas with the palette of node types, the outline of the test case, the properties of
 > the selected node and the problems the runtime finds; runs a test case through the runtime and
-> shows the run live on the canvas, with its steps, log and measures; and a small view of the
+> shows the run live on the canvas, with its steps, log and measures; records browser actions as
+> nodes; and a small view of the
 > settings of the user. The other packages below are added step by step.
 
 ## Architecture
@@ -664,6 +665,19 @@ protocol, that names an unknown node, or that comes after the end is left out._
 - **Measures** (bottom panel) lists the measured steps with their value, warning and critical
   limits, and state. The limits are changed in the properties panel, not here.
 - A change of the test case takes the states of the nodes away; another test case forgets the run.
+
+### Recording
+
+**Record** in the top bar asks for a start address (the one of the first Go to node, when it is
+written in) and opens a browser; "Start recording from the page" lets the user bring the page to
+the right place first ("record at URL"). **Record from here** in the menu of a node runs the test
+case up to that node and records in the same browser; "and replace the rest" leaves the nodes
+after it unplugged. `useTestcaseRecorder` (`packages/editor-ui/src/app/testcase-record.ts`)
+follows the recording from the events of the session, and `recordedAction` (`record-nodes.ts`)
+turns each recorded action into commands: the node goes on the canvas at once, after the last
+recorded node. The user can change the test case while recording; one undo takes the whole
+recording back. The flows and the rules are in [docs/desktop.md](docs/desktop.md) ("A
+recording"); the settings of the recorder in [docs/settings.md](docs/settings.md).
 
 ## Getting started
 

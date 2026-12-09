@@ -12,12 +12,17 @@ import ValueEditor from "../properties/ValueEditor.vue";
 import type { RunRequest } from "./testcase-run.js";
 
 // What the user chooses before a run: the values of the parameters of the test case, with their
-// defaults, and whether the browser shows its window. A secret is typed into a password field; it
-// leaves this form only in the request of the run, and the form forgets it at once.
+// defaults, and whether the browser shows its window (always, for "record from here"). A secret
+// is typed into a password field; it leaves this form only in the request of the run, and the form
+// forgets it at once.
 
 type Parameter = NonNullable<Testcase["parameters"]>[number];
 
-const props = defineProps<{ parameters: readonly Parameter[] }>();
+const props = defineProps<{
+  parameters: readonly Parameter[];
+  /** The run goes up to a node and the recording starts there: the browser needs its window. */
+  recording?: boolean;
+}>();
 const emit = defineEmits<{ run: [request: RunRequest]; cancel: [] }>();
 const { t } = useTranslation();
 
@@ -50,7 +55,7 @@ function run(): void {
     // The values come from the defaults of the test case and from the editors: JSON values.
     arguments: values.value as JsonObject,
     secrets: typed,
-    headed: headed.value,
+    headed: props.recording || headed.value,
   });
 }
 
@@ -64,10 +69,12 @@ onMounted(() => form.value?.querySelector<HTMLElement>("input")?.focus());
     class="run-form"
     role="dialog"
     data-test="run-form"
-    :aria-label="t('run.form.title')"
+    :aria-label="recording ? t('record.form.from_here') : t('run.form.title')"
     @keydown.esc="emit('cancel')"
   >
-    <h2 class="run-form__title">{{ t("run.form.title") }}</h2>
+    <h2 class="run-form__title">
+      {{ recording ? t("record.form.from_here") : t("run.form.title") }}
+    </h2>
     <p v-if="parameters.length === 0" class="run-form__note">{{ t("run.form.no_parameters") }}</p>
     <ValueEditor
       v-for="parameter in plain"
@@ -92,6 +99,7 @@ onMounted(() => form.value?.querySelector<HTMLElement>("input")?.focus());
       <div class="bx--form__helper-text">{{ t("run.form.secret_help") }}</div>
     </div>
     <cv-checkbox
+      v-if="!recording"
       value="headed"
       data-test="run-headed"
       :label="t('run.form.headed')"
@@ -103,7 +111,7 @@ onMounted(() => form.value?.querySelector<HTMLElement>("input")?.focus());
         {{ t("run.form.cancel") }}
       </cv-button>
       <cv-button kind="primary" size="sm" data-test="run-confirm" @click="run">
-        {{ t("run.start") }}
+        {{ recording ? t("record.start") : t("run.start") }}
       </cv-button>
     </div>
   </div>

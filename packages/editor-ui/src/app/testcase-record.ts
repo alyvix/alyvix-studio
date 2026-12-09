@@ -1,0 +1,241 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Records browser actions into the open test case through the runtime session (section
+// "Recording" of the session protocol). The nodes come in while the user works in the browser;
+// the user can change the test case meanwhile, and one undo takes the whole recording back.
+
+import type { GraphRef, TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
+import { computed, ref, shallowRef, type ComputedRef, type Ref, type ShallowRef } from "vue";
+import {
+  HostError,
+  type Disposable,
+  type JsonObject,
+  type RuntimeSession,
+  type SessionEvent,
+} from "../host/index.js";
+import { anchorOf, recordedAction, type RecordingPlace } from "./record-nodes.js";
+import type { Translate } from "./testcase-file.js";
+
+/**
+ * - `waiting`: "record from here": the run goes to the node and the recording starts there.
+ * - `starting`: `record.start` is sent. `recording`: the runtime records.
+ * - `stopping`: `record.stop` is sent; `record.finished` ends the recording.
+ */
+export type RecordPhase = "waiting" | "starting" | "recording" | "stopping";
+
+/** Where the nodes of a recording go, and the settings of the recorder. */
+export interface RecordRequest {
+  readonly graph: GraphRef;
+  /** The node the new nodes go after; missing, the last node of the chain from the start. */
+  readonly anchor?: string | undefined;
+  /** The nodes that followed the anchor are left unplugged. */
+  readonly replaceRest?: boolean;
+  readonly groupByPage: boolean;
+  readonly screenshots: boolean;
+}
+
+export interface TestcaseRecorder {
+  /** Undefined while nothing is recorded. */
+  readonly phase: ShallowRef<RecordPhase | undefined>;
+  /** The browser records: the nodes may change, by the recording and by the user. */
+  readonly live: ComputedRef<boolean>;
+  /** Why the last recording did not start or ended badly, or an action that was not added. */
+  readonly notice: Ref<string>;
+  /** The last node a recording added, for the canvas to show it. */
+  readonly added: ShallowRef<{ readonly graph: GraphRef; readonly node: string } | undefined>;
+  /**
+   * A recording in a new browser at `url`. With `waitForUser` the user brings the page to the
+   * right place first and starts the recording in the page ("record at URL").
+   */
+  start(request: RecordRequest, url: string, waitForUser: boolean): Promise<void>;
+  /**
+   * "Record from here": the recording starts when the run that the caller starts with `until`
+   * waits after the anchor, and the run is stopped when the recording ends.
+   */
+  awaitRun(request: RecordRequest): void;
+  /** Forgets a recording that waits for a run that did not start. */
+  cancel(): void;
+  /** Asks the runtime to end the recording. */
+  stop(): Promise<void>;
+  /** The runtime to use from now on; undefined while there is none. */
+  useSession(session: RuntimeSession | undefined): void;
+  dispose(): void;
+}
+
+export function useTestcaseRecorder(
+  editor: ShallowRef<TestcaseEditor>,
+  t: Translate,
+): TestcaseRecorder {
+  const phase = shallowRef<RecordPhase>();
+  const live = computed(() => phase.value !== undefined && phase.value !== "waiting");
+  const notice = ref("");
+  const added = shallowRef<{ readonly graph: GraphRef; readonly node: string }>();
+  let session: RuntimeSession | undefined;
+  let listening: Disposable | undefined;
+  let place: RecordingPlace | undefined;
+  let screenshots = true;
+  /** The recording is in the browser of a run, which ends with it. */
+  let inRun = false;
+  // The undo list: the model before the recording; the model before the recorded steps that
+  // came one after the other, with no change of the user between them; the last recorded model.
+  let before: TestcaseModel | undefined;
+  let mark: TestcaseModel | undefined;
+  let last: TestcaseModel | undefined;
+
+  function prepare(request: RecordRequest): boolean {
+    const graph = editor.value.model.graph(request.graph);
+    const anchor = graph === undefined ? undefined : anchorOf(graph, request.anchor);
+    notice.value = "";
+    if (anchor === undefined) return false;
+    place = {
+      graph: request.graph,
+      anchor,
+      replaceRest: request.replaceRest ?? false,
+      groupByPage: request.groupByPage,
+      ids: new Map(),
+    };
+    screenshots = request.screenshots;
+    return true;
+  }
+
+  async function record(params: JsonObject): Promise<void> {
+    const runtime = session;
+    if (runtime === undefined) return;
+    phase.value = "starting";
+    before = mark = editor.value.model;
+    last = undefined;
+    try {
+      await runtime.request("record.start", params);
+      if (phase.value === "starting") phase.value = "recording";
+    } catch (error) {
+      if (!(error instanceof HostError)) {
+        clear();
+        throw error;
+      }
+      notice.value = error.message;
+      await end();
+    }
+  }
+
+  /** The recording is over: its steps become one, and a run it was in is stopped. */
+  async function end(): Promise<void> {
+    const runtime = session;
+    const stopRun = inRun;
+    clear();
+    if (!stopRun || runtime === undefined) return;
+    try {
+      await runtime.request("stop", {});
+    } catch (error) {
+      // The run ended meanwhile, or the runtime went away: its events say so.
+      if (!(error instanceof HostError)) throw error;
+    }
+  }
+
+  function clear(): void {
+    if (before !== undefined) editor.value.joinSince(before);
+    phase.value = undefined;
+    place = before = mark = last = undefined;
+    inRun = false;
+  }
+
+  function apply(params: JsonObject): void {
+    const current = editor.value;
+    const base = current.model;
+    const action = place === undefined ? undefined : recordedAction(base, place, params);
+    if (action === undefined) return;
+    const result = current.execute(...action.commands);
+    if (!result.ok) {
+      notice.value = result.message;
+      return;
+    }
+    const node =
+      params["replaces"] === undefined ? [...action.place.ids.values()].at(-1) : undefined;
+    if (node !== undefined) added.value = { graph: action.place.graph, node };
+    place = action.place;
+    if (current.model === base) return;
+    // Recorded steps one after the other are one step: a long recording keeps its first model
+    // in the undo list, which forgets the oldest steps.
+    if (base === last && mark !== undefined) current.joinSince(mark);
+    else mark = base;
+    last = current.model;
+  }
+
+  function heard({ method, params }: SessionEvent): void {
+    switch (method) {
+      case "paused":
+        if (phase.value === "waiting" && params["reason"] === "until") void record({ screenshots });
+        return;
+      case "record.action":
+        if (live.value) apply(params);
+        return;
+      case "record.finished": {
+        if (!live.value) return;
+        const message = params["error_message"];
+        if (params["reason"] === "failed") {
+          notice.value = typeof message === "string" ? message : t("record.failed");
+        }
+        void end();
+        return;
+      }
+      case "run.finished":
+        if (phase.value === "waiting" && params["error_code"] !== "stop_requested") {
+          notice.value = t("record.not_reached");
+        }
+        if (inRun) clear();
+        return;
+    }
+  }
+
+  async function start(request: RecordRequest, url: string, waitForUser: boolean): Promise<void> {
+    if (session === undefined || phase.value !== undefined || !prepare(request)) return;
+    await record({
+      ...(url === "" ? {} : { url }),
+      ...(waitForUser ? { wait_for_user: true } : {}),
+      screenshots,
+    });
+  }
+
+  function awaitRun(request: RecordRequest): void {
+    if (session === undefined || phase.value !== undefined || !prepare(request)) return;
+    inRun = true;
+    phase.value = "waiting";
+  }
+
+  async function stop(): Promise<void> {
+    const runtime = session;
+    if (runtime === undefined || (phase.value !== "starting" && phase.value !== "recording")) {
+      return;
+    }
+    phase.value = "stopping";
+    try {
+      await runtime.request("record.stop", {});
+    } catch (error) {
+      // The recording ended meanwhile: `record.finished` says so.
+      if (!(error instanceof HostError)) throw error;
+    }
+  }
+
+  function useSession(next: RuntimeSession | undefined): void {
+    listening?.dispose();
+    session = next;
+    // A recording does not outlive its runtime.
+    if (phase.value !== undefined) clear();
+    listening = next?.onEvent(heard);
+  }
+
+  return {
+    phase,
+    live,
+    notice,
+    added,
+    start,
+    awaitRun,
+    cancel: () => {
+      if (phase.value === "waiting") clear();
+    },
+    stop,
+    useSession,
+    dispose: () => listening?.dispose(),
+  };
+}

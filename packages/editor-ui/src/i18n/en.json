@@ -17,6 +17,8 @@
     "create_function": "Create a function",
     "open_function": "Open the function",
     "expand_function": "Expand the function here",
+    "record_from_here": "Record from here",
+    "record_replacing_rest": "Record from here and replace the rest",
     "new_group": "Group",
     "new_function": "Function",
     "align_left": "Align left",
@@ -351,6 +353,22 @@
       "milliseconds": "{{value}} ms"
     }
   },
+  "record": {
+    "start": "Record",
+    "stop": "Stop recording",
+    "recording": "Recording: work in the browser, the nodes appear here.",
+    "not_reached": "The run did not reach the node, so nothing was recorded. Look at the run panel for the reason.",
+    "failed": "The recording stopped because the browser could not go on.",
+    "form": {
+      "title": "Record browser actions",
+      "url": "Start address",
+      "url_help": "Empty: the browser starts on an empty page.",
+      "wait": "Start recording from the page",
+      "wait_help": "Bring the page to the right place first, then press Start recording in the page. The nodes go after the selected node.",
+      "cancel": "Cancel",
+      "from_here": "Run up to the node, then record"
+    }
+  },
   "measures": {
     "title": "Measures",
     "none": "The measures of a run are listed here while it runs and after it.",
@@ -394,6 +412,13 @@
       "title": "Editor",
       "minimap": "Minimap: a small map of the graph in a corner of the canvas",
       "minimap_help": "The far view never shows the map: the whole graph is on screen there."
+    },
+    "recorder": {
+      "title": "Recorder",
+      "group_by_page": "Group the new nodes by page",
+      "group_by_page_help": "Each page of the site gets a group of its own, named by its address. Off: the nodes stay flat.",
+      "screenshots": "Take a definition screenshot for each action",
+      "screenshots_help": "The picture of the page just before each recorded action."
     },
     "advanced": {
       "title": "Advanced",

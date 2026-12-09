@@ -1375,6 +1375,120 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
   });
 });
 
+describe.skipIf(realPython === "")("a recording from Studio, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let site: string;
+  const server = createServer((_, response) => {
+    response.writeHead(200, { "content-type": "text/html" }).end(LOGIN_PAGE);
+  });
+  const nodes = (): Promise<number> => page.locator(".vue-flow__node").count();
+  const edges = (): Promise<(string | null)[]> =>
+    page
+      .locator(".vue-flow__edge")
+      .evaluateAll((all) => all.map((edge) => edge.dataset["id"] ?? null));
+  const title = (id: string): Promise<string | null> =>
+    page.textContent(`${canvasNode(id)} .testcase-node__title`);
+
+  beforeAll(async () => {
+    site = await listen(server);
+    folder = await mkdtemp(join(tmpdir(), "studio-record-"));
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await page.waitForSelector(canvasNode("n1"));
+  });
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("a new recording at an address puts its nodes after Start while it records; they stay, and one undo takes them back", async () => {
+    await page.click('[data-test="record-start"]');
+    await page.fill('[data-test="record-url"]', `${site}/login`);
+    await page.click('[data-test="record-confirm"]');
+    // The browser opens the address: two nodes come without any action of the user, and the
+    // canvas shows the last one.
+    await page.waitForSelector(`${canvasNode("n3")}.selected`, { timeout: 45_000 });
+    expect(await title("n3")).toBe("Expect URL");
+    expect(await page.isDisabled('[data-test="file-open"]')).toBe(true);
+    await page.click('[data-test="zoom-to-fit"]');
+    await expect.poll(nodes).toBe(3);
+    expect(await title("n2")).toBe("Go to");
+    await expect.poll(edges).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+
+    await page.click('[data-test="record-stop"]');
+    await page.waitForSelector('[data-test="record-start"]', { timeout: 30_000 });
+    expect(await nodes()).toBe(3);
+    expect(await edges()).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+    expect(await page.locator('[data-test="record-notice"]').count()).toBe(0);
+    await page.waitForSelector('[data-test="unsaved"]');
+
+    await page.click('[data-test="undo"]');
+    await expect.poll(nodes).toBe(1);
+    await page.click('[data-test="redo"]');
+    await expect.poll(nodes).toBe(3);
+  });
+
+  test("record from here runs the saved test case up to the node, records in its browser, then stops the run", async () => {
+    // A new test case is saved first, as for a run.
+    await answerDialogs(started.application, { save: join(folder, "recorded.alyvix") });
+    await page.click(`${canvasNode("n2")} .testcase-node__title`, { button: "right" });
+    await page.click('[data-test="node-menu"] [data-test="record_from_here"]');
+    await page.waitForSelector('[data-test="record-stop"]', { timeout: 60_000 });
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    await expect
+      .poll(() => page.locator(`${canvasNode("n2")} .testcase-node`).getAttribute("data-status"))
+      .toBe("ok");
+
+    await page.click('[data-test="record-stop"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Stopped");
+    expect(await page.locator('[data-test="record-notice"]').count()).toBe(0);
+    expect(await nodes()).toBe(3);
+    expect(await page.isDisabled('[data-test="run-start"]')).toBe(false);
+  });
+
+  test("the window sends a recording command only with the parameters of the protocol", async () => {
+    const replies = await page.evaluate(async () => {
+      const api = window.alyvixDesktop;
+      const opened = await api.invoke("runtime.start", {});
+      if (!opened.ok) return [opened];
+      const { session } = opened.value;
+      await api.invoke("runtime.request", {
+        session,
+        method: "initialize",
+        params: { protocol_version: 1, host: { name: "test", version: "1.0.0" } },
+      });
+      const answers = [
+        await api.invoke("runtime.request", {
+          session,
+          method: "record.start",
+          params: { url: "about:blank", folder: "C:/" },
+        }),
+        await api.invoke("runtime.request", {
+          session,
+          method: "record.stop",
+          params: { now: true },
+        }),
+        await api.invoke("runtime.request", { session, method: "record.pause", params: {} }),
+      ];
+      await api.invoke("runtime.close", { session });
+      return answers;
+    });
+    expect(replies).toMatchObject([
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+      { ok: false, error: { code: "not_allowed" } },
+    ]);
+  });
+});
+
 // A whole journey of a user in the window, from a new test case to a run and back to the file.
 describe.skipIf(realPython === "")("a test case made from nothing, with a runtime", () => {
   let started: Started;

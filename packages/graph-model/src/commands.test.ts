@@ -428,6 +428,35 @@ test("undo and redo walk the steps, and a new step empties what was undone", () 
   expect(seen).toHaveLength(6);
 });
 
+test("the steps after a model become one step, while that model is in the undo list", () => {
+  const editor = portalLogin();
+  const move = (x: number): Command => ({
+    type: "move_nodes",
+    graph: main,
+    positions: { n1: { x, y: 0 } },
+  });
+  editor.execute(move(10));
+  const since = editor.model;
+  editor.joinSince(since);
+  expect(editor.canUndo).toBe(true);
+  editor.execute(move(20));
+  editor.execute(move(30));
+  editor.joinSince(since);
+  expect(editor.undo()).toBe(true);
+  expect(editor.model).toBe(since);
+  expect(editor.redo()).toBe(true);
+  expect(graphOf(editor).layout?.nodes["n1"]?.x).toBe(30);
+
+  // A model that was undone is not in the list any more: nothing is joined.
+  editor.undo();
+  editor.undo();
+  editor.execute(move(40));
+  editor.execute(move(50));
+  editor.joinSince(since);
+  expect(editor.undo()).toBe(true);
+  expect(graphOf(editor).layout?.nodes["n1"]?.x).toBe(40);
+});
+
 test("the editor knows whether the test case differs from the saved one", () => {
   const editor = portalLogin();
   expect(editor.isModified).toBe(false);

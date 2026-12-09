@@ -100,8 +100,15 @@ const props = withDefaults(
     /** Where copied nodes go, and where pasted ones come from: also other windows. */
     clipboard: ClipboardAccess;
     shortcuts?: Shortcuts;
+    /** The menu of a node offers "record from here". */
+    recordable?: boolean;
   }>(),
-  { rendering: () => DEFAULT_RENDERING, running: false, shortcuts: () => DEFAULT_SHORTCUTS },
+  {
+    rendering: () => DEFAULT_RENDERING,
+    running: false,
+    shortcuts: () => DEFAULT_SHORTCUTS,
+    recordable: false,
+  },
 );
 
 const emit = defineEmits<{
@@ -113,6 +120,8 @@ const emit = defineEmits<{
   selected: [nodes: string[]];
   /** The place or zoom of the canvas changed, by the user or by the program. */
   viewport: [graph: GraphRef, viewport: Viewport];
+  /** The user wants to record after a node; `replaceRest`: the nodes after it are left unplugged. */
+  recordFrom: [node: string, replaceRest: boolean];
 }>();
 
 const { t } = useTranslation();
@@ -428,7 +437,8 @@ function paneMenu(event: MouseEvent): void {
   openSearch(event.clientX, event.clientY);
 }
 
-type MenuAction = CanvasAction | Arrangement | "tidy_up";
+type MenuAction =
+  CanvasAction | Arrangement | "tidy_up" | "record_from_here" | "record_replacing_rest";
 
 const actionItems = computed((): Record<MenuAction, Omit<MenuItem, "id">> => ({
   turn: { label: t("canvas.turn"), key: props.shortcuts.turn },
@@ -454,6 +464,8 @@ const actionItems = computed((): Record<MenuAction, Omit<MenuItem, "id">> => ({
     key: props.shortcuts.distribute_vertically,
   },
   tidy_up: { label: t("canvas.tidy_up"), key: props.shortcuts.tidy_up },
+  record_from_here: { label: t("canvas.record_from_here") },
+  record_replacing_rest: { label: t("canvas.record_replacing_rest") },
 }));
 
 const ALIGNMENTS: readonly Arrangement[] = [
@@ -498,7 +510,15 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
       : boxes.length < 3
         ? [...ALIGNMENTS, "tidy_up"]
         : [...ALIGNMENTS, "distribute_horizontally", "distribute_vertically", "tidy_up"];
-  const items = [...actionsOf(graph, target, behind(graph, boxes)), ...arrangements].map((id) => ({
+  const recording: MenuAction[] =
+    props.recordable && graph.node(target) !== undefined
+      ? ["record_from_here", "record_replacing_rest"]
+      : [];
+  const items = [
+    ...actionsOf(graph, target, behind(graph, boxes)),
+    ...recording,
+    ...arrangements,
+  ].map((id) => ({
     id,
     ...actionItems.value[id],
   }));
@@ -570,6 +590,10 @@ function act(chosen: string): void {
       return;
     case "expand_function":
       run([{ type: "expand_function", graph: graph.ref, node: open.target }]);
+      return;
+    case "record_from_here":
+    case "record_replacing_rest":
+      emit("recordFrom", open.target, action === "record_replacing_rest");
   }
 }
 

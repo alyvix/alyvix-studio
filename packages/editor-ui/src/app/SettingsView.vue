@@ -120,6 +120,24 @@ function restoreAdvanced(): void {
 
     <ShortcutSettings :settings="settings" @save="save" />
 
+    <h3>{{ $t("settings.recorder.title") }}</h3>
+    <cv-toggle
+      value="group_by_page"
+      data-test="recorder-group-by-page"
+      :label="$t('settings.recorder.group_by_page')"
+      :model-value="settings['recorder.group_by_page'] === true"
+      @update:model-value="(on: boolean) => save({ 'recorder.group_by_page': on })"
+    />
+    <p class="bx--form__helper-text">{{ $t("settings.recorder.group_by_page_help") }}</p>
+    <cv-toggle
+      value="screenshots"
+      data-test="recorder-screenshots"
+      :label="$t('settings.recorder.screenshots')"
+      :model-value="settings['recorder.screenshots'] === true"
+      @update:model-value="(on: boolean) => save({ 'recorder.screenshots': on })"
+    />
+    <p class="bx--form__helper-text">{{ $t("settings.recorder.screenshots_help") }}</p>
+
     <h3>{{ $t("settings.advanced.title") }}</h3>
     <p class="bx--form__helper-text">{{ $t("settings.advanced.help") }}</p>
     <cv-toggle

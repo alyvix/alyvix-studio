@@ -3,7 +3,7 @@
 
 export { builtinCatalog, NodeCatalog } from "./catalog.js";
 export { copyNodes, pasteCommands } from "./clipboard.js";
-export { canBeAdded, isGraphEntry } from "./command-support.js";
+export { canBeAdded, freeId, isGraphEntry } from "./command-support.js";
 export { applyCommand } from "./commands.js";
 export type {
   Command,
