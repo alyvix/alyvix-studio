@@ -53,13 +53,14 @@ jobs:
         run: npm test
       - name: Advisories
         run: npm audit
-      - name: Download the Electron binary
-        run: npx electron --version
       # The sandbox of the window needs user namespaces, which the Linux image gives only to
-      # programs with a profile of their own.
+      # programs with a profile of their own. Electron refuses to start without its sandbox, even
+      # to print its version.
       - name: Let the sandbox of the window start
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Download the Electron binary
+        run: npx electron --version
       - name: Test the built desktop application
         shell: bash
         run: |
