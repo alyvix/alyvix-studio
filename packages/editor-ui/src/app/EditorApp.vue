@@ -81,9 +81,14 @@ const shortcuts = computed(() => shortcutsOf(settings.value?.["editor.shortcuts"
 
 /** The sizes of the panels around the canvas; the user changes them at their borders. */
 const panels = ref(DEFAULT_PANEL_SIZES);
+/** The writes of the sizes that have no answer yet. */
+let panelWrites = 0;
 watch(
   () => settings.value?.["editor.panels"],
-  (sizes) => (panels.value = panelSizesOf(sizes)),
+  (sizes) => {
+    // The news of an own write comes back late: it must not undo a size changed after it.
+    if (panelWrites === 0) panels.value = panelSizesOf(sizes);
+  },
 );
 // The style sheet reads the sizes; the settings view takes the place of the left panel.
 const panelStyle = computed(() => ({
@@ -98,7 +103,11 @@ function resizePanel(panel: PanelName, size: number): void {
 
 /** Remembers the sizes. A host without settings keeps them until the editor closes. */
 function keepPanels(): void {
-  host.settings.write({ "editor.panels": { ...panels.value } }).catch(() => undefined);
+  panelWrites += 1;
+  host.settings
+    .write({ "editor.panels": { ...panels.value } })
+    .catch(() => undefined)
+    .finally(() => (panelWrites -= 1));
 }
 
 // The open test case; opening a file or a new one replaces its editor.
