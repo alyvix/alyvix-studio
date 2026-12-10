@@ -29,7 +29,10 @@ async function start(query: string): Promise<Started> {
   const page = await application.firstWindow();
   // The points of the tests are for the window of window.mjs; a smaller screen cuts the window,
   // and the tests would then fail one by one in ways that say nothing.
-  const size = await page.evaluate(() => ({ window: window.innerWidth, screen: screen.availWidth }));
+  const size = await page.evaluate(() => ({
+    window: window.innerWidth,
+    screen: screen.availWidth,
+  }));
   if (size.window < 1600) {
     await application.close();
     throw new Error(
