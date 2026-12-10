@@ -12,6 +12,8 @@ import { contentSecurityPolicy } from "../../../apps/desktop/src/main/pages.js";
 import type { Frames } from "./canvas/main.js";
 
 const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
+// macOS has no key for the context menu: the mouse opens it there.
+const HAS_MENU_KEY = process.platform !== "darwin";
 
 interface Started {
   readonly application: ElectronApplication;
@@ -573,9 +575,11 @@ describe("adding nodes", () => {
     ).toBe(true);
 
     // Shift+F10 on the canvas itself opens the same menu.
-    await page.keyboard.press("Shift+F10");
-    await page.waitForSelector(search);
-    await page.keyboard.press("Escape");
+    if (HAS_MENU_KEY) {
+      await page.keyboard.press("Shift+F10");
+      await page.waitForSelector(search);
+      await page.keyboard.press("Escape");
+    }
 
     await page.keyboard.press("Tab");
     await page.keyboard.type("util.log");
@@ -623,8 +627,11 @@ describe("adding nodes", () => {
     expect(await countOf(page, '[data-test="node-menu"]')).toBe(0);
 
     // Shift+F10 opens the menu of the selected node; the mouse picks the item.
-    await page.click(`${node("n2")} .testcase-node__title`);
-    await page.keyboard.press("Shift+F10");
+    await page.click(
+      `${node("n2")} .testcase-node__title`,
+      HAS_MENU_KEY ? {} : { button: "right" },
+    );
+    if (HAS_MENU_KEY) await page.keyboard.press("Shift+F10");
     await turn.click();
     await expect.poll(async () => (await graph(page)).nodes.n2).toEqual({ x: 0, y: 120 });
 
@@ -979,7 +986,7 @@ describe("the properties panel", () => {
     expect(await page.inputValue(`${panel} input[data-test="measure-name"]`)).toBe("open_login");
 
     // Start and Go to are not the nodes of one group.
-    await page.click(`${node("n1")} .testcase-node__title`, { modifiers: ["Control"] });
+    await page.click(`${node("n1")} .testcase-node__title`, { modifiers: ["ControlOrMeta"] });
     await expect.poll(text).toContain("2 nodes are selected");
     await page.click(".vue-flow__pane", { position: { x: 20, y: 20 } });
     await expect.poll(text).toContain("Select a node on the canvas");
@@ -1549,7 +1556,7 @@ describe("comfort", () => {
 
   test("cut leaves Start where it is, and a text that is not nodes is not pasted", async () => {
     await page.click(title("n1"));
-    await page.click(title("n3"), { modifiers: ["Control"] });
+    await page.click(title("n3"), { modifiers: ["ControlOrMeta"] });
     await expect.poll(() => selected("n1")).toBe(true);
     await page.keyboard.press("Control+x");
     await expect
@@ -1595,7 +1602,7 @@ describe("comfort", () => {
     expect(goTo.x + goTo.width).toBeCloseTo(fill.x + fill.width, 0);
 
     // Three can be spread: the gaps between them become equal.
-    await page.click(title("n1"), { modifiers: ["Control"] });
+    await page.click(title("n1"), { modifiers: ["ControlOrMeta"] });
     await page.click(title("n2"), { button: "right" });
     await page.click(menuItem("distribute_vertically"));
     await expect

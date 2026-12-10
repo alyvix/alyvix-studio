@@ -199,7 +199,12 @@ test("the menu of a row opens with the right button and with the keyboard, and d
   // Shift+F10 opens the menu of the selected row; the arrows and Enter choose.
   const choose = async (action: string): Promise<void> => {
     await page.locator(LIST).focus();
-    await page.keyboard.press("Shift+F10");
+    if (process.platform === "darwin") {
+      // macOS has no key for the context menu: the mouse opens it there.
+      await page.click(`${LIST} [aria-selected="true"]`, { button: "right" });
+    } else {
+      await page.keyboard.press("Shift+F10");
+    }
     await page.waitForSelector(MENU);
     while ((await focused(page)) !== action) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
