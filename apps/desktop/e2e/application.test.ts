@@ -775,7 +775,7 @@ describe("the theme and the settings", () => {
         async () => ((await settingsOnDisk(started.settingsFile)) as { editor?: object }).editor,
       )
       .toEqual({ shortcuts: { find: "Control+K" } });
-    expect(await page.textContent('[data-test="shortcut-find"]')).toBe("Control+K");
+    await expect.poll(() => page.textContent('[data-test="shortcut-find"]')).toBe("Control+K");
 
     // The canvas uses the new key at once.
     await page.click('[data-test="settings-button"]');
