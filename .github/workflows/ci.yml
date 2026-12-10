@@ -61,11 +61,13 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Download the Electron binary
         run: npx electron --version
+      # The windows of the tests are up to 1632 pixels wide, and a window cannot be larger than its
+      # screen: the virtual screen is made larger than its default.
       - name: Test the built desktop application
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run --auto-servernum npm run test:e2e
+            xvfb-run --auto-servernum --server-args="-screen 0 1920x1200x24" npm run test:e2e
           else
             npm run test:e2e
           fi
