@@ -723,8 +723,9 @@ describe("the theme and the settings", () => {
           ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
       )
       .toBeUndefined();
-    expect(await page.isChecked('input[data-test="far-view"]')).toBe(true);
-    expect(await page.inputValue('[data-test="far-view-zoom"]')).toBe("0.35");
+    // The page shows the defaults after the file is written, not at the same moment.
+    await expect.poll(() => page.isChecked('input[data-test="far-view"]')).toBe(true);
+    await expect.poll(() => page.inputValue('[data-test="far-view-zoom"]')).toBe("0.35");
   });
 
   test("the canvas follows the Advanced section", async () => {
@@ -791,7 +792,7 @@ describe("the theme and the settings", () => {
         async () => ((await settingsOnDisk(started.settingsFile)) as { editor?: object }).editor,
       )
       .toBeUndefined();
-    expect(await page.textContent('[data-test="shortcut-find"]')).toBe("Control+F");
+    await expect.poll(() => page.textContent('[data-test="shortcut-find"]')).toBe("Control+F");
   });
 
   /** Carbon hides the input of a toggle or a radio button behind its label. */

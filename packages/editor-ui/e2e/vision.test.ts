@@ -593,7 +593,10 @@ test("with a runtime the picture gets proposals, and a test marks what it found 
     definition_path: "C:/session/screenshot-s1.png",
   });
   await expect.poll(() => page.textContent(TEST_RESULT)).toContain("Found, in 12 ms.");
-  expect(isGreen(await ask(page, (vision) => vision.pixel(119, 100)))).toBe(false);
+  // The sentence is the same as after the test before: the outline goes with the next frame.
+  await expect
+    .poll(async () => isGreen(await ask(page, (vision) => vision.pixel(119, 100))))
+    .toBe(false);
   expect(await page.locator('[data-test="component-result"]').count()).toBe(4);
 
   // The next change of the node clears what the test found.
