@@ -21,7 +21,9 @@ const page = join(
 app.on("window-all-closed", () => app.quit());
 
 void app.whenReady().then(() => {
-  // Wide enough for the palette, a canvas of about 1 000 pixels and the properties panel.
-  const window = new BrowserWindow({ width: 1632, height: 800 });
+  // Wide enough for the palette, a canvas of about 1 000 pixels and the properties panel. macOS
+  // cuts a window to its screen unless it is told not to; the other systems need a screen that
+  // is wide enough.
+  const window = new BrowserWindow({ width: 1632, height: 800, enableLargerThanScreen: true });
   return window.loadFile(page, { search: process.env.CANVAS_TEST_QUERY ?? "" });
 });

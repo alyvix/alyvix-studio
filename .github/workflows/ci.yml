@@ -63,7 +63,8 @@ jobs:
         run: npx electron --version
       # The windows of the tests are up to 1632 pixels wide, and a window cannot be larger than its
       # screen. The screen of the Windows image is 1024 pixels wide, and the virtual screen of the
-      # Linux image is narrower than the window by default: both are made larger.
+      # Linux image is narrower than the window by default: both are made larger. On macOS the
+      # window of the tests asks to be larger than its screen.
       - name: Give the tests a screen as wide as their windows
         if: runner.os == 'Windows'
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
