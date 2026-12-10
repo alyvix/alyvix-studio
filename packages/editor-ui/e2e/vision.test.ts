@@ -9,6 +9,7 @@
 import { join } from "node:path";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterEach, expect, test } from "vitest";
+import { SLACK } from "./budget.js";
 import type { VisionTest } from "./canvas/vision.js";
 
 const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
@@ -391,8 +392,8 @@ test("a node with 200 subs: the list builds only the rows on screen, filters, sc
   // Windows Server 2019, no graphics processor).
   for (const frames of [scrolled, dragged]) {
     const measured = JSON.stringify(frames);
-    expect(frames?.medianFrameMs, measured).toBeLessThan(34);
-    expect(frames?.worstFrameMs, measured).toBeLessThan(150);
+    expect(frames?.medianFrameMs, measured).toBeLessThan(34 * SLACK);
+    expect(frames?.worstFrameMs, measured).toBeLessThan(150 * SLACK);
   }
 });
 

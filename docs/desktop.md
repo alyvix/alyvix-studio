@@ -863,6 +863,17 @@ are skipped when `ALYVIX_STUDIO_PYTHON` is not set. The tests answer the dialogs
 process by replacing the functions of Electron that show them, from inside the main process
 (`answerDialogs`); the window has no such way.
 
+The test files run one at a time: two applications at once would share the screen, the keyboard
+focus and the clipboard of the system, and some tests measure frames. The canvas tests open a
+window 1 632 pixels wide. On Windows and on Linux the screen must be that wide (the workflow sets
+its size); on macOS the window grows past the screen. The workflow runs the tests on Linux,
+Windows and macOS. Its machines are shared and have no graphics processor, so with the variable
+`CI` set the frame limits of the tests are three times wider (`packages/editor-ui/e2e/budget.ts`).
+
+Not built yet for macOS: the default keys of the editor use Control there too, not Command, and
+no key opens a context menu (Shift+F10 and the menu key do it on the other systems), so the
+mouse opens it.
+
 ## The look of the window
 
 The window uses `packages/theme`: Carbon 10 (`carbon-components`) with the tokens, the `light`

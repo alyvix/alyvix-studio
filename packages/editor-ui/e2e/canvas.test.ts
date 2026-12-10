@@ -9,6 +9,7 @@ import type { Command } from "@alyvix/graph-model";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { contentSecurityPolicy } from "../../../apps/desktop/src/main/pages.js";
+import { SLACK } from "./budget.js";
 import type { Frames } from "./canvas/main.js";
 
 const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
@@ -824,9 +825,9 @@ describe("a graph of 2 000 nodes", () => {
   // Each new state is a small piece of work for the page; drawing 2 000 nodes again is not, and it
   // costs about as much as selecting a node does, so the frames have only a limit against a page
   // that stops.
-  const RUN_MEDIAN_UPDATE_MS = 60;
-  const RUN_WORST_UPDATE_MS = 300;
-  const RUN_WORST_FRAME_MS = 1000;
+  const RUN_MEDIAN_UPDATE_MS = 60 * SLACK;
+  const RUN_WORST_UPDATE_MS = 300 * SLACK;
+  const RUN_WORST_FRAME_MS = 1000 * SLACK;
   let started: Started;
   let page: Page;
   beforeAll(async () => {
@@ -1906,8 +1907,7 @@ describe("the acceptance test of a graph of 2 000 nodes", () => {
   // The numbers of the first two levels were measured with the minimap, which the far view no
   // longer draws: the map is drawn again at every step of a pan. Without it the middle level
   // measured 39 to 44 fps.
-  // The limits leave room for a busy computer: the tests of the application window run at the
-  // same time as these.
+  // The limits leave room for a busy computer.
   const LEVELS: readonly Level[] = [
     { name: "the whole graph", kind: "whole", framesPerSecond: 30, worstFrameMs: 500 },
     { name: "about 400 nodes on screen", kind: "crowded", framesPerSecond: 30, worstFrameMs: 500 },
@@ -2031,8 +2031,8 @@ describe("the acceptance test of a graph of 2 000 nodes", () => {
       const dragged = await dragFor(middleNode(viewport));
       for (const [gesture, frames] of Object.entries({ panned, zoomed, dragged })) {
         const measured = `${gesture}: ${JSON.stringify(frames)}`;
-        expect(frames?.framesPerSecond, measured).toBeGreaterThan(level.framesPerSecond);
-        expect(frames?.worstFrameMs, measured).toBeLessThan(level.worstFrameMs);
+        expect(frames?.framesPerSecond, measured).toBeGreaterThan(level.framesPerSecond / SLACK);
+        expect(frames?.worstFrameMs, measured).toBeLessThan(level.worstFrameMs * SLACK);
       }
       expect(started.errors).toEqual([]);
     },
