@@ -30,26 +30,10 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The specification is in the runtime repository, the private submodule alyvix-alpha. The
-      # token of a workflow reads only this repository, so the submodule is checked out at its
-      # pinned commit with a read-only deploy key of the runtime repository.
-      - name: Find the pinned commit of the runtime repository
-        id: runtime
-        shell: bash
-        env:
-          DEPLOY_KEY_SET: ${{ secrets.ALYVIX_ALPHA_DEPLOY_KEY != '' }}
-        run: |
-          if [ "$DEPLOY_KEY_SET" != "true" ]; then
-            echo "::error::The secret ALYVIX_ALPHA_DEPLOY_KEY is missing (README.md, Continuous integration)."
-            exit 1
-          fi
-          echo "commit=$(git rev-parse HEAD:alyvix-alpha)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: alyvix/alyvix-alpha
-          ref: ${{ steps.runtime.outputs.commit }}
-          path: alyvix-alpha
-          ssh-key: ${{ secrets.ALYVIX_ALPHA_DEPLOY_KEY }}
+          # The specification is in the runtime repository, the submodule alyvix-alpha, at the
+          # commit that this repository pins.
+          submodules: true
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

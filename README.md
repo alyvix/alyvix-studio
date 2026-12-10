@@ -1034,7 +1034,6 @@ checks its answers and holds the rules; the flow is in [docs/desktop.md](docs/de
 
 - Node.js 22.12 or newer in the 22 line
 - npm 10
-- Read access to the runtime repository `alyvix/alyvix-alpha`, which is private
 - To start the application: a Python environment where the `alyvix` package is installed
 
 ### Installation
@@ -1264,18 +1263,8 @@ only: the fonts are shipped as files of their own, never linked into the program
 ### Continuous integration
 
 The continuous integration runs the same commands on Windows and Linux, and then the tests of the
-built desktop application (on Linux inside a virtual display). The token of a workflow
-can read only this repository, so the submodule is checked out with a deploy key of the runtime
-repository, at the commit this repository pins. The key is set up once:
-
-1. Create an SSH key pair without a passphrase, for example
-   `ssh-keygen -t ed25519 -N "" -C "alyvix-studio CI" -f studio-ci`.
-2. In `alyvix/alyvix-alpha`, Settings, Deploy keys: add the public key `studio-ci.pub`, read-only.
-3. In `alyvix/alyvix-studio`, Settings, Secrets and variables, Actions: add the private key
-   `studio-ci` as the repository secret `ALYVIX_ALPHA_DEPLOY_KEY`.
-4. Delete both files of the key pair.
-
-Without the secret the workflow stops at its first step and says which secret is missing.
+built desktop application (on Linux inside a virtual display). The submodule is checked out at the
+commit this repository pins; the runtime repository is public, so the workflow needs no secret.
 
 ## License
 
