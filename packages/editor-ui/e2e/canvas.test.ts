@@ -27,6 +27,15 @@ async function start(query: string): Promise<Started> {
   }
   const application = await electron.launch({ args: [windowProgram], env });
   const page = await application.firstWindow();
+  // The points of the tests are for the window of window.mjs; a smaller screen cuts the window,
+  // and the tests would then fail one by one in ways that say nothing.
+  const size = await page.evaluate(() => ({ window: window.innerWidth, screen: screen.availWidth }));
+  if (size.window < 1600) {
+    await application.close();
+    throw new Error(
+      `The test window is ${size.window} pixels wide on a screen of ${size.screen}: the tests need 1632.`,
+    );
+  }
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
