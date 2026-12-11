@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import { useTranslation } from "i18next-vue";
 import { computed, ref } from "vue";
 import type { JsonObject } from "../host/index.js";
+import { shownKey } from "../platform.js";
 import {
   actionWithKey,
   keyOf,
@@ -82,7 +83,7 @@ function pressed(action: ShortcutAction, event: KeyboardEvent): void {
   if (key === undefined) return;
   const holder = actionWithKey(shortcuts.value, key, action);
   if (holder !== undefined) {
-    refusal.value = t("shortcuts.taken", { key, action: labels[holder] });
+    refusal.value = t("shortcuts.taken", { key: shownKey(key), action: labels[holder] });
     return;
   }
   listening.value = undefined;
@@ -115,14 +116,17 @@ function pressed(action: ShortcutAction, event: KeyboardEvent): void {
               :aria-label="
                 listening === action
                   ? $t('shortcuts.press', { action: labels[action] })
-                  : $t('shortcuts.change', { action: labels[action], key: shortcuts[action] })
+                  : $t('shortcuts.change', {
+                      action: labels[action],
+                      key: shownKey(shortcuts[action]),
+                    })
               "
               @click="listen(action)"
               @keydown="pressed(action, $event)"
               @blur="listening = undefined"
             >
               <span v-if="listening === action">{{ $t("shortcuts.waiting") }}</span>
-              <kbd v-else>{{ shortcuts[action] }}</kbd>
+              <kbd v-else>{{ shownKey(shortcuts[action]) }}</kbd>
             </button>
           </td>
         </tr>

@@ -15,6 +15,8 @@ import type { Frames } from "./canvas/main.js";
 const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
 // macOS has no key for the context menu: the mouse opens it there.
 const HAS_MENU_KEY = process.platform !== "darwin";
+// macOS has Command where the other systems have Control.
+const MAIN = process.platform === "darwin" ? "Meta" : "Control";
 
 interface Started {
   readonly application: ElectronApplication;
@@ -756,7 +758,7 @@ describe("groups and functions", () => {
 
   test("Control+G groups the selected nodes, and the menu of a group takes it away", async () => {
     await page.click(title("n1"));
-    await page.keyboard.press("Control+g");
+    await page.keyboard.press(`${MAIN}+g`);
     await page.waitForSelector(frame("g2"));
     expect((await graph(page)).groups.g2).toEqual({ nodes: ["n1"], collapsed: false });
     expect(await page.textContent(name("g2"))).toContain("Group");
@@ -768,7 +770,7 @@ describe("groups and functions", () => {
 
     // A node has one group at most: the model says so, and nothing changes.
     await page.click(title("n2"));
-    await page.keyboard.press("Control+g");
+    await page.keyboard.press(`${MAIN}+g`);
     await expect.poll(() => page.evaluate(() => window.canvasTest?.refusals.length)).toBe(1);
     expect(await countOf(page, menuItem("group"))).toBe(0);
     await page.click(title("n2"), { button: "right" });
@@ -1526,13 +1528,13 @@ describe("comfort", () => {
 
   test("copied nodes are pasted at the mouse with new ids, their edge and their group, in one step", async () => {
     await page.click(groupName);
-    await page.keyboard.press("Control+c");
+    await page.keyboard.press(`${MAIN}+c`);
     await expect
       .poll(() => page.evaluate(() => window.canvasTest?.clipboard.text))
       .toContain("alyvix_studio_nodes");
     const canvas = await box(".graph-canvas");
     await page.mouse.move(canvas.x + 600, canvas.y + 150);
-    await page.keyboard.press("Control+v");
+    await page.keyboard.press(`${MAIN}+v`);
     await expect
       .poll(async () => (await graph(page)).types)
       .toMatchObject({ n4: "web.goto", n5: "web.fill" });
@@ -1559,21 +1561,21 @@ describe("comfort", () => {
     await page.click(title("n1"));
     await page.click(title("n3"), { modifiers: ["ControlOrMeta"] });
     await expect.poll(() => selected("n1")).toBe(true);
-    await page.keyboard.press("Control+x");
+    await page.keyboard.press(`${MAIN}+x`);
     await expect
       .poll(async () => (await graph(page)).types)
       .toEqual({
         n1: "flow.start",
         n2: "web.goto",
       });
-    await page.keyboard.press("Control+v");
+    await page.keyboard.press(`${MAIN}+v`);
     await expect.poll(async () => (await graph(page)).types["n3"]).toBe("web.fill");
     expect((await graph(page)).nodes["n3"]?.orientation).toBe("horizontal");
 
     await page.evaluate(() => {
       if (window.canvasTest !== undefined) window.canvasTest.clipboard.text = "Hello";
     });
-    await page.keyboard.press("Control+v");
+    await page.keyboard.press(`${MAIN}+v`);
     await expect
       .poll(refusals)
       .toEqual(["The clipboard holds no nodes that Alyvix Studio can paste here."]);

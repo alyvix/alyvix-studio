@@ -74,6 +74,9 @@ with a sentence that names that action. In a file changed by hand, a key that cl
 one is not used: that action keeps its default key. An action that Studio does not know is
 ignored. "Restore the default keys" removes the setting.
 
+On macOS the default keys have Command where the table below has Control: `Meta+Z`, `Meta+C`,
+`Meta+F2` in the file, shown as `Command+Z` in the settings view. Redo is `Shift+Meta+Z` there.
+
 | Action                                                   | Default key                                |
 | -------------------------------------------------------- | ------------------------------------------ |
 | `undo`, `redo`                                           | `Control+Z`, `Control+Y`                   |

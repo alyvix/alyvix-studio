@@ -171,7 +171,8 @@ function listKey(event: KeyboardEvent): void {
     focusName();
     return;
   }
-  if (item !== undefined && event.key === "Delete") {
+  // The large delete key of a Mac keyboard is Backspace.
+  if (item !== undefined && (event.key === "Delete" || event.key === "Backspace")) {
     event.preventDefault();
     remove();
     return;

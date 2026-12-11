@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test } from "vitest";
+import { shownKey } from "../platform.js";
 import {
   actionOf,
   DEFAULT_SHORTCUTS,
+  defaultShortcuts,
   keyOf,
   SHORTCUT_ACTIONS,
   shortcutsOf,
@@ -58,4 +60,23 @@ test("the setting keeps only the keys that differ from the defaults", () => {
   const table = shortcutsOf({ turn: "P" });
   expect(withShortcut(table, "copy", "Control+K")).toEqual({ turn: "P", copy: "Control+K" });
   expect(withShortcut(table, "turn", "O")).toEqual({});
+});
+
+test("on macOS the default keys have Command where the other systems have Control", () => {
+  const mac = defaultShortcuts(true);
+  expect(mac.copy).toBe("Meta+C");
+  expect(mac.redo).toBe("Shift+Meta+Z");
+  expect(mac.debug_stop).toBe("Meta+F2");
+  expect(mac.turn).toBe(DEFAULT_SHORTCUTS.turn);
+  expect(SHORTCUT_ACTIONS.filter((action) => mac[action].includes("Control"))).toEqual([]);
+  expect(new Set(Object.values(mac)).size).toBe(SHORTCUT_ACTIONS.length);
+  // A redo is written as a key press writes it.
+  const press = { key: "z", ctrlKey: false, altKey: false, shiftKey: true, metaKey: true };
+  expect(keyOf(press as KeyboardEvent)).toBe(mac.redo);
+});
+
+test("macOS reads the names of its own keys", () => {
+  expect(shownKey("Shift+Meta+Z", true)).toBe("Shift+Command+Z");
+  expect(shownKey("Alt+F2", true)).toBe("Option+F2");
+  expect(shownKey("Alt+Meta+F2", false)).toBe("Alt+Meta+F2");
 });

@@ -22,6 +22,7 @@ import {
   toggledBreakpoint,
   withBreakpoints,
 } from "./code-editor.js";
+import { shownKey } from "../platform.js";
 import { actionOf, type Shortcuts } from "./shortcuts.js";
 
 // The code of one code node, in a tab of its own. The text is the one of the test case: each
@@ -186,7 +187,7 @@ onBeforeUnmount(() => view?.destroy());
       </cv-button>
     </div>
     <p :id="helpId" class="code-view__note">
-      {{ t("code.help", { key: shortcuts.debug_toggle_breakpoint }) }}
+      {{ t("code.help", { key: shownKey(shortcuts.debug_toggle_breakpoint) }) }}
     </p>
     <div ref="host" class="code-view__text"></div>
   </section>

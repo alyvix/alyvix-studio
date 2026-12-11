@@ -5,6 +5,7 @@
 // the components. No user interface: every function takes the components as they are and gives
 // new ones, or the same list when the action does not apply.
 
+import { MAIN_MODIFIER } from "../platform.js";
 import { imageSettings, type RectanglePreset, type VisionComponent } from "./components.js";
 import {
   defaultRegion,
@@ -33,13 +34,13 @@ export type ListAction =
 
 /** The keys of the actions that have one, written as the shortcuts of the editor are. */
 export const ACTION_KEYS: Readonly<Partial<Record<ListAction, string>>> = {
-  new: "Control+N",
-  remove: "Control+X",
-  duplicate: "Control+D",
-  image: "Control+I",
-  rectangle: "Control+R",
-  text: "Control+T",
-  main: "Control+M",
+  new: `${MAIN_MODIFIER}+N`,
+  remove: `${MAIN_MODIFIER}+X`,
+  duplicate: `${MAIN_MODIFIER}+D`,
+  image: `${MAIN_MODIFIER}+I`,
+  rectangle: `${MAIN_MODIFIER}+R`,
+  text: `${MAIN_MODIFIER}+T`,
+  main: `${MAIN_MODIFIER}+M`,
 };
 
 export type ComponentType = SurfaceComponent["type"];

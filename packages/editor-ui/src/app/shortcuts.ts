@@ -5,42 +5,50 @@
 // give an action another key in the settings (`editor.shortcuts`, only the keys that differ).
 
 import type { JsonObject, JsonValue } from "../host/index.js";
+import { MAC } from "../platform.js";
 
 /**
  * Every action that has a key, with its default key. A key is written as the modifiers held down
  * (Control, Alt, Shift, Meta, in this order) and the key, joined by "+": `Control+Shift+Z`.
+ * On macOS the keys that have Control elsewhere have Command (`Meta`), as every program there.
  */
-export const DEFAULT_SHORTCUTS = {
-  undo: "Control+Z",
-  redo: "Control+Y",
-  find: "Control+F",
-  copy: "Control+C",
-  cut: "Control+X",
-  paste: "Control+V",
-  add_node: "Tab",
-  turn: "O",
-  group: "Control+G",
-  zoom_to_fit: "Home",
-  zoom_to_selection: "F",
-  align_left: "Shift+A",
-  align_right: "Shift+D",
-  align_top: "Shift+W",
-  align_bottom: "Shift+S",
-  align_centers: "Shift+C",
-  align_middles: "Shift+M",
-  distribute_horizontally: "Shift+H",
-  distribute_vertically: "Shift+V",
-  tidy_up: "Shift+T",
-  // The keys of a run that waits are the ones of PyCharm, which leave F11 (full screen) alone.
-  debug_continue: "F9",
-  debug_step_over: "F8",
-  debug_step_into: "F7",
-  debug_step_out: "Shift+F8",
-  debug_pause: "F6",
-  debug_stop: "Control+F2",
-  // In the code view, on the line of the cursor.
-  debug_toggle_breakpoint: "Control+F8",
-} as const;
+export function defaultShortcuts(mac: boolean) {
+  const main = mac ? "Meta" : "Control";
+  return {
+    undo: `${main}+Z`,
+    redo: mac ? "Shift+Meta+Z" : "Control+Y",
+    find: `${main}+F`,
+    copy: `${main}+C`,
+    cut: `${main}+X`,
+    paste: `${main}+V`,
+    add_node: "Tab",
+    turn: "O",
+    group: `${main}+G`,
+    zoom_to_fit: "Home",
+    zoom_to_selection: "F",
+    align_left: "Shift+A",
+    align_right: "Shift+D",
+    align_top: "Shift+W",
+    align_bottom: "Shift+S",
+    align_centers: "Shift+C",
+    align_middles: "Shift+M",
+    distribute_horizontally: "Shift+H",
+    distribute_vertically: "Shift+V",
+    tidy_up: "Shift+T",
+    // The keys of a run that waits are the ones of PyCharm, which leave F11 (full screen) alone.
+    debug_continue: "F9",
+    debug_step_over: "F8",
+    debug_step_into: "F7",
+    debug_step_out: "Shift+F8",
+    debug_pause: "F6",
+    debug_stop: `${main}+F2`,
+    // In the code view, on the line of the cursor.
+    debug_toggle_breakpoint: `${main}+F8`,
+  };
+}
+
+/** The default keys on this system. */
+export const DEFAULT_SHORTCUTS = defaultShortcuts(MAC);
 
 export type ShortcutAction = keyof typeof DEFAULT_SHORTCUTS;
 

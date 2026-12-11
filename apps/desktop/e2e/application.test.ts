@@ -26,6 +26,12 @@ declare global {
 }
 
 const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
+// macOS has Command where the other systems have Control.
+const MAIN = process.platform === "darwin" ? "Meta" : "Control";
+/** The name of that key in the sentences of the editor. */
+const MAIN_SHOWN = process.platform === "darwin" ? "Command" : "Control";
+/** macOS redoes with Shift+Command+Z. */
+const REDO = process.platform === "darwin" ? "Shift+Meta+Z" : "Control+Y";
 const applicationFolder = join(import.meta.dirname, "..");
 const status = '[data-test="runtime-status"]';
 const canvasNode = (id: string): string => `.vue-flow__node[data-id="${id}"]`;
@@ -430,7 +436,7 @@ describe("the window", () => {
     await page.click('[data-test="graph-main"]');
     await page.waitForSelector(canvasNode("n1"));
 
-    await page.keyboard.press("Control+F");
+    await page.keyboard.press(`${MAIN}+F`);
     await expect
       .poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-test")))
       .toBe("find-node");
@@ -446,16 +452,16 @@ describe("the window", () => {
     await goTo.waitFor();
 
     await goTo.locator(".testcase-node__title").click();
-    await page.keyboard.press("Control+Z");
+    await page.keyboard.press(`${MAIN}+Z`);
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
-    await page.keyboard.press("Control+Y");
+    await page.keyboard.press(REDO);
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(2);
   });
 
   test("copied nodes go through the clipboard of the system, and other text is not pasted", async () => {
     await page.click('[data-test="graph-exit"]');
     await page.locator(".testcase-node__title", { hasText: "Go to" }).click();
-    await page.keyboard.press("Control+C");
+    await page.keyboard.press(`${MAIN}+C`);
     await expect
       .poll(() => started.application.evaluate(({ clipboard }) => clipboard.readText()))
       .toContain("web.goto");
@@ -466,12 +472,12 @@ describe("the window", () => {
     if (canvas === null) throw new Error("the canvas is not on the page");
     // A click on an empty place gives the keyboard to the canvas; the nodes come where the mouse is.
     await page.mouse.click(canvas.x + canvas.width - 200, canvas.y + 200);
-    await page.keyboard.press("Control+V");
+    await page.keyboard.press(`${MAIN}+V`);
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(2);
     expect(await page.textContent(`${canvasNode("n2")} .testcase-node__title`)).toBe("Go to");
 
     await started.application.evaluate(({ clipboard }) => clipboard.writeText("Hello"));
-    await page.keyboard.press("Control+V");
+    await page.keyboard.press(`${MAIN}+V`);
     await expect
       .poll(() => page.textContent('[data-test="refusal"]'))
       .toBe("The clipboard holds no nodes that Alyvix Studio can paste here.");
@@ -765,10 +771,10 @@ describe("the theme and the settings", () => {
 
   test("a key of the editor is changed in the settings, a key that is taken is refused, and the defaults come back", async () => {
     await page.click('[data-test="shortcut-find"]');
-    await page.keyboard.press("Control+Z");
+    await page.keyboard.press(`${MAIN}+Z`);
     await expect
       .poll(() => page.textContent('[data-test="shortcut-refusal"]'))
-      .toContain("Control+Z is already the key of “Undo”.");
+      .toContain(`${MAIN_SHOWN}+Z is already the key of “Undo”.`);
     await page.keyboard.press("Control+K");
     await expect
       .poll(
@@ -792,7 +798,9 @@ describe("the theme and the settings", () => {
         async () => ((await settingsOnDisk(started.settingsFile)) as { editor?: object }).editor,
       )
       .toBeUndefined();
-    await expect.poll(() => page.textContent('[data-test="shortcut-find"]')).toBe("Control+F");
+    await expect
+      .poll(() => page.textContent('[data-test="shortcut-find"]'))
+      .toBe(`${MAIN_SHOWN}+F`);
   });
 
   /** Carbon hides the input of a toggle or a radio button behind its label. */
@@ -1877,7 +1885,7 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
       "",
     ].join("\n");
     await page.click(text);
-    await page.keyboard.press("Control+A");
+    await page.keyboard.press(`${MAIN}+A`);
     await page.locator(text).evaluate((content, pasted) => {
       const data = new DataTransfer();
       data.setData("text/plain", pasted);
@@ -1942,9 +1950,9 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
             ).length,
         );
     await page.locator(".cm-line").nth(6).click();
-    await page.keyboard.press("Control+F8");
+    await page.keyboard.press(`${MAIN}+F8`);
     await expect.poll(marked).toBe(1);
-    await page.keyboard.press("Control+F8");
+    await page.keyboard.press(`${MAIN}+F8`);
     await expect.poll(marked).toBe(0);
 
     // A click in the gutter marks line 6, where a debug run stops in the IDE.
@@ -2091,7 +2099,7 @@ describe.skipIf(realPython === "")("the Python packages of the code, with a runt
     const text = '[data-test="code-text"]';
     await page.waitForSelector(text);
     await page.click(text);
-    await page.keyboard.press("Control+A");
+    await page.keyboard.press(`${MAIN}+A`);
     // A paste, as in the test of the code view: typed line breaks would indent.
     await page.locator(text).evaluate((content, pasted) => {
       const data = new DataTransfer();
@@ -2596,7 +2604,7 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
   const outline = 'aside [data-test="outline"]';
   const pin = (node: string, side: "input" | "output", id: string): string =>
     `[data-nodeid="${node}"][data-handleid="${side}:${id}"]`;
-  const select = (node: string, modifiers: ("Control" | "Shift")[] = []): Promise<void> =>
+  const select = (node: string, modifiers: ("ControlOrMeta" | "Shift")[] = []): Promise<void> =>
     page.click(`${canvasNode(node)} .testcase-node__title`, { modifiers });
   /** Types into a field and leaves it, as a user does. */
   async function type(selector: string, text: string): Promise<void> {
@@ -2676,8 +2684,8 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
 
     // The two nodes become a group.
     await select("n2");
-    await select("n3", ["Control"]);
-    await page.keyboard.press("Control+g");
+    await select("n3", ["ControlOrMeta"]);
+    await page.keyboard.press(`${MAIN}+g`);
     await page.waitForSelector(".group-frame");
 
     // Saved: a new test case asks where.

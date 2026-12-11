@@ -872,9 +872,10 @@ Windows and macOS. Its machines are shared and have no graphics processor, so wi
 A push to a branch named `repeat/...` runs the tests five times on two machines of each system
 (`.github/workflows/e2e-repeat.yml`): the way to find a test that fails only sometimes.
 
-Not built yet for macOS: the default keys of the editor use Control there too, not Command, and
-no key opens a context menu (Shift+F10 and the menu key do it on the other systems), so the
-mouse opens it.
+On macOS the keys of the editor have Command where the other systems have Control
+(`packages/editor-ui/src/platform.ts`), and the tests press the key of the system they run on.
+No key opens a context menu there (Shift+F10 and the menu key do it on the other systems), so
+the mouse opens it.
 
 ## The look of the window
 

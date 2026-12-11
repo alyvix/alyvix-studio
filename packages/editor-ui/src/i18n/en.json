@@ -95,7 +95,7 @@
     "no_picture": "This node has no picture yet: its components are drawn on the picture of the screen it looks for. Take it while a recording or Inspect at URL has the page open.",
     "not_readable": "The components of this node cannot be shown: its settings are not the ones of a vision node.",
     "hint": "Drag to draw a component. Enter or Escape: back to the graph. Space: the proposals.",
-    "hint_point": "Click where the pointer acts on this component. Ctrl+Z: its center again.",
+    "hint_point": "Click where the pointer acts on this component. {{key}}: its center again.",
     "hint_proposals": "Right click on a proposal to take it as a component. Space: hide the proposals.",
     "no_proposals": "No boxes are proposed for this picture: drawing by hand works as always.",
     "take_picture": "Take picture",

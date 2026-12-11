@@ -16,6 +16,8 @@ const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
 const SURFACE = '[data-test="vision-surface"]';
 const LIST = '[data-test="component-list"]';
 const MENU = '[data-test="node-menu"]';
+// macOS has Command where the other systems have Control.
+const MAIN = process.platform === "darwin" ? "Meta" : "Control";
 const HINT = '[data-test="vision-hint"]';
 
 let application: ElectronApplication | undefined;
@@ -189,7 +191,7 @@ test("the menu of a row opens with the right button and with the keyboard, and d
     "type",
     "remove_all",
   ]);
-  expect(await page.locator(item("remove")).getAttribute("aria-keyshortcuts")).toBe("Control+X");
+  expect(await page.locator(item("remove")).getAttribute("aria-keyshortcuts")).toBe(`${MAIN}+X`);
   await expect.poll(() => focused(page)).toBe("new");
   // Escape closes it, and the list has the keyboard again.
   await page.keyboard.press("Escape");
@@ -292,30 +294,30 @@ test("the keys work on the picture and on the list, and do not reach the editor 
   for (const place of [LIST, SURFACE]) {
     await page.click(row("c2"));
     await page.locator(place).focus();
-    await page.keyboard.press("Control+D");
+    await page.keyboard.press(`${MAIN}+D`);
     expect(await ids(page)).toEqual(["c1", "c2", "c4", "c3"]);
-    await page.keyboard.press("Control+R");
+    await page.keyboard.press(`${MAIN}+R`);
     expect(await ask(page, (vision) => vision.components()[2]?.type)).toBe("rectangle");
-    await page.keyboard.press("Control+T");
+    await page.keyboard.press(`${MAIN}+T`);
     expect(await ask(page, (vision) => vision.components()[2]?.type)).toBe("text");
     // A text is not the main, and the key does nothing.
-    await page.keyboard.press("Control+M");
+    await page.keyboard.press(`${MAIN}+M`);
     expect(await ids(page)).toEqual(["c1", "c2", "c4", "c3"]);
-    await page.keyboard.press("Control+I");
+    await page.keyboard.press(`${MAIN}+I`);
     expect(await ask(page, (vision) => vision.components()[2]?.type)).toBe("image");
-    await page.keyboard.press("Control+M");
+    await page.keyboard.press(`${MAIN}+M`);
     expect(await ids(page)).toEqual(["c4", "c2", "c1", "c3"]);
     // The main is not alone: it stays. A sub goes.
-    await page.keyboard.press("Control+X");
+    await page.keyboard.press(`${MAIN}+X`);
     expect(await ids(page)).toEqual(["c4", "c2", "c1", "c3"]);
     await page.click(row("c1"));
     await page.locator(place).focus();
-    await page.keyboard.press("Control+X");
+    await page.keyboard.press(`${MAIN}+X`);
     expect(await ids(page)).toEqual(["c4", "c2", "c3"]);
-    await page.keyboard.press("Control+N");
+    await page.keyboard.press(`${MAIN}+N`);
     await expect.poll(() => focused(page)).toBe("vision-surface");
     // The undo of the editor is left to the window, where the application takes it.
-    await page.keyboard.press("Control+Z");
+    await page.keyboard.press(`${MAIN}+Z`);
     for (let step = 0; step < 6; step++) {
       expect(await ask(page, (vision) => vision.undo())).toBe(true);
     }
@@ -324,7 +326,7 @@ test("the keys work on the picture and on the list, and do not reach the editor 
   // The page was not loaded again (Ctrl+R) and the window was not made small (Ctrl+M).
   expect(await ask(page, (vision) => [vision.types(), vision.edges()])).toEqual(graphBefore);
   expect(await page.evaluate(() => document.visibilityState)).toBe("visible");
-  expect(await ask(page, (vision) => vision.reachedWindow)).toEqual(["Control+Z", "Control+Z"]);
+  expect(await ask(page, (vision) => vision.reachedWindow)).toEqual([`${MAIN}+Z`, `${MAIN}+Z`]);
 });
 
 test("during a run the list is shown and changes nothing", async () => {
@@ -334,8 +336,8 @@ test("during a run the list is shown and changes nothing", async () => {
   await page.click(row("c3"));
   expect(await selected(page)).toBe("component-c3");
   await page.keyboard.press("Alt+ArrowUp");
-  await page.keyboard.press("Control+X");
-  await page.keyboard.press("Control+D");
+  await page.keyboard.press(`${MAIN}+X`);
+  await page.keyboard.press(`${MAIN}+D`);
   await page.click(row("c3"), { button: "right" });
   expect(await page.locator(MENU).count()).toBe(0);
   expect(await ids(page)).toEqual(["c1", "c2", "c3", "c4"]);
@@ -454,7 +456,7 @@ test("the settings of the selected component change it one step at a time, and a
   // A text: its mode, language, pattern and what it extracts.
   await page.click(row("c3"));
   await page.locator(LIST).focus();
-  await page.keyboard.press("Control+T");
+  await page.keyboard.press(`${MAIN}+T`);
   await page.selectOption(setting("mode"), "extract");
   await page.selectOption(setting("language"), "ita");
   await typeSetting(page, "pattern", "\\d+");
@@ -485,7 +487,7 @@ test("a rectangle takes a preset, takes it again after a gesture on the picture,
   const page = await start();
   await page.click(row("c2"));
   await page.locator(LIST).focus();
-  await page.keyboard.press("Control+R");
+  await page.keyboard.press(`${MAIN}+R`);
   // The sub is 50 by 30 in a region of 64 by 44.
   expect((await second(page))?.rectangle).toEqual({
     width: { min: 41, max: 59 },
@@ -512,7 +514,7 @@ test("a rectangle takes a preset, takes it again after a gesture on the picture,
   const main = () => ask(page, (vision) => vision.components()[0]);
   await page.click(row("c1"));
   await page.locator(LIST).focus();
-  await page.keyboard.press("Control+R");
+  await page.keyboard.press(`${MAIN}+R`);
   expect((await main())?.rectangle).toEqual({
     width: { min: 111, max: 129 },
     height: { min: 51, max: 69 },
@@ -608,7 +610,7 @@ test("with a runtime the picture gets proposals, and a test marks what it found 
   // The next change of the node clears what the test found.
   await page.click(row("c2"));
   await page.locator(LIST).focus();
-  await page.keyboard.press("Control+T");
+  await page.keyboard.press(`${MAIN}+T`);
   expect(await page.locator('[data-test="component-result"]').count()).toBe(0);
   expect((await page.textContent(TEST_RESULT))?.trim()).toBe("");
   // A text says what it read.

@@ -4,6 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { shownKey } from "../platform.js";
 import { useMenuPlace, type MenuItem } from "./menu.js";
 
 // The context menu of a node or of a group. Its items are the commands that need no other input.
@@ -75,7 +76,7 @@ function focusLeft(event: FocusEvent): void {
         @click="emit('choose', item.id)"
       >
         <span>{{ item.label }}</span>
-        <kbd v-if="item.key !== undefined">{{ item.key }}</kbd>
+        <kbd v-if="item.key !== undefined">{{ shownKey(item.key) }}</kbd>
       </button>
     </li>
   </ul>

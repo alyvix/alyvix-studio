@@ -15,6 +15,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import { MAIN_MODIFIER, mainModifierHeld, shownKey } from "../platform.js";
 import {
   cursorOf,
   drawnRect,
@@ -139,7 +140,7 @@ const selectedIndex = computed(() =>
   props.components.findIndex((component) => component.id === props.selected),
 );
 const hint = computed(() => {
-  if (props.settingPoint) return t("vision.hint_point");
+  if (props.settingPoint) return t("vision.hint_point", { key: shownKey(`${MAIN_MODIFIER}+Z`) });
   return proposalsShown.value ? t("vision.hint_proposals") : t("vision.hint");
 });
 /** The pointer says what a press would do; while the picture is dragged it holds it. */
@@ -217,7 +218,7 @@ function pressed(event: PointerEvent): void {
   if (props.readOnly) return;
   const hit = hitAt(point);
   if (event.button === 2) {
-    pressedRight(hit, point, event.ctrlKey);
+    pressedRight(hit, point, mainModifierHeld(event));
     return;
   }
   if (event.button !== 0) return;
@@ -235,7 +236,7 @@ function pressed(event: PointerEvent): void {
   } else if (hit.kind !== "inside") {
     select(hit.index);
     gesture.value = { kind: "resize", hit };
-  } else if (event.ctrlKey) {
+  } else if (mainModifierHeld(event)) {
     select(hit.index);
     change(withDefaultRegion(props.components, hit.index, props.size));
     return;
@@ -246,7 +247,7 @@ function pressed(event: PointerEvent): void {
   element.setPointerCapture(event.pointerId);
 }
 
-function pressedRight(hit: Hit | null, point: Point, withControl: boolean): void {
+function pressedRight(hit: Hit | null, point: Point, withModifier: boolean): void {
   if (props.settingPoint) return;
   if (hit?.kind === "region") {
     let components = props.components;
@@ -255,13 +256,13 @@ function pressedRight(hit: Hit | null, point: Point, withControl: boolean): void
     }
     select(hit.index);
     change(components);
-  } else if (hit?.kind === "inside" && withControl) {
+  } else if (hit?.kind === "inside" && withModifier) {
     const remaining = without(props.components, hit.index);
     if (remaining !== props.components && props.components[hit.index]?.id === props.selected) {
       emit("select", undefined);
     }
     change(remaining);
-  } else if (hit === null && !withControl) {
+  } else if (hit === null && !withModifier) {
     const proposal = suggestionAt(props.suggestions, point);
     if (proposal !== null) add(proposal);
   }
@@ -344,7 +345,7 @@ function typed(event: KeyboardEvent): void {
     return;
   } else if (event.key === " ") {
     proposalsShown.value = !proposalsShown.value;
-  } else if (props.settingPoint && event.ctrlKey && event.key.toLowerCase() === "z") {
+  } else if (props.settingPoint && mainModifierHeld(event) && event.key.toLowerCase() === "z") {
     change(withPoint(props.components, selectedIndex.value, null));
     emit("point-set");
     // The editor does not also take back its last step.

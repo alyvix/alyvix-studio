@@ -342,7 +342,9 @@ when the canvas asks for it._
 The keys of the canvas and of the window are in one table, `DEFAULT_SHORTCUTS` in
 `packages/editor-ui/src/app/shortcuts.ts`, and the user changes them in the settings view (setting
 `editor.shortcuts`, see [docs/settings.md](docs/settings.md)). The Delete key belongs to the canvas
-library and the arrow keys to the lists, so they are not in the table.
+library and the arrow keys to the lists, so they are not in the table. On macOS every Control of
+this document is Command, for the keys and for the clicks (`platform.ts`), redo is
+Shift+Command+Z, and the context menus open with the mouse only.
 
 The automatic layout (`packages/editor-ui/src/canvas/tidy.ts`) gives the layout engine ELK the
 measured sizes of the boxes and the edges between them. The engine puts the boxes in layers, so
