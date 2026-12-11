@@ -2472,16 +2472,16 @@ describe.skipIf(realPython === "")("definition screenshots, with a runtime", () 
       await page.waitForSelector(thumbnail(node), { timeout: 30_000 });
       expect(await pictureOf(thumbnail(node))).toMatch(/^data:image\/png;base64,iVBORw0KGgo/);
     }
-    // A node with its thumbnail still fits in the step between two recorded nodes.
+    // A recorded node starts 80 pixels of the graph below the whole node before it, with its
+    // thumbnail: the recorder takes the size that the canvas measured.
     const [upper, lower] = await Promise.all(
       ["n2", "n3"].map((node) => page.locator(canvasNode(node)).boundingBox()),
     );
     if (!upper || !lower) throw new Error("A recorded node has no box.");
-    expect(
-      upper.y + upper.height <= lower.y ||
-        upper.x + upper.width <= lower.x ||
-        lower.x + lower.width <= upper.x,
-    ).toBe(true);
+    const zoom = await page
+      .locator(".vue-flow__viewport")
+      .evaluate((pane) => new DOMMatrixReadOnly(getComputedStyle(pane).transform).a);
+    expect((lower.y - upper.y - upper.height) / zoom).toBeCloseTo(80, 0);
 
     await page.click('[data-test="left-screenshots"]');
     await expect.poll(rows).toBe(2);

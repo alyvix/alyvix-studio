@@ -41,13 +41,31 @@ export interface RecordingPlace {
   readonly lastType?: string | undefined;
 }
 
+/** How large a node is on the canvas. */
+export interface NodeSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The size of a node of the graph of a recording, when the canvas has measured it. */
+export type SizeOf = (node: string) => NodeSize | undefined;
+
 const GOTO = "web.goto";
 const EXPECT_URL = "web.expect_url";
-/**
- * How far a new node stands from the one before it, along the direction of the graph: the
- * vertical step leaves room for the thumbnail of the picture of each action.
- */
-const STEP = { vertical: 240, horizontal: 320 } as const;
+/** The room between a recorded node and the next one, as "Tidy up" leaves it between layers. */
+const GAP = 80;
+/** The size taken for a node that the canvas has not measured. */
+const UNMEASURED: NodeSize = { width: 240, height: 160 };
+
+/** How far the node after `node` starts from it, along the direction of the graph. */
+function stepAfter(
+  node: string | undefined,
+  vertical: boolean,
+  sizeOf: SizeOf | undefined,
+): number {
+  const size = (node === undefined ? undefined : sizeOf?.(node)) ?? UNMEASURED;
+  return (vertical ? size.height : size.width) + GAP;
+}
 const MAX_GROUP_NAME = 200;
 
 function isObject(value: JsonValue | undefined): value is JsonObject {
@@ -94,11 +112,13 @@ function following(graph: GraphView, node: string): PinRef | undefined {
 /**
  * The commands of one `record.action` event and the place after them, as one step. Undefined
  * when the event is left out: it has another shape, or it changes a node the user deleted.
+ * With `sizeOf`, the new node starts below the whole node before it, whatever its height.
  */
 export function recordedAction(
   model: TestcaseModel,
   place: RecordingPlace,
   params: JsonObject,
+  sizeOf?: SizeOf,
 ): { commands: Command[]; place: RecordingPlace } | undefined {
   const graph = model.graph(place.graph);
   const node = params["node"];
@@ -141,14 +161,15 @@ export function recordedAction(
     [...place.ids.values()].reverse().find(exists) ??
     (exists(place.anchor) ? place.anchor : undefined);
   const id = freeId("n", graph.nodes.length, exists);
-  const orientation = graph.layout?.orientation ?? "vertical";
+  const vertical = (graph.layout?.orientation ?? "vertical") === "vertical";
   const corner = tail === undefined ? undefined : placeOf(graph, tail);
+  const step = stepAfter(tail, vertical, sizeOf);
   const at: Position =
     corner === undefined
       ? { x: 0, y: 0 }
-      : orientation === "vertical"
-        ? { x: corner.x, y: corner.y + STEP.vertical }
-        : { x: corner.x + STEP.horizontal, y: corner.y };
+      : vertical
+        ? { x: corner.x, y: corner.y + step }
+        : { x: corner.x + step, y: corner.y };
   const added = Object.fromEntries(
     Object.entries(node).filter(([key]) => key !== "id" && key !== "version"),
   );
@@ -187,8 +208,10 @@ export function recordedAction(
     const carried = place.replaceRest && tail === place.anchor ? undefined : next;
     if (carried !== undefined && output !== undefined) {
       commands.push({ type: "connect", graph: place.graph, from: [id, output], to: carried });
+      // The new node is not on the canvas yet: `restMoved` gives the rest its last place.
       const fixed = new Set([place.anchor, ...place.ids.values()]);
-      const moved = movedAway(graph, carried[0], at, fixed);
+      const edge = (vertical ? at.y : at.x) + stepAfter(undefined, vertical, sizeOf);
+      const moved = movedAway(graph, carried[0], edge, fixed);
       if (moved !== undefined) commands.push(moved);
     }
   }
@@ -224,19 +247,39 @@ export function recordedAction(
 }
 
 /**
- * Moves the node that followed, and the nodes after it, along the direction of the graph when the
- * new node at `at` would lie on it. `fixed`: the nodes that stay, even when the flow loops back.
+ * At the end of a recording: moves the nodes that follow the last recorded node away from it,
+ * when it turned out to be larger than the room they left for it.
+ */
+export function restMoved(
+  model: TestcaseModel,
+  place: RecordingPlace,
+  sizeOf: SizeOf,
+): Command | undefined {
+  const graph = model.graph(place.graph);
+  const last = [...place.ids.values()].reverse().find((id) => graph?.node(id) !== undefined);
+  const corner = graph === undefined || last === undefined ? undefined : placeOf(graph, last);
+  if (graph === undefined || last === undefined || corner === undefined) return undefined;
+  const next = following(graph, last);
+  if (next === undefined) return undefined;
+  const vertical = (graph.layout?.orientation ?? "vertical") === "vertical";
+  const edge = (vertical ? corner.y : corner.x) + stepAfter(last, vertical, sizeOf);
+  return movedAway(graph, next[0], edge, new Set([place.anchor, ...place.ids.values()]));
+}
+
+/**
+ * Moves the node that followed, and the nodes after it, along the direction of the graph when
+ * it starts before `edge`. `fixed`: the nodes that stay, even when the flow loops back.
  */
 function movedAway(
   graph: GraphView,
   start: string,
-  at: Position,
+  edge: number,
   fixed: ReadonlySet<string>,
 ): Command | undefined {
   const first = placeOf(graph, start);
   if (first === undefined || fixed.has(start)) return undefined;
   const vertical = (graph.layout?.orientation ?? "vertical") === "vertical";
-  const by = vertical ? at.y + STEP.vertical - first.y : at.x + STEP.horizontal - first.x;
+  const by = edge - (vertical ? first.y : first.x);
   if (by <= 0) return undefined;
   const positions = new Map<string, Position>();
   const waiting = [start];

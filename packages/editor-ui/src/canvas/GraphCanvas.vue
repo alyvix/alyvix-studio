@@ -969,7 +969,13 @@ function focusNode(id: string): void {
   void library.setCenter(x + width / 2, y + height / 2, { zoom: Math.max(zoom.value, 1) });
 }
 
-defineExpose({ addNode, focusNode });
+/** The size of a node as the library measured it; undefined until then. */
+function sizeOf(id: string): { width: number; height: number } | undefined {
+  const { width, height } = flow.value?.getInternalNode(id)?.measured ?? {};
+  return width === undefined || height === undefined ? undefined : { width, height };
+}
+
+defineExpose({ addNode, focusNode, sizeOf });
 </script>
 
 <template>

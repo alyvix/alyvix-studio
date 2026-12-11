@@ -556,8 +556,8 @@
       "title": "Record browser actions",
       "url": "Start address",
       "url_help": "Empty: the browser starts on an empty page.",
-      "wait": "Start recording from the page",
-      "wait_help": "Bring the page to the right place first, then press Start recording in the page. The nodes go after the selected node.",
+      "wait": "Prepare the page before recording",
+      "wait_help": "On: the browser opens and nothing is recorded yet. Bring the page to where the recording must begin, then press Start recording in the bar at the top of the page. The nodes go after the selected node. Off: the recording begins as soon as the browser opens.",
       "cancel": "Cancel",
       "from_here": "Run up to the node, then record"
     }

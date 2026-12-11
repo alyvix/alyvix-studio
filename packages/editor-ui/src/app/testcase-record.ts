@@ -16,7 +16,13 @@ import {
 } from "../host/index.js";
 import { VISION_OBJECT } from "../vision/components.js";
 import type { CapturedPicture } from "../vision/vision-session.js";
-import { anchorOf, recordedAction, type RecordingPlace } from "./record-nodes.js";
+import {
+  anchorOf,
+  recordedAction,
+  restMoved,
+  type NodeSize,
+  type RecordingPlace,
+} from "./record-nodes.js";
 import type { Translate } from "./testcase-file.js";
 
 /**
@@ -53,6 +59,16 @@ export interface AddedNode {
   readonly node: string;
 }
 
+/**
+ * The size of a node on the canvas; `"pending"` while the canvas shows the node and has not
+ * measured it yet, undefined when the canvas does not show its graph.
+ */
+export type MeasuredSize = (node: AddedNode) => NodeSize | "pending" | undefined;
+
+/** How long a recorded node waits for the canvas to measure the node before it. */
+const MEASURE_PATIENCE_MS = 400;
+const MEASURE_RETRY_MS = 16;
+
 export interface TestcaseRecorder {
   /** Undefined while nothing is recorded. */
   readonly phase: ShallowRef<RecordPhase | undefined>;
@@ -87,9 +103,14 @@ export interface TestcaseRecorder {
   dispose(): void;
 }
 
+/**
+ * `measured`: the sizes of the canvas. With them a recorded node starts below the whole node
+ * before it; a node that comes before the canvas measured the last one waits a moment for it.
+ */
 export function useTestcaseRecorder(
   editor: ShallowRef<TestcaseEditor>,
   t: Translate,
+  measured?: MeasuredSize,
 ): TestcaseRecorder {
   const phase = shallowRef<RecordPhase>();
   const live = computed(() => phase.value !== undefined && phase.value !== "waiting");
@@ -106,6 +127,42 @@ export function useTestcaseRecorder(
   let before: TestcaseModel | undefined;
   let mark: TestcaseModel | undefined;
   let last: TestcaseModel | undefined;
+  // The events that wait for the canvas, in their order, and since when the first one waits.
+  const waiting: (() => void)[] = [];
+  let waitingSince: number | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  /** The size of a node of the recorded graph, when the canvas has measured it. */
+  function sizeOf(node: string): NodeSize | undefined {
+    const size = place === undefined ? undefined : measured?.({ graph: place.graph, node });
+    return size === "pending" ? undefined : size;
+  }
+
+  /** True while the canvas is about to measure the node that the next one goes after. */
+  function tailPending(): boolean {
+    const tail = place === undefined ? undefined : [...place.ids.values()].at(-1);
+    if (place === undefined || tail === undefined) return false;
+    return measured?.({ graph: place.graph, node: tail }) === "pending";
+  }
+
+  /** Does the events that wait, oldest first, each one when the canvas is ready for it. */
+  function drain(): void {
+    clearTimeout(retry);
+    while (waiting.length > 0) {
+      waitingSince ??= Date.now();
+      if (tailPending() && Date.now() - waitingSince < MEASURE_PATIENCE_MS) {
+        retry = setTimeout(drain, MEASURE_RETRY_MS);
+        return;
+      }
+      waitingSince = undefined;
+      waiting.shift()?.();
+    }
+  }
+
+  function later(work: () => void): void {
+    waiting.push(work);
+    drain();
+  }
 
   function prepare(request: RecordRequest): boolean {
     const graph = editor.value.model.graph(request.graph);
@@ -157,6 +214,9 @@ export function useTestcaseRecorder(
   }
 
   function clear(): void {
+    clearTimeout(retry);
+    waiting.length = 0;
+    waitingSince = undefined;
     if (before !== undefined) editor.value.joinSince(before);
     phase.value = undefined;
     place = before = mark = last = undefined;
@@ -170,7 +230,7 @@ export function useTestcaseRecorder(
   function apply(params: JsonObject, ownStep = false): AddedNode | undefined {
     const current = editor.value;
     const base = current.model;
-    const action = place === undefined ? undefined : recordedAction(base, place, params);
+    const action = place === undefined ? undefined : recordedAction(base, place, params, sizeOf);
     if (action === undefined) return undefined;
     const result = current.execute(...action.commands);
     if (!result.ok) {
@@ -211,17 +271,11 @@ export function useTestcaseRecorder(
         if (phase.value === "waiting" && params["reason"] === "until") void record({ screenshots });
         return;
       case "record.action":
-        if (live.value) apply(params);
+        if (live.value) later(() => apply(params));
         return;
-      case "record.finished": {
-        if (!live.value) return;
-        const message = params["error_message"];
-        if (params["reason"] === "failed") {
-          notice.value = typeof message === "string" ? message : t("record.failed");
-        }
-        void end();
+      case "record.finished":
+        if (live.value) later(() => finished(params));
         return;
-      }
       case "run.finished":
         if (phase.value === "waiting" && params["error_code"] !== "stop_requested") {
           notice.value = t("record.not_reached");
@@ -229,6 +283,17 @@ export function useTestcaseRecorder(
         if (inRun) clear();
         return;
     }
+  }
+
+  /** The runtime ended the recording: the rest of the flow makes room for the last node. */
+  function finished(params: JsonObject): void {
+    const message = params["error_message"];
+    if (params["reason"] === "failed") {
+      notice.value = typeof message === "string" ? message : t("record.failed");
+    }
+    const rest = place === undefined ? undefined : restMoved(editor.value.model, place, sizeOf);
+    if (rest !== undefined) editor.value.execute(rest);
+    void end();
   }
 
   async function start(request: RecordRequest, url: string, waitForUser: boolean): Promise<void> {

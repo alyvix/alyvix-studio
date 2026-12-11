@@ -588,7 +588,9 @@ sequenceDiagram
     X-->>U: {}
     loop for each action of the user in the browser
         X--)U: record.action { node, replaces?, parameter? }
-        U->>N: recordedAction(model, place, params)
+        U->>A: measured(last recorded node): its size on the canvas (GraphCanvas.sizeOf)
+        Note over U: while the canvas has not measured that node yet,<br/>the event waits, at most 0.4 s; the order is kept
+        U->>N: recordedAction(model, place, params, sizeOf)
         N-->>U: commands: add_parameter, add_node, disconnect, connect, move_nodes, add_group or update_group
         U->>E: execute(...commands), then joinSince: one step with the recorded steps just before
     end
@@ -596,8 +598,15 @@ sequenceDiagram
     U->>H: invoke("runtime.request", { method: "record.stop", params: {} })
     H->>X: record.stop
     X--)U: record.finished { reason }
+    U->>N: restMoved(model, place, sizeOf)
+    N-->>U: move_nodes, when the nodes after the last recorded node are too close to it
     U->>E: joinSince(the model before the recording)
 ```
+
+A recorded node starts 80 pixels below the whole node before it (to its right in a horizontal
+graph), whatever the height of that node: a Click node with its picture is taller than an Expect
+URL node. The canvas knows the sizes, so the recorder asks it; for a graph that the canvas does
+not show, a node counts as 240 by 160 pixels.
 
 _A new recording from the Record button of the top bar. The runtime gives each node an id of the
 recording (`rec_1`, ...); `recordedAction` gives it the first free id of the graph (`n4`, ...)
@@ -649,7 +658,7 @@ parameters._
 - **The settings of the recorder** ([settings.md](settings.md)): `recorder.screenshots` is sent
   with `record.start`; with `recorder.group_by_page` a new group starts at each Go to node and at
   each address reached that does not follow a Go to directly, named by the address.
-- **Record at URL** is "Start recording from the page" in the form of Record: the runtime waits
+- **Record at URL** is "Prepare the page before recording" in the form of Record: the runtime waits
   until the user presses "Start recording" in the page, and the nodes go after the selected node.
 
 ## A picture, from the recording to the file and back

@@ -150,7 +150,15 @@ const variables = useRunVariables(editor, runState);
 const breakpoints = useBreakpoints(editor);
 // Recordings put nodes into the test case. While the browser records, the user may change the test
 // case too, also when the recording is in the browser of a run that waits after a node.
-const recorder = useTestcaseRecorder(editor, (key, values = {}) => i18next.t(key, values));
+const recorder = useTestcaseRecorder(
+  editor,
+  (key, values = {}) => i18next.t(key, values),
+  // The canvas measures the nodes of the graph it shows.
+  (added) =>
+    added.graph.kind === graph.value.kind && added.graph.id === graph.value.id
+      ? (canvas.value?.sizeOf(added.node) ?? "pending")
+      : undefined,
+);
 const { phase: recordPhase, live: recordingLive, notice: recordNotice } = recorder;
 // The inspector works on the browser of a recording, of a run that waits at a node, or of its own
 // "Inspect at URL", which is a recording that puts nothing into the test case.

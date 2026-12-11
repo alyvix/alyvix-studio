@@ -6,7 +6,14 @@ import { join } from "node:path";
 import { TestcaseEditor, TestcaseModel, type GraphRef } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
 import type { JsonObject } from "../host/index.js";
-import { anchorOf, recordedAction, startAddress, type RecordingPlace } from "./record-nodes.js";
+import {
+  anchorOf,
+  recordedAction,
+  restMoved,
+  startAddress,
+  type RecordingPlace,
+  type SizeOf,
+} from "./record-nodes.js";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "..", "alyvix-alpha", "alyvix");
 const fixture = (file: string): unknown =>
@@ -21,7 +28,7 @@ const portalLogin = (): TestcaseModel =>
   TestcaseModel.load(fixture("testcase.json"), fixture("layout.json"));
 
 /** Sends the events of a recording to an editor, as the recorder does. */
-function recordInto(model: TestcaseModel, options: Partial<RecordingPlace> = {}) {
+function recordInto(model: TestcaseModel, options: Partial<RecordingPlace> = {}, sizeOf?: SizeOf) {
   const editor = new TestcaseEditor(model);
   const graph = editor.model.graph(main);
   const anchor = graph === undefined ? undefined : anchorOf(graph, options.anchor);
@@ -44,7 +51,7 @@ function recordInto(model: TestcaseModel, options: Partial<RecordingPlace> = {})
     },
     /** True when the event changed the test case. */
     send(params: JsonObject): boolean {
-      const action = recordedAction(editor.model, place, params);
+      const action = recordedAction(editor.model, place, params, sizeOf);
       if (action === undefined) return false;
       const result = editor.execute(...action.commands);
       if (!result.ok) throw new Error(result.message);
@@ -207,6 +214,33 @@ test("record from here: the nodes go after the node, and the rest follows them, 
   expect(graph.layout?.nodes["n4"]).toMatchObject({ x: 0, y: 360 });
   expect(graph.layout?.nodes["n5"]).toMatchObject({ x: 0, y: 600 });
   expect(graph.layout?.nodes["n3"]).toMatchObject({ y: 840 });
+});
+
+test("a node starts below the whole node before it, whatever the canvas measured", () => {
+  // The canvas measured the first recorded node (n4), a tall one, and not yet the second (n5).
+  const sizes: Record<string, { width: number; height: number }> = {
+    n2: { width: 240, height: 100 },
+    n4: { width: 240, height: 300 },
+  };
+  const recording = recordInto(portalLogin(), { anchor: "n2" }, (id) => sizes[id]);
+  recording.send(click("rec_1", "Sign in"));
+  recording.send(click("rec_2", "Continue"));
+  const places = (): Record<string, { x: number; y: number }> =>
+    recording.graph().layout?.nodes ?? {};
+  // 80 pixels of room after each node: n2 ends at 220, n4 at 600.
+  expect(places()["n4"]).toMatchObject({ x: 0, y: 300 });
+  expect(places()["n5"]).toMatchObject({ x: 0, y: 680 });
+  // The rest left the room of a node of the usual size after the last recorded node.
+  expect(places()["n3"]).toMatchObject({ y: 920 });
+
+  // The recording ends, and the last node turned out to be taller than that room.
+  sizes["n5"] = { width: 240, height: 260 };
+  const moved = restMoved(recording.editor.model, recording.place(), (id) => sizes[id]);
+  expect(moved).toBeDefined();
+  if (moved !== undefined) recording.editor.execute(moved);
+  expect(places()["n3"]).toMatchObject({ y: 1020 });
+  // Nothing moves when the rest is far enough.
+  expect(restMoved(recording.editor.model, recording.place(), (id) => sizes[id])).toBeUndefined();
 });
 
 test("record from here, replacing the rest: the nodes that followed are left unplugged", () => {

@@ -3,14 +3,14 @@
 
 import { TestcaseEditor, TestcaseModel, type GraphRef } from "@alyvix/graph-model";
 import { shallowRef } from "vue";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   HostError,
   type JsonObject,
   type RuntimeSession,
   type SessionEvent,
 } from "../host/index.js";
-import { useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
+import { useTestcaseRecorder, type MeasuredSize, type RecordRequest } from "./testcase-record.js";
 
 const main: GraphRef = { kind: "event", id: "main" };
 const request: RecordRequest = { graph: main, groupByPage: false, screenshots: true };
@@ -45,10 +45,10 @@ function fake(): Fake {
   return state;
 }
 
-function setUp() {
+function setUp(measured?: MeasuredSize) {
   const runtime = fake();
   const editor = shallowRef(new TestcaseEditor(TestcaseModel.blank()));
-  const recorder = useTestcaseRecorder(editor, (key) => key);
+  const recorder = useTestcaseRecorder(editor, (key) => key, measured);
   recorder.useSession(runtime.session);
   const nodes = (): number => editor.value.model.graph(main)?.nodes.length ?? 0;
   return { runtime, editor, recorder, nodes };
@@ -229,4 +229,40 @@ test("a refused start, a failed recording and a lost runtime end the recording w
   expect(recorder.phase.value).toBeUndefined();
   await recorder.start(request, "", false);
   expect(recorder.phase.value).toBeUndefined();
+});
+
+test("a node waits for the canvas to measure the node before it, and the order is kept", async () => {
+  vi.useFakeTimers();
+  try {
+    const sizes = new Map<string, { width: number; height: number }>();
+    const { runtime, editor, recorder, nodes } = setUp(({ node }) => sizes.get(node) ?? "pending");
+    await recorder.start(request, "", false);
+    const y = (id: string): number | undefined =>
+      editor.value.model.graph(main)?.layout?.nodes[id]?.y;
+
+    // The first node goes after Start, which no recording added: nothing to wait for.
+    runtime.emit("record.action", action("rec_1", "A"));
+    expect(nodes()).toBe(2);
+    // The next two come before the canvas measured the first one.
+    runtime.emit("record.action", action("rec_2", "B"));
+    runtime.emit("record.action", action("rec_3", "C"));
+    runtime.emit("record.finished", { reason: "stopped" });
+    expect(nodes()).toBe(2);
+    expect(recorder.phase.value).toBe("recording");
+
+    sizes.set("n2", { width: 240, height: 300 });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(nodes()).toBe(3);
+    expect(y("n3")).toBe((y("n2") ?? 0) + 380);
+
+    // A canvas that never measures a node holds the recording back only for a moment.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(nodes()).toBe(4);
+    // The end of the recording waits its turn too: the rest makes room for the last node.
+    expect(recorder.phase.value).toBe("recording");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(recorder.phase.value).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
 });
