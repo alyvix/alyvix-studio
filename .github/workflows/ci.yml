@@ -76,8 +76,9 @@ jobs:
         shell: bash
         run: rustup toolchain install stable --no-self-update --profile minimal && rustup default stable
       # The first run on a machine compiles OpenCV and Tesseract.
-      - name: Keep the libraries that Conan built
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Take the libraries that Conan built before
+        id: conan
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.conan2/p
           key: conan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('alyvix-alpha/native/conan/**', 'alyvix-alpha/native/crates/alyvix-vision-sys/build.rs') }}
@@ -90,6 +91,13 @@ jobs:
           "$bin/python" -m pip install ./alyvix-alpha
           "$bin/alyvix" browsers install ${{ runner.os == 'Linux' && '--with-deps' || '' }}
           echo "ALYVIX_STUDIO_PYTHON=$("$bin/python" -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+      # Here, and not at the end of the job: a test that fails must not cost the build again.
+      - name: Keep the libraries that Conan built
+        if: steps.conan.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.conan2/p
+          key: ${{ steps.conan.outputs.cache-primary-key }}
       - name: Test the built desktop application
         shell: bash
         run: |

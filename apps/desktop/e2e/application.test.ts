@@ -82,9 +82,16 @@ async function start({
     args: [applicationFolder, `--user-data-dir=${userData}`],
     env,
   });
+  const page = await application.firstWindow();
+  // macOS cuts a new window to its screen, and the screen of a machine of the workflow is small.
+  if (process.platform === "darwin") {
+    await application.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.setSize(1280, 800);
+    });
+  }
   return {
     application,
-    page: await application.firstWindow(),
+    page,
     settingsFile,
     stop: async () => {
       // Changes that a test leaves are lost without a question.

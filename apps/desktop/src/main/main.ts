@@ -79,6 +79,9 @@ function openWindow(recovery: RecoveryStore): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
+    // macOS: a program may give the window a size that its screen does not hold, as on the
+    // other systems. The tests of the application do so on a small screen.
+    enableLargerThanScreen: true,
     show: false,
     webPreferences: {
       preload: join(builtFiles, "preload", "preload.cjs"),
