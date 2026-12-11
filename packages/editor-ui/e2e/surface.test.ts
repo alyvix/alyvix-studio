@@ -14,7 +14,7 @@ import type { SurfaceTest } from "./canvas/surface.js";
 const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
 const SURFACE = '[data-test="vision-surface"]';
 // macOS has Command where the other systems have Control.
-const MAIN = process.platform === "darwin" ? "Meta" : "Control";
+const MAIN_KEY = process.platform === "darwin" ? "Meta" : "Control";
 
 /** The colors that the fills of the designer give on the grey of the test picture. */
 const GREY = [128, 128, 128];
@@ -197,7 +197,7 @@ test("the right button, Ctrl and the arrow keys: unlimited sides, the default re
   expect((await components(page))[1]?.rect).toEqual(rect(31, 140, 50, 30));
 
   // Ctrl and a click inside: the default region again.
-  await page.keyboard.down(MAIN);
+  await page.keyboard.down(MAIN_KEY);
   await page.mouse.click(...at(56, 155));
   expect((await components(page))[1]?.region).toEqual({
     rect: rect(24, 133, 64, 44),
@@ -210,7 +210,7 @@ test("the right button, Ctrl and the arrow keys: unlimited sides, the default re
   expect((await components(page)).map(({ id }) => id)).toEqual(["c1"]);
   expect(await ask(page, (surface) => surface.selected())).toBeUndefined();
   await page.mouse.click(...at(80, 50), { button: "right" });
-  await page.keyboard.up(MAIN);
+  await page.keyboard.up(MAIN_KEY);
   expect(await components(page)).toEqual([]);
 });
 
@@ -229,7 +229,7 @@ test("a click sets the interaction point, and Ctrl+Z puts it back to the center"
   expect(await page.locator('[data-test="vision-hint"]').textContent()).toContain("Drag to draw");
 
   await ask(page, (surface) => surface.set({ settingPoint: true }));
-  await page.keyboard.press(`${MAIN}+z`);
+  await page.keyboard.press(`${MAIN_KEY}+z`);
   expect((await components(page))[1]).not.toHaveProperty("point");
   expect(await pixel(page, 300, 300)).toEqual(GREY);
 });
