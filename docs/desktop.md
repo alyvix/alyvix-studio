@@ -859,16 +859,19 @@ npm run test:e2e
 builds the application and runs the tests of `apps/desktop/e2e` against it. Every start of the
 application in these tests has a user data folder of its own (`--user-data-dir`), so the tests
 never read or change the settings of the person who runs them. The tests that need a real runtime
-are skipped when `ALYVIX_STUDIO_PYTHON` is not set. The tests answer the dialogs of the main
-process by replacing the functions of Electron that show them, from inside the main process
-(`answerDialogs`); the window has no such way.
+are skipped when `ALYVIX_STUDIO_PYTHON` is not set. The workflow sets it: it installs the runtime
+of the submodule `alyvix-alpha`, at the commit that this repository pins, in a Python environment
+of its own with its browser, so there every test runs, on the three systems. The tests answer the
+dialogs of the main process by replacing the functions of Electron that show them, from inside
+the main process (`answerDialogs`); the window has no such way.
 
 The test files run one at a time: two applications at once would share the screen, the keyboard
 focus and the clipboard of the system, and some tests measure frames. The canvas tests open a
 window 1 632 pixels wide. On Windows and on Linux the screen must be that wide (the workflow sets
-its size); on macOS the window grows past the screen. The workflow runs the tests on Linux,
-Windows and macOS. Its machines are shared and have no graphics processor, so with the variable
-`CI` set the frame limits of the tests are three times wider (`packages/editor-ui/e2e/budget.ts`).
+its size); on macOS the windows of the tests grow past the screen, which the application lets a
+program do (`enableLargerThanScreen`). The workflow runs the tests on Linux, Windows and macOS.
+Its machines are shared and have no graphics processor, so with the variable `CI` set the frame
+limits of the tests are three times wider (`packages/editor-ui/e2e/budget.ts`).
 A push to a branch named `repeat/...` runs the tests five times on two machines of each system
 (`.github/workflows/e2e-repeat.yml`): the way to find a test that fails only sometimes.
 
