@@ -869,6 +869,8 @@ window 1 632 pixels wide. On Windows and on Linux the screen must be that wide (
 its size); on macOS the window grows past the screen. The workflow runs the tests on Linux,
 Windows and macOS. Its machines are shared and have no graphics processor, so with the variable
 `CI` set the frame limits of the tests are three times wider (`packages/editor-ui/e2e/budget.ts`).
+A push to a branch named `repeat/...` runs the tests five times on two machines of each system
+(`.github/workflows/e2e-repeat.yml`): the way to find a test that fails only sometimes.
 
 Not built yet for macOS: the default keys of the editor use Control there too, not Command, and
 no key opens a context menu (Shift+F10 and the menu key do it on the other systems), so the
