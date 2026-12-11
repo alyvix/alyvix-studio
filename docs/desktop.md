@@ -606,7 +606,9 @@ sequenceDiagram
 A recorded node starts 80 pixels below the whole node before it (to its right in a horizontal
 graph), whatever the height of that node: a Click node with its picture is taller than an Expect
 URL node. The canvas knows the sizes, so the recorder asks it; for a graph that the canvas does
-not show, a node counts as 240 by 160 pixels.
+not show, a node counts as 240 by 160 pixels. When the recording ends, the nodes that follow the
+last recorded node move away only if they lie under it; a node that the user put beside it, or
+before it, stays where it is.
 
 _A new recording from the Record button of the top bar. The runtime gives each node an id of the
 recording (`rec_1`, ...); `recordedAction` gives it the first free id of the graph (`n4`, ...)

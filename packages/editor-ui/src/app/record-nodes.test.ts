@@ -241,6 +241,16 @@ test("a node starts below the whole node before it, whatever the canvas measured
   expect(places()["n3"]).toMatchObject({ y: 1020 });
   // Nothing moves when the rest is far enough.
   expect(restMoved(recording.editor.model, recording.place(), (id) => sizes[id])).toBeUndefined();
+
+  // A node that the user put beside the last recorded node, or above it, is not under it.
+  sizes["n5"] = { width: 240, height: 900 };
+  for (const position of [
+    { x: 240, y: 700 },
+    { x: 0, y: 100 },
+  ]) {
+    recording.editor.execute({ type: "move_nodes", graph: main, positions: { n3: position } });
+    expect(restMoved(recording.editor.model, recording.place(), (id) => sizes[id])).toBeUndefined();
+  }
 });
 
 test("record from here, replacing the rest: the nodes that followed are left unplugged", () => {

@@ -248,7 +248,8 @@ export function recordedAction(
 
 /**
  * At the end of a recording: moves the nodes that follow the last recorded node away from it,
- * when it turned out to be larger than the room they left for it.
+ * when it turned out to be larger than the room they left for it. A node that the user put
+ * beside the last recorded node, or before it, is not under it and stays where it is.
  */
 export function restMoved(
   model: TestcaseModel,
@@ -260,8 +261,16 @@ export function restMoved(
   const corner = graph === undefined || last === undefined ? undefined : placeOf(graph, last);
   if (graph === undefined || last === undefined || corner === undefined) return undefined;
   const next = following(graph, last);
-  if (next === undefined) return undefined;
+  const first = next === undefined ? undefined : placeOf(graph, next[0]);
+  if (next === undefined || first === undefined) return undefined;
   const vertical = (graph.layout?.orientation ?? "vertical") === "vertical";
+  const size = sizeOf(last) ?? UNMEASURED;
+  const other = sizeOf(next[0]) ?? UNMEASURED;
+  const beside = vertical
+    ? first.x >= corner.x + size.width || first.x + other.width <= corner.x
+    : first.y >= corner.y + size.height || first.y + other.height <= corner.y;
+  const before = vertical ? first.y < corner.y : first.x < corner.x;
+  if (beside || before) return undefined;
   const edge = (vertical ? corner.y : corner.x) + stepAfter(last, vertical, sizeOf);
   return movedAway(graph, next[0], edge, new Set([place.anchor, ...place.ids.values()]));
 }
