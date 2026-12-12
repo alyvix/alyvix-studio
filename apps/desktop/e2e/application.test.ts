@@ -1806,6 +1806,183 @@ describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () =
   });
 });
 
+// A page that turns red at the first press of its button and green at the second.
+const COLOUR_PAGE = `<!doctype html><title>Colours</title><button>Next</button><script>
+const colours = ["#f00", "#0f0"];
+let pressed = 0;
+document.querySelector("button").onclick = () => {
+  document.body.style.background = colours[pressed++ % 2];
+};
+</script>`;
+
+// Writes a test case that presses the button of the page twice, opens the page again in a second
+// tab and presses it there once, with a wait after each press. It keeps the video of the run and
+// its graphs have no layout.
+const COLOUR_CASE = `
+import sys
+from pathlib import Path
+from alyvix import testcase
+site = sys.argv[1]
+press = {"locator": {"value": {"strategy": "css", "value": "button"}}}
+wait = {"duration": {"value": 700}}
+steps = [
+    ("open", "web.goto", {"url": {"value": site}}),
+    ("a1", "web.click", press),
+    ("a1_wait", "flow.delay", wait),
+    ("a2", "web.click", press),
+    ("a2_wait", "flow.delay", wait),
+    ("tab", "web.new_page", {"url": {"value": site}}),
+    ("b1", "web.click", press),
+    ("b1_wait", "flow.delay", wait),
+]
+nodes = [{"id": "start", "type": "flow.start"}]
+nodes += [{"id": name, "type": kind, "inputs": inputs} for name, kind, inputs in steps]
+edges = [
+    {"kind": "exec", "from": [a["id"], "then"], "to": [b["id"], "in"]}
+    for a, b in zip(nodes, nodes[1:])
+]
+def only_start(name):
+    return {"nodes": [{"id": name, "type": "flow.start"}], "edges": []}
+logic = {
+    "format": 1,
+    "settings": {
+        "browser": {
+            "engine": "chromium",
+            "viewport": {"width": 640, "height": 400},
+            "device_scale_factor": 1,
+            "locale": "en-US",
+        },
+        "screenshots": {"on_success": False, "on_failure": False, "definition": False},
+        "artifacts": {"video": "always", "network_log": "off", "diagnostic_trace": "off"},
+        "measures": {
+            "default_detail": "basic",
+            "timing_source": "browser",
+            "declared_from_code": True,
+        },
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+        "main": {"nodes": nodes, "edges": edges},
+        "fail": only_start("f1"),
+        "exit": only_start("e1"),
+    },
+    "functions": {},
+}
+testcase.save(testcase.new(logic), Path(sys.argv[2]))
+`;
+
+describe.skipIf(realPython === "")("the video of a report, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let report: string;
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html" }).end(COLOUR_PAGE);
+  });
+
+  async function openFile(path: string): Promise<void> {
+    await answerDialogs(started.application, { open: path });
+    await page.click('[data-test="file-open"]');
+  }
+
+  /** The colour in the middle of the picture that the video panel shows. */
+  const shown = (): Promise<string> =>
+    page.locator('[data-test="report-video-player"]').evaluate((video: HTMLVideoElement) => {
+      const context = document.createElement("canvas").getContext("2d");
+      if (context === null || video.seeking || video.readyState < 2) return "nothing";
+      context.canvas.width = video.videoWidth;
+      context.canvas.height = video.videoHeight;
+      context.drawImage(video, 0, 0);
+      const middle = [Math.floor(video.videoWidth / 2), Math.floor(video.videoHeight / 2)] as const;
+      const [red = 0, green = 0, blue = 0] = context.getImageData(...middle, 1, 1).data;
+      const lit = `${red > 128 ? "r" : ""}${green > 128 ? "g" : ""}${blue > 128 ? "b" : ""}`;
+      const names: Record<string, string> = { rgb: "white", r: "red", g: "green" };
+      return names[lit] ?? `unknown (${lit})`;
+    });
+
+  /** Shows the video of a page at the moment a step of the run began. */
+  async function at(pageNumber: number, step: number): Promise<void> {
+    await page
+      .locator('[data-test="report-video"] [role="radio"]', { hasText: `Page ${pageNumber}` })
+      .click();
+    await page.locator('[data-test="player-block"]').nth(step).click({ force: true });
+  }
+
+  beforeAll(async () => {
+    const site = await listen(server);
+    folder = await mkdtemp(join(tmpdir(), "studio-video-"));
+    const run = promisify(execFile);
+    await run(realPython, ["-I", "-c", COLOUR_CASE, site, join(folder, "colours.alyvix")]);
+    await run(realPython, [
+      "-I",
+      "-m",
+      "alyvix",
+      "run",
+      "--output-dir",
+      folder,
+      join(folder, "colours.alyvix"),
+    ]);
+    const written = (await readdir(folder)).find((name) => name.endsWith(".report.alyvix"));
+    if (written === undefined) throw new Error("the run wrote no report");
+    report = join(folder, written);
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+  }, 120_000);
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("the video of each page shows the page as it was at the moment of the replay", async () => {
+    await openFile(report);
+    await page.waitForSelector('[data-test="report-view"]');
+    await page.click('[data-test="report-tab-video"]');
+    await page.waitForSelector('[data-test="report-video-player"]');
+    // A report of this runtime says when its videos began: no note about a video that is only close.
+    expect(await page.locator('[data-test="report-video-close"]').count()).toBe(0);
+
+    // The steps of the run: start, open, a1, a1_wait, a2, a2_wait, tab, b1, b1_wait, and the
+    // start of the Exit graph. A step is looked at when it begins, so the page still shows what
+    // the steps before it did: a press is 700 ms old by then, and the next one has not come.
+    const colour = { timeout: 15_000 };
+    await at(1, 4);
+    await expect.poll(shown, colour).toBe("red");
+    await at(1, 6);
+    await expect.poll(shown, colour).toBe("green");
+    // The second page opened after both presses of the first one, and has its own video.
+    await at(2, 7);
+    await expect.poll(shown, colour).toBe("white");
+    await at(2, 9);
+    await expect.poll(shown, colour).toBe("red");
+    await at(1, 9);
+    await expect.poll(shown, colour).toBe("green");
+
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
+  });
+
+  test("a graph without a layout that is first shown in the far view has its nodes in the page", async () => {
+    await openFile(join(folder, "colours.alyvix"));
+    await page.waitForSelector(canvasNode("open"));
+    const canvas = await page.locator(".graph-canvas").boundingBox();
+    if (canvas === null) throw new Error("the canvas is not on the page");
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+    await expect
+      .poll(async () => {
+        await page.mouse.wheel(0, 200);
+        return page.locator(".graph-canvas--far").count();
+      })
+      .toBe(1);
+    // The Exit graph was never on screen: it gets its layout now, from far away.
+    await page.click('[data-test="graph-exit"]');
+    await page.waitForSelector(canvasNode("e1"));
+  });
+});
+
 describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", () => {
   let started: Started;
   let page: Page;

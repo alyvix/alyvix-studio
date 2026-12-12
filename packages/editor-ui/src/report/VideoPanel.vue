@@ -20,8 +20,13 @@ const props = defineProps<{
 }>();
 const { t } = useTranslation();
 
-const VIDEO = /^video(-[0-9]{1,2})?\.webm$/;
-const videos = computed(() => props.report.artifacts.filter((name) => VIDEO.test(name)));
+const VIDEO = /^video(?:-([0-9]{1,2}))?\.webm$/;
+/** The page of a video: `video.webm` is of the first page, `video-2.webm` of the second. */
+const pageOf = (name: string): number => Number(VIDEO.exec(name)?.[1] ?? 1);
+// In the order the pages opened, which is not the order of the names.
+const videos = computed(() =>
+  props.report.artifacts.filter((name) => VIDEO.test(name)).sort((a, b) => pageOf(a) - pageOf(b)),
+);
 const chosen = ref(videos.value[0]);
 
 type Shown = { readonly address: string } | { readonly failure: string } | undefined;
@@ -94,7 +99,7 @@ watch(() => props.run, follow);
         :aria-label="t('report.panels.video.page')"
       >
         <button
-          v-for="(name, index) in videos"
+          v-for="name in videos"
           :key="name"
           type="button"
           role="radio"
@@ -102,7 +107,7 @@ watch(() => props.run, follow);
           :aria-checked="chosen === name"
           @click="chosen = name"
         >
-          {{ t("report.panels.video.page_number", { number: index + 1 }) }}
+          {{ t("report.panels.video.page_number", { number: pageOf(name) }) }}
         </button>
       </div>
       <p v-if="shown === undefined" class="video-panel__note">
