@@ -781,7 +781,8 @@ from the recording to the file and back").
 "Draw on the picture" in the properties panel of a `vision.object` node opens the definition
 screenshot of the node as a tab next to the graph tabs, one picture at a time. The user draws the
 **components** the node looks for on it: the first rectangle is the main, each next one a sub
-with a region of interest around it. A node that has no picture yet says so in the tab. On the
+with a region of interest around it. A node that has no picture yet asks in the tab where the
+picture comes from (see "The picture of the node" below). On the
 canvas a vision node shows its main component, cut out of its picture as the control of a web
 node is (`pictureView` of `screenshots.ts`, with the box of the main in the place of the
 control), and the number of its subs; the far view shows neither.
@@ -796,6 +797,7 @@ flowchart LR
     geometry["vision/surface.ts"]
     list["vision/ComponentList.vue"]
     settings["vision/ComponentSettings.vue"]
+    sources["vision/PictureSources.vue"]
     rules["vision/component-list.ts"]
     shots["screenshots/screenshots.ts"]
   end
@@ -814,7 +816,9 @@ flowchart LR
   settings -- "write: the changed components" --> wrapper
   settings -- "withPreset, withPins" --> rules
   wrapper -- "reordered, duplicated, asMain, withType, withPresetsAgain" --> rules
-  wrapper -- "command update_node: config.components" --> model
+  wrapper -- "props model, current, pageOpen, ready, address" --> sources
+  sources -- "events page, run, open-page, close-page, reuse, back" --> wrapper
+  wrapper -- "command update_node: config.components, or screenshot_id of a reused picture" --> model
   model -- "onChange: the new model" --> wrapper
   wrapper -- "event close" --> app
 ```
@@ -832,7 +836,12 @@ command of the editor, so one undo takes it back._
 - **`VisionSurface.vue`** draws the picture and the components on a canvas at the pixel ratio of
   the display, and turns the pointer and the keys into calls of the geometry. The colors are
   values of the theme (`--vision-*` in `packages/theme/scss/styles.scss`); the opacities are
-  constants of the surface (main 50 %, sub 30 %, region 20 %).
+  constants of the surface (main 50 %, sub 30 %, region 20 %). The canvas is as large as the
+  room of the surface and lies in a box that scrolls (`vision-surface__scroller`), whose
+  content has the size of the picture at the zoom: the scroll bars of the box are the place of
+  the picture, so a picture larger than its room is moved as any long page is. The zoom
+  changes only when the user asks, or when the node gets a picture of another size. Below
+  400 % the picture is drawn smooth; from 400 % on, each pixel is a square.
 - **`VisionEditor.vue`** joins the surface to a node: it reads the components from the config of
   the node (`components.ts`), gives a new component its type (an image, with a template named by
   the node and the component), and sends every change as `update_node`.
@@ -848,11 +857,15 @@ command of the editor, so one undo takes it back._
 | `Ctrl` + click inside a component           | The default region again                                            |
 | `Ctrl` + right click inside a component     | Deletes it (the main only when it is alone)                         |
 | `Space`                                     | Shows or hides the proposed boxes; a right click takes one          |
-| Wheel, `+`, `-`, `0`, `Home`, middle button | Zoom at the pointer, zoom in and out, real size, fit, move          |
+| Wheel, `+`, `-`, `0`, `Home`                | Zoom at the pointer, zoom in and out, real size, fit                |
+| `Shift` + wheel, middle button, scroll bars | Move a picture that is larger than its room                         |
+| The buttons at the bottom right             | Zoom out and in, the zoom now, 100 %, fit                           |
 | `Enter`, `Escape`                           | Back to the graph (`Escape` during a drag only gives the drag up)   |
 | `Ctrl+Z`, `Ctrl+Y`                          | Undo and redo of the editor: they cover every change on the picture |
 
-During a run the picture is shown and not changed.
+During a run the picture is shown and not changed. The line of help lies on the bottom of the
+surface and goes away while the pointer is on the picture, so it never covers what the user
+draws on.
 
 Next to the picture, the **component list** (`ComponentList.vue`, which a button hides and
 shows) has one row for each component: the main first, then the subs in the order the engine
@@ -860,7 +873,9 @@ looks for them. A row shows the icon of the type, a thumbnail cut in the window 
 the surface loaded (nothing is stored), and the name or the id. The list and the picture share
 the selection. The rules are plain functions in `component-list.ts` (`reordered`, `duplicated`,
 `asMain`, `withType`, `withPins`, `rectangleSettings`), so the list, like the surface, only says
-what the user wants. Only the rows on screen are in the page, so a node with hundreds of subs
+what the user wants. The list is as high as its rows, up to sixteen of them, and the settings
+of the selected component are shown whole under it: the column scrolls as one when the window
+is lower than that. Only the rows on screen are in the page, so a node with hundreds of subs
 scrolls as fast as one with three; over twenty rows a filter by name or id appears.
 
 | In the list                        | What it does                                                          |
@@ -924,8 +939,8 @@ flowchart LR
   runtime -- "boxes, or found and matches" --> host
   host -- "the answers" --> wrapper
   wrapper -- "boxesOf, testOutcomeOf: answers checked" --> checks
-  wrapper -- "event take-picture" --> app
-  app -- "capture.screenshot, or run with until: the node" --> host
+  wrapper -- "events take-picture (page or run), open-page, close-page" --> app
+  app -- "capture.screenshot; run with until and until_before: the node; record.start for a page at an address" --> host
   app -- "capturedOf, pictureCommands" --> checks
   app -- "add_screenshot, update_node, remove_screenshot" --> model
   app -- "Add vision step: addVisionStep with the captured picture" --> recorder
@@ -948,15 +963,29 @@ it as it places a recorded action._
   `image_path`. The rows of the list say Found, Not found, or the text that was read; a test on
   the picture also draws what was found on it. No score is shown. The next change of the node
   clears the result, and there is no test while a run runs.
-- **The picture of the node.** "Take picture" (or "Retake picture") takes the page of the open
-  browser with `capture.screenshot`. Without a browser it saves the test case and runs it
-  without a window, with `until` the vision node, as "Record from here" does; when the run waits
-  there the picture is taken and the run ends. The runtime does not run a test case that has
-  problems, so a new node needs its first picture from a recording or from Inspect at URL. The
-  new picture is one undo step: `add_screenshot`, `update_node` with the new `screenshot_id`,
-  and `remove_screenshot` when no other node uses the old picture. The components keep their
-  boxes; a box that is not whole on the new picture is marked "Not whole" in the list, because
-  no template can be cut for it.
+- **The picture of the node.** A node without a picture, and "Change picture" on one that has
+  it, ask where the picture comes from (`PictureSources.vue`). There are three ways, each with
+  a line that says what it does:
+  - **The page of a browser.** When a recording or the inspector has a browser open, "Take
+    picture" takes its page with `capture.screenshot`. When none is open, the user gives an
+    address (the one the test case starts at is proposed) and "Open the page" opens the
+    browser of "Inspect at URL" there; "Close the browser" ends it.
+  - **A run up to the node.** The test case is saved and runs without a window, with `until`
+    the vision node and `until_before`: the run waits before the node, the picture is taken
+    and the run ends. The node never starts, so the runtime does not refuse the run for what
+    is wrong with that node: a new node, which has nothing to look for yet, gets its first
+    picture this way. Problems of other nodes still refuse the run, and the tab then says to
+    correct them or to open the page by hand.
+  - **A screenshot of the test case.** Every other screenshot is shown with its size and the
+    nodes that use it; a click makes it the picture of the node (`update_node` with its
+    `screenshot_id`). Nodes can share one picture. The old picture stays in the Screenshots
+    tab.
+
+  A picture that was taken is one undo step: `add_screenshot`, `update_node` with the new
+  `screenshot_id`, and `remove_screenshot` when no other node uses the old picture. The
+  components keep their boxes; a box that is not whole on the new picture is marked "Not
+  whole" in the list, because no template can be cut for it.
+
 - **Add vision step.** While the browser records, the button of the top bar sends
   `capture.screenshot` and gives the picture to `addVisionStep` of the recorder: a new
   `vision.object` node with that picture goes after the last recorded node, the next recorded

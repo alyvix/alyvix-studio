@@ -52,8 +52,10 @@ export interface VisionTest {
   readonly requests: { method: string; params: JsonObject }[];
   /** The quiet lines for the status bar, in the order they came. */
   readonly notices: string[];
-  /** How many times "Take picture" was asked. */
-  pictureAsked(): number;
+  /** Where each picture that was asked comes from: the open page, or a run to the node. */
+  readonly pictures: string[];
+  /** The addresses a browser was asked to open at, for a picture. */
+  readonly pagesOpened: string[];
   /** The color of a point of the page on the surface. */
   pixel(x: number, y: number): [number, number, number];
   /** The time between two frames over some seconds, in milliseconds: the median and the worst. */
@@ -118,6 +120,12 @@ const screenshot: DefinitionScreenshot = {
 };
 
 const editor = new TestcaseEditor(TestcaseModel.blank());
+/** A second screenshot of the test case, which no node uses. */
+const other: DefinitionScreenshot = { ...screenshot, id: "s2" };
+for (const shot of [screenshot, other]) {
+  const kept = editor.execute({ type: "add_screenshot", screenshot: shot });
+  if (!kept.ok) throw new Error(kept.message);
+}
 const added = editor.execute({
   type: "add_node",
   graph: main,
@@ -137,7 +145,8 @@ const reachedWindow: string[] = [];
 const requests: { method: string; params: JsonObject }[] = [];
 const notices: string[] = [];
 let closes = 0;
-let pictureAsked = 0;
+const pictures: string[] = [];
+const pagesOpened: string[] = [];
 
 /** The file of the picture, as a runtime would name it. */
 const PICTURE_FILE = "C:/session/screenshot-s1.png";
@@ -184,7 +193,8 @@ window.visionTest = {
   setReadOnly: (value) => (readOnly.value = value),
   requests,
   notices,
-  pictureAsked: () => pictureAsked,
+  pictures,
+  pagesOpened,
   pixel: (x, y) => {
     const canvas = document.querySelector<HTMLCanvasElement>('[data-test="vision-surface"]');
     const context = canvas?.getContext("2d");
@@ -213,7 +223,12 @@ applyTheme(document.documentElement, "light");
 
 const address = picture();
 const shots = {
-  byId: shallowRef(new Map([[screenshot.id, screenshot]])),
+  byId: shallowRef(
+    new Map([
+      [screenshot.id, screenshot],
+      [other.id, other],
+    ]),
+  ),
   pictureOf: () => address,
   fileOf: () => Promise.resolve(PICTURE_FILE),
 };
@@ -229,10 +244,13 @@ createApp({
       browserOpen: query.has("browser"),
       testable: !readOnly.value,
       canTakePicture: !readOnly.value,
+      pageForPicture: query.has("browser"),
+      address: "https://example.test/",
       onRefused: (message: string) => refusals.push(message),
       onClose: () => (closes += 1),
       onNotice: (message: string) => notices.push(message),
-      onTakePicture: () => (pictureAsked += 1),
+      onTakePicture: (from: string) => pictures.push(from),
+      onOpenPage: (url: string) => pagesOpened.push(url),
     }),
 })
   .provide(TESTCASE_SCREENSHOTS, shots)

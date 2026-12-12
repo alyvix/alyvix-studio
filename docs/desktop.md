@@ -703,7 +703,7 @@ sequenceDiagram
     S->>H: invoke("runtime.read_picture", { session, path })
     H->>P: pictureAddress(path)
     P-->>S: the PNG as a data address
-    Note over X,A: a vision node: "Take picture" in the picture tab, or "Add vision step" while recording
+    Note over X,A: a vision node: "Take picture" of the open page in the picture tab, or "Add vision step" while recording
     A->>H: invoke("runtime.request", { method: "capture.screenshot", params: {} })
     H->>X: capture.screenshot
     X-->>H: { path, width, height, context }

@@ -274,9 +274,9 @@ test("the wheel zooms at the pointer, the middle button moves the picture, the z
   const page = await start("subs=1");
   // On the right border of the main, in the middle of its height.
   await page.mouse.move(...at(140, 50));
-  await page.mouse.wheel(0, -400);
+  await page.mouse.wheel(0, -600);
   const zoomed = await ask(page, (surface) => surface.view());
-  expect(zoomed.zoom).toBeCloseTo(Math.exp(0.6), 5);
+  expect(zoomed.zoom).toBeCloseTo(Math.exp(0.9), 5);
   // The pixel (140, 50) of the picture was under the pointer, and still is.
   expect(zoomed.left + 140 * zoomed.zoom).toBeCloseTo(240, 0);
   expect(zoomed.top + 50 * zoomed.zoom).toBeCloseTo(100, 0);
@@ -291,11 +291,17 @@ test("the wheel zooms at the pointer, the middle button moves the picture, the z
 
   await page.mouse.move(500, 300);
   await page.mouse.down({ button: "middle" });
-  await page.mouse.move(560, 330, { steps: 3 });
+  await page.mouse.move(560, 320, { steps: 3 });
   expect(await cursor(page)).toBe("grabbing");
   await page.mouse.up({ button: "middle" });
   const panned = await ask(page, (surface) => surface.view());
-  expect([panned.left - zoomed.left, panned.top - zoomed.top]).toEqual([60, 30]);
+  expect([panned.left - zoomed.left, panned.top - zoomed.top]).toEqual([60, 20]);
+  // The picture never leaves its room: past its border the middle button moves nothing.
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(960, 720, { steps: 3 });
+  await page.mouse.up({ button: "middle" });
+  const held = await ask(page, (surface) => surface.view());
+  expect([held.left, held.top]).toEqual([0, 0]);
 
   // The keys: real size, then the whole picture in the middle.
   await page.keyboard.press("0");

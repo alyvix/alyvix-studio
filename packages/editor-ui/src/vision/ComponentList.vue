@@ -58,6 +58,8 @@ const ROW = 36;
 const OVERSCAN = 4;
 /** With more rows than this, a filter by name or id is shown. */
 const FILTER_FROM = 20;
+/** The list is as high as its rows up to this many: every component of a usual node is seen. */
+const MOST_ROWS = 16;
 /** How far the pointer goes before a press on a row becomes a drag. */
 const DRAG_START = 4;
 
@@ -339,6 +341,7 @@ defineExpose({
       role="listbox"
       tabindex="0"
       data-test="component-list"
+      :style="{ height: `${Math.min(shown.length, MOST_ROWS) * ROW}px` }"
       :aria-label="t('vision.list.label')"
       :aria-describedby="hintId"
       :aria-activedescendant="activeRow"

@@ -35,6 +35,8 @@ export interface RunRequest {
   readonly headed: boolean;
   /** The run waits after this node until it is stopped: "record from here". */
   readonly until?: NodeReference;
+  /** The run waits before the node of `until` and never starts it: the picture of a vision node. */
+  readonly untilBefore?: boolean;
   /** A debug run: it waits at the breakpoints, and with `stopOnEntry` before its first node. */
   readonly debug?: { readonly stopOnEntry: boolean };
 }
@@ -104,7 +106,7 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
 
   async function start(
     name: string,
-    { arguments: values, secrets, files, headed, until, debug }: RunRequest,
+    { arguments: values, secrets, files, headed, until, untilBefore, debug }: RunRequest,
   ): Promise<string | undefined> {
     const runtime = session;
     if (runtime === undefined || active.value) return undefined;
@@ -120,6 +122,7 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
       arguments: values,
       headed,
       ...(until === undefined ? {} : { until }),
+      ...(untilBefore === true && { until_before: true }),
     };
     try {
       const answer = await runtime.start(

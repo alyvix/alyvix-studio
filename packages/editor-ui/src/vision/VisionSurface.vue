@@ -7,6 +7,7 @@ import "./vision-surface.css";
 import { useTranslation } from "i18next-vue";
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -46,6 +47,10 @@ import {
 // it. It draws what `surface.ts` says and turns the pointer and the keys into calls of that
 // module; it has no rule of its own. A gesture changes a preview; when it ends, the new
 // components go out once, so each gesture is one step of the undo list of the editor.
+//
+// The picture lies in a box that scrolls: when it is larger than the surface, the scroll bars of
+// the box move it, as the middle button and the wheel with Shift do. The canvas stays in the
+// corner of that box and draws the part of the picture that the box shows.
 
 const props = withDefaults(
   defineProps<{
@@ -100,6 +105,8 @@ const MATCH_LINE = 2;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.25;
+/** From this zoom on, the pixels of the picture are drawn as squares; below, they are smoothed. */
+const PIXELS_FROM = 4;
 const ARROWS: Readonly<Record<string, Side>> = {
   ArrowLeft: "left",
   ArrowUp: "up",
@@ -122,9 +129,31 @@ type Gesture =
 const { t } = useTranslation();
 const hintId = useId();
 const canvas = useTemplateRef("canvas");
+const scroller = useTemplateRef("scroller");
 const image = shallowRef<HTMLImageElement>();
+const scale = ref(1);
+/** How far the box of the picture is scrolled. */
+const scroll = ref<Point>({ x: 0, y: 0 });
+/** The part of the surface that shows the picture: its size without the scroll bars. */
+const port = ref<Size>({ width: 0, height: 0 });
+/** Where a picture of this zoom starts when nothing is scrolled: in the middle when it is smaller. */
+function margin(at: number): Point {
+  return {
+    x: Math.max(0, Math.round((port.value.width - props.size.width * at) / 2)),
+    y: Math.max(0, Math.round((port.value.height - props.size.height * at) / 2)),
+  };
+}
 /** A pixel of the picture at (x, y) is at `x * zoom + left` on the screen, and so for y. */
-const view = ref({ zoom: 1, left: 0, top: 0 });
+const view = computed(() => {
+  const start = margin(scale.value);
+  return { zoom: scale.value, left: start.x - scroll.value.x, top: start.y - scroll.value.y };
+});
+/** The room that the picture takes in its box: what the scroll bars move through. */
+const extent = computed(() => ({
+  width: `${Math.ceil(props.size.width * scale.value)}px`,
+  height: `${Math.ceil(props.size.height * scale.value)}px`,
+}));
+const percent = computed(() => Math.round(scale.value * 100));
 /** Where the pointer is on the picture; null when it is not over the surface. */
 const pointer = ref<Point | null>(null);
 const gesture = shallowRef<Gesture | null>(null);
@@ -162,33 +191,51 @@ function hitAt(point: Point): Hit | null {
 
 /** The whole picture in the middle of the surface, never larger than its real size. */
 function fit(): void {
-  const element = canvas.value;
+  const element = scroller.value;
   if (element === null) return;
-  const zoom = Math.min(
+  // The whole room of the surface: a picture that fits needs no scroll bar.
+  scale.value = Math.min(
     1,
-    element.clientWidth / props.size.width,
-    element.clientHeight / props.size.height,
+    element.offsetWidth / props.size.width,
+    element.offsetHeight / props.size.height,
   );
-  view.value = {
-    zoom,
-    left: Math.round((element.clientWidth - props.size.width * zoom) / 2),
-    top: Math.round((element.clientHeight - props.size.height * zoom) / 2),
-  };
 }
 
-/** Another zoom, with the point of the screen at `at` staying on the same pixel of the picture. */
+/**
+ * Another zoom, with the point of the screen at `at` staying on the same pixel of the picture
+ * as far as the picture can be scrolled there.
+ */
 function zoomTo(wanted: number, at: Point): void {
-  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, wanted));
+  const element = scroller.value;
+  if (element === null) return;
+  const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, wanted));
   const { zoom: old, left, top } = view.value;
-  view.value = {
-    zoom,
-    left: Math.round(at.x - ((at.x - left) / old) * zoom),
-    top: Math.round(at.y - ((at.y - top) / old) * zoom),
-  };
+  const pixel = { x: (at.x - left) / old, y: (at.y - top) / old };
+  scale.value = next;
+  // The box has its new size once the page is drawn again: only then it scrolls that far.
+  void nextTick(() => {
+    const start = margin(next);
+    element.scrollLeft = Math.round(start.x + pixel.x * next - at.x);
+    element.scrollTop = Math.round(start.y + pixel.y * next - at.y);
+    scrolled();
+  });
 }
 
 function middle(): Point {
-  return { x: (canvas.value?.clientWidth ?? 0) / 2, y: (canvas.value?.clientHeight ?? 0) / 2 };
+  return { x: port.value.width / 2, y: port.value.height / 2 };
+}
+
+function scrolled(): void {
+  const element = scroller.value;
+  if (element !== null) scroll.value = { x: element.scrollLeft, y: element.scrollTop };
+}
+
+/** The surface has another size: the canvas fills what the scroll bars leave. */
+function measured(): void {
+  const element = scroller.value;
+  if (element === null) return;
+  port.value = { width: element.clientWidth, height: element.clientHeight };
+  scrolled();
 }
 
 function change(components: readonly C[]): void {
@@ -211,7 +258,7 @@ function pressed(event: PointerEvent): void {
     gesture.value = {
       kind: "pan",
       from: { x: event.clientX, y: event.clientY },
-      start: { x: view.value.left, y: view.value.top },
+      start: { ...scroll.value },
     };
     return;
   }
@@ -282,11 +329,11 @@ function dragged(event: PointerEvent): void {
   if (current === null) {
     cursor.value = props.settingPoint || props.readOnly ? "crosshair" : cursorOf(hitAt(point));
   } else if (current.kind === "pan") {
-    view.value = {
-      zoom: view.value.zoom,
-      left: current.start.x + event.clientX - current.from.x,
-      top: current.start.y + event.clientY - current.from.y,
-    };
+    // The picture follows the pointer: the box scrolls the other way.
+    scroller.value?.scrollTo(
+      current.start.x - (event.clientX - current.from.x),
+      current.start.y - (event.clientY - current.from.y),
+    );
   } else if (current.kind === "draw") {
     gesture.value = { ...current, to: point };
   } else if (current.kind === "move") {
@@ -321,6 +368,8 @@ function dropped(): void {
 }
 
 function wheeled(event: WheelEvent): void {
+  // With Shift, or sideways, the wheel moves the picture as it moves any page.
+  if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
   event.preventDefault();
   const box = canvas.value?.getBoundingClientRect();
   const at = { x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) };
@@ -382,8 +431,10 @@ function draw(): void {
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, element.clientWidth, element.clientHeight);
   if (image.value !== undefined) {
-    // Enlarged pixels stay sharp; a picture that is made smaller is smoothed.
-    context.imageSmoothingEnabled = zoom < 1;
+    // The picture is smoothed at every size but its own, so that text stays readable; from a
+    // large zoom on, each pixel is a square, to put a border exactly on one.
+    context.imageSmoothingEnabled = zoom !== 1 && zoom < PIXELS_FROM;
+    context.imageSmoothingQuality = "high";
     context.drawImage(image.value, left, top, props.size.width * zoom, props.size.height * zoom);
   }
   context.lineWidth = 1;
@@ -533,7 +584,8 @@ watch(
   { immediate: true },
 );
 watch(image, (loaded) => emit("picture", loaded));
-watch(() => [props.size.width, props.size.height], fit);
+// Only another size of the picture: the parent gives a new object for the same size.
+watch([() => props.size.width, () => props.size.height], fit);
 watch(
   [
     shown,
@@ -559,10 +611,14 @@ onMounted(() => {
   if (element === null) return;
   // The keys of the surface work from the start: it took the place of what had the focus.
   element.focus();
+  measured();
   fit();
-  // The size of the surface follows its panel; the picture stays where the user put it.
-  observer = new ResizeObserver(drawSoon);
-  observer.observe(element);
+  // The size of the surface follows its panel; the picture keeps its zoom.
+  observer = new ResizeObserver(() => {
+    measured();
+    drawSoon();
+  });
+  if (scroller.value !== null) observer.observe(scroller.value);
   // Not passive: the wheel zooms the picture and must not scroll anything else.
   element.addEventListener("wheel", wheeled, { passive: false });
   drawSoon();
@@ -582,23 +638,59 @@ defineExpose({
 
 <template>
   <div class="vision-surface">
-    <canvas
-      ref="canvas"
-      class="vision-surface__canvas"
-      data-test="vision-surface"
-      tabindex="0"
-      role="application"
-      :aria-label="label"
-      :aria-describedby="hintId"
-      :data-cursor="shownCursor"
-      @pointerdown="pressed"
-      @pointermove="dragged"
-      @pointerup="released"
-      @pointercancel="dropped"
-      @pointerleave="pointer = null"
-      @keydown="typed"
-      @contextmenu.prevent
-    ></canvas>
+    <div
+      ref="scroller"
+      class="vision-surface__scroller"
+      data-test="vision-scroller"
+      @scroll="scrolled"
+    >
+      <canvas
+        ref="canvas"
+        class="vision-surface__canvas"
+        data-test="vision-surface"
+        tabindex="0"
+        role="application"
+        :style="{ width: `${port.width}px`, height: `${port.height}px` }"
+        :aria-label="label"
+        :aria-describedby="hintId"
+        :data-cursor="shownCursor"
+        @pointerdown="pressed"
+        @pointermove="dragged"
+        @pointerup="released"
+        @pointercancel="dropped"
+        @pointerleave="pointer = null"
+        @keydown="typed"
+        @contextmenu.prevent
+      ></canvas>
+      <div class="vision-surface__extent" :style="extent"></div>
+    </div>
+    <div class="vision-surface__zoom" role="toolbar" :aria-label="t('vision.zoom.label')">
+      <button
+        type="button"
+        data-test="vision-zoom-out"
+        :title="t('vision.zoom.out')"
+        :aria-label="t('vision.zoom.out')"
+        @click="zoomTo(scale / ZOOM_STEP, middle())"
+      >
+        −
+      </button>
+      <output data-test="vision-zoom" :aria-label="t('vision.zoom.now')">{{ percent }}%</output>
+      <button
+        type="button"
+        data-test="vision-zoom-in"
+        :title="t('vision.zoom.in')"
+        :aria-label="t('vision.zoom.in')"
+        @click="zoomTo(scale * ZOOM_STEP, middle())"
+      >
+        +
+      </button>
+      <button type="button" data-test="vision-zoom-real" @click="zoomTo(1, middle())">
+        {{ t("vision.zoom.real") }}
+      </button>
+      <button type="button" data-test="vision-zoom-fit" @click="fit">
+        {{ t("vision.zoom.fit") }}
+      </button>
+    </div>
     <p :id="hintId" class="vision-surface__hint" data-test="vision-hint">{{ hint }}</p>
   </div>
 </template>

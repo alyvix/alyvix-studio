@@ -92,15 +92,50 @@
     "edit": "Draw on the picture",
     "tab": "{{node}} (picture)",
     "label": "The picture of the node. Components on it: {{count}}.",
-    "no_picture": "This node has no picture yet: its components are drawn on the picture of the screen it looks for. Take it while a recording or Inspect at URL has the page open.",
+    "no_picture": "This node has no picture yet. Its components are drawn on a picture of the screen it looks for: choose below where the picture comes from.",
     "not_readable": "The components of this node cannot be shown: its settings are not the ones of a vision node.",
-    "hint": "Drag to draw a component. Enter or Escape: back to the graph. Space: the proposals.",
+    "hint": "Drag to draw a component. Wheel: zoom. Shift+wheel, the middle button or the scroll bars: move the picture. Enter or Escape: back to the graph. Space: the proposals.",
+    "zoom": {
+      "label": "Zoom of the picture",
+      "out": "Zoom out",
+      "in": "Zoom in",
+      "now": "The zoom now",
+      "real": "100%",
+      "fit": "Fit"
+    },
     "hint_point": "Click where the pointer acts on this component. {{key}}: its center again.",
     "hint_proposals": "Right click on a proposal to take it as a component. Space: hide the proposals.",
     "no_proposals": "No boxes are proposed for this picture: drawing by hand works as always.",
     "take_picture": "Take picture",
-    "retake_picture": "Retake picture",
-    "picture_not_reached": "The run did not wait at the vision node, so no picture was taken: the Run panel says why.",
+    "change_picture": "Change picture",
+    "picture_not_reached": "No picture was taken: the run ended before it reached this node, and the Run panel shows where and why. You can also open the page yourself and take the picture from it.",
+    "picture_run_refused": "The test case cannot run up to this node yet, because other nodes have problems: the Problems panel lists them. Correct them, or open the page yourself and take the picture from it.",
+    "sources": {
+      "title": "Where does the picture come from?",
+      "back": "Back to the picture",
+      "keeps": "The components keep their place on the new picture.",
+      "busy": "Not now: a run goes on. The choices come back when it ends.",
+      "page": {
+        "title": "The page of a browser",
+        "open_now": "A browser is open. Go in it to the screen this node must find, then take the picture.",
+        "closed": "A browser opens at the address. Go in it to the screen this node must find, then come back here and take the picture.",
+        "address": "Address of the page",
+        "open": "Open the page",
+        "close": "Close the browser"
+      },
+      "run": {
+        "title": "Run the test case up to this node",
+        "help": "The test case is saved and runs without a window. It stops before this node, and the picture is the page it reached.",
+        "not_now": "Not while a browser is open: take the picture from its page, or close the browser first.",
+        "start": "Run and take the picture"
+      },
+      "reuse": {
+        "title": "A screenshot of the test case",
+        "help": "Use a picture that the test case already has. Nodes can share one picture.",
+        "none": "The test case has no other screenshot yet.",
+        "use": "Use screenshot {{id}}"
+      }
+    },
     "unreadable": "The Alyvix runtime sent an answer Studio cannot read.",
     "thumbnail": "The main component on the picture of this node",
     "subs": "Subs: {{count}}",

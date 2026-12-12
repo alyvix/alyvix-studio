@@ -7,29 +7,27 @@
    component list and the settings of the selected component. */
 
 .vision-editor {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
 }
 
-/* A node without a picture: what to do, and the button that does it. */
-.vision-editor__missing {
-  grid-column: 1 / -1;
-  padding-bottom: var(--cds-spacing-05);
-}
-
-.vision-editor__missing > .bx--btn {
-  margin-left: var(--cds-spacing-05);
-}
-
+/* The column scrolls as a whole: the list shows every component and the settings every field,
+   whatever the height of the window. */
 .vision-editor__side {
   display: flex;
   flex-direction: column;
-  width: 16rem;
+  width: 20rem;
   min-height: 0;
+  overflow-y: auto;
   border-left: 1px solid var(--cds-ui-03);
   background: var(--cds-ui-01);
+}
+
+.vision-editor__side > * {
+  flex: none;
 }
 
 .vision-editor__tools {
@@ -62,12 +60,6 @@
   margin-right: var(--cds-spacing-02);
 }
 
-/* The settings take at most half of the height: the list stays usable. */
-.vision-editor__side > .component-settings {
-  flex: none;
-  max-height: 50%;
-}
-
 .vision-editor__toggle {
   padding: var(--cds-spacing-03) var(--cds-spacing-05);
   border: 0;
@@ -88,9 +80,7 @@
 .component-list {
   position: relative;
   display: flex;
-  flex: 1;
   flex-direction: column;
-  width: 16rem;
   min-height: 0;
   color: var(--cds-text-01);
   font-size: 0.875rem;
@@ -119,9 +109,9 @@
   font-size: 0.75rem;
 }
 
+/* As high as its rows, up to MOST_ROWS of them (ComponentList.vue): a longer list scrolls. */
 .component-list__rows {
-  flex: 1;
-  min-height: 0;
+  flex: none;
   overflow-y: auto;
   user-select: none;
 }

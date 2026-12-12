@@ -6,7 +6,13 @@
 // show. A new picture of a recording is the file that the runtime named in its event; a picture of
 // the file is first written out by the runtime (`screenshot.read`). The page never reads a file.
 
-import type { DefinitionScreenshot, Rect, TestcaseEditor } from "@alyvix/graph-model";
+import {
+  screenshotUsers,
+  type DefinitionScreenshot,
+  type Rect,
+  type TestcaseEditor,
+  type TestcaseModel,
+} from "@alyvix/graph-model";
 import { shallowReactive, shallowRef, watch, type InjectionKey, type ShallowRef } from "vue";
 import { HostError, type RuntimeSession } from "../host/index.js";
 
@@ -125,6 +131,16 @@ async function writtenOut(runtime: RuntimeSession, { id }: DefinitionScreenshot)
 }
 
 /** Where a picture is drawn: in percent of the part of it that a view shows. */
+/** The nodes that name a screenshot, as the user reads them: their title and id. */
+export function userLabels(model: TestcaseModel, id: string): string[] {
+  return screenshotUsers(model, id).map(({ graph, node }) => {
+    const view = model.graph(graph);
+    const found = view?.node(node);
+    const title = found?.title ?? view?.catalog.get(found?.type ?? "")?.title ?? found?.type;
+    return `${title ?? node} (${node})`;
+  });
+}
+
 export interface PictureView {
   /** The part of the picture that is shown, in its pixels. */
   readonly region: Rect;

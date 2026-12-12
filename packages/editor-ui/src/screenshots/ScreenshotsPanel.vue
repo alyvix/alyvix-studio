@@ -3,11 +3,11 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { screenshotUsers, type TestcaseEditor, type TestcaseModel } from "@alyvix/graph-model";
+import type { TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed, inject, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
 import ScreenshotPicture from "./ScreenshotPicture.vue";
-import { TESTCASE_SCREENSHOTS } from "./screenshots.js";
+import { TESTCASE_SCREENSHOTS, userLabels } from "./screenshots.js";
 
 // The tab "Screenshots" of the left panel: every definition screenshot of the test case, also
 // one that no node names any more, with the nodes that name it. A screenshot stays until the user
@@ -29,15 +29,7 @@ watch(
   { immediate: true },
 );
 
-/** The nodes that name a screenshot, as the user reads them: their title and id. */
-function usersOf(id: string): string[] {
-  return screenshotUsers(model.value, id).map(({ graph, node }) => {
-    const view = model.value.graph(graph);
-    const found = view?.node(node);
-    const title = found?.title ?? view?.catalog.get(found?.type ?? "")?.title ?? found?.type;
-    return `${title ?? node} (${node})`;
-  });
-}
+const usersOf = (id: string): string[] => userLabels(model.value, id);
 
 const rows = computed(() =>
   model.value.screenshots.map((screenshot) => ({ screenshot, users: usersOf(screenshot.id) })),

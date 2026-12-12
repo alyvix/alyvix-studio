@@ -39,6 +39,7 @@ import {
   type VisionComponent,
 } from "./components.js";
 import ComponentSettings from "./ComponentSettings.vue";
+import PictureSources from "./PictureSources.vue";
 import { without, type Rect } from "./surface.js";
 import { boxesOf, notWhole, testOutcomeOf, type TestOutcome } from "./vision-session.js";
 import VisionSurface from "./VisionSurface.vue";
@@ -63,8 +64,14 @@ const props = withDefaults(
     browserOpen?: boolean;
     /** No run is running: "test now" is offered. */
     testable?: boolean;
-    /** "Take picture" can be asked now. */
+    /** A picture can be asked now: no run goes on, and no other picture is on its way. */
     canTakePicture?: boolean;
+    /** A recording or the inspector has a browser open: its page gives the picture. */
+    pageForPicture?: boolean;
+    /** That browser is the one of the inspector, which can be closed from here. */
+    pageClosable?: boolean;
+    /** The address the test case starts at, for a browser that opens for the picture. */
+    address?: string;
     /** Where a run will differ from the picture: one sentence for each difference. */
     warnings?: readonly string[];
   }>(),
@@ -73,14 +80,20 @@ const props = withDefaults(
     browserOpen: false,
     testable: false,
     canTakePicture: false,
+    pageForPicture: false,
+    pageClosable: false,
+    address: "",
     warnings: () => [],
   },
 );
 const emit = defineEmits<{
   close: [];
   refused: [message: string];
-  /** The node wants a new picture of the page. */
-  "take-picture": [];
+  /** The node wants a new picture: of the open page, or from a run of the test case up to it. */
+  "take-picture": [from: "page" | "run"];
+  /** A browser at this address, to take the picture from its page. */
+  "open-page": [url: string];
+  "close-page": [];
   /** A quiet line for the status bar; empty when there is nothing to say. */
   notice: [message: string];
 }>();
@@ -104,6 +117,8 @@ const selected = ref<string>();
 /** The next click on the picture sets the interaction point of the selected component. */
 const settingPoint = ref(false);
 const listShown = ref(true);
+/** The user chooses where another picture comes from; without a picture it is always asked. */
+const choosing = ref(false);
 /** The picture as the surface loaded it, for the thumbnails. */
 const image = shallowRef<HTMLImageElement>();
 /** The boxes that the rectangle finder of the runtime proposes on the picture. */
@@ -119,6 +134,14 @@ const screenshot = computed(() => {
   return id === undefined ? undefined : shots?.byId.value.get(id);
 });
 const create = computed(() => newImageComponent(props.node));
+const sourcesShown = computed(
+  () => components.value !== null && (choosing.value || screenshot.value === undefined),
+);
+// The node got its picture: the choice is made.
+watch(
+  () => found.value?.screenshot_id,
+  () => (choosing.value = false),
+);
 const selectedIndex = computed(
   () => components.value?.findIndex((component) => component.id === selected.value) ?? -1,
 );
@@ -166,6 +189,17 @@ function updated(next: readonly VisionComponent[]): Command[] {
       changes: { config: { ...node.config, components: next } },
     },
   ];
+}
+
+/** The node uses a screenshot that the test case already has; its old one stays in the list. */
+function reuse(id: string): void {
+  if (props.readOnly) return;
+  run({
+    type: "update_node",
+    graph: props.graph,
+    node: props.node,
+    changes: { screenshot_id: id },
+  });
 }
 
 function changed(next: readonly VisionComponent[]): void {
@@ -366,6 +400,7 @@ onBeforeUnmount(() => emit("notice", ""));
   <div ref="root" class="vision-editor" @keydown="keyPressed" @keydown.capture="escapePressed">
     <template v-if="screenshot !== undefined && components !== null">
       <VisionSurface
+        :inert="sourcesShown"
         :src="shots?.pictureOf(screenshot)"
         :size="{ width: screenshot.width, height: screenshot.height }"
         :components="components"
@@ -383,16 +418,16 @@ onBeforeUnmount(() => emit("notice", ""));
         @picture="image = $event"
         @close="emit('close')"
       />
-      <div class="vision-editor__side">
+      <div class="vision-editor__side" :inert="sourcesShown">
         <div class="vision-editor__tools">
           <cv-button
             kind="secondary"
             size="sm"
-            data-test="vision-take-picture"
-            :disabled="!canTakePicture"
-            @click="emit('take-picture')"
+            data-test="vision-change-picture"
+            :disabled="readOnly"
+            @click="choosing = true"
           >
-            {{ t("vision.retake_picture") }}
+            {{ t("vision.change_picture") }}
           </cv-button>
           <template v-if="canTest">
             <cv-button
@@ -461,20 +496,23 @@ onBeforeUnmount(() => emit("notice", ""));
         />
       </div>
     </template>
-    <div v-else class="vision-editor__missing">
-      <p class="vision-surface__missing" data-test="vision-missing">
-        {{ screenshot === undefined ? t("vision.no_picture") : t("vision.not_readable") }}
-      </p>
-      <cv-button
-        v-if="screenshot === undefined"
-        kind="primary"
-        size="sm"
-        data-test="vision-take-picture"
-        :disabled="!canTakePicture"
-        @click="emit('take-picture')"
-      >
-        {{ t("vision.take_picture") }}
-      </cv-button>
-    </div>
+    <p v-else-if="components === null" class="vision-surface__missing" data-test="vision-missing">
+      {{ t("vision.not_readable") }}
+    </p>
+    <PictureSources
+      v-if="sourcesShown"
+      :model="model"
+      :current="screenshot?.id"
+      :page-open="pageForPicture"
+      :page-closable="pageClosable"
+      :ready="canTakePicture && !readOnly"
+      :address="address"
+      @page="emit('take-picture', 'page')"
+      @run="emit('take-picture', 'run')"
+      @open-page="emit('open-page', $event)"
+      @close-page="emit('close-page')"
+      @reuse="reuse"
+      @back="choosing = false"
+    />
   </div>
 </template>

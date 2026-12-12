@@ -182,6 +182,8 @@ watch(recordPhase, (phase) => {
 const locked = computed(() => running.value && !recordingLive.value);
 /** A browser is open and its page can be looked at: a run that waits, a recording. */
 const pageOpen = computed(() => waiting.value || recordingLive.value || inspectBrowser.value);
+/** A browser whose page can become the picture of a vision node: the user moves in it freely. */
+const pageForPicture = computed(() => recordingLive.value || inspectBrowser.value);
 /**
  * A vision node can get a new picture: from the page of a recording, or from a run to the node
  * when no browser is open. Never while a run runs or waits without a recording.
@@ -518,9 +520,21 @@ async function startRun(request: RunRequest): Promise<void> {
       record: recordRequest(from.node, from.replaceRest),
     });
   } else if (shot !== undefined) {
-    await launch({ request: { ...request, until: { graph: shot.graph.id, node: shot.node } } });
+    // The run waits before the node, which has no picture yet and may have nothing to look for.
+    const refused = await launch({
+      request: {
+        ...request,
+        until: { graph: shot.graph.id, node: shot.node },
+        untilBefore: true,
+      },
+    });
     // A run that did not start takes no picture.
     if (!running.value) pictureRun.value = undefined;
+    if (refused === "testcase_invalid") {
+      // The other nodes that stop the run are in the Problems panel: it comes to the front.
+      refusal.value = t("vision.picture_run_refused");
+      bottomTab.value = "problems";
+    }
   } else {
     await launch({ request });
   }
@@ -530,14 +544,14 @@ async function startRun(request: RunRequest): Promise<void> {
  * Starts a run. The runtime keeps the packages that the code imported: when the list of the test
  * case changed since, the run is refused, and it starts again once in a new runtime.
  */
-async function launch(start: RunStart, again = false): Promise<void> {
+async function launch(start: RunStart, again = false): Promise<string | undefined> {
   if (start.record !== undefined) recorder.awaitRun(start.record);
   const refused = await run.start(name.value, start.request);
   if (start.record !== undefined && !running.value) recorder.cancel();
   waitingRun.value = refused === "packages_missing" ? start : undefined;
-  if (refused !== "packages_changed" || again) return;
+  if (refused !== "packages_changed" || again) return refused;
   await startRuntime();
-  if (runtime !== undefined) await launch(start, true);
+  return runtime === undefined ? refused : await launch(start, true);
 }
 
 /** Installs the packages; a run that waited for them starts. */
@@ -555,23 +569,30 @@ function closeRunForm(): void {
 }
 
 /**
- * "Take picture" in the tab of a vision node: the page of an open browser, or else a run of the
- * saved test case up to the node, as "Record from here" does, which ends once the picture is
- * taken.
+ * A picture for the vision node of the open tab, from what the user chose: the page of the open
+ * browser, or a run of the saved test case up to the node, which ends once the picture is taken.
  */
-async function takePicture(): Promise<void> {
+async function takePicture(from: "page" | "run"): Promise<void> {
   const target = picture.value;
   if (target === undefined || !canTakePicture.value) return;
-  if (recordingLive.value || inspectBrowser.value) {
-    await capturePicture(target);
+  if (from === "page") {
+    if (pageForPicture.value) await capturePicture(target);
     return;
   }
+  if (pageForPicture.value) return;
   if (modified.value || !hasFile.value) await file.save();
   if (modified.value || !hasFile.value) return;
   pictureRun.value = { graph: target.graph, node: target.node };
   runFormDebug.value = false;
   if ((editor.value.model.testcase.parameters ?? []).length > 0) runFormOpen.value = true;
   else await startRun({ arguments: {}, secrets: {}, files: {}, headed: false });
+}
+
+/** A browser at an address, for the picture of a vision node; a refusal is shown with its reason. */
+async function openPicturePage(url: string): Promise<void> {
+  if (!canTakePicture.value || pageForPicture.value) return;
+  await inspector.open(url);
+  refusal.value = inspectBrowser.value ? "" : inspector.message.value;
 }
 
 /** A picture of the page of the open browser; undefined, with the reason shown, when there is none. */
@@ -615,7 +636,7 @@ async function addVisionStep(): Promise<void> {
   showPicture();
 }
 
-// The run of "Take picture" waits after the node: the picture is taken there, then the run ends.
+// The run for a picture waits before the node: the picture is taken there, then the run ends.
 watch(
   () => runState.value?.paused,
   async (at) => {
@@ -1167,10 +1188,15 @@ onBeforeUnmount(() => {
         :browser-open="pageOpen"
         :testable="!running || pageOpen"
         :can-take-picture="canTakePicture"
+        :page-for-picture="pageForPicture"
+        :page-closable="inspectBrowser"
+        :address="startAddress(editor.model.graph(picture.graph))"
         :warnings="captureSentences(picture.graph, picture.node)"
         @close="closePicture"
         @refused="refusal = $event"
         @take-picture="takePicture"
+        @open-page="openPicturePage"
+        @close-page="inspector.close()"
         @notice="visionNotice = $event"
       />
       <CodeView

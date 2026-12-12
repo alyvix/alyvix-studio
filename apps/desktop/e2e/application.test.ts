@@ -1190,7 +1190,7 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     ]);
     await openFile(broken);
     await expect.poll(name).toBe("broken");
-    const problem = page.locator('[data-test="problem"]', { hasText: "needs a value" });
+    const problem = page.locator('[data-test="problem"]', { hasText: "has no value" });
     await problem.waitFor();
 
     await page.click('[data-test="graph-fail"]');
@@ -1205,7 +1205,9 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await page.waitForSelector(canvasNode("f1"));
     // A Go to node without an address.
     await addGoTo(page);
-    await page.locator('[data-test="problem"]', { hasText: "needs a value or an edge" }).waitFor();
+    await page
+      .locator('[data-test="problem"]', { hasText: "The input 'url' has no value" })
+      .waitFor();
   });
 
   test("a new Literal and a new Python code node are no problem; a Set variable asks for its variable", async () => {
@@ -2819,13 +2821,37 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     await select("n4");
     await page.click(`${panel} [data-test="edit-picture"]`);
     await page.waitForSelector('[data-test="component-c1"]');
-    await page.click('[data-test="vision-take-picture"]');
+    await page.click('[data-test="vision-change-picture"]');
+    await page.click('[data-test="vision-picture-run"]');
     await page.waitForSelector('[data-test="unsaved"]', { timeout: 60_000 });
-    await page.waitForSelector('[data-test="vision-take-picture"]:not([disabled])', {
+    await page.waitForSelector('[data-test="vision-change-picture"]:not([disabled])', {
       timeout: 30_000,
     });
     await page.waitForSelector('[data-test="component-c1"]');
     expect(await page.locator('[data-test="component-not-whole"]').count()).toBe(0);
+
+    // A new vision node has nothing to look for yet, and the test case says so. A run up to it
+    // still takes its picture: the run stops before the node, which never starts.
+    await page.click('[data-test="graph-main"]');
+    await page.click('[data-test="left-nodes"]');
+    await page
+      .locator('aside [data-test="palette"] [data-type="vision.object"]')
+      .dragTo(canvas, { targetPosition: { x: width - 220, y: 30 } });
+    await page.waitForSelector(canvasNode("n5"));
+    await page.click('[data-test="zoom-to-fit"]');
+    await connect(pin("n4", "output", "then"), pin("n5", "input", "in"));
+    await expect.poll(edges).toContain("n4.then>n5.in");
+    await page.click('[data-test="bottom-problems"]');
+    await page
+      .locator('[data-test="problem"]', { hasText: "has nothing to look for yet" })
+      .waitFor({ timeout: 30_000 });
+    await select("n5");
+    await page.click(`${panel} [data-test="edit-picture"]`);
+    await page.waitForSelector('[data-test="vision-missing"]');
+    await page.click('[data-test="vision-picture-run"]');
+    await surface.waitFor({ timeout: 60_000 });
+    expect(await page.locator('[data-test="refusal"]').count()).toBe(0);
+    expect(await page.locator('[data-test="picture-sources"]').count()).toBe(0);
   });
 
   test("Add vision step while recording: a vision node with the picture of the page after the recorded nodes, drawn on at once, and a run of it passes", async () => {

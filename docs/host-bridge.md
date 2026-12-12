@@ -51,7 +51,7 @@ Rules that every implementation follows:
 - **The host decides where a run writes.** `RuntimeSession.start` is the only way to start a run:
   `request` refuses `run` and `debug`, and `start` takes only the parameters of a run that are
   the window's own (`testcase_name`, `trigger`, `arguments`, `headed`, `until`,
-  `store_screenshots`); any other one, such as `secrets` or `report_dir`, is refused
+  `until_before`, `store_screenshots`); any other one, such as `secrets` or `report_dir`, is refused
   (`not_allowed`). The host adds `secrets` and `report_dir` itself.
 - **A session speaks the session protocol** of the Alyvix specification unchanged. `request` and
   `onEvent` carry its commands and events; the host only moves them. One event is the host's

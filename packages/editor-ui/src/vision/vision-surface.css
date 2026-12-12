@@ -14,11 +14,65 @@
   background: var(--cds-ui-10);
 }
 
+/* The box that scrolls. The canvas and the room of the picture lie in the same cell: the room
+   gives the scroll bars their length, and the canvas stays in the corner that is shown. */
+.vision-surface__scroller {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  overflow: auto;
+}
+
 .vision-surface__canvas {
+  position: sticky;
+  top: 0;
+  left: 0;
   display: block;
-  width: 100%;
-  height: 100%;
+  grid-area: 1 / 1;
   touch-action: none;
+}
+
+.vision-surface__extent {
+  grid-area: 1 / 1;
+  pointer-events: none;
+}
+
+/* The zoom of the picture, in the corner of the surface, clear of the scroll bar. */
+.vision-surface__zoom {
+  position: absolute;
+  top: 0.5rem;
+  right: 1.5rem;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--cds-ui-04);
+  border-radius: 2px;
+  background: var(--cds-ui-01);
+  color: var(--cds-text-01);
+  font-size: 0.75rem;
+}
+
+.vision-surface__zoom button {
+  min-width: 1.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.vision-surface__zoom button:hover {
+  background: var(--cds-hover-ui);
+}
+
+.vision-surface__zoom button:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.vision-surface__zoom output {
+  min-width: 3rem;
+  text-align: center;
 }
 
 .vision-surface__canvas:focus-visible {
@@ -63,7 +117,8 @@
 /* The hint lies on the picture and lets the pointer through. */
 .vision-surface__hint {
   position: absolute;
-  bottom: 0.5rem;
+  /* Above the scroll bar of the picture. */
+  bottom: 1.5rem;
   left: 50%;
   max-width: calc(100% - 1rem);
   margin: 0;
@@ -74,4 +129,10 @@
   color: #f4f4f4;
   font-size: 0.75rem;
   pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+/* While the pointer works on the picture, the hint does not cover a part of it. */
+.vision-surface__scroller:hover ~ .vision-surface__hint {
+  opacity: 0;
 }

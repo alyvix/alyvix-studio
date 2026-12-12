@@ -619,8 +619,11 @@ test("with a runtime the picture gets proposals, and a test marks what it found 
     .poll(() => page.locator(`${row("c2")} [data-test="component-result"]`).textContent())
     .toContain("Read: Sign in");
 
+  // Another picture: a browser is open, so its page is the first way.
+  await page.click('[data-test="vision-change-picture"]');
+  expect(await page.isDisabled('[data-test="vision-picture-run"]')).toBe(true);
   await page.click('[data-test="vision-take-picture"]');
-  expect(await ask(page, (vision) => vision.pictureAsked())).toBe(1);
+  expect(await ask(page, (vision) => vision.pictures)).toEqual(["page"]);
   expect(await ask(page, (vision) => vision.refusals)).toEqual([]);
 });
 
@@ -634,5 +637,76 @@ test("without a runtime there are no proposals and no test, and a box past the p
   expect(await page.locator(`${row("c2")} [data-test="component-not-whole"]`).count()).toBe(0);
   // During a run no picture is taken.
   await ask(page, (vision) => vision.setReadOnly(true));
-  await expect.poll(() => page.isDisabled('[data-test="vision-take-picture"]')).toBe(true);
+  await expect.poll(() => page.isDisabled('[data-test="vision-change-picture"]')).toBe(true);
+});
+
+test("Change picture asks where the picture comes from: a page, a run, or a screenshot of the test case", async () => {
+  const page = await start();
+  const sources = page.locator('[data-test="picture-sources"]');
+  await page.click('[data-test="vision-change-picture"]');
+  await sources.waitFor();
+  // What lies below takes no click and no key meanwhile.
+  expect(await page.locator(".vision-surface[inert], .vision-editor__side[inert]").count()).toBe(2);
+
+  // No browser is open: one opens at the address of the test case, or at another one.
+  expect(await page.locator('[data-test="vision-take-picture"]').count()).toBe(0);
+  expect(await page.inputValue('[data-test="vision-page-address"]')).toBe("https://example.test/");
+  await page.fill('[data-test="vision-page-address"]', " https://example.test/shop ");
+  await page.click('[data-test="vision-open-page"]');
+  expect(await ask(page, (vision) => vision.pagesOpened)).toEqual(["https://example.test/shop"]);
+  await page.click('[data-test="vision-picture-run"]');
+  expect(await ask(page, (vision) => vision.pictures)).toEqual(["run"]);
+
+  // A screenshot of the test case: the node names it in one step, and the components stay.
+  const before = await ask(page, (vision) => vision.components());
+  expect(await page.locator('[data-test="vision-reuse-picture"]').count()).toBe(1);
+  await page.click('[data-test="vision-reuse-picture"][data-id="s2"]');
+  await expect.poll(() => ask(page, (vision) => vision.node()?.screenshot_id)).toBe("s2");
+  await expect.poll(() => sources.count()).toBe(0);
+  expect(await ask(page, (vision) => vision.components())).toEqual(before);
+  await ask(page, (vision) => vision.undo());
+  expect(await ask(page, (vision) => vision.node()?.screenshot_id)).toBe("s1");
+
+  // Back leaves the node as it is.
+  await page.click('[data-test="vision-change-picture"]');
+  await page.click('[data-test="picture-sources-back"]');
+  await expect.poll(() => sources.count()).toBe(0);
+  expect(await ask(page, (vision) => vision.refusals)).toEqual([]);
+});
+
+test("the zoom stays when a component is chosen or changed, and the scroll bars move a picture larger than its room", async () => {
+  const page = await start();
+  const zoom = (): Promise<string | null> => page.textContent('[data-test="vision-zoom"]');
+  await page.click('[data-test="vision-zoom-real"]');
+  await page.click('[data-test="vision-zoom-in"]');
+  await page.click('[data-test="vision-zoom-in"]');
+  expect(await zoom()).toBe("156%");
+
+  await page.click(row("c2"));
+  await page.locator(LIST).focus();
+  await page.keyboard.press(`${MAIN}+T`);
+  await expect.poll(() => ask(page, (vision) => vision.components()[1]?.type)).toBe("text");
+  expect(await zoom()).toBe("156%");
+
+  const scroller = page.locator('[data-test="vision-scroller"]');
+  const moved = await scroller.evaluate((box) => {
+    box.scrollLeft = 80;
+    return { wider: box.scrollWidth > box.clientWidth, left: box.scrollLeft };
+  });
+  expect(moved).toEqual({ wider: true, left: 80 });
+  // The whole picture again: nothing to scroll.
+  await page.click('[data-test="vision-zoom-fit"]');
+  await expect
+    .poll(() => scroller.evaluate((box) => box.scrollWidth <= box.clientWidth))
+    .toBe(true);
+});
+
+test("the list is as high as its components, and the column scrolls when it is higher than the window", async () => {
+  const page = await start();
+  const rows = page.locator(".component-list__rows");
+  // Three components: three whole rows, none hidden.
+  expect((await rows.boundingBox())?.height).toBe(3 * 36);
+  expect(await rows.evaluate((box) => box.scrollHeight <= box.clientHeight)).toBe(true);
+  const side = page.locator(".vision-editor__side");
+  expect(await side.evaluate((box) => getComputedStyle(box).overflowY)).toBe("auto");
 });

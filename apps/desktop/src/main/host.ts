@@ -104,6 +104,7 @@ const WINDOW_RUN_PARAMS = new Set([
   "arguments",
   "headed",
   "until",
+  "until_before",
   "store_screenshots",
 ]);
 
