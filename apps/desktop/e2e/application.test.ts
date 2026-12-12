@@ -5,9 +5,11 @@
 // `npm run test:e2e` does both.
 
 import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,6 +20,7 @@ import { _electron as electron, type ElectronApplication, type Page } from "play
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import type { DesktopApi } from "../src/shared/ipc.js";
+import { selfSigned } from "./certificate.js";
 
 declare global {
   interface Window {
@@ -1022,6 +1025,338 @@ describe("the recovery copy", () => {
   });
 });
 
+const vaultState = '[data-test="vault-state"]';
+
+/**
+ * Gives the vault a passphrase where the system cannot protect it, as on Linux without a secret
+ * service; elsewhere the system protects it and there is nothing to do. The settings stay open.
+ */
+async function vaultReady(page: Page): Promise<void> {
+  await openSettings(page);
+  await page.waitForSelector(`${vaultState}[data-state]`);
+  if ((await page.getAttribute(vaultState, "data-state")) === "new") {
+    await page.fill('[data-test="vault-passphrase"]', "a passphrase for the tests");
+    await page.click('[data-test="vault-unlock"]');
+    await page.waitForSelector(`${vaultState}[data-state="open"]`, { timeout: 30_000 });
+  }
+}
+
+/**
+ * Answers the questions of the servers and of the vault as the user would, and stands in for the
+ * system browser: it follows the address of a sign-in as a browser does, with no one to type.
+ * The last question about a certificate is in `trustQuestion` of the main process.
+ */
+async function answerServerQuestions(
+  application: ElectronApplication,
+  { trust }: { readonly trust: boolean },
+): Promise<void> {
+  await application.evaluate(({ dialog, shell }, trust) => {
+    const main = globalThis as { trustQuestion?: string };
+    dialog.showMessageBox = ((...given: unknown[]) => {
+      const { buttons = [], detail = "" } = given.at(-1) as { buttons?: string[]; detail?: string };
+      let response = 1;
+      if (buttons[0] === "Trust this certificate") {
+        main.trustQuestion = detail;
+        response = trust ? 0 : 1;
+      } else if (buttons[0] === "Delete the vault") {
+        response = 0;
+      }
+      return Promise.resolve({ response, checkboxChecked: false });
+    }) as typeof dialog.showMessageBox;
+    shell.openExternal = async (address: string) => {
+      await (await fetch(address)).text();
+    };
+  }, trust);
+}
+
+describe("server profiles and the vault", () => {
+  const TOKEN = `axp_${"5e".repeat(32)}`;
+  const CLIENT = "alyvix-studio";
+  const certificate = selfSigned();
+  /** What the server got: each request, and how it was signed in. */
+  const seen: string[] = [];
+  /** The PKCE challenge of each code the provider gave. */
+  const challenges = new Map<string, string>();
+  let issuer = "";
+  let started: Started;
+  let page: Page;
+  let address = "";
+
+  // The identity provider of the test: discovery, the page that signs the user in at once and
+  // sends the browser back with a code, and the exchange of the code with its PKCE verifier.
+  const provider = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const url = new URL(request.url ?? "/", issuer);
+      const json = (code: number, value: object): void => {
+        response.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(value));
+      };
+      if (url.pathname === "/.well-known/openid-configuration") {
+        json(200, {
+          issuer,
+          authorization_endpoint: `${issuer}/authorize`,
+          token_endpoint: `${issuer}/token`,
+          code_challenge_methods_supported: ["S256"],
+        });
+      } else if (url.pathname === "/authorize") {
+        const query = url.searchParams;
+        const back = new URL(query.get("redirect_uri") ?? "");
+        const right =
+          query.get("client_id") === CLIENT &&
+          query.get("response_type") === "code" &&
+          query.get("code_challenge_method") === "S256" &&
+          back.hostname === "127.0.0.1" &&
+          back.port !== "";
+        if (!right) {
+          json(400, { error: "invalid_request" });
+          return;
+        }
+        const code = randomUUID();
+        challenges.set(code, query.get("code_challenge") ?? "");
+        back.searchParams.set("code", code);
+        back.searchParams.set("state", query.get("state") ?? "");
+        response.writeHead(302, { location: back.href }).end();
+      } else if (url.pathname === "/token") {
+        const form = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+        const verifier = form.get("code_verifier") ?? "";
+        const expected = challenges.get(form.get("code") ?? "");
+        challenges.delete(form.get("code") ?? "");
+        if (expected !== createHash("sha256").update(verifier).digest("base64url")) {
+          json(400, { error: "invalid_grant" });
+          return;
+        }
+        const part = (value: object): string =>
+          Buffer.from(JSON.stringify(value)).toString("base64url");
+        const claims = { iss: issuer, aud: CLIENT, exp: Math.floor(Date.now() / 1000) + 3600 };
+        json(200, { id_token: `${part({ alg: "RS256" })}.${part(claims)}.c2lnbmF0dXJl` });
+      } else {
+        json(404, { error: "not_found" });
+      }
+    });
+  });
+
+  // The Alyvix Server of the test, with a certificate that no authority signed.
+  const server = createHttpsServer(
+    { key: certificate.key, cert: certificate.certificate },
+    (request, response) => {
+      const url = new URL(request.url ?? "/", "https://127.0.0.1");
+      const bearer = request.headers.authorization ?? "";
+      const json = (code: number, value: object): void => {
+        response.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(value));
+      };
+      if (url.pathname === "/alpha/v1/sign-in" && bearer === "") {
+        seen.push("sign-in");
+        json(200, { identity_provider: { issuer, client_id: CLIENT } });
+      } else if (url.pathname === "/alpha/v1/ours/testcases") {
+        const known =
+          bearer === `Bearer ${TOKEN}` || /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(bearer);
+        seen.push(
+          bearer === `Bearer ${TOKEN}`
+            ? "testcases, token"
+            : `testcases, ${bearer.split(".")[0] ?? ""}`,
+        );
+        json(known ? 200 : 401, known ? { items: [] } : { code: "unauthorized" });
+      } else {
+        json(404, { code: "not_found" });
+      }
+    },
+  );
+
+  const profile = (name: string): string => `[data-test="server-${name}"]`;
+  const signedIn = (name: string): Promise<string | null> =>
+    page.getAttribute(`${profile(name)} [data-test="server-state"]`, "data-signed-in");
+  const userData = (): Promise<string> =>
+    started.application.evaluate(({ app }) => app.getPath("userData"));
+
+  async function addProfile(name: string, method: "token" | "identity-provider"): Promise<void> {
+    await page.click('[data-test="server-add"]');
+    await page.fill('[data-test="server-name"]', name);
+    await page.fill('[data-test="server-url"]', address);
+    await page.fill('[data-test="server-tenant"]', "ours");
+    const radio = await page.getAttribute(`[data-test="server-method-${method}"]`, "id");
+    await page.click(`label[for="${radio ?? ""}"]`);
+    await page.click('[data-test="server-save"]');
+    await page.waitForSelector(profile(name));
+  }
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    address = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    issuer = await listen(provider);
+    started = await start();
+    page = started.page;
+    await vaultReady(page);
+  });
+  afterAll(async () => {
+    await started.stop();
+    for (const each of [server, provider]) {
+      each.closeAllConnections();
+      each.close();
+    }
+  });
+
+  test("a profile signs in with a token once the user trusts the certificate shown, and signs out", async () => {
+    await addProfile("Lab", "token");
+    expect(await signedIn("Lab")).toBe("false");
+
+    // A token of the wrong shape never leaves Studio.
+    await page.click(`${profile("Lab")} [data-test="server-sign-in"]`);
+    await page.fill('[data-test="server-token"]', "my password");
+    await page.click('[data-test="server-send-token"]');
+    await page.locator('[data-test="server-refusal"]', { hasText: "axp_" }).waitFor();
+    expect(seen).toEqual([]);
+
+    // The user says no to the certificate: nothing is trusted, nothing is signed in.
+    await answerServerQuestions(started.application, { trust: false });
+    await page.fill('[data-test="server-token"]', TOKEN);
+    await page.click('[data-test="server-send-token"]');
+    await page.locator('[data-test="server-refusal"]', { hasText: "not trusted" }).waitFor();
+    expect(seen).toEqual([]);
+    expect(await page.locator('[data-test="server-certificate"]').count()).toBe(0);
+
+    // Yes: the question showed the fingerprint of the certificate of the server.
+    await answerServerQuestions(started.application, { trust: true });
+    await page.fill('[data-test="server-token"]', TOKEN);
+    await page.click('[data-test="server-send-token"]');
+    await expect.poll(() => signedIn("Lab"), { timeout: 30_000 }).toBe("true");
+    const question = await started.application.evaluate(
+      () => (globalThis as { trustQuestion?: string }).trustQuestion,
+    );
+    expect(question).toContain(certificate.fingerprint);
+    expect(await page.textContent(`${profile("Lab")} [data-test="server-certificate"]`)).toContain(
+      certificate.fingerprint,
+    );
+    expect(seen).toEqual(["testcases, token"]);
+
+    // The token is in the vault only: not in the page, not in the files in clear.
+    expect((await page.content()).includes(TOKEN)).toBe(false);
+    const folder = await userData();
+    const profiles = await readFile(join(folder, "servers.json"), "utf8");
+    expect(profiles).not.toContain(TOKEN);
+    expect(JSON.parse(profiles)).toMatchObject({
+      format: 1,
+      profiles: [{ name: "Lab", url: address, tenant: "ours", method: "token" }],
+    });
+    expect(await readFile(join(folder, "vault.json"), "utf8")).not.toContain(TOKEN);
+
+    await page.click(`${profile("Lab")} [data-test="server-sign-out"]`);
+    await expect.poll(() => signedIn("Lab")).toBe("false");
+    // The trust is taken back: the next sign-in asks again.
+    await page.click(`${profile("Lab")} [data-test="server-forget-certificate"]`);
+    await page.waitForSelector(`${profile("Lab")} [data-test="server-certificate"]`, {
+      state: "detached",
+    });
+    expect(await readFile(join(folder, "servers.json"), "utf8")).not.toContain(
+      "trusted_certificate",
+    );
+  });
+
+  test("a profile signs in at the identity provider of the server, in the browser, with PKCE", async () => {
+    seen.length = 0;
+    await answerServerQuestions(started.application, { trust: true });
+    await addProfile("Lab SSO", "identity-provider");
+    await page.click(`${profile("Lab SSO")} [data-test="server-sign-in"]`);
+    await expect.poll(() => signedIn("Lab SSO"), { timeout: 30_000 }).toBe("true");
+    // The server named its provider without a token, and then took the one of the provider.
+    expect(seen).toEqual(["sign-in", "testcases, Bearer eyJhbGciOiJSUzI1NiJ9"]);
+    expect(challenges.size).toBe(0);
+
+    // The window names only a profile, never an address, and never reaches a token in the vault:
+    // not to read it, and not to give it to a run.
+    const replies = await page.evaluate(
+      async ({ url, session }) => {
+        const api = window.alyvixDesktop;
+        const token = { scope: "server:Lab SSO", name: "token" };
+        return [
+          await api.invoke("servers.sign_in", { profile: "Lab SSO", url } as never),
+          await api.invoke("secrets.has", token as never),
+          await api.invoke("runtime.start_run", {
+            session,
+            method: "run",
+            params: { trigger: "editor", testcase_name: "portal" },
+            secrets: { password: token },
+            files: {},
+          } as never),
+        ];
+      },
+      { url: issuer, session: randomUUID() },
+    );
+    expect(replies).toMatchObject([
+      { ok: false, error: { code: "invalid_request" } },
+      { ok: false, error: { code: "invalid_request" } },
+      { ok: false, error: { code: "invalid_request" } },
+    ]);
+
+    await page.click(`${profile("Lab SSO")} [data-test="server-remove"]`);
+    await page.waitForSelector(profile("Lab SSO"), { state: "detached" });
+  });
+});
+
+describe("the vault with a passphrase", () => {
+  let userData: string;
+  beforeAll(async () => {
+    userData = await mkdtemp(join(tmpdir(), "studio-vault-"));
+  });
+  afterAll(() => rm(userData, { recursive: true, force: true, maxRetries: 5 }));
+
+  /** Starts Studio as on Linux without a secret service: the system cannot protect secrets. */
+  async function startUnprotected(): Promise<Started> {
+    const started = await start({ userData });
+    await started.application.evaluate(({ safeStorage }) => {
+      safeStorage.isEncryptionAvailable = () => false;
+    });
+    await openSettings(started.page);
+    return started;
+  }
+
+  test("a new vault takes a long passphrase, is locked at the next start, and opens with it only", async () => {
+    const first = await startUnprotected();
+    const state = (): Promise<string | null> => first.page.getAttribute(vaultState, "data-state");
+    try {
+      await expect.poll(state).toBe("new");
+      await first.page.fill('[data-test="vault-passphrase"]', "too short");
+      await first.page.click('[data-test="vault-unlock"]');
+      await first.page
+        .locator('[data-test="vault-refusal"]', { hasText: "12 characters" })
+        .waitFor();
+      await first.page.fill('[data-test="vault-passphrase"]', "the passphrase of the vault");
+      await first.page.click('[data-test="vault-unlock"]');
+      await expect.poll(state, { timeout: 30_000 }).toBe("open");
+    } finally {
+      await first.stop();
+    }
+    const file: unknown = JSON.parse(await readFile(join(userData, "vault.json"), "utf8"));
+    expect(file).toMatchObject({
+      format: 1,
+      protection: "passphrase",
+      key: { algorithm: "argon2id", memory_kib: 65536, passes: 3, parallelism: 4 },
+    });
+
+    const second = await startUnprotected();
+    const again = (): Promise<string | null> => second.page.getAttribute(vaultState, "data-state");
+    try {
+      await expect.poll(again).toBe("locked");
+      await second.page.fill('[data-test="vault-passphrase"]', "not the passphrase at all");
+      await second.page.click('[data-test="vault-unlock"]');
+      await second.page
+        .locator('[data-test="vault-refusal"]', { hasText: "not the passphrase" })
+        .waitFor({ timeout: 30_000 });
+      await second.page.fill('[data-test="vault-passphrase"]', "the passphrase of the vault");
+      await second.page.click('[data-test="vault-unlock"]');
+      await expect.poll(again, { timeout: 30_000 }).toBe("open");
+
+      // A forgotten passphrase: the vault is deleted after a question, and a new one can be made.
+      await answerServerQuestions(second.application, { trust: false });
+      await second.page.click('[data-test="vault-reset"]');
+      await expect.poll(again).toBe("new");
+      await expect.poll(() => stat(join(userData, "vault.json")).catch(() => null)).toBeNull();
+    } finally {
+      await second.stop();
+    }
+  });
+});
+
 // Needs a real runtime: set the variable to the Python of an environment that has `alyvix`.
 const realPython = process.env[RUNTIME_PYTHON_VARIABLE] ?? "";
 describe.skipIf(realPython === "")("with a runtime", () => {
@@ -1384,13 +1719,17 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
   const nodeStatus = (id: string): Promise<string | null> =>
     page.locator(`${canvasNode(id)} .testcase-node`).getAttribute("data-status");
 
-  /** Runs the open test case from the top bar, with these values in the form of the run. */
-  async function runWith(baseUrl: string): Promise<void> {
+  /**
+   * Runs the open test case from the top bar, with these values in the form of the run. An empty
+   * secret is not typed; `keep` keeps the typed one in the vault.
+   */
+  async function runWith(baseUrl: string, { secret = SECRET, keep = false } = {}): Promise<void> {
     await page.click('[data-test="run-start"]');
     const field = page.getByLabel("base_url", { exact: true });
     await field.fill(baseUrl);
     await field.press("Tab");
-    await page.fill('[data-test="run-secret-password"]', SECRET);
+    if (secret !== "") await page.fill('[data-test="run-secret-password"]', secret);
+    if (keep) await page.locator('[data-test="run-secret-keep-password"] label').click();
     await page.locator('[data-test="run-headed"] label').click();
     await page.click('[data-test="run-confirm"]');
     await page.waitForSelector('[data-test="run-form"]', { state: "detached" });
@@ -1522,6 +1861,31 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     expect(await page.locator('[data-test="run-failure"]').count()).toBe(0);
     expect(await page.isDisabled('[data-test="file-open"]')).toBe(false);
     expect(await page.locator('[data-test="run-start"]').count()).toBe(1);
+  });
+
+  test("a secret kept in the vault runs the test case without being typed again, until it is removed", async () => {
+    await vaultReady(page);
+    await page.click('[data-test="settings-button"]');
+    await page.waitForSelector('[data-test="settings"]', { state: "detached" });
+
+    await runWith(site, { keep: true });
+    expect(await finished()).toBe("Passed");
+    const userData = await started.application.evaluate(({ app }) => app.getPath("userData"));
+    expect(await readFile(join(userData, "vault.json"), "utf8")).not.toContain(SECRET);
+
+    // Nothing typed: the run gets the value from the vault, and the page never sees it.
+    await runWith(site, { secret: "" });
+    expect(await finished()).toBe("Passed");
+    expect((await page.content()).includes(SECRET)).toBe(false);
+
+    const help = '[data-test="run-secret-help-password"]';
+    await page.click('[data-test="run-start"]');
+    await page.locator(help, { hasText: "The vault keeps a value" }).waitFor();
+    await page.click('[data-test="run-secret-forget-password"]');
+    await page.waitForSelector('[data-test="run-secret-forget-password"]', { state: "detached" });
+    expect(await page.textContent(help)).not.toContain("The vault keeps a value");
+    await page.click('[data-test="run-cancel"]');
+    await page.waitForSelector('[data-test="run-form"]', { state: "detached" });
   });
 
   test("the window cannot choose the report folder, the secrets, or start a run by another way", async () => {

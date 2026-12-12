@@ -640,7 +640,9 @@ of the last file the runtime loaded: no picture and no file that a step sends._
 
 **Run** in the top bar saves the test case when needed (the runtime runs the file it loaded or
 saved last), asks for the values of its parameters, with their defaults, and for its secrets, in
-password fields, then sends the `run` command through `RuntimeSession.start`. `useTestcaseRun`
+password fields, then sends the `run` command through `RuntimeSession.start`. A secret can be kept
+in the vault for the next runs of the same test case ("Servers and the vault" below); a field left
+empty then uses the kept value. `useTestcaseRun`
 (`packages/editor-ui/src/app/testcase-run.ts`) follows the run from the events of the session;
 `runEvent` (`run-record.ts`) builds from them, one event at a time, the record that the canvas and
 the bottom panels show. How the request travels to the runtime, and where the report goes, is in
@@ -1150,6 +1152,97 @@ code of a code node with "Copy as code". `useTestcaseInspector`
 checks its answers and holds the rules; the flow is in [docs/desktop.md](docs/desktop.md)
 ("Inspecting").
 
+### Servers and the vault
+
+**Settings, Servers** keeps the profiles of the Alyvix Servers the user works with: a name, the
+address (`https://`; plain `http://` only for this computer), the tenant and the way to sign in:
+
+- **With a personal access token**: the user makes the token on the server (`axp_` followed by 64
+  hexadecimal digits) and pastes it. Studio tries it on the testcases of the tenant before it keeps
+  it, so the token needs at least the role viewer there.
+- **At the identity provider of the server**: Studio asks the server which provider it uses
+  (`GET /alpha/v1/sign-in`, the one route of the server that needs no token), then signs the user
+  in with the authorisation code flow and PKCE, in the browser of the system, with the redirect to
+  a port of this computer that the system chose at random.
+
+The profiles are in `servers.json` in the user data folder; the tokens are only in the vault and in
+the main process, never in the window, a file in clear, a log or a message. A certificate that the
+system does not trust is shown to the user with its SHA-256 fingerprint before anything is sent;
+the user can trust it for that one profile, and take this back later (**Stop trusting it**). Every
+other problem of a certificate is refused.
+
+```mermaid
+sequenceDiagram
+    participant W as Window (ServerSettings)
+    participant M as Main process (ServerProfiles)
+    participant S as Alyvix Server
+    participant B as Browser of the system
+    participant P as Identity provider
+    W->>M: servers.sign_in (the name of a profile)
+    M->>S: GET /alpha/v1/sign-in (no token)
+    S-->>M: issuer and client id
+    M->>P: GET /.well-known/openid-configuration
+    M->>M: listen on 127.0.0.1 (random port), make state and PKCE verifier
+    M->>B: open the authorisation address (state, S256 challenge)
+    B->>P: the user signs in
+    P-->>B: redirect to 127.0.0.1:port/callback with code and state
+    B->>M: the code (a wrong state is refused)
+    M->>P: POST token endpoint (code and verifier)
+    P-->>M: ID token
+    M->>S: GET /alpha/v1/{tenant}/testcases with the token
+    S-->>M: 200
+    M->>M: keep the token in the vault
+    M-->>W: signed in (never the token)
+```
+
+_A sign-in through the identity provider (`apps/desktop/src/main/sign-in.ts`). A personal access
+token skips the provider: the window sends the typed token once, and the main process tries it on
+the server and keeps it. The server checks the ID token as a bearer token, so Studio needs no
+secret of a client._
+
+The **vault** (`apps/desktop/src/main/vault.ts`) keeps the server tokens and the secret parameters
+that the user chose to keep, in one encrypted file, `vault.json`. The operating system protects it
+where it can (Electron `safeStorage`: the credential store of Windows, the Keychain of macOS, the
+secret service of Linux). On Linux without a secret service Electron would only hide the data with
+a fixed key, so Studio refuses that and asks for a passphrase instead (**Settings, Vault**): its key
+is made with Argon2id (64 MiB, 3 passes, 4 lanes) and the data is encrypted and authenticated with
+AES-256-GCM. The passphrase is typed once in each session; when it is forgotten, the vault is
+deleted and the secrets are kept again.
+
+```mermaid
+flowchart LR
+    subgraph window ["Window (no secret stays here)"]
+        RF["RunForm: a secret typed, or 'Keep this value in the vault'"]
+        SS["ServerSettings: a token typed once"]
+        VS["VaultSettings: the passphrase"]
+    end
+    subgraph main ["Main process"]
+        H["host.ts: checks every request"]
+        V["Vault"]
+        SP["ServerProfiles"]
+        R["runtime process: the run"]
+    end
+    subgraph disk ["User data folder"]
+        VF["vault.json (encrypted)"]
+        SF["servers.json (no token)"]
+    end
+    OS["safeStorage of the system"]
+    RF -->|"secrets.store, or the key of a kept secret"| H
+    SS -->|"servers.sign_in"| H
+    VS -->|"secrets.unlock"| H
+    H --> V
+    H --> SP
+    SP -->|"the token of a profile"| V
+    H -->|"the value of a kept secret, at the start of a run"| R
+    V -->|"system protection"| OS
+    V -->|"writes"| VF
+    SP -->|"writes"| SF
+```
+
+_Where the vault sits. The window can name a kept secret of a test case only by its key
+(`parameter:<testcase id>`, the name of the parameter); it can never name a server token, and it
+never gets a value back. The main process puts the value into the run request itself._
+
 ## Getting started
 
 ### Requirements
@@ -1178,7 +1271,8 @@ with `IBM_TELEMETRY_DISABLED=true`; set the same variable on any other such serv
 
 The settings of a user (theme, where the runtime is, rendering of large graphs) are in the file
 `settings.json` in the user data folder of Studio, which can be changed in the window or by hand:
-see [docs/settings.md](docs/settings.md).
+see [docs/settings.md](docs/settings.md). The server profiles are in `servers.json` and the vault
+in `vault.json`, next to it; both are changed in the window only ("Servers and the vault" above).
 
 | Environment variable   | Meaning                                                                                                                                                               |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1245,7 +1339,8 @@ packages/editor-ui/         the editor
                             panels (PanelBorder, panel-size.ts; setting `editor.panels`), the code view
                             (CodeView.vue, code-view.css), its line breakpoints (code-editor.ts), the
                             pins that the code declares (code-pins.ts), the Python packages of the test
-                            case and their install (PackagesField, PackagesInstall, packages.ts)
+                            case and their install (PackagesField, PackagesInstall, packages.ts), the
+                            server profiles and the vault in the settings (ServerSettings, VaultSettings)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
                             the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts),
@@ -1277,11 +1372,13 @@ apps/desktop/               the desktop application (Electron)
                             recovery copies, atomic writes (files.ts), the pictures the runtime wrote (pictures.ts),
                             the IDE of the user at a breakpoint in the code (ide.ts), the code written for
                             the IDE and watched for changes (workspace.ts), the install of the Python
-                            packages of a test case (packages.ts)
+                            packages of a test case (packages.ts), the vault (vault.ts), the server
+                            profiles (servers.ts) and the sign-in to a server (sign-in.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process
-  e2e/                      tests that start the built application; fake-ide.mjs stands in for an IDE
+  e2e/                      tests that start the built application; fake-ide.mjs stands in for an IDE,
+                            certificate.ts makes a self-signed certificate for a test server
 docs/host-bridge.md         the interface between the editor and its host, the companion pairing
 docs/desktop.md             the desktop application: processes, rules of the window, runtime process
 docs/settings.md            the settings file of the user: where it is, its sections, wrong values
@@ -1325,6 +1422,16 @@ Python packages builds two versions of a small package in a temporary folder and
 application `PIP_NO_INDEX`, `PIP_FIND_LINKS`, `PIP_CONFIG_FILE` and `ALYVIX_DATA_DIR`: the
 installer never uses the network, the settings of the installer of the machine or the data folder
 of the user.
+
+The tests of the servers start, inside the test, a small Alyvix Server over HTTPS with a
+self-signed certificate made at each run (`apps/desktop/e2e/certificate.ts`) and a small OpenID
+Connect provider on this computer; no real provider is used. They add a profile, refuse a token of
+the wrong shape, check that the certificate question shows the right fingerprint, sign in with a
+token and through the provider (with PKCE), sign out and take the trust back, and check that no
+token reaches the window or a file in clear. The test of the vault with a passphrase tells the main
+process that the system cannot protect secrets (`safeStorage.isEncryptionAvailable`), as on Linux
+without a secret service. On such a Linux machine the other tests give the vault a passphrase
+first. With a runtime, a run keeps its secret in the vault and the next run uses it untyped.
 
 A native file dialog cannot be driven by a test. The tests replace the functions of Electron that
 show the dialogs (`dialog.showOpenDialog`, `showSaveDialog`, `showMessageBox`) from inside the
@@ -1410,6 +1517,7 @@ allows only licenses that can be combined with GPL-3.0-or-later. These parts nee
 | The theme: tokens, themes and overrides of components | `packages/theme/scss`                                                                                                                  | GPL v3                              | Copied from the Alyvix module for NetEye of Würth Phoenix (`src/alyvix-ui/src/styles/scss` of that module), whose authors keep the copyright of the copied parts. Each file says what was changed |
 | The components Carbon 10                              | `carbon-components`, `@carbon/vue`                                                                                                     | Apache-2.0                          |                                                                                                                                                                                                   |
 | Starting the program of an IDE                        | `cross-spawn`                                                                                                                          | MIT                                 | On Windows the launcher of an IDE is often a command script (`code` is `code.cmd`), which Node.js does not start without a shell; this library starts it and escapes each argument                |
+| Argon2id for the passphrase of the vault              | `@noble/hashes`                                                                                                                        | MIT                                 | Electron builds Node.js with BoringSSL, which has no Argon2, so `crypto.argon2` fails there; this library has no dependencies, and a test checks it with a vector of the reference code           |
 | The canvas library Vue Flow                           | `@xyflow/vue`                                                                                                                          | MIT                                 | Its name is not drawn on the canvas (`hideAttribution`); it is named here                                                                                                                         |
 | The layout engine ELK                                 | `elkjs`                                                                                                                                | EPL-2.0 OR GPL-3.0-or-later         | Used under GPL-3.0-or-later, the second of the two licenses its authors offer                                                                                                                     |
 | The text editor of the code view, CodeMirror 6        | `@codemirror/state`, `@codemirror/view`, `@codemirror/commands`, `@codemirror/language`, `@codemirror/lang-python`, `@lezer/highlight` | MIT                                 | It takes the nonce of the page for its style elements (`EditorView.cspNonce`), so the content security policy needs no `'unsafe-inline'`; Monaco makes style elements without a nonce             |

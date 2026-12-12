@@ -38,8 +38,8 @@ _The editor depends only on the interface. Each host implements it with what it 
 | `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes                                                                                                                         |
 | `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes                                                                                                                             |
 | `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used                                                                                                                                 |
-| `secrets`      | Store a secret, ask whether it exists, remove it. **There is no method to read one**                                                                                                                                   |
-| `servers`      | List the profiles, sign in and out, call the API of a server                                                                                                                                                           |
+| `secrets`      | Store a secret, ask whether it exists, remove it; the state of the vault, its passphrase, its deletion. **There is no method to read one**                                                                             |
+| `servers`      | List, save and remove the profiles; sign in (with a token, or at the identity provider) and out; take back the trust of a certificate; call the API of a server                                                        |
 
 Rules that every implementation follows:
 
@@ -47,7 +47,12 @@ Rules that every implementation follows:
   gets its value. `RuntimeSession.start` takes, for each secret parameter, either such a key or
   the value the user typed for this run only (`{ value }`, a `RunSecret`); the host puts the
   values into the `run` or `debug` command itself. The editor keeps no typed value after the
-  call. The desktop host has no vault yet: it refuses a key (`not_available`).
+  call. The editor stores the secrets of a test case under `parameterScope(testcase id)`; the
+  tokens of the servers are in the same vault, but the editor can never name them. A vault that
+  needs a passphrase answers `vault_locked` until `unlock` was called (`state()` says which).
+- **Tokens stay in the host.** `servers.signIn(profile, token?)` takes a typed personal access
+  token once and keeps it; a profile shows only whether it is signed in. The desktop host does
+  not build `servers.request` yet (`not_available`).
 - **The host decides where a run writes.** `RuntimeSession.start` is the only way to start a run:
   `request` refuses `run` and `debug`, and `start` takes only the parameters of a run that are
   the window's own (`testcase_name`, `trigger`, `arguments`, `headed`, `until`,

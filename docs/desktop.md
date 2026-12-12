@@ -123,6 +123,10 @@ the built application (`apps/desktop/e2e`).
 | A video is served only at that address, only to a `GET`, only while its session is open; the page may play media only from the application                                                                            | `serveMedia` in `media.ts`, `protocol.handle` in `main.ts`, `media-src` in `pages.ts` |
 | An install of Python packages names only its session: the main process installs the list of the file that the session loaded or saved last, after Install in its own question                                         | `runtime.install_packages` in `host.ts`, `installQuestion` in `packages.ts`           |
 | The install starts only the Python of the runtime, with the file as one argument and no shell; one at a time for a session, ended with its session, its window or `runtime.cancel_install`                            | `installCommand`, `PackagesInstall` in `packages.ts`, `host.ts`                       |
+| The window never gets the value of a secret or a token back; it names a kept secret only as `parameter:<testcase id>` and a name, never a server token                                                                | `parameterSecret` in `shared/ipc.ts`, `secrets.*` in `host.ts`                        |
+| The window names a server only by the name of its profile; every request to a server is made by the main process, with no redirect and a time limit                                                                   | `servers.*` in `host.ts`, `#fetch` in `servers.ts`                                    |
+| A certificate the system does not trust is used only after the user saw its fingerprint and said yes, for the host of that one profile; the trust can be taken back                                                   | `#trust`, `#checkedNetwork` in `servers.ts`                                           |
+| The vault is not written with the weak protection of Linux without a secret service: a passphrase is asked instead                                                                                                    | `systemCipher` in `main.ts`, `vault.ts`                                               |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -272,7 +276,8 @@ sequenceDiagram
     A->>U: start(name, { arguments, secrets, files, headed })
     U->>D: session.start("run", params, { password: { value } }, { document: id })
     D->>H: invoke("runtime.start_run", { session, method, params, secrets, files })
-    Note over H: refuses params that are not the window's own, such as<br/>secrets, files or report_dir (not_allowed), keys of a vault (not_available),<br/>and the id of a file that no dialog gave (not_allowed)
+    Note over H: refuses params that are not the window's own, such as<br/>secrets, files or report_dir (not_allowed), a vault key that is not<br/>the one of a test case parameter (invalid_request), a kept secret the vault<br/>does not have (secret_missing), and the id of a file that no dialog gave (not_allowed)
+    H->>H: the value of each vault key (Vault.value, vault.ts)
     H->>X: run { ...params, secrets: values, files: paths, report_dir: userData/reports/window id }
     X-->>H: { run_id }
     H-->>U: { run_id }
@@ -286,7 +291,9 @@ sequenceDiagram
 ```
 
 _A run from the top bar. The typed value of a secret leaves the page only in the
-`runtime.start_run` request; the form forgets it at once and the run record never has it. The main
+`runtime.start_run` request, or in `secrets.store` when the user keeps it in the vault; the form
+forgets it at once and the run record never has it. A kept secret is sent as its key
+(`{ scope: "parameter:<testcase id>", name }`) and the main process puts the value in. The main
 process decides where the report goes: a folder of the window in `reports`, in the user data
 folder of Studio. Studio keeps no history of runs: the folder is emptied before each run of the
 window, and `reports` when Studio starts. The window
@@ -874,6 +881,64 @@ recording, or in a run that waits at a node, the same commands work on that brow
 - **Messages.** `wrong_state`, `browser_not_ready` and `locator_invalid` are short sentences in
   the panel; any other refusal shows the safe message of the runtime.
 
+## Servers and the vault
+
+The README ("Servers and the vault") shows the sign-in through the identity provider and where the
+vault sits. This section gives the rules of the main process.
+
+```mermaid
+sequenceDiagram
+    participant W as ServerSettings (window)
+    participant M as ServerProfiles (servers.ts)
+    participant C as Session of the servers (Chromium)
+    participant S as Alyvix Server
+    W->>M: servers.sign_in { profile, token }
+    M->>M: the token must match axp_ and 64 hexadecimal digits (token_invalid)
+    M->>C: GET /alpha/v1/{tenant}/testcases?limit=1
+    C-->>M: certificate refused: unknown authority (setCertificateVerifyProc)
+    M->>M: a new session: Chromium keeps refusals in the old one
+    M->>W: a native question with the SHA-256 fingerprint, issuer and subject
+    W-->>M: Trust this certificate
+    M->>M: servers.json: trusted_certificate of this profile
+    M->>C: the same request again
+    C->>S: TLS: the certificate has the trusted fingerprint and the host of the profile
+    S-->>M: 200 (401 or 403: token_refused)
+    M->>M: vault, scope server:(profile name): url, token, expires_at
+    M-->>W: null
+```
+
+_A sign-in with a personal access token to a server whose certificate no authority signed. A
+server with a certificate of a known authority goes straight to the request._
+
+- **Profiles.** `servers.json` in the user data folder:
+  `{ "format": 1, "profiles": [{ "name", "url", "tenant", "method", "trusted_certificate"? }] }`.
+  A name is 1 to 64 characters with no space at the ends, and a tenant has no slash; the address is `https://`,
+  or `http://` for `127.0.0.1`, `[::1]` and `localhost`, with no user, query or fragment. A new
+  address or way to sign in signs the profile out; a new address also drops the trust. A file that
+  is not valid is never overwritten: Studio says so (`servers_file_invalid`) until it is corrected.
+- **Tokens.** In the vault under `server:<profile name>`, with the address they were made for:
+  a token is used only for that address and only before its end (`expires_at`, from the ID
+  token). There is no refresh token: when the token ends, the profile shows "Not signed in".
+- **The identity provider.** `GET /alpha/v1/sign-in` of the server gives the issuer and the client
+  id. Discovery must name the same issuer and support PKCE with S256. Studio listens on
+  `127.0.0.1` with a port the system chooses, opens the authorisation address in the browser of the
+  system (`shell.openExternal`), takes only a callback with the right `state`, and exchanges the
+  code with its verifier. It waits five minutes at most; Cancel ends the wait. The ID token is the
+  bearer token, because its audience is the client id that the server checks.
+- **Requests.** Every request goes through one session of Electron (`session.fromPartition`, in
+  memory), with no redirect, 30 seconds at most, and an answer of at most 1 MiB. A failure that is
+  not a refused certificate is `server_unreachable`; the details go to the log of the main process,
+  never the token.
+- **The vault.** `vault.json` in the user data folder, written with mode 0600 and replaced at once
+  (`writeAtomically`):
+  `{ "format": 1, "protection": "system", "data" }` (the entries encrypted by `safeStorage`), or
+  `{ "format": 1, "protection": "passphrase", "key": { "algorithm": "argon2id", "memory_kib",
+"passes", "parallelism", "salt" }, "nonce", "data" }` (AES-256-GCM, the tag at the end of
+  `data`). Its state for the window is `system`, `new` (a passphrase must be chosen, at least 12
+  characters), `locked` or `open`. A wrong passphrase is `wrong_passphrase`; a file that is not a
+  vault is `vault_unreadable` and is kept until the user deletes the vault, after a native
+  question. Deleting the vault signs every profile out.
+
 ## The runtime process
 
 `RuntimeProcess` (`main/runtime/process.ts`) owns one runtime process and speaks the session
@@ -915,16 +980,16 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                                                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                                                        |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                                                         |
-| `runtime`      | Sessions, commands, events, runs and debug runs with typed secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE, the install of the Python packages; no vault keys yet |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                                                           |
-| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                                       |
-| `recovery`     | The recovery copies of this section                                                                                                                                                                                             |
-| `secrets`      | Not built: `not_available`                                                                                                                                                                                                      |
-| `servers`      | Not built: `not_available`                                                                                                                                                                                                      |
+| Part           | State                                                                                                                                                                                                                |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                                             |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                                              |
+| `runtime`      | Sessions, commands, events, runs and debug runs with typed or kept secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE, the install of the Python packages |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                                                |
+| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                            |
+| `recovery`     | The recovery copies of this section                                                                                                                                                                                  |
+| `secrets`      | The vault: store, ask, remove the secrets of the parameters of a test case; its state, the passphrase, its deletion                                                                                                  |
+| `servers`      | The profiles, sign-in with a token or at the identity provider, sign-out, the trust of a certificate; `request` is not built yet (`not_available`)                                                                   |
 
 ## Running it
 
