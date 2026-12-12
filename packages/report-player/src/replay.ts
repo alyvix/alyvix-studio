@@ -192,9 +192,8 @@ export function useReplay(source: MaybeRefOrGetter<ReportContent>): Replay {
       const step = failure.value;
       if (step === undefined) return;
       if (step.callStack.length > 0) follow.value = true;
-      const block = timeline.value.blocks[timeline.value.steps.indexOf(step)];
-      // The end of its part: the node has been shown long enough to have failed.
-      if (block !== undefined) seek(block.to - 1);
+      const index = timeline.value.steps.indexOf(step);
+      if (index >= 0) seek(timeline.value.playOfEnd(index));
     },
   };
 }

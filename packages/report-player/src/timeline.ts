@@ -44,6 +44,11 @@ export const TRAVEL_MS = 300;
 export const MIN_DWELL_MS = 200;
 /** The longest time of a step when the waits are skipped. */
 export const MAX_DWELL_MS = 1500;
+/**
+ * For how long, at least, a step shows how it ended before the next one begins. A step often
+ * ends a moment before the next begins, which nobody would see.
+ */
+export const SHOWN_END_MS = 100;
 
 /** A position of the replay. */
 export interface Moment {
@@ -184,7 +189,9 @@ export class Timeline {
   readonly blocks: readonly { readonly from: number; readonly to: number }[];
   private readonly segments: readonly Segment[];
   private readonly dwells: readonly Segment[];
-  /** When something changes that no step start tells: the end of a step. Sorted. */
+  /** The time of the run from which each step shows how it ended. */
+  private readonly shown: readonly number[];
+  /** When something changes that no step start tells: a step shows its end. Sorted. */
   private readonly ends: readonly number[];
 
   constructor(
@@ -217,7 +224,14 @@ export class Timeline {
       .filter((segment) => segment.step >= 0)
       .map((segment) => ({ from: segment.play - TRAVEL_MS, to: segment.play + segment.length }));
     this.length = play;
-    this.ends = this.steps.map((step) => step.end).sort((one, other) => one - other);
+    const own = this.dwells.filter((segment) => segment.step >= 0);
+    this.shown = this.steps.map((step, index) => {
+      const part = own[index];
+      // A step that goes on after its own part, such as a call, ends when the run says.
+      if (part === undefined || step.end > part.run + part.span) return step.end;
+      return Math.min(step.end, part.run + part.span * (1 - SHOWN_END_MS / part.length));
+    });
+    this.ends = [...this.shown].sort((one, other) => one - other);
   }
 
   /** The moment at a position of the replay; a position outside it is brought to its border. */
@@ -251,6 +265,11 @@ export class Timeline {
     return segment.play + part * segment.length;
   }
 
+  /** A position where a step that ended in its own part shows how it ended. */
+  playOfEnd(index: number): number {
+    return (this.blocks[index]?.to ?? SHOWN_END_MS / 2) - SHOWN_END_MS / 2;
+  }
+
   /** The position where a step has just begun: the marker arrived at its node. */
   playOfStep(index: number): number {
     return (this.blocks[index]?.from ?? -TRAVEL_MS) + TRAVEL_MS;
@@ -277,7 +296,8 @@ export class Timeline {
     for (let index = 0; index <= moment.step; index += 1) {
       const step = this.steps[index];
       if (step === undefined) break;
-      const over = moment.run >= step.end && (index < moment.step || moment.settled);
+      const end = this.shown[index] ?? step.end;
+      const over = moment.run >= end && (index < moment.step || moment.settled);
       set(step.graph, step.node, over ? step.status : "running");
     }
     return all;

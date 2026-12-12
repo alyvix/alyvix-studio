@@ -3,7 +3,15 @@
 
 import type { ReportContent, ReportSpan, ReportStep } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
-import { MAX_DWELL_MS, MIN_DWELL_MS, restOf, stepsOf, Timeline, TRAVEL_MS } from "./timeline.js";
+import {
+  MAX_DWELL_MS,
+  MIN_DWELL_MS,
+  restOf,
+  SHOWN_END_MS,
+  stepsOf,
+  Timeline,
+  TRAVEL_MS,
+} from "./timeline.js";
 
 const MS = 1000;
 
@@ -186,6 +194,24 @@ test("a node is running from its start, then it has the status it ended with", (
   ];
   expect(timeline.stamp(one)).toBe(timeline.stamp(other));
   expect(timeline.stamp(one)).not.toBe(timeline.stamp(timeline.at(timeline.playOfStep(2))));
+});
+
+test("a step that ends when the next one begins still shows how it ended, in its own part", () => {
+  const steps = stepsOf(
+    report({
+      flow: [line("slow", 0, 2000 * MS, { status: "failed" }), line("after", 2000 * MS, 10)],
+    }),
+  );
+  for (const skipWaits of [true, false]) {
+    const timeline = new Timeline(steps, 2100 * MS, { skipWaits, follow: true });
+    const moment = timeline.at(timeline.playOfEnd(0));
+    expect(moment.step).toBe(0);
+    expect(moment.travel).toBeUndefined();
+    expect(timeline.statuses(moment).get("main")?.get("slow")).toBe("failed");
+    // Not long before: the node still runs.
+    const before = timeline.at(timeline.playOfEnd(0) - SHOWN_END_MS);
+    expect(timeline.statuses(before).get("main")?.get("slow")).toBe("running");
+  }
 });
 
 test("without following the functions a call is one step that lasts as long as its function", () => {
