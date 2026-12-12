@@ -118,6 +118,7 @@ const {
   name,
   modified,
   hasFile,
+  testcaseId,
   hasRuntime,
   busy,
   failure,
@@ -1337,6 +1338,8 @@ onBeforeUnmount(() => {
       :recording="recordFrom !== undefined"
       :debug="runFormDebug"
       :pick-file="() => host.runtime.pickRunFile()"
+      :vault="host.secrets"
+      :testcase-id="testcaseId"
       @run="startRun"
       @cancel="closeRunForm"
     />

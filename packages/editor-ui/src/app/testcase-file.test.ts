@@ -493,11 +493,26 @@ describe("useTestcaseFile", () => {
   test("a new test case is saved with an identity of its own, after a place is chosen", async () => {
     const file = useTestcaseFile(runtime.host, t);
     file.useSession(runtime.session);
+    expect(file.testcaseId.value).toBeUndefined();
+    runtime.answers["save"] = () => ({ manifest: { testcase_id: "id-new" } });
     await file.save();
     expect(runtime.sent.at(-1)).toMatchObject({
       method: "save",
       params: { path: "C:\\cases\\copy.alyvix", fresh: true, code: {} },
     });
+    // The vault keeps the secrets of a test case under this identity.
+    expect(file.testcaseId.value).toBe("id-new");
+  });
+
+  test("the identity of an opened test case is the one of its file, and a new test case has none", async () => {
+    runtime.answers["load"] = () => ({
+      ...portalLogin(),
+      manifest: { testcase_id: "id-opened" },
+    });
+    const file = await opened();
+    expect(file.testcaseId.value).toBe("id-opened");
+    await file.newTestcase();
+    expect(file.testcaseId.value).toBeUndefined();
   });
 
   test("unsaved changes are kept when the user does not want to lose them", async () => {

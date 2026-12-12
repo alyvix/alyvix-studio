@@ -7,7 +7,13 @@
 
 import type { TestcaseEditor } from "@alyvix/graph-model";
 import { computed, shallowRef, watch, type ComputedRef, type ShallowRef } from "vue";
-import { HostError, type Disposable, type JsonObject, type RuntimeSession } from "../host/index.js";
+import {
+  HostError,
+  type Disposable,
+  type JsonObject,
+  type RunSecret,
+  type RuntimeSession,
+} from "../host/index.js";
 import {
   isActive,
   isWaiting,
@@ -27,8 +33,8 @@ import {
 export interface RunRequest {
   /** The values of the parameters that are not secrets, by name. */
   readonly arguments: JsonObject;
-  /** The values of the secret parameters, typed for this run only. */
-  readonly secrets: Readonly<Record<string, string>>;
+  /** The secret parameters: a value typed for this run only, or where the vault keeps one. */
+  readonly secrets: Readonly<Record<string, RunSecret>>;
   /** The file of each file parameter, by the id the host gave when the user chose it. */
   readonly files: Readonly<Record<string, string>>;
   /** The browser shows its window. */
@@ -128,8 +134,8 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
       const answer = await runtime.start(
         debug === undefined ? "run" : "debug",
         debug === undefined ? options : { options, stop_on_entry: debug.stopOnEntry },
-        // The values go to the host only here, and are kept nowhere in the page.
-        Object.fromEntries(Object.entries(secrets).map(([key, value]) => [key, { value }])),
+        // Typed values go to the host only here, and are kept nowhere in the page.
+        secrets,
         files,
       );
       const runId = answer["run_id"];

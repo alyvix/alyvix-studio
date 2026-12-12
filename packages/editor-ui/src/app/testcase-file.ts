@@ -202,6 +202,8 @@ export type Opened =
       /** The list of Python packages; empty when the file has none. */
       readonly requirements: string;
       readonly problems: Problem[];
+      /** The identity of the test case (`testcase_id` of its manifest). */
+      readonly testcaseId: string | undefined;
     }
   | { readonly kind: "report"; readonly report: OpenedReport };
 
@@ -217,7 +219,14 @@ export async function loadFile(session: RuntimeSession, path: string): Promise<O
     code: codeFilesOf(answer["code"]),
     requirements: text(answer["requirements"]) ?? "",
     problems: problemsOf(answer["problems"]),
+    testcaseId: testcaseIdOf(answer),
   };
+}
+
+/** The identity of the test case in an answer of `load` or `save`. */
+function testcaseIdOf(answer: JsonObject): string | undefined {
+  const manifest = answer["manifest"];
+  return isObject(manifest) ? text(manifest["testcase_id"]) : undefined;
 }
 
 export interface TestcaseFile {
@@ -228,6 +237,11 @@ export interface TestcaseFile {
   readonly modified: Ref<boolean>;
   /** The test case was opened from a file or saved into one: the runtime keeps that file. */
   readonly hasFile: Ref<boolean>;
+  /**
+   * The identity of the test case, from its file; undefined for a test case that was not opened
+   * or saved since it was made or restored. The vault keeps its secret parameters under it.
+   */
+  readonly testcaseId: Ref<string | undefined>;
   /** A runtime is there: files can be opened and saved, and the test case is checked. */
   readonly hasRuntime: Ref<boolean>;
   /** Opening or saving is going on. */
@@ -300,6 +314,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const name = ref(t("file.untitled"));
   const modified = ref(false);
   const hasFile = ref(false);
+  const testcaseId = ref<string>();
   const hasRuntime = ref(false);
   const busy = ref(false);
   const failure = ref("");
@@ -378,6 +393,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     stopListening = next.onChange(changed);
     location = nextLocation;
     hasFile.value = nextLocation !== null;
+    testcaseId.value = undefined;
     code.value = nextCode;
     savedCode = nextCode;
     requirements.value = nextRequirements;
@@ -518,6 +534,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       }
       const displayed = await host.testCases.displayName(chosen);
       replace(new TestcaseEditor(opened.model), chosen, opened.code, opened.requirements);
+      testcaseId.value = opened.testcaseId;
       name.value = displayed;
       problems.value = opened.problems;
       validationFailure.value = "";
@@ -558,6 +575,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     }
     location = target;
     hasFile.value = true;
+    testcaseId.value = testcaseIdOf(answer);
     name.value = await host.testCases.displayName(target);
     // A change made while the file was written is not in the file.
     if (current.model === model) current.markSaved();
@@ -667,6 +685,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     name,
     modified,
     hasFile,
+    testcaseId,
     hasRuntime,
     busy,
     failure,

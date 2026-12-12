@@ -3,15 +3,18 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { ref, useTemplateRef, watch } from "vue";
 import { HostError, SETTINGS, type JsonObject } from "../host/index.js";
 import { useHost } from "./host.js";
+import ServerSettings from "./ServerSettings.vue";
 import ShortcutSettings from "./ShortcutSettings.vue";
+import VaultSettings from "./VaultSettings.vue";
 
 const props = defineProps<{ settings: JsonObject }>();
 const host = useHost();
 
 const failure = ref("");
+const servers = useTemplateRef("servers");
 
 /** Writes changes; a refusal of the host is shown above the settings. True when written. */
 async function save(changes: JsonObject): Promise<boolean> {
@@ -201,6 +204,9 @@ function restoreAdvanced(): void {
       @update:model-value="(on: boolean) => save({ 'recorder.screenshots': on })"
     />
     <p class="bx--form__helper-text">{{ $t("settings.recorder.screenshots_help") }}</p>
+
+    <ServerSettings ref="servers" />
+    <VaultSettings @changed="servers?.refresh()" />
 
     <h3>{{ $t("settings.advanced.title") }}</h3>
     <p class="bx--form__helper-text">{{ $t("settings.advanced.help") }}</p>

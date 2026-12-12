@@ -95,7 +95,10 @@ test("a run is started with the protocol's parameters; a secret goes only to sta
   const { runtime, editor } = setUp();
   const run = useTestcaseRun(editor);
   run.useSession(runtime.session);
-  await run.start("x".repeat(120), { ...request, secrets: { password: SECRET } });
+  await run.start("x".repeat(120), {
+    ...request,
+    secrets: { password: { value: SECRET }, pin: { scope: "parameter:t1", name: "pin" } },
+  });
   expect(runtime.started).toEqual([
     {
       method: "run",
@@ -105,7 +108,8 @@ test("a run is started with the protocol's parameters; a secret goes only to sta
         arguments: request.arguments,
         headed: false,
       },
-      secrets: { password: { value: SECRET } },
+      // A secret the vault keeps goes as its key: the host adds the value.
+      secrets: { password: { value: SECRET }, pin: { scope: "parameter:t1", name: "pin" } },
     },
   ]);
   expect(run.state.value).toMatchObject({ phase: "running", runId: RUN_ID });
@@ -223,7 +227,7 @@ test("a debug run sends debug with the options of a run, and whether it waits be
   run.useSession(runtime.session);
   await run.start("login", {
     ...request,
-    secrets: { password: SECRET },
+    secrets: { password: { value: SECRET } },
     files: { document: "file-id" },
     debug: { stopOnEntry: true },
   });
