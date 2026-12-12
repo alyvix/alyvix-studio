@@ -345,10 +345,14 @@ are forgotten when the session closes. The network log never reaches the page as
 runtime reads the HAR file of the report and answers rows._
 
 - **The video follows the replay.** It has no controls: at each moment of the replay it is moved
-  to the same part of its length as the moment is of the run. The times of a report leave out
-  what the run did off the clock (the start of the browser, the screenshots), and the video shows
-  it; stretching the run over the video spreads those pauses evenly, so a moment of the video is
-  close to the graph but not exact.
+  to the picture of that moment. The times of a report leave out what the run did off the clock
+  (the start of the browser, the screenshots), and the video shows it. So the report says when
+  each video began (`videos` of `run.json`) and, for each step of the flow, for how long the
+  clock of the run had stood still when the step began (`unmeasured_us`); `machineTime` of
+  `@alyvix/report-player` turns the moment of the replay into the time on the clock of the
+  machine, and the start of the video is taken from it. A report of an older runtime says
+  neither: its run is stretched over the whole video, which is close but not exact, and the
+  panel says so.
 - **The network table** shows the start of each request on the clock of the machine, from the
   start of the run, and does not follow the replay.
 

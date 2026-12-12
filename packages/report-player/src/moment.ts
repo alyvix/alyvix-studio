@@ -22,6 +22,32 @@ export function valuesAt(report: ReportContent, run: number): ReportValue[] {
   );
 }
 
+/**
+ * The moment `run` on the clock of the machine, in microseconds from the start of the run: where
+ * a video of the run shows it. The clock of the run stood still while the browser started, while
+ * a screenshot was taken and while a host held the run, and each step of the flow says for how
+ * long it had stood still when the step began. Undefined for a report that does not say it.
+ */
+export function machineTime(report: ReportContent, run: number): number | undefined {
+  // The last step that had begun at `run`, on the two clocks, and the step after it.
+  let began = 0;
+  let machine = 0;
+  let next = Infinity;
+  for (const step of report.flow) {
+    if (step.unmeasured_us === undefined) return undefined;
+    if (step.start_offset_us > run) {
+      next = step.start_offset_us + step.unmeasured_us;
+      break;
+    }
+    began = step.start_offset_us;
+    machine = began + step.unmeasured_us;
+  }
+  if (report.flow.length === 0) return undefined;
+  // The clock of the run stands still after a step did its work (its screenshot, a held run),
+  // so the two clocks go on together until the next step begins.
+  return Math.min(machine + Math.max(0, run - began), next);
+}
+
 /** The lines of the log written until `run`, in the order they were written. */
 export function logUntil(report: ReportContent, run: number): ReportLog[] {
   return report.log.filter((line) => line.offset_us <= run);

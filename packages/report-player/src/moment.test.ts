@@ -3,7 +3,14 @@
 
 import type { ReportContent, ReportSpan, ReportValue } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
-import { detailsOf, logUntil, stepOfSpan, transactionsOf, valuesAt } from "./moment.js";
+import {
+  detailsOf,
+  logUntil,
+  machineTime,
+  stepOfSpan,
+  transactionsOf,
+  valuesAt,
+} from "./moment.js";
 import { stepsOf, Timeline } from "./timeline.js";
 
 function span(id: number, parent: number | null, fields: Partial<ReportSpan>): ReportSpan {
@@ -82,6 +89,26 @@ test("the values at a moment are the last of each one until then", () => {
     ["variable", "total", "1"],
   ]);
   expect(valuesAt(REPORT, 500).find((each) => each.name === "total")?.value).toBe("2");
+});
+
+test("a moment of the run is found on the clock of the machine", () => {
+  const step = (node: string, start: number, unmeasured?: number) => ({
+    ref: { graph: "main", node },
+    iteration: [],
+    start_offset_us: start,
+    ...(unmeasured === undefined ? {} : { unmeasured_us: unmeasured }),
+  });
+  // The browser started for 1500 before the first node, and a screenshot took 400 after "a".
+  const flow = [step("start", 0, 1500), step("a", 100, 1500), step("b", 300, 1900)];
+  const at = (run: number) => machineTime({ ...REPORT, flow }, run);
+  expect([at(0), at(50), at(100), at(250)]).toEqual([1500, 1550, 1600, 1750]);
+  // The node "a" ended at 300 of the run; the machine went on to 2200 while the run stood still.
+  expect([at(299), at(300), at(1000)]).toEqual([1799, 2200, 2900]);
+  // Before the first node the two clocks go together until the browser starts.
+  expect(machineTime({ ...REPORT, flow: [step("start", 10, 1500)] }, 5)).toBe(5);
+  // A report of an older runtime does not say it.
+  expect(machineTime(REPORT, 100)).toBeUndefined();
+  expect(machineTime({ ...REPORT, flow: [step("start", 0)] }, 100)).toBeUndefined();
 });
 
 test("the log at a moment has the lines written until then", () => {

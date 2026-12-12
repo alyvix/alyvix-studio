@@ -720,6 +720,33 @@ export interface ReportRun {
     };
     device_scale_factor: number;
   };
+  /**
+   * The videos that the report holds under artifacts/, in the order their pages opened, and when each began. Missing in a report without videos, and in a report of a runtime that does not write it.
+   *
+   * @minItems 1
+   */
+  videos?: [
+    {
+      /**
+       * The name of the file under artifacts/.
+       */
+      file: string;
+      /**
+       * When the video began, which is when the first picture of its page was taken, on the clock of the machine: microseconds from the start of the run.
+       */
+      start_us: number;
+    },
+    ...{
+      /**
+       * The name of the file under artifacts/.
+       */
+      file: string;
+      /**
+       * When the video began, which is when the first picture of its page was taken, on the clock of the machine: microseconds from the start of the run.
+       */
+      start_us: number;
+    }[],
+  ];
 }
 /**
  * One measured thing. Spans form a tree: run, event graphs, function calls and groups, nodes, details.
@@ -811,6 +838,10 @@ export interface ReportStep {
    */
   iteration: (number | string)[];
   start_offset_us: number;
+  /**
+   * For how long, in total, the clock of the run had stood still when the node began: the start of the browser, the screenshots, a run that a host held. start_offset_us + unmeasured_us is the start of the node on the clock of the machine, which is the clock of the videos of the run. Missing in a report of a runtime that does not write it.
+   */
+  unmeasured_us?: number;
   /**
    * How long the node ran, with the nodes it runs itself (the body of a loop, a called function). Missing when the run ended before the node did.
    */

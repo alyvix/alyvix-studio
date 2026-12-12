@@ -303,6 +303,29 @@ export const specSchemas: readonly Schema[] = [
             required: ["engine", "version", "headless", "viewport", "device_scale_factor"],
             additionalProperties: false,
           },
+          videos: {
+            description:
+              "The videos that the report holds under artifacts/, in the order their pages opened, and when each began. Missing in a report without videos, and in a report of a runtime that does not write it.",
+            type: "array",
+            minItems: 1,
+            items: {
+              type: "object",
+              properties: {
+                file: {
+                  description: "The name of the file under artifacts/.",
+                  type: "string",
+                  pattern: "^video(-[0-9]{1,2})?\\.webm$",
+                },
+                start_us: {
+                  description:
+                    "When the video began, which is when the first picture of its page was taken, on the clock of the machine: microseconds from the start of the run.",
+                  $ref: "#/$defs/microseconds",
+                },
+              },
+              required: ["file", "start_us"],
+              additionalProperties: false,
+            },
+          },
         },
         required: [
           "testcase_name",
@@ -408,6 +431,11 @@ export const specSchemas: readonly Schema[] = [
             items: { type: ["integer", "string"] },
           },
           start_offset_us: { $ref: "#/$defs/microseconds" },
+          unmeasured_us: {
+            description:
+              "For how long, in total, the clock of the run had stood still when the node began: the start of the browser, the screenshots, a run that a host held. start_offset_us + unmeasured_us is the start of the node on the clock of the machine, which is the clock of the videos of the run. Missing in a report of a runtime that does not write it.",
+            $ref: "#/$defs/microseconds",
+          },
           wall_us: {
             description:
               "How long the node ran, with the nodes it runs itself (the body of a loop, a called function). Missing when the run ended before the node did.",

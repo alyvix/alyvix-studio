@@ -472,6 +472,8 @@ machine without a graphics processor:
 - Below the far view level (zoom 0.35) every node is in the page, as a plain box. The nodes that
   were not on screen come in 50 per frame, so the change of view does not stop the page: with
   2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.
+  A graph that has nodes without a place is the exception: its nodes all come at once, because
+  the canvas lays them out when the library has measured every one of them.
 - A node that did not change stays the same object from one model to the next, so the library
   does not draw it again.
 
@@ -758,7 +760,8 @@ the video and the network log stay in the report file, and the runtime gives the
   the run with a slider) and its measure with its clock, limits, state, reason and details.
   **Values**: each variable, output and text read as it was at that moment (`valuesAt`). **Log**:
   the lines written until then (`logUntil`). **Video** (`VideoPanel`): the video of each page,
-  moved close to the moment (the run is stretched over the video). **Network** (`NetworkTable`): the requests of the network
+  moved to the picture of the moment (`machineTime`: the report says when the video began and
+  for how long the clock of the run stood still). **Network** (`NetworkTable`): the requests of the network
   log with a filter and a waterfall. **Transactions** (`TransactionList`): the measures of the
   run side by side; a click takes the replay to one. How the pictures, the video and the network
   log reach the window is in [docs/desktop.md](docs/desktop.md), "The panels of a report".

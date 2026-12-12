@@ -179,10 +179,9 @@ watch(
     <div v-show="tab === 'video'" class="report-panels__part" role="tabpanel">
       <VideoPanel
         v-if="opened.has('video')"
-        :artifacts="report.artifacts"
+        :report="report"
         :session="session"
         :run="moment.run"
-        :duration="report.run.duration_us"
       />
     </div>
     <div v-show="tab === 'network'" class="report-panels__part" role="tabpanel">

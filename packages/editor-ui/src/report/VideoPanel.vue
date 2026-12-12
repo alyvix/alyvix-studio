@@ -3,6 +3,8 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import type { ReportContent } from "@alyvix/graph-model";
+import { machineTime } from "@alyvix/report-player";
 import { useTranslation } from "i18next-vue";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import { HostError, type RuntimeSession } from "../host/index.js";
@@ -11,18 +13,15 @@ import { HostError, type RuntimeSession } from "../host/index.js";
 // shows the moment of the replay, so the player under the graph moves it.
 
 const props = defineProps<{
-  /** The file names of the artifacts of the report. */
-  artifacts: readonly string[];
+  report: ReportContent;
   session: RuntimeSession | undefined;
   /** The moment of the replay, in microseconds from the start of the run. */
   run: number;
-  /** How long the run took, in microseconds on the same clock. */
-  duration: number;
 }>();
 const { t } = useTranslation();
 
 const VIDEO = /^video(-[0-9]{1,2})?\.webm$/;
-const videos = computed(() => props.artifacts.filter((name) => VIDEO.test(name)));
+const videos = computed(() => props.report.artifacts.filter((name) => VIDEO.test(name)));
 const chosen = ref(videos.value[0]);
 
 type Shown = { readonly address: string } | { readonly failure: string } | undefined;
@@ -46,15 +45,34 @@ watch(
 
 const video = useTemplateRef("video");
 
-// shortcut: the times of a run leave out what it did off the clock (the start of the browser,
-// the screenshots), which the video shows; so the run is stretched over the whole video, which
-// spreads those pauses evenly. A report that keeps when the video began and the pauses of the
-// clock could place each moment exactly.
+/**
+ * Where the chosen video shows the moment of the replay, in seconds. The times of a run leave
+ * out what it did off the clock (the start of the browser, the screenshots), which the video
+ * shows, so the report says when the video began and for how long the clock had stood still.
+ * Undefined for a report of an older runtime, which says neither.
+ */
+const exact = computed(() => {
+  const start = props.report.run.videos?.find((one) => one.file === chosen.value)?.start_us;
+  const machine = machineTime(props.report, props.run);
+  if (start === undefined || machine === undefined) return undefined;
+  return Math.max(0, machine - start) / 1_000_000;
+});
+// Apart from `exact`, which changes at every frame of the replay: the note is drawn once.
+const close = computed(() => exact.value === undefined);
+
 function follow(): void {
   const element = video.value;
   if (element === null || element.seeking || element.readyState === 0) return;
-  const part = props.duration > 0 ? Math.min(props.run / props.duration, 1) : 0;
-  const time = Number.isFinite(element.duration) ? part * element.duration : props.run / 1_000_000;
+  const length = Number.isFinite(element.duration) ? element.duration : Infinity;
+  let time = exact.value;
+  if (time === undefined) {
+    // An older report: the run is stretched over the whole video, which spreads evenly what
+    // the run did off the clock.
+    const duration = props.report.run.duration_us;
+    const part = duration > 0 ? Math.min(props.run / duration, 1) : 0;
+    time = Number.isFinite(length) ? part * length : props.run / 1_000_000;
+  }
+  time = Math.min(time, length);
   if (Math.abs(element.currentTime - time) > 0.04) element.currentTime = time;
 }
 watch(() => props.run, follow);
@@ -107,6 +125,9 @@ watch(() => props.run, follow);
           @error="shown = { failure: t('report.panels.video.broken') }"
         />
         <p class="video-panel__note">{{ t("report.panels.video.follows") }}</p>
+        <p v-if="close" class="video-panel__note" data-test="report-video-close">
+          {{ t("report.panels.video.close") }}
+        </p>
       </template>
     </template>
   </div>

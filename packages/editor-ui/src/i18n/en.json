@@ -168,7 +168,8 @@
         "loading": "Loading the video…",
         "failed": "The video cannot be played: {{reason}}",
         "broken": "the file of the video is damaged or in a format Studio cannot play.",
-        "follows": "The video follows the replay: use the controls under the graph. Its moment is close to the graph, not exact: the times of the run leave out the start of the browser and the taking of screenshots, which the video shows."
+        "follows": "The video follows the replay: use the controls under the graph.",
+        "close": "The moment of the video is close to the graph, not exact: this report was written by an older Alyvix runtime, which did not record when the video began. A report of a new run of the test case shows the exact moment."
       },
       "network": {
         "none": "This report has no network log: the run did not record one. A run records it when the network log setting of the test case is “always”, or “on failure” and the run failed.",
