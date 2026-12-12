@@ -23,6 +23,7 @@ import {
   registerHostHandlers,
   saveThenClose,
 } from "./host.js";
+import { isMediaAddress, serveMedia } from "./media.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
 import { RecoveryStore } from "./recovery.js";
 import { SettingsStore } from "./settings.js";
@@ -124,7 +125,9 @@ async function start(): Promise<void> {
   );
   session.defaultSession.setPermissionCheckHandler(() => false);
   protocol.handle(APP_SCHEME, (request) =>
-    serveEditor(request, join(builtFiles, "renderer"), (fileAddress) => net.fetch(fileAddress)),
+    isMediaAddress(request.url)
+      ? serveMedia(request)
+      : serveEditor(request, join(builtFiles, "renderer"), (fileAddress) => net.fetch(fileAddress)),
   );
   const settings = await SettingsStore.open(app.getPath("userData"), (changes) => {
     followTheme(changes);

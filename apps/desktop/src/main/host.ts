@@ -41,6 +41,7 @@ import {
   listedPackages,
   PackagesInstall,
 } from "./packages.js";
+import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
@@ -64,6 +65,8 @@ interface OwnedSession {
    * get, and the only ones it may name to the vision commands.
    */
   readonly pictures: Set<string>;
+  /** The addresses where the window plays videos of reports: they end with the session. */
+  readonly media: Set<string>;
   /** The id of the test case that the runtime loaded or saved last: it names the folder of its code. */
   testcaseId: string | undefined;
   /** The code of that test case: the runtime writes it into the workspace at a debug run. */
@@ -89,7 +92,7 @@ const FILE_COMMANDS = new Set(["load", "save"]);
 const RUN_COMMANDS = new Set(["run", "debug"]);
 
 /** Session commands that write a picture and name it in the `path` of their answer. */
-const PICTURE_COMMANDS = new Set(["screenshot.read", "capture.screenshot"]);
+const PICTURE_COMMANDS = new Set(["screenshot.read", "capture.screenshot", "report.picture"]);
 
 /** The parameters of the vision commands that name a picture for the runtime to read. */
 const PICTURE_PARAMS = ["image_path", "definition_path"] as const;
@@ -244,6 +247,23 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
       additionalProperties: false,
     },
     "capture.screenshot": noParameters,
+    "report.picture": {
+      oneOf: [
+        {
+          type: "object",
+          properties: { frame: { type: "integer", minimum: 0 } },
+          required: ["frame"],
+          additionalProperties: false,
+        },
+        {
+          type: "object",
+          properties: { id: identifier },
+          required: ["id"],
+          additionalProperties: false,
+        },
+      ],
+    },
+    "report.network": noParameters,
     "vision.suggest": {
       type: "object",
       properties: { image_path: { type: "string" }, scaling_factor: scalingFactor },
@@ -367,7 +387,11 @@ export function registerHostHandlers(
       closed: (reason) => {
         const owned = sessions.get(session);
         owned?.watcher?.close();
-        if (owned !== undefined) endInstall(owned);
+        if (owned !== undefined) {
+          endInstall(owned);
+          // The runtime removed its session folder, where the videos were.
+          forgetMedia(owned.media);
+        }
         sessions.delete(session);
         tell({ session, kind: "closed", reason });
       },
@@ -377,6 +401,7 @@ export function registerHostHandlers(
       python: command.file,
       owner: sender,
       pictures,
+      media: new Set(),
       testcaseId: undefined,
       code: {},
       workspace: undefined,
@@ -398,6 +423,9 @@ export function registerHostHandlers(
     const owned = sessionOf(session, sender);
     if (RUN_COMMANDS.has(method)) {
       throw new HostError("not_allowed", "A run is started through its own request.");
+    }
+    if (method === "report.artifact") {
+      throw new HostError("not_allowed", "A video of a report is played through its own request.");
     }
     const browserParams = WINDOW_BROWSER_PARAMS.get(method);
     const commandValidator = WINDOW_COMMAND_VALIDATORS.get(method);
@@ -456,6 +484,26 @@ export function registerHostHandlers(
       throw new HostError("not_allowed", "Studio shows only pictures that its runtime wrote.");
     }
     return pictureAddress(path);
+  });
+
+  handle(appOrigin, "runtime.video_address", async ({ session, name }, sender) => {
+    const owned = sessionOf(session, sender);
+    const { path, size } = await owned.process.request("report.artifact", { name });
+    if (typeof path !== "string" || typeof size !== "number") {
+      throw new HostError(
+        "protocol_error",
+        "The Alyvix runtime sent an answer Studio cannot read.",
+      );
+    }
+    if (size > MAX_VIDEO_BYTES) {
+      throw new HostError(
+        "too_large",
+        "The video is larger than 256 MiB, the most that Studio plays.",
+      );
+    }
+    const address = shareMedia(path);
+    owned.media.add(address);
+    return address;
   });
 
   handle(appOrigin, "runtime.pick_run_file", async (_payload, sender) => {

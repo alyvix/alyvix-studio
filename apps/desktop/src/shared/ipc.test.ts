@@ -41,6 +41,8 @@ test("the payloads the window sends are accepted", () => {
   ).toBe(true);
   expect(accepts("runtime.pick_run_file", {})).toBe(true);
   expect(accepts("runtime.read_picture", { session, path: "C:\\session\\rec_1.png" })).toBe(true);
+  expect(accepts("runtime.video_address", { session, name: "video.webm" })).toBe(true);
+  expect(accepts("runtime.video_address", { session, name: "video-12.webm" })).toBe(true);
   expect(
     accepts("runtime.open_in_ide", {
       session,
@@ -104,6 +106,8 @@ test.each<[string, HostChannel, unknown]>([
     { session, method: "run", params: {}, secrets: {} },
   ],
   ["a picture without a path", "runtime.read_picture", { session, path: "" }],
+  ["a video that is another artifact", "runtime.video_address", { session, name: "network.har" }],
+  ["a video that is a path", "runtime.video_address", { session, name: "../video.webm" }],
   [
     "code for the IDE with a name that leaves the code folder",
     "runtime.open_in_ide",

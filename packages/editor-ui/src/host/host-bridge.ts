@@ -191,12 +191,20 @@ export interface RuntimeSession {
 
   /**
    * A PNG picture that the runtime of this session wrote and named to it, in a `record.action`
-   * event or in the answer to `screenshot.read` or `capture.screenshot`, as a
+   * event or in the answer to `screenshot.read`, `report.picture` or `capture.screenshot`, as a
    * `data:image/png;base64,` address that the
    * page can show. The editor never reads a file: the host refuses any other path with
    * `not_allowed`, and a picture that is too large or not a PNG.
    */
   readPicture(path: string): Promise<string>;
+
+  /**
+   * An address where the page plays a video of the report that this session loaded last, by its
+   * name in the artifacts of the report (`video.webm`, `video-2.webm`). The host serves the file
+   * there for as long as the session lives; the editor never learns where the file is. Rejects
+   * with `not_found` when the report has no such video.
+   */
+  videoAddress(name: string): Promise<string>;
 
   /**
    * Gives the code files of the test case to the IDE of the user: the host writes them into the

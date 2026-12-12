@@ -75,6 +75,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
           files: { ...files },
         }),
       readPicture: (path) => ask("runtime.read_picture", { session, path }),
+      videoAddress: (name) => ask("runtime.video_address", { session, name }),
       openInIde: async (code, file, line) => {
         await ask("runtime.open_in_ide", { session, code: { ...code }, file, line });
       },

@@ -43,6 +43,11 @@ export interface HostRequests {
   "runtime.pick_run_file": { payload: Record<string, never>; value: RunFile | null };
   /** A picture that the runtime of the session named, as a `data:image/png;base64,` address. */
   "runtime.read_picture": { payload: { session: string; path: string }; value: string };
+  /**
+   * The address where the window plays a video of the report that the session loaded last, by
+   * the name of the artifact (`video.webm`). The main process serves the file there.
+   */
+  "runtime.video_address": { payload: { session: string; name: string }; value: string };
   "runtime.close": { payload: { session: string }; value: null };
   /**
    * Writes the code files into the workspace of the test case of the session, and opens `file`
@@ -96,6 +101,9 @@ export const MAX_CODE_FILE_BYTES = 1024 * 1024;
 const MAX_CODE_FILES = 500;
 
 const codeFile = { type: "string", pattern: CODE_FILE_PATTERN } as const;
+
+/** The name of a video in a report: the runtime stores one for each page, at most 99. */
+const VIDEO_NAME_PATTERN = "^video(-[0-9]{1,2})?\\.webm$";
 
 /** A recovery copy as the window sends it; the main process adds when it was written. */
 export const RECOVERY_COPY_SCHEMA = {
@@ -197,6 +205,12 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     type: "object",
     properties: { session: sessionId, path: { type: "string", minLength: 1, maxLength: 4096 } },
     required: ["session", "path"],
+    additionalProperties: false,
+  },
+  "runtime.video_address": {
+    type: "object",
+    properties: { session: sessionId, name: { type: "string", pattern: VIDEO_NAME_PATTERN } },
+    required: ["session", "name"],
     additionalProperties: false,
   },
   "runtime.close": onlySession,

@@ -76,8 +76,11 @@ Rules that every implementation follows:
   `pickToOpen` or `pickToSave`; the desktop host refuses any other one (`not_allowed`).
 - **The editor never reads a file.** `RuntimeSession.readPicture` gives a picture as a `data:`
   address, and only for a path that the runtime named to that session (in `record.action` or in
-  the answer of `screenshot.read` or `capture.screenshot`); the desktop host refuses any other
-  one (`not_allowed`). The pictures of `vision.suggest` and `vision.test` follow the same rule.
+  the answer of `screenshot.read`, `capture.screenshot` or `report.picture`); the desktop host
+  refuses any other one (`not_allowed`). The pictures of `vision.suggest` and `vision.test` follow
+  the same rule. `RuntimeSession.videoAddress` gives a video of the report that the session
+  loaded last, named as in the report (`video.webm`), as an address the page can play; the
+  editor never sends `report.artifact` itself.
 - **Errors are `HostError`** with a stable `code` and a message that can be shown to the user. For
   a failed command of a session the code is the `data.code` of the protocol.
 - **Server calls go through the host**, which adds the token, checks the certificate and refuses

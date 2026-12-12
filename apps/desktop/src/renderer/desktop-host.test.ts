@@ -80,6 +80,8 @@ test("a session sends its commands with its identifier and hears only its own ev
     "runtime.read_picture",
     { session: "s1", path: "C:\\session\\rec_1.png" },
   ]);
+  await session.videoAddress("video.webm");
+  expect(asked.at(-1)).toEqual(["runtime.video_address", { session: "s1", name: "video.webm" }]);
   // The install of the packages names only the session: the main process knows its file.
   await session.installPackages();
   await session.cancelInstall();

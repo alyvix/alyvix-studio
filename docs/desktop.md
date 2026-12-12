@@ -23,6 +23,7 @@ flowchart LR
         RS["main/recovery.ts: RecoveryStore"]
         FS["main/files.ts: writeAtomically"]
         PIC["main/pictures.ts: pictureAddress"]
+        MED["main/media.ts: shareMedia, serveMedia"]
         IDE["main/ide.ts: workspaceFolder, ideCommand, startIde"]
         PKG["main/packages.ts: installQuestion, PackagesInstall"]
     end
@@ -33,6 +34,7 @@ flowchart LR
     FILE[("settings.json")]
     COPIES[("recovery/*.json")]
     PNG[("PNG files that the runtime wrote")]
+    WEBM[("videos of a report that the runtime wrote")]
     CLIP["clipboard of the system"]
     UI -->|"HostBridge calls"| DH
     DH -->|"invoke(channel, payload)"| PRE
@@ -56,6 +58,9 @@ flowchart LR
     RP -->|"JSON-RPC on standard input and output"| RT
     HOST -->|"a path that the runtime named"| PIC
     PIC -->|"reads, checks size and PNG signature"| PNG
+    HOST -->|"a video path that the runtime named"| MED
+    MED -->|"reads in parts, on a Range request"| WEBM
+    MED -->|"the video at alyvix-studio://app/media/ID.webm"| UI
     HOST -->|"the folder of a test case, the place of a stop"| IDE
     IDE -->|"writes the attach configuration"| WS
     RT -->|"writes the code of a debug run"| WS
@@ -82,39 +87,42 @@ copies in "The recovery copy" below._
 The window shows the editor and nothing else. Each rule below is checked by the tests that start
 the built application (`apps/desktop/e2e`).
 
-| Rule                                                                                                                                                                                                                  | Where                                                                       |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| The page runs in the sandbox of the operating system, without Node.js                                                                                                                                                 | `app.enableSandbox()`, `webPreferences` in `main.ts`                        |
-| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                                                                                                                         | `contextIsolation`, `contextBridge` in `preload.ts`                         |
-| Only files of the application are loaded and run: no inline script, no code made from text                                                                                                                            | `contentSecurityPolicy` in `pages.ts`                                       |
-| A style element applies only with the nonce of its page, which is new in every answer; no inline style attribute is allowed                                                                                           | `serveEditor`, `contentSecurityPolicy` in `pages.ts`                        |
-| The page cannot reach the network                                                                                                                                                                                     | The same policy: there is no `connect-src`                                  |
-| The page cannot go to another address, open a window or embed another page                                                                                                                                            | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview`              |
-| No permission is given (camera, microphone, place, notifications, ...)                                                                                                                                                | The two permission handlers of the session                                  |
-| The files come from an address of the application, never from `file:`; a path cannot leave them                                                                                                                       | `alyvix-studio://app`, `editorFile` in `pages.ts`                           |
-| A request is answered only for the main frame of a page of the application                                                                                                                                            | `handle` in `host.ts`                                                       |
-| Every request is checked against the JSON schema of its channel before anything is done                                                                                                                               | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                               |
-| A failure reaches the page as a code and a safe message; the details stay in the main process                                                                                                                         | `handle` in `host.ts`                                                       |
-| The runtime reads and writes only files the user chose in a dialog of the main process                                                                                                                                | `chosenFiles`, `runtime.request` in `host.ts`                               |
-| A run writes its report only into the folder the main process chose; the window cannot name one                                                                                                                       | `runtime.start_run` in `host.ts`, `main.ts`                                 |
-| `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                                                                    | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                            |
-| The code of a test case that is debugged is written only into a folder the main process chose, named by the id of the test case, which must be a UUID                                                                 | `workspaceFolder` in `ide.ts`, `runtime.start_run` in `host.ts`             |
-| At a breakpoint in the code only the command of the settings is started, with a file of that folder; a window changes the command only after the user said yes                                                        | `showInIde`, `confirmIdeCommand`, `settings.write` in `host.ts`             |
-| "Open in the IDE" gives code files and a file of them, never a folder: at most 500 files with a name of the runtime rule, each at most 1 MiB                                                                          | `HOST_PAYLOAD_SCHEMAS`, `runtime.open_in_ide` in `host.ts`                  |
-| The code goes only into the workspace folder of the test case of that session, and only `code/*.py` and `code/lib/*.py` files are written or removed                                                                  | `checkOut` in `workspace.ts`, `runtime.open_in_ide` in `host.ts`            |
-| A code file comes back to the window only from that folder, with a name of the rule, at most 1 MiB and valid UTF-8                                                                                                    | `CodeWatcher` in `workspace.ts`                                             |
-| The commands of a run that waits carry exactly the parameters of the protocol (`pause`, `resume`, the steps, `set_breakpoints`, `get_variables`, `set_variable`, `evaluate_pin`)                                      | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                 |
-| A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                                                       | `chosenFiles`, `recovery.keep` in `host.ts`                                 |
-| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                                                     | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`                     |
-| Only the five inspecting commands pass, each with the parameters of the protocol (`x`, `y`, `ref` for `inspect.pick`; `locator` for `inspect.test_locator`; none for the others)                                      | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`                     |
-| A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths                                                                                     | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts`       |
-| `save` and `screenshot.read` carry only the parameters of the protocol (for each screenshot of `save`: `id`, or `id`, `path`, `context`, `control_rect`)                                                              | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                 |
-| `capture.screenshot` carries no parameter; `vision.suggest` and `vision.test` carry only the parameters of the protocol (`image_path`, `scaling_factor`; `config`, `image_path`, `definition_path`, `scaling_factor`) | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                 |
-| The vision commands name only pictures that the runtime named to the session of that window (`image_path`, `definition_path`)                                                                                         | `PICTURE_PARAMS`, `pictures`, `runtime.request` in `host.ts`                |
-| The window gets the bytes of a picture only when the runtime named its path to the session of that window, only a PNG file and at most 32 MiB                                                                         | `pictures`, `runtime.read_picture` in `host.ts`, `pictures.ts`              |
-| A picture reaches the page as a `data:` address, so the content security policy stays as it is                                                                                                                        | `pictureAddress` in `pictures.ts`, `img-src` in `pages.ts`                  |
-| An install of Python packages names only its session: the main process installs the list of the file that the session loaded or saved last, after Install in its own question                                         | `runtime.install_packages` in `host.ts`, `installQuestion` in `packages.ts` |
-| The install starts only the Python of the runtime, with the file as one argument and no shell; one at a time for a session, ended with its session, its window or `runtime.cancel_install`                            | `installCommand`, `PackagesInstall` in `packages.ts`, `host.ts`             |
+| Rule                                                                                                                                                                                                                  | Where                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The page runs in the sandbox of the operating system, without Node.js                                                                                                                                                 | `app.enableSandbox()`, `webPreferences` in `main.ts`                                  |
+| The page and the preload script live in two worlds: the page sees only `window.alyvixDesktop`                                                                                                                         | `contextIsolation`, `contextBridge` in `preload.ts`                                   |
+| Only files of the application are loaded and run: no inline script, no code made from text                                                                                                                            | `contentSecurityPolicy` in `pages.ts`                                                 |
+| A style element applies only with the nonce of its page, which is new in every answer; no inline style attribute is allowed                                                                                           | `serveEditor`, `contentSecurityPolicy` in `pages.ts`                                  |
+| The page cannot reach the network                                                                                                                                                                                     | The same policy: there is no `connect-src`                                            |
+| The page cannot go to another address, open a window or embed another page                                                                                                                                            | `will-navigate`, `setWindowOpenHandler`, `will-attach-webview`                        |
+| No permission is given (camera, microphone, place, notifications, ...)                                                                                                                                                | The two permission handlers of the session                                            |
+| The files come from an address of the application, never from `file:`; a path cannot leave them                                                                                                                       | `alyvix-studio://app`, `editorFile` in `pages.ts`                                     |
+| A request is answered only for the main frame of a page of the application                                                                                                                                            | `handle` in `host.ts`                                                                 |
+| Every request is checked against the JSON schema of its channel before anything is done                                                                                                                               | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                                         |
+| A failure reaches the page as a code and a safe message; the details stay in the main process                                                                                                                         | `handle` in `host.ts`                                                                 |
+| The runtime reads and writes only files the user chose in a dialog of the main process                                                                                                                                | `chosenFiles`, `runtime.request` in `host.ts`                                         |
+| A run writes its report only into the folder the main process chose; the window cannot name one                                                                                                                       | `runtime.start_run` in `host.ts`, `main.ts`                                           |
+| `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                                                                    | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                                      |
+| The code of a test case that is debugged is written only into a folder the main process chose, named by the id of the test case, which must be a UUID                                                                 | `workspaceFolder` in `ide.ts`, `runtime.start_run` in `host.ts`                       |
+| At a breakpoint in the code only the command of the settings is started, with a file of that folder; a window changes the command only after the user said yes                                                        | `showInIde`, `confirmIdeCommand`, `settings.write` in `host.ts`                       |
+| "Open in the IDE" gives code files and a file of them, never a folder: at most 500 files with a name of the runtime rule, each at most 1 MiB                                                                          | `HOST_PAYLOAD_SCHEMAS`, `runtime.open_in_ide` in `host.ts`                            |
+| The code goes only into the workspace folder of the test case of that session, and only `code/*.py` and `code/lib/*.py` files are written or removed                                                                  | `checkOut` in `workspace.ts`, `runtime.open_in_ide` in `host.ts`                      |
+| A code file comes back to the window only from that folder, with a name of the rule, at most 1 MiB and valid UTF-8                                                                                                    | `CodeWatcher` in `workspace.ts`                                                       |
+| The commands of a run that waits carry exactly the parameters of the protocol (`pause`, `resume`, the steps, `set_breakpoints`, `get_variables`, `set_variable`, `evaluate_pin`)                                      | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                           |
+| A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                                                       | `chosenFiles`, `recovery.keep` in `host.ts`                                           |
+| A recording command carries only the parameters of the protocol (`url`, `headed`, `screenshots`, `wait_for_user`)                                                                                                     | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`                               |
+| Only the five inspecting commands pass, each with the parameters of the protocol (`x`, `y`, `ref` for `inspect.pick`; `locator` for `inspect.test_locator`; none for the others)                                      | `WINDOW_BROWSER_PARAMS`, `runtime.request` in `host.ts`                               |
+| A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths                                                                                     | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts`                 |
+| `save` and `screenshot.read` carry only the parameters of the protocol (for each screenshot of `save`: `id`, or `id`, `path`, `context`, `control_rect`)                                                              | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                           |
+| `capture.screenshot` carries no parameter; `vision.suggest` and `vision.test` carry only the parameters of the protocol (`image_path`, `scaling_factor`; `config`, `image_path`, `definition_path`, `scaling_factor`) | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                           |
+| The vision commands name only pictures that the runtime named to the session of that window (`image_path`, `definition_path`)                                                                                         | `PICTURE_PARAMS`, `pictures`, `runtime.request` in `host.ts`                          |
+| The window gets the bytes of a picture only when the runtime named its path to the session of that window, only a PNG file and at most 32 MiB                                                                         | `pictures`, `runtime.read_picture` in `host.ts`, `pictures.ts`                        |
+| A picture reaches the page as a `data:` address, so the content security policy stays as it is                                                                                                                        | `pictureAddress` in `pictures.ts`, `img-src` in `pages.ts`                            |
+| `report.picture` carries only `frame` or `id`, and `report.network` no parameter; the window cannot send `report.artifact`                                                                                            | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                           |
+| A video of a report is asked for by its name in the report (`video.webm`, `video-2.webm`), never by a path; the main process gives the page an address of its own for the file the runtime named, at most 256 MiB     | `runtime.video_address` in `host.ts`, `shareMedia` in `media.ts`                      |
+| A video is served only at that address, only to a `GET`, only while its session is open; the page may play media only from the application                                                                            | `serveMedia` in `media.ts`, `protocol.handle` in `main.ts`, `media-src` in `pages.ts` |
+| An install of Python packages names only its session: the main process installs the list of the file that the session loaded or saved last, after Install in its own question                                         | `runtime.install_packages` in `host.ts`, `installQuestion` in `packages.ts`           |
+| The install starts only the Python of the runtime, with the file as one argument and no shell; one at a time for a session, ended with its session, its window or `runtime.cancel_install`                            | `installCommand`, `PackagesInstall` in `packages.ts`, `host.ts`                       |
 
 The developer tools of the window can be opened only when the application is not packaged.
 
@@ -296,6 +304,53 @@ cannot send `run` or `debug` through `runtime.request`, so this is the only way 
   says what the runtime says (`error_code` `stop_requested` or not).
 - **When the runtime goes away** during a run, what was running counts as failed and the run panel
   says that the runtime stopped.
+
+## The panels of a report
+
+The answer to `load` of a report holds its measures, values, log and the names of its
+artifacts, so the step, values, log and transaction panels need nothing more. The pictures, the
+video and the network log stay in the report file: the runtime gives them from the report it
+loaded last.
+
+```mermaid
+sequenceDiagram
+    participant R as ReportPanels.vue (window)
+    participant H as host.ts (main process)
+    participant M as media.ts
+    participant X as Runtime process
+    R->>H: invoke("runtime.request", { method: "report.picture", params: { frame } or { id } })
+    H->>X: report.picture
+    X-->>H: { path, width, height }
+    Note over H: adds path to the pictures of the session
+    H-->>R: { path, width, height }
+    R->>H: invoke("runtime.read_picture", { session, path })
+    H-->>R: the PNG as a data address
+    R->>H: invoke("runtime.video_address", { session, name: "video.webm" })
+    H->>X: report.artifact { name }
+    X-->>H: { path, size }
+    Note over H: refuses a video over 256 MiB (too_large)
+    H->>M: shareMedia(path)
+    M-->>R: alyvix-studio://app/media/ID.webm
+    R->>M: GET with Range, from the video element
+    M-->>R: 206 and the bytes asked for
+    R->>H: invoke("runtime.request", { method: "report.network", params: {} })
+    H->>X: report.network
+    X-->>R: { requests: at most 5000 rows, truncated }
+```
+
+_The page names a picture by its frame or its id and a video by its name in the report; the
+runtime writes the file into its session folder and the main process decides what the page gets:
+a `data:` address for a picture, an address of its own for a video. The addresses of the videos
+are forgotten when the session closes. The network log never reaches the page as a file: the
+runtime reads the HAR file of the report and answers rows._
+
+- **The video follows the replay.** It has no controls: at each moment of the replay it is moved
+  to the same part of its length as the moment is of the run. The times of a report leave out
+  what the run did off the clock (the start of the browser, the screenshots), and the video shows
+  it; stretching the run over the video spreads those pauses evenly, so a moment of the video is
+  close to the graph but not exact.
+- **The network table** shows the start of each request on the clock of the machine, from the
+  start of the run, and does not follow the replay.
 
 ## Debugging
 
