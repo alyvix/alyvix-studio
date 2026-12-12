@@ -22,9 +22,12 @@ import EdgeMarker from "../canvas/EdgeMarker.vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import { statusLabel, withGroups, type NodeRunStatus } from "../canvas/run-status.js";
 import { RUN_NOTES, RUN_STATUSES, type CanvasRendering } from "../canvas/view.js";
-import type { ClipboardAccess } from "../host/index.js";
+import { DEFAULT_PANEL_SIZES } from "../app/panel-size.js";
+import PanelBorder from "../app/PanelBorder.vue";
+import type { ClipboardAccess, RuntimeSession } from "../host/index.js";
 import PlayerBar from "./PlayerBar.vue";
 import type { OpenedReport } from "./report.js";
+import ReportPanels from "./ReportPanels.vue";
 
 // The report of a run: the test case as it was when it ran, on a canvas that takes no changes,
 // and the replay of the run on it. A marker travels along the edge into the next node, a node is
@@ -36,6 +39,8 @@ const props = defineProps<{
   report: OpenedReport;
   rendering: CanvasRendering;
   clipboard: ClipboardAccess;
+  /** The runtime that loaded the report: the panels ask it for the pictures and the media. */
+  session: RuntimeSession | undefined;
 }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useTranslation();
@@ -117,6 +122,14 @@ function nameOf(step: ReplayStep): string {
   const node = view?.node(step.node);
   return view === undefined || node === undefined ? step.node : titleOf(view, node);
 }
+
+function definitionOf(step: ReplayStep): string | undefined {
+  const target = refOf(step.graph);
+  return target === undefined ? undefined : model.graph(target)?.node(step.node)?.screenshot_id;
+}
+
+/** The height of the panels under the graph, at first as under the editor; 0: hidden. */
+const panelsHeight = ref(DEFAULT_PANEL_SIZES.bottom);
 
 /** The step the marker travels to: a number, so that what follows is made once for a travel. */
 const target = computed(() => (moment.value.travel === undefined ? -1 : moment.value.step + 1));
@@ -290,6 +303,23 @@ const started = computed(() =>
         :part="travel.part"
       />
     </GraphCanvas>
+    <PanelBorder
+      panel="bottom"
+      :size="panelsHeight"
+      :label="t('report.panels.border')"
+      @resize="panelsHeight = $event"
+      @settle="panelsHeight = $event"
+    />
+    <ReportPanels
+      v-show="panelsHeight > 0"
+      class="report-view__panels"
+      :style="{ height: `${panelsHeight}px` }"
+      :report="report.content"
+      :replay="replay"
+      :name="nameOf"
+      :definition="definitionOf"
+      :session="session"
+    />
     <PlayerBar :replay="replay" :name="nameOf" />
   </section>
 </template>
@@ -406,5 +436,9 @@ const started = computed(() =>
 .report-view__canvas {
   flex: 1 1 0;
   min-height: 0;
+}
+
+.report-view__panels {
+  flex: none;
 }
 </style>

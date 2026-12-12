@@ -86,6 +86,128 @@
       "time": "{{now}} of {{total}} s",
       "position": "Position in the run",
       "step": "{{name}}: {{status}}"
+    },
+    "panels": {
+      "title": "Details of the run",
+      "border": "Border of the details of the run: drag to resize, double-click to hide or show",
+      "tabs": {
+        "step": "Step",
+        "values": "Values",
+        "log": "Log",
+        "video": "Video",
+        "network": "Network",
+        "transactions": "Transactions"
+      },
+      "no_step": "The replay is before the first step. Press Play, or click a step on the line below.",
+      "no_runtime": "The Alyvix runtime is not running, so the pictures, the video and the network log of the report cannot be read. Close the report and open it again once the runtime has started.",
+      "not_measured": "“{{name}}” has no measure: only a measured node has a value, limits and pictures of the run.",
+      "picture": "Picture",
+      "kinds": {
+        "compare": "Compare",
+        "definition": "Definition",
+        "on_success": "Run",
+        "on_failure": "Run, at the failure",
+        "annotation": "Annotation"
+      },
+      "no_picture": "This step has no picture. A run keeps a picture when the screenshot settings of the test case or of the node ask for one; a definition picture comes from recording or from the picture tab of a vision node.",
+      "reading": "Reading the picture…",
+      "picture_failed": "The picture cannot be shown: {{reason}}",
+      "compare": "Compare the definition with the run",
+      "definition_side": "Definition",
+      "run_side": "Run",
+      "measure": "Measure",
+      "value": "Value",
+      "milliseconds": "{{value}} ms",
+      "source": "Measured by",
+      "sources": {
+        "browser": "the browser",
+        "wall": "the clock of the machine"
+      },
+      "warning": "Warning limit",
+      "critical": "Critical limit",
+      "timeout": "Timeout",
+      "state": "State",
+      "error": "Why it failed",
+      "details": "Details",
+      "values": {
+        "none": "No variable, output or read text has a value at this moment of the run.",
+        "name": "Name",
+        "kind": "Kind",
+        "type": "Type",
+        "value": "Value",
+        "cut": "{{value}} (cut at the size limit)",
+        "kinds": {
+          "variable": "Variable",
+          "output": "Output",
+          "text": "Text read"
+        }
+      },
+      "log": {
+        "none": "No line of the log was written until this moment of the run.",
+        "time": "Time (s)",
+        "source": "From",
+        "level": "Level",
+        "message": "Message",
+        "sources": {
+          "runtime": "Alyvix",
+          "browser_console": "Browser console",
+          "user": "Test case"
+        },
+        "levels": {
+          "debug": "Debug",
+          "info": "Info",
+          "warning": "Warning",
+          "error": "Error"
+        }
+      },
+      "video": {
+        "none": "This report has no video: the run did not record one. A run records a video when the video setting of the test case is “always”, or “on failure” and the run failed.",
+        "page": "Page",
+        "page_number": "Page {{number}}",
+        "label": "Video of the run",
+        "loading": "Loading the video…",
+        "failed": "The video cannot be played: {{reason}}",
+        "broken": "the file of the video is damaged or in a format Studio cannot play.",
+        "follows": "The video follows the replay: use the controls under the graph. Its moment is close to the graph, not exact: the times of the run leave out the start of the browser and the taking of screenshots, which the video shows."
+      },
+      "network": {
+        "none": "This report has no network log: the run did not record one. A run records it when the network log setting of the test case is “always”, or “on failure” and the run failed.",
+        "loading": "Reading the network log…",
+        "failed": "The network log cannot be shown: {{reason}}",
+        "filter": "Filter the requests",
+        "filter_placeholder": "Address, method, status or type",
+        "shown": "{{shown}} of {{count}} requests",
+        "truncated": "The log has more requests: only the first {{count}} are listed.",
+        "nothing_matches": "No request matches the filter. Clear it to see them all.",
+        "start": "Start (ms)",
+        "method": "Method",
+        "url": "Address",
+        "status": "Status",
+        "type": "Type",
+        "size": "Size (bytes)",
+        "time": "Time (ms)",
+        "waterfall": "Waterfall",
+        "no_answer": "No answer",
+        "phase": "{{name}}: {{value}} ms",
+        "phase_names": {
+          "blocked": "Blocked",
+          "dns": "DNS",
+          "connect": "Connect",
+          "ssl": "TLS",
+          "send": "Send",
+          "wait": "Wait for the answer",
+          "receive": "Receive"
+        },
+        "unreadable": "the Alyvix runtime sent an answer Studio cannot read. Update Studio and the runtime to the same version.",
+        "clear": "Clear the filter",
+        "clock": "The start of each request is on the clock of the machine, from the start of the run; the times of the replay leave out the start of the browser and the taking of screenshots."
+      },
+      "transactions": {
+        "none": "The run has no measure of a node, a group or a function call.",
+        "title": "Measures of the run",
+        "item": "{{name}}: {{status}}, {{value}}",
+        "not_executed": "not executed"
+      }
     }
   },
   "problems": {

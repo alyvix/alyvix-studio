@@ -1191,13 +1191,37 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
       "The page did not finish loading within 10 seconds.",
     );
     await expect.poll(() => reportStatus(page, "n2")).toBe("failed");
-    expect(await reportStatus(page, "n3")).toBe("skipped");
+
+    // The panels under the graph show the step of the moment: the definition over the picture
+    // of the run, and the measure. The runtime gives the pictures from the report it loaded.
+    const compared = '[data-test="report-compare"] img[src^="data:image/png"]';
+    await expect.poll(() => page.locator(compared).count(), { timeout: 15_000 }).toBe(2);
+    expect(await page.textContent('[data-test="report-measure-value"]')).toMatch(/ms$/);
+    await page.click('[data-test="report-picture-on_failure"]');
+    await page.waitForSelector('[data-test="report-picture"][src^="data:image/png"]');
+    // The values and the log are those of the moment; this run kept no video and no network log.
+    await page.click('[data-test="report-tab-values"]');
+    expect(await page.textContent('[data-test="report-value"]')).toContain("order_total");
+    await page.click('[data-test="report-tab-log"]');
+    expect(await page.locator('[data-test="report-log-line"]').count()).toBe(2);
+    await page.click('[data-test="report-tab-video"]');
+    await page.waitForSelector('[data-test="report-no-video"]');
+    await page.click('[data-test="report-tab-network"]');
+    await page.waitForSelector('[data-test="report-no-network"]');
+    await page.click('[data-test="report-tab-transactions"]');
+    expect(await page.locator('[data-test="report-transaction"]').count()).toBe(3);
+
+    // Hidden panels give the graph all the room, and the node after the failure comes into view.
+    const inReport = '[data-test="report-view"]';
+    const panelBorder = `${inReport} [data-test="border-bottom"]`;
+    await page.dblclick(panelBorder);
+    await page.waitForSelector('[data-test="report-panels"]', { state: "hidden" });
+    await expect.poll(() => reportStatus(page, "n3")).toBe("skipped");
     expect(await page.textContent('[data-test="node-note"]')).toContain("did not finish loading");
     // This report was written before a report kept the way of its run.
     await page.waitForSelector('[data-test="report-no-flow"]');
 
     // A report takes no change and says so, but a group still closes and opens.
-    const inReport = '[data-test="report-view"]';
     await page.click(`${inReport} ${canvasNode("n2")} .testcase-node__title`);
     await page.keyboard.press("Delete");
     await page.locator('[data-test="report-refused"]', { hasText: "cannot be changed" }).waitFor();
@@ -1211,8 +1235,19 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     // From the start nothing ran yet; one step forward and the first node runs.
     await page.click('[data-test="player-start"]');
     await expect.poll(() => reportStatus(page, "n2")).toBeNull();
+    await page.dblclick(panelBorder);
+    await page.click('[data-test="report-tab-log"]');
+    expect(await page.locator('[data-test="report-log-line"]').count()).toBe(0);
     await page.click('[data-test="player-forward"]');
     await expect.poll(() => reportStatus(page, "n2")).toBe("running");
+    // A measure of the list takes the replay to it; the measure of n3 never ran.
+    await page.click('[data-test="player-start"]');
+    await page.click('[data-test="report-tab-transactions"]');
+    const measures = page.locator('[data-test="report-transaction"]');
+    expect(await measures.nth(2).isDisabled()).toBe(true);
+    await measures.nth(1).click();
+    await expect.poll(() => reportStatus(page, "n2")).toBe("running");
+    expect(await measures.nth(1).getAttribute("aria-current")).toBe("step");
     // Played to its end, the result is there again.
     await page.click('[data-test="player-play"]');
     await expect.poll(() => reportStatus(page, "n2"), { timeout: 15_000 }).toBe("failed");

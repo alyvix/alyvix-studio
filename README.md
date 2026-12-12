@@ -693,6 +693,7 @@ flowchart LR
         PB["PlayerBar (report/PlayerBar.vue)"]
         GC["GraphCanvas, read only"]
         EM["EdgeMarker (canvas/EdgeMarker.vue)"]
+        PN["ReportPanels (report/ReportPanels.vue)"]
     end
     subgraph gm ["graph-model"]
         RC["reportContent (report.ts)"]
@@ -701,6 +702,7 @@ flowchart LR
         UR["useReplay (replay.ts)"]
         ST["stepsOf, restOf (timeline.ts)"]
         TL["Timeline (timeline.ts)"]
+        MO["valuesAt, logUntil, transactionsOf (moment.ts)"]
     end
     FILE -->|"load (path)"| RUNTIME
     RUNTIME -->|"testcase, layout, code, report"| TF
@@ -712,13 +714,17 @@ flowchart LR
     PB -->|"play, pause, step, seek, speed"| UR
     RV -->|"RUN_STATUSES, RUN_NOTES"| GC
     RV -->|"the edge, and how far along it"| EM
+    RV -->|"the replay and the content"| PN
+    PN -->|"the moment of the replay"| MO
+    PN -->|"report.picture, report.network, the address of a video"| RUNTIME
 ```
 
 _From a report file to the replay on the graph. The runtime reads the file; its answer to `load`
 has the test case of the run and, in `report`, the run record, the measured spans, the way of the
 flow, the values and the log. `report-player` knows nothing of the canvas: it turns a position of
 the replay into the step that runs and the state of each node, and `ReportView` gives those to the
-same canvas the editor uses._
+same canvas the editor uses. The panels under the canvas follow the same replay; the pictures,
+the video and the network log stay in the report file, and the runtime gives them on request._
 
 - **Opening.** **Open** with a report file, or **Replay on the graph** in the Run panel, which
   opens the report of the last run of the window. A report opens at its end, so the result is
@@ -745,8 +751,17 @@ same canvas the editor uses._
   inside a function are left out and its call is one step.
 - **An older report** has no `flow.jsonl`. The replay then goes through its measured nodes only,
   and the view says so.
-- Over 3000 steps the line shows no blocks, only the slider. The screenshots, the values and the
-  other files of a report are not shown yet.
+- Over 3000 steps the line shows no blocks, only the slider.
+- **The panels** (`ReportPanels`, between the canvas and the controls, with a border to resize
+  or hide them) show the moment of the replay. **Step** (`StepDetails`): the pictures of the step
+  (the definition, the run, at the failure, the annotation, and "Compare", the definition over
+  the run with a slider) and its measure with its clock, limits, state, reason and details.
+  **Values**: each variable, output and text read as it was at that moment (`valuesAt`). **Log**:
+  the lines written until then (`logUntil`). **Video** (`VideoPanel`): the video of each page,
+  moved close to the moment (the run is stretched over the video). **Network** (`NetworkTable`): the requests of the network
+  log with a filter and a waterfall. **Transactions** (`TransactionList`): the measures of the
+  run side by side; a click takes the replay to one. How the pictures, the video and the network
+  log reach the window is in [docs/desktop.md](docs/desktop.md), "The panels of a report".
 
 ### Debugging a test case
 

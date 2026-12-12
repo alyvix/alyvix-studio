@@ -1365,6 +1365,7 @@ onBeforeUnmount(() => {
       :report="report"
       :rendering="rendering"
       :clipboard="host.clipboard"
+      :session="session"
       @close="report = undefined"
     />
 

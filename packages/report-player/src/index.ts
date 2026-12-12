@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+export { detailsOf, logUntil, stepOfSpan, transactionsOf, valuesAt } from "./moment.js";
 export { SPEEDS, useReplay } from "./replay.js";
 export type { Replay } from "./replay.js";
 export {
