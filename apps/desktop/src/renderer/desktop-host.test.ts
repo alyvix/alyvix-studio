@@ -129,10 +129,46 @@ test("a save that the main process asks for is done by the editor and answered",
 
 test("the parts that are not built yet say so", async () => {
   const host = createDesktopHost(fakeApi({}).api);
-  await expect(host.secrets.has({ scope: "s", name: "n" })).rejects.toMatchObject({
+  await expect(host.servers.request("p", { method: "GET", path: "server" })).rejects.toMatchObject({
     code: "not_available",
   });
-  await expect(host.servers.profiles()).rejects.toMatchObject({ code: "not_available" });
+});
+
+test("the vault and the servers are asked by key and by profile, and a token goes only to sign in", async () => {
+  const { api, asked } = fakeApi({
+    "secrets.has": { ok: true, value: true },
+    "secrets.state": { ok: true, value: "locked" },
+  });
+  const host = createDesktopHost(api);
+  const key = { scope: "parameter:t1", name: "password" };
+  await host.secrets.store(key, "typed");
+  expect(await host.secrets.has(key)).toBe(true);
+  await host.secrets.remove(key);
+  expect(await host.secrets.state()).toBe("locked");
+  await host.secrets.unlock("a passphrase");
+  await host.servers.saveProfile({
+    name: "prod",
+    url: "https://neteye.example.com",
+    tenant: "ours",
+    method: "token",
+  });
+  await host.servers.signIn("prod", "axp_x");
+  await host.servers.signIn("sso");
+  await host.servers.signOut("prod");
+  expect(asked).toEqual([
+    ["secrets.store", { ...key, value: "typed" }],
+    ["secrets.has", key],
+    ["secrets.remove", key],
+    ["secrets.state", {}],
+    ["secrets.unlock", { passphrase: "a passphrase" }],
+    [
+      "servers.save_profile",
+      { name: "prod", url: "https://neteye.example.com", tenant: "ours", method: "token" },
+    ],
+    ["servers.sign_in", { profile: "prod", token: "axp_x" }],
+    ["servers.sign_in", { profile: "sso" }],
+    ["servers.sign_out", { profile: "prod" }],
+  ]);
 });
 
 test("settings are read and written by dotted name, and their changes are heard until disposed", async () => {

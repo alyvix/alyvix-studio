@@ -26,10 +26,25 @@ test("the payloads the window sends are accepted", () => {
       session,
       method: "debug",
       params: {},
-      secrets: { password: { scope: "parameter:t1", name: "password" } },
+      secrets: { password: { scope: `parameter:${session}`, name: "password" } },
       files: {},
     }),
   ).toBe(true);
+  expect(
+    accepts("secrets.store", { scope: `parameter:${session}`, name: "password", value: "v" }),
+  ).toBe(true);
+  expect(accepts("secrets.has", { scope: `parameter:${session}`, name: "password" })).toBe(true);
+  expect(accepts("secrets.unlock", { passphrase: "a passphrase" })).toBe(true);
+  expect(
+    accepts("servers.save_profile", {
+      name: "Production",
+      url: "https://neteye.example.com",
+      tenant: "master",
+      method: "identity_provider",
+    }),
+  ).toBe(true);
+  expect(accepts("servers.sign_in", { profile: "Production", token: "axp_1" })).toBe(true);
+  expect(accepts("servers.sign_in", { profile: "Production" })).toBe(true);
   expect(
     accepts("runtime.start_run", {
       session,
@@ -105,6 +120,43 @@ test.each<[string, HostChannel, unknown]>([
     "runtime.start_run",
     { session, method: "run", params: {}, secrets: {} },
   ],
+  [
+    "a secret of a run that is the token of a server",
+    "runtime.start_run",
+    {
+      session,
+      method: "run",
+      params: {},
+      secrets: { password: { scope: "server:Production", name: "token" } },
+      files: {},
+    },
+  ],
+  [
+    "a secret of the vault outside the parameters",
+    "secrets.has",
+    { scope: "server:p", name: "token" },
+  ],
+  [
+    "a secret named with a path",
+    "secrets.store",
+    { scope: `parameter:${session}`, name: "../x", value: "v" },
+  ],
+  [
+    "a profile with another way to sign in",
+    "servers.save_profile",
+    { name: "p", url: "https://x", tenant: "t", method: "password" },
+  ],
+  [
+    "a profile whose name starts with a space",
+    "servers.save_profile",
+    { name: " p", url: "https://x", tenant: "t", method: "token" },
+  ],
+  [
+    "a tenant that is a path",
+    "servers.save_profile",
+    { name: "p", url: "https://x", tenant: "a/../b", method: "token" },
+  ],
+  ["a sign-in that names an address", "servers.sign_in", { profile: "p", url: "https://x" }],
   ["a picture without a path", "runtime.read_picture", { session, path: "" }],
   ["a video that is another artifact", "runtime.video_address", { session, name: "network.har" }],
   ["a video that is a path", "runtime.video_address", { session, name: "../video.webm" }],

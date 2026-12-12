@@ -275,8 +275,9 @@ export interface SettingsAccess {
 // ------------------------------------------------------------------------------------- secrets
 
 /**
- * Names one secret in the vault of the host. `scope` keeps secrets of different uses apart, for
- * example `parameter:<testcase id>` or `server:<profile>`.
+ * Names one secret in the vault of the host. `scope` keeps secrets of different uses apart: the
+ * editor uses `parameter:<testcase id>` for the secret parameters of a test case. The tokens of
+ * the servers are in the vault too, where the editor cannot name them.
  */
 export interface SecretKey {
   readonly scope: string;
@@ -289,20 +290,66 @@ export interface SecretKey {
  */
 export type RunSecret = SecretKey | { readonly value: string };
 
-/** The vault can be written, asked and emptied. A value can never be read back by the editor. */
+/** The scope of the secret parameters of a test case in the vault. */
+export function parameterScope(testcaseId: string): string {
+  return `parameter:${testcaseId}`;
+}
+
+/**
+ * How the vault is protected.
+ * - `system`: by the operating system (the user's keychain or credential store); always open.
+ * - `open`: by a passphrase of the user, typed in this session.
+ * - `locked`: by a passphrase that was not typed yet in this session.
+ * - `new`: the system cannot protect it here and there is no passphrase yet.
+ */
+export type VaultState = "system" | "open" | "locked" | "new";
+
+/**
+ * The vault can be written, asked and emptied. A value can never be read back by the editor. While
+ * the vault is `locked` or `new`, `store`, `has` and `remove` fail with `vault_locked`.
+ */
 export interface SecretAccess {
   store(key: SecretKey, value: string): Promise<void>;
   has(key: SecretKey): Promise<boolean>;
   remove(key: SecretKey): Promise<void>;
+  state(): Promise<VaultState>;
+  /**
+   * Opens a vault protected by a passphrase; for a `new` one, makes it with this passphrase.
+   * Fails with `wrong_passphrase`, or with `passphrase_too_short` for a new vault.
+   */
+  unlock(passphrase: string): Promise<void>;
+  /**
+   * Deletes the vault with every secret in it, after the host asked the user; the way out of a
+   * forgotten passphrase. The servers are signed out. Fails with `cancelled` when the user says no.
+   */
+  reset(): Promise<void>;
 }
 
 // ------------------------------------------------------------------------------------- servers
 
-export interface ServerProfile {
+/**
+ * How the user signs in to a server: with a personal access token, or at the identity provider
+ * of the server, in the browser of the system.
+ */
+export type SignInMethod = "token" | "identity_provider";
+
+/** A server as the user describes it. */
+export interface ServerProfileFields {
+  /** Names the profile; unique. */
   readonly name: string;
+  /** The address of the server, for example `https://neteye.example.com`. */
   readonly url: string;
   readonly tenant: string;
+  readonly method: SignInMethod;
+}
+
+export interface ServerProfile extends ServerProfileFields {
   readonly signedIn: boolean;
+  /**
+   * The SHA-256 fingerprint of a certificate that the user chose to trust for this server,
+   * because the system does not trust it; missing when the system trusts the server.
+   */
+  readonly trustedCertificate?: string;
 }
 
 export interface ServerRequest {
@@ -323,9 +370,27 @@ export interface ServerResponse {
 export interface ServerAccess {
   profiles(): Promise<readonly ServerProfile[]>;
 
-  /** Starts the sign-in of a profile. The token is kept by the host. */
-  signIn(profile: string): Promise<void>;
+  /**
+   * Adds a profile, or changes the one with the same name. A new address signs the profile out
+   * and forgets the certificate trusted for the old one; another method signs it out.
+   */
+  saveProfile(profile: ServerProfileFields): Promise<void>;
+  /** Removes a profile, its tokens and the certificate trusted for it. */
+  removeProfile(profile: string): Promise<void>;
+
+  /**
+   * Signs a profile in, and resolves once the server took the token. With the method `token` the
+   * editor gives the personal access token the user typed, and then forgets it; with
+   * `identity_provider` the host opens the sign-in page of the provider in the browser of the
+   * system and waits for it. The token is kept by the host. When the server has a certificate
+   * that the system does not trust, the host shows its fingerprint and asks the user first.
+   */
+  signIn(profile: string, token?: string): Promise<void>;
+  /** Stops waiting for the browser: the sign-in that waits fails with `cancelled`. */
+  cancelSignIn(profile: string): Promise<void>;
   signOut(profile: string): Promise<void>;
+  /** Takes back the trust in the certificate of a server: the next sign-in asks again. */
+  forgetCertificate(profile: string): Promise<void>;
 
   /**
    * Calls the API of a server with the token of the profile. The host adds the token, checks the

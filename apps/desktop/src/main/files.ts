@@ -1,18 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Files of the user data folder that must never be left half written: the settings and the
-// recovery copies of test cases.
+// Files of the user data folder that must never be left half written: the settings, the server
+// profiles, the vault and the recovery copies of test cases.
 
 import { randomUUID } from "node:crypto";
 import { open, rename, rm } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";
 
-/** Writes the whole file or nothing: a crash leaves the old file or the new one, never half. */
-export async function writeAtomically(file: string, text: string): Promise<void> {
+/**
+ * Writes the whole file or nothing: a crash leaves the old file or the new one, never half. `mode`
+ * is the permission of a new file on Linux and macOS (0o600: only the user).
+ */
+export async function writeAtomically(file: string, text: string, mode?: number): Promise<void> {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
-    const handle = await open(temporary, "wx");
+    const handle = await open(temporary, "wx", mode);
     try {
       await handle.writeFile(text, "utf8");
       await handle.sync();

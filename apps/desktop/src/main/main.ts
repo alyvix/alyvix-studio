@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -10,6 +11,7 @@ import {
   nativeTheme,
   net,
   protocol,
+  safeStorage,
   session,
   webContents,
 } from "electron";
@@ -26,7 +28,9 @@ import {
 import { isMediaAddress, serveMedia } from "./media.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
 import { RecoveryStore } from "./recovery.js";
+import { ServerProfiles } from "./servers.js";
 import { SettingsStore } from "./settings.js";
+import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
 
 const builtFiles = join(import.meta.dirname, "..");
 
@@ -145,8 +149,21 @@ async function start(): Promise<void> {
   // earlier start of Studio are not kept.
   const reports = join(userData, "reports");
   await rm(reports, { recursive: true, force: true });
+  const vault = await Vault.open(userData, systemCipher, argon2idKey);
+  // The servers are reached through sessions apart, kept in memory: the windows have no network.
+  const servers = await ServerProfiles.open(userData, vault, () =>
+    session.fromPartition(`servers-${randomUUID()}`),
+  );
   // The code of a test case that is debugged, by the id of the test case, for the IDE.
-  registerHostHandlers(APP_ORIGIN, settings, reports, join(userData, "workspaces"), recovery);
+  registerHostHandlers(
+    APP_ORIGIN,
+    settings,
+    reports,
+    join(userData, "workspaces"),
+    recovery,
+    vault,
+    servers,
+  );
   openAnotherWindow = () => openWindow(recovery);
   openWindow(recovery);
 }
@@ -167,6 +184,18 @@ if (firstProcess) {
       app.exit(1);
     });
 }
+
+/**
+ * The protection of the operating system. On Linux without a secret service Electron falls back
+ * to a fixed key (`basic_text`), which protects nothing: the vault then asks for a passphrase.
+ */
+const systemCipher: SystemCipher = {
+  available: () =>
+    safeStorage.isEncryptionAvailable() &&
+    (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text"),
+  encrypt: (text) => safeStorage.encryptString(text),
+  decrypt: (data) => safeStorage.decryptString(data),
+};
 
 /** The frame of the window and what Chromium draws itself follow the theme of the settings. */
 function followTheme(values: JsonObject): void {

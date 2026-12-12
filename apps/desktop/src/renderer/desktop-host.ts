@@ -149,15 +149,43 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       },
     },
     secrets: {
-      store: () => notBuilt("Secrets"),
-      has: () => notBuilt("Secrets"),
-      remove: () => notBuilt("Secrets"),
+      store: async (key, value) => {
+        await ask("secrets.store", { scope: key.scope, name: key.name, value });
+      },
+      has: (key) => ask("secrets.has", { scope: key.scope, name: key.name }),
+      remove: async (key) => {
+        await ask("secrets.remove", { scope: key.scope, name: key.name });
+      },
+      state: () => ask("secrets.state", {}),
+      unlock: async (passphrase) => {
+        await ask("secrets.unlock", { passphrase });
+      },
+      reset: async () => {
+        await ask("secrets.reset", {});
+      },
     },
     servers: {
-      profiles: () => notBuilt("Servers"),
-      signIn: () => notBuilt("Servers"),
-      signOut: () => notBuilt("Servers"),
-      request: () => notBuilt("Servers"),
+      profiles: () => ask("servers.profiles", {}),
+      saveProfile: async ({ name, url, tenant, method }) => {
+        await ask("servers.save_profile", { name, url, tenant, method });
+      },
+      removeProfile: async (profile) => {
+        await ask("servers.remove_profile", { profile });
+      },
+      signIn: async (profile, token) => {
+        await ask("servers.sign_in", token === undefined ? { profile } : { profile, token });
+      },
+      cancelSignIn: async (profile) => {
+        await ask("servers.cancel_sign_in", { profile });
+      },
+      signOut: async (profile) => {
+        await ask("servers.sign_out", { profile });
+      },
+      forgetCertificate: async (profile) => {
+        await ask("servers.forget_certificate", { profile });
+      },
+      // Open from and save to a server come with their own task.
+      request: () => notBuilt("Requests to a server"),
     },
   };
 }

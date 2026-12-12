@@ -10,9 +10,13 @@ import {
   type JsonObject,
   type RunFile,
   type RunSecret,
+  type SecretKey,
+  type ServerProfile,
+  type ServerProfileFields,
   type SessionCloseReason,
   type TestCaseLocation,
   type UnsavedAnswer,
+  type VaultState,
 } from "@alyvix/editor-ui/host";
 
 /** The requests of the window, by channel: what is sent and what comes back. */
@@ -82,6 +86,22 @@ export interface HostRequests {
   };
   "recovery.find": { payload: Record<string, never>; value: FoundRecoveryCopy | null };
   "recovery.discard": { payload: Record<string, never>; value: null };
+  /** A window names only the secrets of the parameters of test cases. */
+  "secrets.store": { payload: SecretKey & { value: string }; value: null };
+  "secrets.has": { payload: SecretKey; value: boolean };
+  "secrets.remove": { payload: SecretKey; value: null };
+  "secrets.state": { payload: Record<string, never>; value: VaultState };
+  "secrets.unlock": { payload: { passphrase: string }; value: null };
+  /** Deletes the vault after the user said yes in a question of the main process. */
+  "secrets.reset": { payload: Record<string, never>; value: null };
+  "servers.profiles": { payload: Record<string, never>; value: ServerProfile[] };
+  "servers.save_profile": { payload: ServerProfileFields; value: null };
+  "servers.remove_profile": { payload: { profile: string }; value: null };
+  /** `token`: the personal access token the user typed, for a profile with that method. */
+  "servers.sign_in": { payload: { profile: string; token?: string }; value: null };
+  "servers.cancel_sign_in": { payload: { profile: string }; value: null };
+  "servers.sign_out": { payload: { profile: string }; value: null };
+  "servers.forget_certificate": { payload: { profile: string }; value: null };
 }
 
 export type HostChannel = keyof HostRequests;
@@ -118,6 +138,40 @@ export const RECOVERY_COPY_SCHEMA = {
     requirements: { type: "string" },
   },
   required: ["name", "testcase", "layout", "code"],
+  additionalProperties: false,
+} as const;
+
+/**
+ * A secret of the vault that a window may name: a secret parameter of a test case, by the id of
+ * the test case and the name of the parameter. The tokens of the servers are out of its reach.
+ */
+const parameterSecret = {
+  scope: { type: "string", pattern: "^parameter:[0-9A-Fa-f-]{1,64}$" },
+  name: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]*$", maxLength: 64 },
+} as const;
+
+/** The name, address and tenant of a server profile, as a window sends them. */
+export const PROFILE_FIELDS_SCHEMA = {
+  type: "object",
+  properties: {
+    name: { type: "string", pattern: "^\\S(.*\\S)?$", maxLength: 64 },
+    url: { type: "string", minLength: 1, maxLength: 2048 },
+    // The name of a tenant is a part of the addresses of the API.
+    tenant: { type: "string", pattern: "^[^/\\\\\\u0000-\\u001f]+$", maxLength: 255 },
+    method: { enum: ["token", "identity_provider"] },
+  },
+  required: ["name", "url", "tenant", "method"],
+  additionalProperties: false,
+} as const;
+
+/** The longest secret a window stores, and the longest passphrase of the vault. */
+const MAX_SECRET_LENGTH = 65_536;
+const MAX_PASSPHRASE_LENGTH = 1024;
+
+const onlyProfile = {
+  type: "object",
+  properties: { profile: PROFILE_FIELDS_SCHEMA.properties.name },
+  required: ["profile"],
   additionalProperties: false,
 } as const;
 
@@ -181,7 +235,7 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
           oneOf: [
             {
               type: "object",
-              properties: { scope: { type: "string" }, name: { type: "string" } },
+              properties: parameterSecret,
               required: ["scope", "name"],
               additionalProperties: false,
             },
@@ -263,6 +317,47 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   "recovery.keep": RECOVERY_COPY_SCHEMA,
   "recovery.find": noProperties,
   "recovery.discard": noProperties,
+  "secrets.store": {
+    type: "object",
+    properties: { ...parameterSecret, value: { type: "string", maxLength: MAX_SECRET_LENGTH } },
+    required: ["scope", "name", "value"],
+    additionalProperties: false,
+  },
+  "secrets.has": {
+    type: "object",
+    properties: parameterSecret,
+    required: ["scope", "name"],
+    additionalProperties: false,
+  },
+  "secrets.remove": {
+    type: "object",
+    properties: parameterSecret,
+    required: ["scope", "name"],
+    additionalProperties: false,
+  },
+  "secrets.state": noProperties,
+  "secrets.unlock": {
+    type: "object",
+    properties: { passphrase: { type: "string", maxLength: MAX_PASSPHRASE_LENGTH } },
+    required: ["passphrase"],
+    additionalProperties: false,
+  },
+  "secrets.reset": noProperties,
+  "servers.profiles": noProperties,
+  "servers.save_profile": PROFILE_FIELDS_SCHEMA,
+  "servers.remove_profile": onlyProfile,
+  "servers.sign_in": {
+    type: "object",
+    properties: {
+      profile: PROFILE_FIELDS_SCHEMA.properties.name,
+      token: { type: "string", maxLength: 256 },
+    },
+    required: ["profile"],
+    additionalProperties: false,
+  },
+  "servers.cancel_sign_in": onlyProfile,
+  "servers.sign_out": onlyProfile,
+  "servers.forget_certificate": onlyProfile,
 };
 
 /** The answer to a request. A failure is data, because an error loses its code between processes. */

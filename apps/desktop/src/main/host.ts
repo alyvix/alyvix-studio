@@ -45,7 +45,9 @@ import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
+import type { ServerProfiles } from "./servers.js";
 import type { SettingsStore } from "./settings.js";
+import type { Vault } from "./vault.js";
 import { checkOut, CodeWatcher } from "./workspace.js";
 
 const TEST_CASE_FILTERS = [
@@ -303,7 +305,8 @@ const closingAfterSave = new WeakSet<WebContents>();
  * Registers the handler of every channel. Only pages of `appOrigin` are answered. The report of
  * the last run of a window is written into a folder of its own in `reportFolder`, and the code of
  * a test case that is debugged into a folder of its own in `workspaces`, never into a folder that
- * a window names.
+ * a window names. A window reaches the vault only for the secret parameters of test cases; the
+ * tokens of `servers` stay in this process.
  */
 export function registerHostHandlers(
   appOrigin: string,
@@ -311,6 +314,8 @@ export function registerHostHandlers(
   reportFolder: string,
   workspaces: string,
   recovery: RecoveryStore,
+  vault: Vault,
+  servers: ServerProfiles,
 ): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
@@ -541,13 +546,18 @@ export function registerHostHandlers(
     }
     const values: Record<string, string> = {};
     for (const [name, secret] of Object.entries(secrets)) {
-      if (!("value" in secret)) {
+      if ("value" in secret) {
+        values[name] = secret.value;
+        continue;
+      }
+      const kept = await vault.value(secret.scope, secret.name);
+      if (kept === undefined) {
         throw new HostError(
-          "not_available",
-          "This version of Studio has no vault for secrets yet: type the value for the run.",
+          "secret_missing",
+          `The vault has no value for the secret parameter ${name}. Type it in the form of the run.`,
         );
       }
-      values[name] = secret.value;
+      values[name] = kept;
     }
     // Studio keeps no history of runs: a window has the report of its last run and no other.
     const folder = join(reportFolder, String(sender.id));
@@ -669,6 +679,72 @@ export function registerHostHandlers(
 
   handle(appOrigin, "recovery.discard", async (_payload, sender) => {
     await recovery.discard(sender);
+    return null;
+  });
+
+  handle(appOrigin, "secrets.store", async ({ scope, name, value }) => {
+    await vault.store(scope, name, value);
+    return null;
+  });
+
+  handle(appOrigin, "secrets.has", ({ scope, name }) => vault.has(scope, name));
+
+  handle(appOrigin, "secrets.remove", async ({ scope, name }) => {
+    await vault.remove(scope, name);
+    return null;
+  });
+
+  handle(appOrigin, "secrets.state", () => Promise.resolve(vault.state()));
+
+  handle(appOrigin, "secrets.unlock", async ({ passphrase }) => {
+    await vault.unlock(passphrase);
+    return null;
+  });
+
+  handle(appOrigin, "secrets.reset", async (_payload, sender) => {
+    const { response } = await dialog.showMessageBox(windowOf(sender), {
+      type: "warning",
+      message: "Delete the vault with every secret in it?",
+      detail:
+        "The secret parameters you kept are lost, and every server profile is signed out. Do this when you forgot the passphrase of the vault, or when the vault cannot be read any more.",
+      buttons: ["Delete the vault", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) throw new HostError("cancelled", "The vault was kept.");
+    await vault.reset();
+    return null;
+  });
+
+  handle(appOrigin, "servers.profiles", () => servers.list());
+
+  handle(appOrigin, "servers.save_profile", async (fields) => {
+    await servers.save(fields);
+    return null;
+  });
+
+  handle(appOrigin, "servers.remove_profile", async ({ profile }) => {
+    await servers.remove(profile);
+    return null;
+  });
+
+  handle(appOrigin, "servers.sign_in", async ({ profile, token }, sender) => {
+    await servers.signIn(profile, token, windowOf(sender));
+    return null;
+  });
+
+  handle(appOrigin, "servers.cancel_sign_in", ({ profile }) => {
+    servers.cancelSignIn(profile);
+    return Promise.resolve(null);
+  });
+
+  handle(appOrigin, "servers.sign_out", async ({ profile }) => {
+    await servers.signOut(profile);
+    return null;
+  });
+
+  handle(appOrigin, "servers.forget_certificate", async ({ profile }) => {
+    await servers.forgetCertificate(profile);
     return null;
   });
 

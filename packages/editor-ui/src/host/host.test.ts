@@ -36,10 +36,24 @@ test("the companion ports are loopback candidates above the privileged range", (
 });
 
 test("the editor has no way to read a secret back from its host", () => {
-  // A compile-time check: the vault of a host has exactly these three methods.
-  const methods: Record<keyof SecretAccess, true> = { store: true, has: true, remove: true };
+  // A compile-time check: the vault of a host has exactly these methods, and none gives a value.
+  const methods: Record<keyof SecretAccess, true> = {
+    store: true,
+    has: true,
+    remove: true,
+    state: true,
+    unlock: true,
+    reset: true,
+  };
   type Vault = HostBridge["secrets"];
   const sameType: Vault extends SecretAccess ? true : false = true;
-  expect(Object.keys(methods).sort()).toEqual(["has", "remove", "store"]);
+  expect(Object.keys(methods).sort()).toEqual([
+    "has",
+    "remove",
+    "reset",
+    "state",
+    "store",
+    "unlock",
+  ]);
   expect(sameType).toBe(true);
 });
