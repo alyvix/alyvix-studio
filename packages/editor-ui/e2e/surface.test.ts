@@ -309,7 +309,10 @@ test("the wheel zooms at the pointer, the middle button moves the picture, the z
   await page.keyboard.press("-");
   expect((await ask(page, (surface) => surface.view())).zoom).toBe(0.8);
   await page.keyboard.press("Home");
-  expect(await ask(page, (surface) => surface.view())).toEqual({ zoom: 1, left: 100, top: 50 });
+  // The surface learns its room without scroll bars when the page is drawn again.
+  await expect
+    .poll(() => ask(page, (surface) => surface.view()))
+    .toEqual({ zoom: 1, left: 100, top: 50 });
 });
 
 test("during a run the picture is shown and not changed; Enter and Escape ask to close", async () => {
