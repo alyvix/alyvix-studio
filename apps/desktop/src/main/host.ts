@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { basename, isAbsolute, join, parse, relative } from "node:path";
+import { basename, isAbsolute, join, parse, relative, sep } from "node:path";
 import { Validator } from "@cfworker/json-schema";
 import { BrowserWindow, clipboard, dialog, ipcMain, shell, type WebContents } from "electron";
 import {
@@ -345,6 +345,14 @@ export function registerHostHandlers(
       event: (method, params) => {
         const shot = method === "record.action" ? params["screenshot"] : undefined;
         if (isObject(shot) && typeof shot["path"] === "string") pictures.add(shot["path"]);
+        // The report of the run of this window is a file the window may open, to replay the run.
+        const written = method === "run.finished" ? params["report_path"] : undefined;
+        if (
+          typeof written === "string" &&
+          written.startsWith(join(reportFolder, String(sender.id)) + sep)
+        ) {
+          fileLocation(written, sender);
+        }
         tell({ session, kind: "event", method, params });
         if (method === "debug.attach") {
           // The code of the run stopped on a line and waits for the IDE of the user.

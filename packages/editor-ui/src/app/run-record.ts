@@ -64,6 +64,8 @@ export interface RunEnd {
    */
   readonly stopped: boolean;
   readonly errorMessage?: string | undefined;
+  /** The report file of the run, when one was written. */
+  readonly reportPath?: string | undefined;
 }
 
 /** A node of a graph, as the session protocol names it (`nodeReference`). */
@@ -428,6 +430,7 @@ function finished(state: RunState, params: JsonObject): RunState {
       durationMs: duration / 1000,
       stopped: params["error_code"] === "stop_requested",
       errorMessage: text(params["error_message"]),
+      reportPath: text(params["report_path"]),
     },
   });
 }

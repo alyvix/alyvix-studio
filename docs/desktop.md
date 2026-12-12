@@ -288,6 +288,9 @@ cannot send `run` or `debug` through `runtime.request`, so this is the only way 
   the test case when it has unsaved changes or no file yet (Save as asks where). While the run goes
   on, the test case takes no change: the canvas refuses edits with a sentence, the panels on the
   left and right cannot be used, and New, Open, Save, Undo and Redo are turned off.
+- **The report of the last run.** When `run.finished` names a report inside the folder of the
+  window, the main process keeps it as a file that the window may name, as if a dialog had given
+  it: "Replay on the graph" sends `load` with that path. A path outside that folder is not kept.
 - **Stop** ends the run after the node that is running; the runtime still runs the exit graph. If
   that node fails on its own before it ends, the run failed and was not stopped: the run panel
   says what the runtime says (`error_code` `stop_requested` or not).

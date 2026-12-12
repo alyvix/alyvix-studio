@@ -20,7 +20,13 @@ import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
 import { componentsOf, VISION_OBJECT } from "../vision/components.js";
 import NodePins from "./NodePins.vue";
 import { statusLabel, type NodeRunStatus } from "./run-status.js";
-import { CANVAS_BREAKPOINTS, CANVAS_VIEW, CAPTURE_WARNINGS, RUN_STATUSES } from "./view.js";
+import {
+  CANVAS_BREAKPOINTS,
+  CANVAS_VIEW,
+  CAPTURE_WARNINGS,
+  RUN_NOTES,
+  RUN_STATUSES,
+} from "./view.js";
 
 // One component draws every node type, and a collapsed group: what it shows comes from the
 // descriptor of the node, or from the edges across the border of the group. A comment is a box
@@ -43,6 +49,9 @@ const vertical = computed(() => props.data.orientation === "vertical");
 /** What the run that is going on, or the last one, did with this node. */
 const statuses = inject(RUN_STATUSES, ref<ReadonlyMap<string, NodeRunStatus>>(new Map()));
 const status = computed(() => statuses.value.get(props.id));
+/** Why the node failed in a replayed run. */
+const notes = inject(RUN_NOTES, undefined);
+const note = computed(() => notes?.value.get(props.id));
 
 /** The node of the test case; a collapsed group has none. */
 const node = computed(() =>
@@ -170,6 +179,15 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
         {{ statusLabel(status, t) }}
       </span>
     </header>
+    <!-- Under the node, outside its box: the size of the node stays as it is. -->
+    <p
+      v-if="note !== undefined && !far"
+      class="testcase-node__note"
+      role="note"
+      data-test="node-note"
+    >
+      {{ note }}
+    </p>
     <p v-if="comment !== undefined && !far" class="testcase-node__comment">{{ comment }}</p>
     <p v-if="data.problem !== undefined && !far" class="testcase-node__problem">
       {{ $t("canvas.unknown_node") }}

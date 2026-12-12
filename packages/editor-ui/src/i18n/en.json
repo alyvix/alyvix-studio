@@ -58,8 +58,35 @@
     "needs_runtime": "Opening and saving need the Alyvix runtime.",
     "open_failed": "The file was not opened: {{reason}}",
     "save_failed": "The test case was not saved: {{reason}}",
-    "not_valid": "The file was not opened: its test case is not valid for this version of Alyvix Studio.",
-    "is_report": "This file is the report of a run, not a test case. Open a test case file instead."
+    "not_valid": "The file was not opened: its test case is not valid for this version of Alyvix Studio."
+  },
+  "report": {
+    "title": "Report of a run",
+    "close": "Close the report",
+    "started": "Run on {{date}}, {{seconds}} s",
+    "failed_at": "Failed at “{{node}}”:",
+    "show_failure": "Show where it failed",
+    "no_flow": "This report does not say which way the run went (it was written by an older Alyvix): the replay goes through the measured nodes only.",
+    "graphs": "Graphs of the run",
+    "no_changes": "A report cannot be changed: it shows the test case as it was when it ran. To change the test case, close the report and open its file.",
+    "player": {
+      "title": "Replay of the run",
+      "to_start": "To the start",
+      "back": "Step back",
+      "play": "Play",
+      "pause": "Pause",
+      "forward": "Step forward",
+      "to_end": "To the end",
+      "speed": "Speed",
+      "speed_value": "{{speed}}×",
+      "skip_waits": "Skip waits",
+      "skip_waits_help": "On: a step that took long is played in a moment. Off: every step takes the time it took in the run.",
+      "follow": "Go into functions",
+      "follow_help": "On: the replay shows the nodes inside each called function. Off: a call is one step.",
+      "time": "{{now}} of {{total}} s",
+      "position": "Position in the run",
+      "step": "{{name}}: {{status}}"
+    }
   },
   "problems": {
     "title": "Problems",
@@ -528,6 +555,7 @@
     },
     "panel": {
       "title": "Run",
+      "replay": "Replay on the graph",
       "none": "No run yet. Run the test case with Run in the top bar.",
       "starting": "Starting the run…",
       "running": "Running…",

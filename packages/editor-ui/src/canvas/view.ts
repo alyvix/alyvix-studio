@@ -61,6 +61,13 @@ export const RUN_STATUSES: InjectionKey<Readonly<Ref<ReadonlyMap<string, NodeRun
   Symbol("run statuses");
 
 /**
+ * A sentence under a node of the graph on the canvas, by node id: why the node failed in the run
+ * that is replayed. Provided by the view of a report; each node reads its own.
+ */
+export const RUN_NOTES: InjectionKey<Readonly<Ref<ReadonlyMap<string, string>>>> =
+  Symbol("run notes");
+
+/**
  * The warnings of the capture context of the vision nodes of the graph on the canvas, by node id:
  * the sentences of the differences between their picture and a run. Provided by the window; each
  * node reads its own, as it does its run state.

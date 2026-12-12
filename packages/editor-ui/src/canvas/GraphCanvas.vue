@@ -98,6 +98,11 @@ const props = withDefaults(
     rendering?: CanvasRendering;
     /** A run is going on: the graph shows it and takes no changes. */
     running?: boolean;
+    /**
+     * With `running`: the run is over and the graph is a copy that nobody saves, so how it is
+     * drawn may still change (nodes without a place get one, a group opens and closes).
+     */
+    replay?: boolean;
     /** Where copied nodes go, and where pasted ones come from: also other windows. */
     clipboard: ClipboardAccess;
     shortcuts?: Shortcuts;
@@ -107,6 +112,7 @@ const props = withDefaults(
   {
     rendering: () => DEFAULT_RENDERING,
     running: false,
+    replay: false,
     shortcuts: () => DEFAULT_SHORTCUTS,
     recordable: false,
   },
@@ -225,6 +231,8 @@ const start = shallowRef<
 const flow = shallowRef<VueFlowInstance<CanvasBox, TestcaseCanvasEdge>>();
 /** A node to show as soon as the library of a new graph is ready. */
 let focusLater: string | undefined;
+/** The node this drawing was last asked to show. */
+let focused: string | undefined;
 
 /** Draws the graph as the model has it now. `keep`: what the canvas knows about it stays. */
 function show(keep: boolean): void {
@@ -238,6 +246,7 @@ function show(keep: boolean): void {
         : { defaultViewport: remembered };
     drawing.value++;
     flow.value = undefined;
+    focused = undefined;
   }
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
   edges.value =
@@ -262,13 +271,20 @@ watch(
 // The nodes read their state in a run themselves; only the edges into them go through the library.
 watch(statuses, (states) => (edges.value = withAnimation(edges.value, states)));
 
-/** Runs commands as one step; the ids of what they created. */
-function run(commands: readonly Command[]): readonly string[] {
+/**
+ * Runs commands as one step; the ids of what they created. `layoutOnly`: the step changes only
+ * how the graph is drawn, which a replay allows.
+ */
+function run(commands: readonly Command[], layoutOnly = false): readonly string[] {
   if (commands.length === 0) return [];
   // The test case does not change while it runs.
-  const result = props.running
-    ? { ok: false as const, message: t("run.no_changes") }
-    : props.editor.execute(...commands);
+  const result =
+    props.running && !(layoutOnly && props.replay)
+      ? {
+          ok: false as const,
+          message: props.replay ? t("report.no_changes") : t("run.no_changes"),
+        }
+      : props.editor.execute(...commands);
   if (result.ok) return result.created;
   // The canvas shows the test case as it is again: a dragged node goes back to its place.
   show(true);
@@ -605,7 +621,7 @@ function addGroup(graph: GraphView, members: readonly string[]): void {
 }
 
 function collapse(group: string, collapsed: boolean): void {
-  run([{ type: "collapse_group", graph: props.graph, group, collapsed }]);
+  run([{ type: "collapse_group", graph: props.graph, group, collapsed }], true);
 }
 
 /** A double click opens: a collapsed group shows its nodes, a calling node its function. */
@@ -775,7 +791,7 @@ async function layOut(boxes: readonly CanvasBox[], corner?: XYPosition): Promise
     const was = before.get(id);
     return was === undefined || was.x !== position.x || was.y !== position.y;
   });
-  if (moved.length > 0) run([moveCommand(graph, moved)]);
+  if (moved.length > 0) run([moveCommand(graph, moved)], corner !== undefined);
 }
 
 /** Tidy up: the selected boxes when there are several, else the whole graph. */
@@ -795,7 +811,7 @@ function tidy(): void {
  */
 function placeNew(): void {
   const graph = view.value;
-  if (graph === undefined || props.running) return;
+  if (graph === undefined || (props.running && !props.replay)) return;
   const places = graph.layout?.nodes ?? {};
   const unplaced = new Set(
     graph.nodes.filter(({ id }) => places[id] === undefined).map(({ id }) => id),
@@ -804,7 +820,7 @@ function placeNew(): void {
   const fresh = nodes.value.filter(({ id }) => unplaced.has(id));
   const others = measured(nodes.value.filter(({ id }) => !unplaced.has(id)));
   if (others.length === 0) {
-    void layOut(fresh, { x: 0, y: 0 });
+    void layOut(fresh, { x: 0, y: 0 }).then(viewPlaced);
     return;
   }
   const left = Math.min(...others.map((box) => box.x));
@@ -815,6 +831,18 @@ function placeNew(): void {
     fresh,
     upright ? { x: left, y: end + NEW_NODES_GAP } : { x: end + NEW_NODES_GAP, y: top },
   );
+}
+
+/**
+ * The canvas of a replay was fitted to nodes that lay on each other: once they have their places
+ * it shows the node it was asked for, or else the whole graph.
+ */
+async function viewPlaced(): Promise<void> {
+  if (!props.replay) return;
+  // The library takes the new places first.
+  await nextTick();
+  if (focused === undefined) zoomTo(false);
+  else focusNode(focused);
 }
 
 /** The room between the nodes a graph had and the ones that got a place by themselves. */
@@ -959,6 +987,7 @@ function focusNode(id: string): void {
     return;
   }
   focusLater = undefined;
+  focused = id;
   const node = library.getInternalNode(id);
   if (node === undefined) return;
   nodes.value = nodes.value.map((item) =>
@@ -969,13 +998,27 @@ function focusNode(id: string): void {
   void library.setCenter(x + width / 2, y + height / 2, { zoom: Math.max(zoom.value, 1) });
 }
 
+/** Brings a node to the middle when part of it is outside the canvas; else nothing moves. */
+function revealNode(id: string): void {
+  const library = flow.value;
+  const node = library?.getInternalNode(id);
+  const box = root.value?.getBoundingClientRect();
+  if (library === undefined || node === undefined || box === undefined) return;
+  const { x, y } = node.internals.positionAbsolute;
+  const { width = 0, height = 0 } = node.measured;
+  const from = library.flowToScreenPosition({ x, y });
+  const to = library.flowToScreenPosition({ x: x + width, y: y + height });
+  if (from.x >= box.left && from.y >= box.top && to.x <= box.right && to.y <= box.bottom) return;
+  void library.setCenter(x + width / 2, y + height / 2, { zoom: zoom.value });
+}
+
 /** The size of a node as the library measured it; undefined until then. */
 function sizeOf(id: string): { width: number; height: number } | undefined {
   const { width, height } = flow.value?.getInternalNode(id)?.measured ?? {};
   return width === undefined || height === undefined ? undefined : { width, height };
 }
 
-defineExpose({ addNode, focusNode, sizeOf });
+defineExpose({ addNode, focusNode, revealNode, sizeOf });
 </script>
 
 <template>

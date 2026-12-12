@@ -644,3 +644,224 @@ export interface CaptureContext {
    */
   font_rendering: string;
 }
+
+/**
+ * Only for a report: what the run did. The lists are the lines of the entries of the file, empty for an entry it does not have.
+ */
+export interface ReportContent {
+  run: ReportRun;
+  spans: ReportSpan[];
+  flow: ReportStep[];
+  values: ReportValue[];
+  log: ReportLog[];
+  /**
+   * The file names of the artifacts of the run, for example video.webm.
+   */
+  artifacts: string[];
+  /**
+   * True when the report holds the screenshots of the run.
+   */
+  pictures: boolean;
+}
+export interface ReportRun {
+  /**
+   * Name of the test case when it ran: the file name without its extension, or the name stored by the server.
+   */
+  testcase_name: string;
+  hostname: string;
+  /**
+   * Operating system account that ran the test case.
+   */
+  user?: string;
+  runtime_version: string;
+  platform: "windows" | "linux" | "macos";
+  /**
+   * Who started the run.
+   */
+  trigger: "manual" | "schedule" | "editor";
+  /**
+   * Parameters of the run by name. The value of a secret is never here: it is the string "***".
+   */
+  arguments: {
+    [k: string]: unknown;
+  };
+  /**
+   * ISO 8601 in UTC, with milliseconds, for example 2026-12-03T08:15:30.250Z.
+   */
+  started_at: string;
+  /**
+   * Offset of the local time of the host from UTC when the run started.
+   */
+  utc_offset_minutes: number;
+  duration_us: number;
+  /**
+   * Result of the whole run.
+   */
+  exit: "ok" | "warning" | "critical" | "failed";
+  /**
+   * Nagios state derived from exit: 0 ok, 1 warning, 2 critical, 3 failed.
+   */
+  state: 0 | 1 | 2 | 3;
+  /**
+   * A stable code, for example locator_not_found.
+   */
+  error_code?: string;
+  /**
+   * A message that is safe to show to a user.
+   */
+  error_message?: string;
+  browser?: {
+    engine: "chromium" | "firefox" | "webkit";
+    version: string;
+    headless: boolean;
+    viewport: {
+      width: number;
+      height: number;
+    };
+    device_scale_factor: number;
+  };
+}
+/**
+ * One measured thing. Spans form a tree: run, event graphs, function calls and groups, nodes, details.
+ */
+export interface ReportSpan {
+  /**
+   * Number of the span inside the run, in creation order, from 1.
+   */
+  span_id: number;
+  /**
+   * Null only for the run span.
+   */
+  parent_span_id: number | null;
+  kind: "run" | "graph" | "function_call" | "group" | "node" | "detail";
+  ref: SpanReference;
+  name: string;
+  /**
+   * Loop keys from the outermost loop inwards; empty outside loops.
+   */
+  iteration: (number | string)[];
+  start_offset_us?: number;
+  wall_us?: number;
+  /**
+   * The measure, on the clock named by timing_source.
+   */
+  duration_us?: number;
+  timing_source?: "browser" | "wall";
+  /**
+   * Result of a span, from best to worst, then the two that are not a result.
+   */
+  status: "ok" | "warning" | "critical" | "failed" | "timed_out" | "not_executed";
+  warning_ms?: number;
+  critical_ms?: number;
+  timeout_ms?: number;
+  /**
+   * A stable code, for example locator_not_found.
+   */
+  error_code?: string;
+  error_message?: string;
+  /**
+   * Small typed extras: URL, locator text, match score, metrics of a detail level.
+   */
+  attributes?: {
+    [k: string]: string | number | boolean | null;
+  };
+  /**
+   * Frames of screenshots/run.axs taken for this span.
+   */
+  screenshots?: {
+    on_success?: number;
+    on_failure?: number;
+    annotation?: number;
+  };
+}
+/**
+ * The item of the definition a span belongs to. Stable across runs of the same definition.
+ */
+export interface SpanReference {
+  /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  graph?: string;
+  /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  node?: string;
+  /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  group?: string;
+  /**
+   * Name of a detail inside a node, for example a watched request or a measure declared in code.
+   */
+  detail?: string;
+}
+/**
+ * One node that the flow of the run reached, measured or not. The steps are in the order they began: a replay of the run on the graph follows them.
+ */
+export interface ReportStep {
+  ref: Ref;
+  /**
+   * The nodes that called the functions that lead here, outermost first. Missing for a node of an event graph.
+   *
+   * @minItems 1
+   */
+  call_stack?: [Ref, ...Ref[]];
+  /**
+   * Loop keys from the outermost loop inwards; empty outside loops.
+   */
+  iteration: (number | string)[];
+  start_offset_us: number;
+  /**
+   * How long the node ran, with the nodes it runs itself (the body of a loop, a called function). Missing when the run ended before the node did.
+   */
+  wall_us?: number;
+  /**
+   * How the node ended. The span of a measured node also knows the limits: its status is the last word.
+   */
+  status?: "ok" | "failed" | "timed_out";
+  /**
+   * The span of the node, when it is measured.
+   */
+  span_id?: number;
+}
+/**
+ * The node: its graph and its id.
+ */
+export interface Ref {
+  /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  graph: string;
+  /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  node: string;
+}
+/**
+ * A value that changed during the run: a variable, an output shown in reports, a text that was read.
+ */
+export interface ReportValue {
+  offset_us: number;
+  span_id: number;
+  kind: "variable" | "output" | "text";
+  name: string;
+  /**
+   * A type of the type system. A list or a map holds one scalar type; a map is written map<string,T> without spaces.
+   */
+  type: string;
+  /**
+   * The value. A secret is "***"; an image is never stored here.
+   */
+  value: unknown;
+  /**
+   * True when the value was cut at the size limit.
+   */
+  truncated?: boolean;
+}
+export interface ReportLog {
+  offset_us: number;
+  source: "runtime" | "browser_console" | "user";
+  level: "debug" | "info" | "warning" | "error";
+  message: string;
+  span_id?: number;
+}

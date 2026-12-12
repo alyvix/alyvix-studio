@@ -4,8 +4,12 @@
 import { Validator, type OutputUnit, type Schema } from "@cfworker/json-schema";
 import { specSchemas } from "./generated/spec-data.js";
 
-/** A JSON document of a test case that the model reads. */
-export type DocumentName = "testcase.json" | "layout.json" | "assets/screenshots/index.json";
+/**
+ * A JSON document that the model reads: one of a test case, or `report`, what a session gives
+ * for a report file (the run, its spans, its flow, its values and its log).
+ */
+export type DocumentName =
+  "testcase.json" | "layout.json" | "assets/screenshots/index.json" | "report";
 
 /** One reason why a document was refused, with the place in the document. */
 export interface DocumentIssue {
@@ -57,6 +61,7 @@ const validators: Record<DocumentName, Validator> = {
   "testcase.json": validatorFor("testcase.schema.json"),
   "layout.json": validatorFor("layout.schema.json"),
   "assets/screenshots/index.json": validatorFor("screenshots-index.schema.json"),
+  report: validatorFor("report-content.schema.json"),
 };
 
 /** The properties of an entry of the screenshots index in the schema of the specification. */

@@ -36,6 +36,12 @@ const applicationFolder = join(import.meta.dirname, "..");
 const status = '[data-test="runtime-status"]';
 const canvasNode = (id: string): string => `.vue-flow__node[data-id="${id}"]`;
 
+/** The state a node has in the report of a run, which lies over the editor. */
+const reportStatus = (page: Page, id: string): Promise<string | null> =>
+  page
+    .locator(`[data-test="report-view"] ${canvasNode(id)} .testcase-node`)
+    .getAttribute("data-status");
+
 /** Opens the settings, once the canvas behind them is drawn. */
 async function openSettings(page: Page): Promise<void> {
   await page.waitForSelector(".vue-flow__node");
@@ -1166,15 +1172,54 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await expect.poll(viewport).toBe(moved);
   });
 
-  test("a file that is not a test case, and a report, are refused with a sentence; the open test case stays", async () => {
+  test("a file that is not a test case is refused with a sentence; the open test case stays", async () => {
     const notes = join(folder, "notes.alyvix");
     await writeFile(notes, "These are notes, not a test case.");
     await openFile(notes);
     await failure("The file was not opened");
     expect(await name()).toBe("copy");
+    await page.waitForSelector(canvasNode("n3"));
+  });
 
+  test("a report of a run opens over the test case, says where the run failed, replays, and closes", async () => {
     await openFile(join(archives, "portal_login_timeout.report.alyvix"));
-    await failure("the report of a run");
+    await page.waitForSelector('[data-test="report-view"]');
+    expect(await page.textContent('[data-test="report-name"]')).toBe("portal_login");
+    expect(await page.getAttribute('[data-test="report-exit"]', "data-exit")).toBe("failed");
+    // A report opens at its end: the node that failed with its reason, the next one not executed.
+    expect(await page.textContent('[data-test="report-failure"]')).toContain(
+      "The page did not finish loading within 10 seconds.",
+    );
+    await expect.poll(() => reportStatus(page, "n2")).toBe("failed");
+    expect(await reportStatus(page, "n3")).toBe("skipped");
+    expect(await page.textContent('[data-test="node-note"]')).toContain("did not finish loading");
+    // This report was written before a report kept the way of its run.
+    await page.waitForSelector('[data-test="report-no-flow"]');
+
+    // A report takes no change and says so, but a group still closes and opens.
+    const inReport = '[data-test="report-view"]';
+    await page.click(`${inReport} ${canvasNode("n2")} .testcase-node__title`);
+    await page.keyboard.press("Delete");
+    await page.locator('[data-test="report-refused"]', { hasText: "cannot be changed" }).waitFor();
+    await page.waitForSelector(`${inReport} ${canvasNode("n2")}`);
+    await page.dblclick(`${inReport} .group-frame[data-group="g1"] .group-frame__title`);
+    await expect.poll(() => reportStatus(page, "group:g1")).toBe("failed");
+    expect(await page.locator(`${inReport} ${canvasNode("n2")}`).count()).toBe(0);
+    await page.dblclick(`${inReport} ${canvasNode("group:g1")} .testcase-node__title`);
+    await expect.poll(() => reportStatus(page, "n2")).toBe("failed");
+
+    // From the start nothing ran yet; one step forward and the first node runs.
+    await page.click('[data-test="player-start"]');
+    await expect.poll(() => reportStatus(page, "n2")).toBeNull();
+    await page.click('[data-test="player-forward"]');
+    await expect.poll(() => reportStatus(page, "n2")).toBe("running");
+    // Played to its end, the result is there again.
+    await page.click('[data-test="player-play"]');
+    await expect.poll(() => reportStatus(page, "n2"), { timeout: 15_000 }).toBe("failed");
+
+    // The test case that was open is still there, behind the report.
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
     expect(await name()).toBe("copy");
     await page.waitForSelector(canvasNode("n3"));
   });
@@ -1392,6 +1437,36 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     const failure = await page.textContent('[data-test="run-failure"]');
     expect(failure).not.toBe("");
     expect(failure).not.toMatch(/Traceback|\.py\b/);
+  });
+
+  test("the report of the last run replays on the graph, with a marker on the edge to the next node", async () => {
+    await page.click('[data-test="run-replay"]');
+    await page.waitForSelector('[data-test="report-view"]');
+    expect(await page.getAttribute('[data-test="report-exit"]', "data-exit")).toBe("failed");
+    expect(await page.textContent('[data-test="report-failure"]')).toContain("Failed at");
+    // The report keeps the way of the run: the start node is a step of the replay too.
+    expect(await page.locator('[data-test="report-no-flow"]').count()).toBe(0);
+    await expect.poll(() => reportStatus(page, "n1")).toBe("ok");
+    expect(await reportStatus(page, "n2")).toBe("failed");
+    expect(await page.textContent('[data-test="node-note"]')).not.toBe("");
+
+    await page.click('[data-test="player-start"]');
+    await expect.poll(() => reportStatus(page, "n1")).toBeNull();
+    await page.click('[data-test="player-play"]');
+    await page.waitForSelector('[data-test="edge-marker"]', { state: "attached" });
+    // The replay goes on into the fail graph and ends on the exit graph.
+    await page.waitForSelector('[data-test="player-play"][aria-pressed="false"]');
+    expect(await page.getAttribute('[data-test="report-graph-exit"]', "aria-selected")).toBe(
+      "true",
+    );
+    await page.click('[data-test="report-show-failure"]');
+    await expect.poll(() => reportStatus(page, "n2")).toBe("failed");
+
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
+    // The editor is as it was: the run that failed is still in its panel.
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Failed");
+    expect(await nodeStatus("n2")).toBe("failed");
   });
 
   test("Stop ends a run after the node that runs, and the test case takes no change meanwhile", async () => {

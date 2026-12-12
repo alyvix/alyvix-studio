@@ -554,11 +554,40 @@ describe("useTestcaseFile", () => {
     const file = await opened();
     const before = file.editor.value;
 
-    runtime.answers["load"] = () => ({ ...portalLogin(), kind: "report" });
+    // A report is shown over the test case, which stays the open one.
+    const report = {
+      run: {
+        testcase_name: "portal_login",
+        hostname: "host",
+        runtime_version: "0.1.0",
+        platform: "windows",
+        trigger: "editor",
+        arguments: {},
+        started_at: "2026-12-12T10:00:00.000Z",
+        utc_offset_minutes: 60,
+        duration_us: 1000,
+        exit: "ok",
+        state: 0,
+      },
+      spans: [],
+      flow: [{ ref: { graph: "main", node: "n1" }, iteration: [], start_offset_us: 5 }],
+      values: [],
+      log: [],
+      artifacts: [],
+      pictures: false,
+    };
+    runtime.answers["load"] = () => ({ ...portalLogin(), kind: "report", report });
     await file.open();
-    expect(file.failure.value).toBe(
-      "This file is the report of a run, not a test case. Open a test case file instead.",
-    );
+    expect(file.failure.value).toBe("");
+    expect(file.report.value?.content.flow[0]?.ref.node).toBe("n1");
+    expect(file.report.value?.model.testcase).toEqual(before.model.testcase);
+    file.report.value = undefined;
+
+    // A report that does not say what the run did is refused as a whole.
+    runtime.answers["load"] = () => ({ ...portalLogin(), kind: "report", report: { spans: [] } });
+    await file.open();
+    expect(file.failure.value).toContain("is not valid");
+    expect(file.report.value).toBeUndefined();
 
     runtime.answers["load"] = () => {
       throw new HostError("archive_invalid", "The file is not an Alyvix archive.");

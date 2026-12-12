@@ -22,6 +22,7 @@ import { groupNodeId } from "../canvas/adapter.js";
 import { withGroups } from "../canvas/run-status.js";
 import { CANVAS_BREAKPOINTS, CAPTURE_WARNINGS, RUN_STATUSES } from "../canvas/view.js";
 import PropertiesPanel from "../properties/PropertiesPanel.vue";
+import ReportView from "../report/ReportView.vue";
 import { TESTCASE_SCREENSHOTS, useTestcaseScreenshots } from "../screenshots/screenshots.js";
 import VisionEditor from "../vision/VisionEditor.vue";
 import {
@@ -120,6 +121,7 @@ const {
   hasRuntime,
   busy,
   failure,
+  report,
   code,
   requirements,
   problems,
@@ -720,7 +722,8 @@ const finder = useTemplateRef("finder");
 
 /** The keys of the window; the canvas has its own, and a field keeps its own undo. */
 function keyPressed(event: KeyboardEvent): void {
-  if (event.defaultPrevented) return;
+  // A report lies over the editor: its keys are not for the test case under it.
+  if (event.defaultPrevented || report.value !== undefined) return;
   const typing =
     event.target instanceof Element &&
     event.target.closest("input, textarea, select, [contenteditable]") !== null;
@@ -871,7 +874,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="editor" :style="panelStyle">
+  <div class="editor" :class="{ 'editor--report': report !== undefined }" :style="panelStyle">
     <header class="editor__bar">
       <h1 class="editor__title">{{ $t("app.title") }}</h1>
       <cv-button
@@ -1289,7 +1292,12 @@ onBeforeUnmount(() => {
         />
       </template>
       <template #run>
-        <RunPanel :run="runState" @choose="showProblem">
+        <RunPanel
+          :run="runState"
+          :replayable="hasRuntime && !running && !recording && !busy"
+          @choose="showProblem"
+          @replay="file.openReport"
+        >
           <PackagesInstall
             v-if="waitingRun !== undefined && runState?.phase === 'refused'"
             :phase="installPhase"
@@ -1349,6 +1357,17 @@ onBeforeUnmount(() => {
       @discard="discardRecovered"
     />
 
+    <!-- Over the whole editor, which keeps its test case and comes back when the report closes. -->
+    <ReportView
+      v-if="report !== undefined"
+      :key="report.content.run.started_at"
+      class="editor__report"
+      :report="report"
+      :rendering="rendering"
+      :clipboard="host.clipboard"
+      @close="report = undefined"
+    />
+
     <footer class="editor__status">
       <span role="status" data-test="runtime-status">{{ status }}</span>
       <span v-if="failure !== ''" role="alert" data-test="file-failure">{{ failure }}</span>
@@ -1377,6 +1396,17 @@ onBeforeUnmount(() => {
 .editor__bottom,
 .editor__status {
   grid-column: 1 / -1;
+}
+
+.editor__report {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+}
+
+/* Under a report the editor is neither seen nor reached by the keyboard. */
+.editor--report > :not(.editor__report) {
+  visibility: hidden;
 }
 
 .editor__bar {

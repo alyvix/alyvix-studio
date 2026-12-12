@@ -413,7 +413,7 @@ export function canvasEdges(
     const source = shown(from, "output");
     const target = shown(to, "input");
     if (source.node === target.node && groupOf(source.node) !== undefined) return [];
-    const id = `${from[0]}.${from[1]}>${to[0]}.${to[1]}`;
+    const id = edgeId({ from, to });
     const pin = graph.pin({ node: from[0], pin: from[1], side: "output" });
     // A data edge has the color of the type it carries.
     const look = pin?.kind === "data" ? `edge-data type-${colorOf(pin.type)}` : `edge-${kind}`;
@@ -441,6 +441,11 @@ export function canvasEdges(
 interface Ends {
   readonly from: PinRef;
   readonly to: PinRef;
+}
+
+/** The id of an edge on the canvas: the two pins it joins. */
+export function edgeId({ from, to }: Ends): string {
+  return `${from[0]}.${from[1]}>${to[0]}.${to[1]}`;
 }
 
 /** The two pins that a connection of the canvas names, or nothing when it names no pins. */

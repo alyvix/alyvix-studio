@@ -26,7 +26,7 @@ flowchart LR
     subgraph packages ["packages/"]
         GM["graph-model: test case model, editing commands, undo"]
         UI["editor-ui: canvas, nodes, panels"]
-        RP["report-player: replay of a run on the graph"]
+        RP["report-player: the replay of a run, without drawing"]
         TH["theme: Carbon tokens, light and dark themes, fonts"]
         MCP["mcp-server: editing commands as tools"]
     end
@@ -36,16 +36,16 @@ flowchart LR
     RUNTIME["Alyvix runtime process (other repository)"]
     UI -->|"every edit is a command"| GM
     UI -->|"styles"| TH
-    RP -->|"reads the model"| GM
-    RP -->|"styles"| TH
+    UI -->|"plays the report of a run"| RP
+    RP -->|"types of a report"| GM
     MCP -->|"runs commands"| GM
     DESK -->|"hosts, through the HostBridge interface"| UI
     DESK -->|"JSON-RPC on standard input and output"| RUNTIME
 ```
 
 _The workspaces and how they depend on each other. Today `graph-model`, the host part, the canvas
-adapter and the first components of `editor-ui`, `theme` and `desktop` exist;
-`report-player` and `mcp-server` are planned. The editor talks to the outside only through
+adapter and the first components of `editor-ui`, `theme`, `desktop` and the replay of
+`report-player` exist; `mcp-server` is planned. The editor talks to the outside only through
 one interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a
 test case is a command of `graph-model`, which is the only place where a test case is
 modified._
@@ -611,9 +611,10 @@ sequenceDiagram
     F->>H: setUnsavedChanges(false)
 ```
 
-_From opening a file to saving it. A report file, a file that is not an archive, or documents
-that `TestcaseModel.load` refuses give a sentence in the status bar, and the test case that was
-open stays. A new test case is saved with `fresh`, so it gets an identity of its own and nothing
+_From opening a file to saving it. A file that is not an archive, or documents that
+`TestcaseModel.load` refuses, give a sentence in the status bar, and the test case that was
+open stays. A report file opens the report of its run over the test case ("The report of a
+run"). A new test case is saved with `fresh`, so it gets an identity of its own and nothing
 of the last file the runtime loaded: no picture and no file that a step sends._
 
 - **New** starts `TestcaseModel.blank()`. **Open**, **Save** and **Save as** are offered only while
@@ -674,6 +675,78 @@ protocol, that names an unknown node, or that comes after the end is left out._
 - **Measures** (bottom panel) lists the measured steps with their value, warning and critical
   limits, and state. The limits are changed in the properties panel, not here.
 - A change of the test case takes the states of the nodes away; another test case forgets the run.
+
+### The report of a run
+
+A report file (`.report.alyvix`) holds what a run did and the test case as it was when it ran.
+Studio shows it over the editor: the graph of that test case, which takes no change, and the
+replay of the run on it. The test case that was open stays behind the report and is there again
+when the report is closed.
+
+```mermaid
+flowchart LR
+    FILE["a .report.alyvix file"]
+    RUNTIME["Runtime session"]
+    subgraph ui ["editor-ui"]
+        TF["useTestcaseFile (app/testcase-file.ts)"]
+        RV["ReportView (report/ReportView.vue)"]
+        PB["PlayerBar (report/PlayerBar.vue)"]
+        GC["GraphCanvas, read only"]
+        EM["EdgeMarker (canvas/EdgeMarker.vue)"]
+    end
+    subgraph gm ["graph-model"]
+        RC["reportContent (report.ts)"]
+    end
+    subgraph rp ["report-player"]
+        UR["useReplay (replay.ts)"]
+        ST["stepsOf, restOf (timeline.ts)"]
+        TL["Timeline (timeline.ts)"]
+    end
+    FILE -->|"load (path)"| RUNTIME
+    RUNTIME -->|"testcase, layout, code, report"| TF
+    TF -->|"checks the report against its schema"| RC
+    TF -->|"OpenedReport: model and content"| RV
+    RV -->|"the content of the report"| UR
+    UR -->|"the steps of the run"| ST
+    UR -->|"a position of the replay: moment and states"| TL
+    PB -->|"play, pause, step, seek, speed"| UR
+    RV -->|"RUN_STATUSES, RUN_NOTES"| GC
+    RV -->|"the edge, and how far along it"| EM
+```
+
+_From a report file to the replay on the graph. The runtime reads the file; its answer to `load`
+has the test case of the run and, in `report`, the run record, the measured spans, the way of the
+flow, the values and the log. `report-player` knows nothing of the canvas: it turns a position of
+the replay into the step that runs and the state of each node, and `ReportView` gives those to the
+same canvas the editor uses._
+
+- **Opening.** **Open** with a report file, or **Replay on the graph** in the Run panel, which
+  opens the report of the last run of the window. A report opens at its end, so the result is
+  there at once. When the run failed, a line under the title says at which node and why, the node
+  is in the middle of the canvas with the reason under it, and "Show where it failed" comes back
+  to it at any time.
+- **The graphs.** Main, Fail and Exit have a tab each, and so has every function the run went
+  into. The view follows the replay into the graph of the step that runs, and brings its node to
+  the middle when it is outside the window. Nodes of a file that says nothing about where they
+  are get a place first, as in the editor.
+- **No change.** The canvas of a report refuses every change of the test case, and the view
+  says why (`replay` of `GraphCanvas`). Only how the graph is drawn can change, on the copy that
+  the report holds: a double click closes and opens a group, and a closed group shows the state
+  of its nodes.
+- **The replay.** The steps are the nodes the flow reached, in the order they began
+  (`flow.jsonl` of the report). For each step a marker travels along the edge into the node
+  (`TRAVEL_MS`, the time of the run stands still), then the node shows Running and then the state
+  it ended with. At the end of the replay the nodes the run did not execute show Not run, and a
+  measured group shows the state of its own span.
+- **The controls** (`PlayerBar`): play and pause, one step forward or back, to the start and to
+  the end, the speed (`SPEEDS`), a block for each step that leads to it, and a slider through the
+  whole replay. With "Skip waits" a step takes at most `MAX_DWELL_MS` of the replay, however long
+  it took in the run, and never less than `MIN_DWELL_MS`. Without "Go into functions" the steps
+  inside a function are left out and its call is one step.
+- **An older report** has no `flow.jsonl`. The replay then goes through its measured nodes only,
+  and the view says so.
+- Over 3000 steps the line shows no blocks, only the slider. The screenshots, the values and the
+  other files of a report are not shown yet.
 
 ### Debugging a test case
 
@@ -1158,7 +1231,10 @@ packages/editor-ui/         the editor
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
                             the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts),
-                            the automatic layout (tidy.ts)
+                            the automatic layout (tidy.ts), the marker of a replay on an edge (EdgeMarker)
+  src/report/               the report of a run over the editor: the graph of the run with its replay
+                            (ReportView), the controls of the replay (PlayerBar), what `load` answers
+                            for a report file (report.ts)
   src/palette/              the palette of node types, the list it shares with the search menu, the search
   src/outline/              the outline of the left panel: its sections, what its items add to the canvas
   src/properties/           the properties panel, the editors of values (locator, keys, JSON), their rules
@@ -1173,6 +1249,8 @@ packages/editor-ui/         the editor
                             drawing surface alone; the node editor of a vision node) and the tests that
                             use them in the browser of Electron
   src/i18n/                 the translator and en.json, the sentences of the editor
+packages/report-player/     the replay of a run, without drawing: the steps of a report and the timeline
+                            of the replay (timeline.ts), the player that a view binds to (replay.ts)
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
   scss/                     styles.scss and the overrides of Carbon components
   src/                      applyTheme: the class of the chosen theme on an element
@@ -1220,7 +1298,8 @@ and the settings (each start with a user data folder of its own); with
 again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder. It also
 runs that fixture against a login page served on this computer (never a site of the internet):
 a run that passes, one that fails and one that is stopped, and checks that the window cannot
-choose the report folder or the secrets of a run. One more test is a whole journey of a user: a
+choose the report folder or the secrets of a run. The report of the failing run is replayed on
+the graph from the Run panel, and a report fixture is opened as a file. One more test is a whole journey of a user: a
 new test case, two nodes from the palette connected with the mouse, an address, a locator, a
 measure and a new variable set in the panels, the two nodes grouped, the file saved, a run that
 passes with its states and its measure, and the file opened again with all of it. The test of the

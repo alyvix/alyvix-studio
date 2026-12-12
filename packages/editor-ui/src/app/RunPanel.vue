@@ -12,10 +12,16 @@ import { displayStatus, type NodeReference, type RunSpan, type RunState } from "
 // log. A span of a node leads to the node. While the run waits inside a function, the calls that
 // lead there lead to their nodes too.
 
-const props = defineProps<{ run: RunState | undefined }>();
+const props = defineProps<{
+  run: RunState | undefined;
+  /** The report of the run can be opened now: nothing else is going on. */
+  replayable?: boolean;
+}>();
 const emit = defineEmits<{
   /** The user chose a span that belongs to a node, or a call of the call stack. */
   choose: [place: RunSpan | NodeReference];
+  /** The user wants to see the run again on the graph: `path` is its report file. */
+  replay: [path: string];
 }>();
 const { t } = useTranslation();
 
@@ -80,6 +86,16 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
           })
         }}
       </span>
+      <button
+        v-if="run?.end?.reportPath !== undefined"
+        type="button"
+        class="run-panel__call"
+        data-test="run-replay"
+        :disabled="replayable !== true"
+        @click="emit('replay', run.end.reportPath)"
+      >
+        {{ t("run.panel.replay") }}
+      </button>
       <span
         v-if="run?.paused !== undefined && run.paused.callStack.length > 0"
         class="run-panel__calls"

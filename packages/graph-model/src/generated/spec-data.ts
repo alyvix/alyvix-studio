@@ -205,6 +205,263 @@ export const specSchemas: readonly Schema[] = [
   },
   {
     $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: "https://alyvix.com/spec/1/report.schema.json",
+    title: "Files of an Alyvix report archive",
+    description:
+      "run is the content of run.json. span, step, value and log are one line of spans.jsonl, flow.jsonl, values.jsonl and log.jsonl. Times inside a run are microseconds from the start of the run, on the monotonic clock of the runtime.",
+    $defs: {
+      status: {
+        description: "Result of a span, from best to worst, then the two that are not a result.",
+        enum: ["ok", "warning", "critical", "failed", "timed_out", "not_executed"],
+      },
+      exit: {
+        description: "Result of the whole run.",
+        enum: ["ok", "warning", "critical", "failed"],
+      },
+      microseconds: { type: "integer", minimum: 0 },
+      errorCode: {
+        description: "A stable code, for example locator_not_found.",
+        type: "string",
+        pattern: "^[a-z][a-z0-9_]*$",
+      },
+      spanReference: {
+        description:
+          "The item of the definition a span belongs to. Stable across runs of the same definition.",
+        type: "object",
+        properties: {
+          graph: {
+            description: "main, fail, exit, or the id of a function.",
+            $ref: "common.schema.json#/$defs/identifier",
+          },
+          node: { $ref: "common.schema.json#/$defs/identifier" },
+          group: { $ref: "common.schema.json#/$defs/identifier" },
+          detail: {
+            description:
+              "Name of a detail inside a node, for example a watched request or a measure declared in code.",
+            type: "string",
+            minLength: 1,
+          },
+        },
+        additionalProperties: false,
+      },
+      run: {
+        type: "object",
+        properties: {
+          testcase_name: {
+            description:
+              "Name of the test case when it ran: the file name without its extension, or the name stored by the server.",
+            type: "string",
+            minLength: 1,
+            maxLength: 100,
+          },
+          hostname: { type: "string" },
+          user: { description: "Operating system account that ran the test case.", type: "string" },
+          runtime_version: { type: "string" },
+          platform: { enum: ["windows", "linux", "macos"] },
+          trigger: { description: "Who started the run.", enum: ["manual", "schedule", "editor"] },
+          arguments: {
+            description:
+              'Parameters of the run by name. The value of a secret is never here: it is the string "***".',
+            type: "object",
+            propertyNames: { $ref: "common.schema.json#/$defs/identifier" },
+          },
+          started_at: { $ref: "common.schema.json#/$defs/utcDateTime" },
+          utc_offset_minutes: {
+            description: "Offset of the local time of the host from UTC when the run started.",
+            type: "integer",
+            minimum: -840,
+            maximum: 840,
+          },
+          duration_us: { $ref: "#/$defs/microseconds" },
+          exit: { $ref: "#/$defs/exit" },
+          state: {
+            description: "Nagios state derived from exit: 0 ok, 1 warning, 2 critical, 3 failed.",
+            enum: [0, 1, 2, 3],
+          },
+          error_code: { $ref: "#/$defs/errorCode" },
+          error_message: {
+            description: "A message that is safe to show to a user.",
+            type: "string",
+          },
+          browser: {
+            type: "object",
+            properties: {
+              engine: { enum: ["chromium", "firefox", "webkit"] },
+              version: { type: "string" },
+              headless: { type: "boolean" },
+              viewport: {
+                type: "object",
+                properties: {
+                  width: { type: "integer", minimum: 1 },
+                  height: { type: "integer", minimum: 1 },
+                },
+                required: ["width", "height"],
+                additionalProperties: false,
+              },
+              device_scale_factor: { type: "number", exclusiveMinimum: 0 },
+            },
+            required: ["engine", "version", "headless", "viewport", "device_scale_factor"],
+            additionalProperties: false,
+          },
+        },
+        required: [
+          "testcase_name",
+          "hostname",
+          "runtime_version",
+          "platform",
+          "trigger",
+          "arguments",
+          "started_at",
+          "utc_offset_minutes",
+          "duration_us",
+          "exit",
+          "state",
+        ],
+        additionalProperties: false,
+      },
+      span: {
+        description:
+          "One measured thing. Spans form a tree: run, event graphs, function calls and groups, nodes, details.",
+        type: "object",
+        properties: {
+          span_id: {
+            description: "Number of the span inside the run, in creation order, from 1.",
+            type: "integer",
+            minimum: 1,
+          },
+          parent_span_id: {
+            description: "Null only for the run span.",
+            type: ["integer", "null"],
+            minimum: 1,
+          },
+          kind: { enum: ["run", "graph", "function_call", "group", "node", "detail"] },
+          ref: { $ref: "#/$defs/spanReference" },
+          name: { type: "string", minLength: 1 },
+          iteration: {
+            description: "Loop keys from the outermost loop inwards; empty outside loops.",
+            type: "array",
+            items: { type: ["integer", "string"] },
+          },
+          start_offset_us: { $ref: "#/$defs/microseconds" },
+          wall_us: { $ref: "#/$defs/microseconds" },
+          duration_us: {
+            description: "The measure, on the clock named by timing_source.",
+            $ref: "#/$defs/microseconds",
+          },
+          timing_source: { $ref: "common.schema.json#/$defs/timingSource" },
+          status: { $ref: "#/$defs/status" },
+          warning_ms: { $ref: "common.schema.json#/$defs/milliseconds" },
+          critical_ms: { $ref: "common.schema.json#/$defs/milliseconds" },
+          timeout_ms: { $ref: "common.schema.json#/$defs/milliseconds" },
+          error_code: { $ref: "#/$defs/errorCode" },
+          error_message: { type: "string" },
+          attributes: {
+            description:
+              "Small typed extras: URL, locator text, match score, metrics of a detail level.",
+            type: "object",
+            additionalProperties: { type: ["string", "number", "boolean", "null"] },
+          },
+          screenshots: {
+            description: "Frames of screenshots/run.axs taken for this span.",
+            type: "object",
+            properties: {
+              on_success: { type: "integer", minimum: 0 },
+              on_failure: { type: "integer", minimum: 0 },
+              annotation: { type: "integer", minimum: 0 },
+            },
+            additionalProperties: false,
+          },
+        },
+        required: ["span_id", "parent_span_id", "kind", "ref", "name", "iteration", "status"],
+        additionalProperties: false,
+        if: { properties: { status: { const: "not_executed" } } },
+        else: {
+          description: "A span that ran has its times.",
+          required: ["start_offset_us", "wall_us", "duration_us", "timing_source"],
+        },
+      },
+      step: {
+        description:
+          "One node that the flow of the run reached, measured or not. The steps are in the order they began: a replay of the run on the graph follows them.",
+        type: "object",
+        properties: {
+          ref: {
+            description: "The node: its graph and its id.",
+            type: "object",
+            properties: {
+              graph: { $ref: "common.schema.json#/$defs/identifier" },
+              node: { $ref: "common.schema.json#/$defs/identifier" },
+            },
+            required: ["graph", "node"],
+            additionalProperties: false,
+          },
+          call_stack: {
+            description:
+              "The nodes that called the functions that lead here, outermost first. Missing for a node of an event graph.",
+            type: "array",
+            items: { $ref: "#/$defs/step/properties/ref" },
+            minItems: 1,
+          },
+          iteration: {
+            description: "Loop keys from the outermost loop inwards; empty outside loops.",
+            type: "array",
+            items: { type: ["integer", "string"] },
+          },
+          start_offset_us: { $ref: "#/$defs/microseconds" },
+          wall_us: {
+            description:
+              "How long the node ran, with the nodes it runs itself (the body of a loop, a called function). Missing when the run ended before the node did.",
+            $ref: "#/$defs/microseconds",
+          },
+          status: {
+            description:
+              "How the node ended. The span of a measured node also knows the limits: its status is the last word.",
+            enum: ["ok", "failed", "timed_out"],
+          },
+          span_id: {
+            description: "The span of the node, when it is measured.",
+            type: "integer",
+            minimum: 1,
+          },
+        },
+        required: ["ref", "iteration", "start_offset_us"],
+        additionalProperties: false,
+      },
+      value: {
+        description:
+          "A value that changed during the run: a variable, an output shown in reports, a text that was read.",
+        type: "object",
+        properties: {
+          offset_us: { $ref: "#/$defs/microseconds" },
+          span_id: { type: "integer", minimum: 1 },
+          kind: { enum: ["variable", "output", "text"] },
+          name: { type: "string", minLength: 1 },
+          type: { $ref: "common.schema.json#/$defs/dataType" },
+          value: { description: 'The value. A secret is "***"; an image is never stored here.' },
+          truncated: {
+            description: "True when the value was cut at the size limit.",
+            type: "boolean",
+          },
+        },
+        required: ["offset_us", "span_id", "kind", "name", "type", "value"],
+        additionalProperties: false,
+      },
+      log: {
+        type: "object",
+        properties: {
+          offset_us: { $ref: "#/$defs/microseconds" },
+          source: { enum: ["runtime", "browser_console", "user"] },
+          level: { enum: ["debug", "info", "warning", "error"] },
+          message: { type: "string" },
+          span_id: { type: "integer", minimum: 1 },
+        },
+        required: ["offset_us", "source", "level", "message"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "https://alyvix.com/spec/1/testcase.schema.json",
     title: "testcase.json: the logic of an Alyvix test case",
     description:
@@ -996,6 +1253,30 @@ export const specSchemas: readonly Schema[] = [
         additionalProperties: false,
       },
     },
+  },
+  {
+    $id: "https://alyvix.com/spec/1/report-content.schema.json",
+    description:
+      "Only for a report: what the run did. The lists are the lines of the entries of the file, empty for an entry it does not have.",
+    type: "object",
+    properties: {
+      run: { $ref: "report.schema.json#/$defs/run" },
+      spans: { type: "array", items: { $ref: "report.schema.json#/$defs/span" } },
+      flow: { type: "array", items: { $ref: "report.schema.json#/$defs/step" } },
+      values: { type: "array", items: { $ref: "report.schema.json#/$defs/value" } },
+      log: { type: "array", items: { $ref: "report.schema.json#/$defs/log" } },
+      artifacts: {
+        description: "The file names of the artifacts of the run, for example video.webm.",
+        type: "array",
+        items: { type: "string" },
+      },
+      pictures: {
+        description: "True when the report holds the screenshots of the run.",
+        type: "boolean",
+      },
+    },
+    required: ["run", "spans", "flow", "values", "log", "artifacts", "pictures"],
+    additionalProperties: false,
   },
 ];
 

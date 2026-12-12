@@ -12,7 +12,6 @@
   position: relative;
   width: 100%;
   height: 100%;
-  color-scheme: light dark;
   --canvas-menu-background: light-dark(#ffffff, #393939);
   --canvas-menu-hover: light-dark(#e5e5e5, #4c4c4c);
 
@@ -50,10 +49,18 @@
   --canvas-type-secret: #9f1853;
   --canvas-type-any: #8d8d8d;
 
-  /*
-   * The state of a node in a run. Each color has a contrast of at least 4.5:1 with the text of
-   * the badge, and of at least 3:1 with the background of the canvas, in both themes.
-   */
+  /* A breakpoint: a dot with a white ring, which stands out on the color of any title. */
+  --canvas-breakpoint: #da1e28;
+}
+
+/*
+ * The state of a node in a run. Each color has a contrast of at least 4.5:1 with the text of
+ * the badge, and of at least 3:1 with the background of the canvas, in both themes. The view of
+ * a report uses the same colors around its canvas: for the result and for the line of the steps.
+ */
+.graph-canvas,
+.report-view {
+  color-scheme: light dark;
   --canvas-status-text: light-dark(#ffffff, #161616);
   --canvas-status-next: light-dark(#8a3ffc, #be95ff);
   --canvas-status-ide: light-dark(#007d79, #08bdba);
@@ -63,17 +70,16 @@
   --canvas-status-critical: light-dark(#ba4e00, #ff832b);
   --canvas-status-failed: light-dark(#da1e28, #ff8389);
   --canvas-status-skipped: light-dark(#6f6f6f, #a8a8a8);
-
-  /* A breakpoint: a dot with a white ring, which stands out on the color of any title. */
-  --canvas-breakpoint: #da1e28;
 }
 
 /* The theme of the application puts one of these classes on an element around the canvas. */
-.light .graph-canvas {
+.light .graph-canvas,
+.light .report-view {
   color-scheme: light;
 }
 
-.dark .graph-canvas {
+.dark .graph-canvas,
+.dark .report-view {
   color-scheme: dark;
 }
 
@@ -147,9 +153,63 @@
   --canvas-status: var(--canvas-status-failed);
 }
 
+/* Not executed: grey, dashed and hatched, so it cannot be taken for a node that passed. */
 .testcase-node[data-status="skipped"] {
   --canvas-status: var(--canvas-status-skipped);
   border-style: dashed;
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--canvas-status-skipped) 25%, transparent) 6px 8px
+  );
+}
+
+/* A node that runs draws the eye: its frame fades in and out. */
+@media (prefers-reduced-motion: no-preference) {
+  .testcase-node[data-status="running"]:not(.testcase-node--selected) {
+    animation: node-running 0.9s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes node-running {
+  from {
+    outline-color: var(--canvas-status);
+  }
+
+  to {
+    outline-color: color-mix(in srgb, var(--canvas-status) 35%, transparent);
+  }
+}
+
+/* Why a node failed, under the node: it takes no room in it, as the badge of the status. */
+.testcase-node__note {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -1px;
+  z-index: 1;
+  width: max-content;
+  max-width: 22rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border-left: 3px solid var(--canvas-status-failed);
+  background: var(--canvas-node-background);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+  color: var(--cds-text-01);
+  font-size: 0.75rem;
+  white-space: normal;
+}
+
+/* Where the execution of a replayed run is on an edge, between two nodes. */
+.edge-marker {
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--canvas-node-background);
+  border-radius: 50%;
+  background: var(--canvas-status-running);
+  pointer-events: none;
 }
 
 .testcase-node[data-status]:not(.testcase-node--selected) {

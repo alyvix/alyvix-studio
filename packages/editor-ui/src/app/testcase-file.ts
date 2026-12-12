@@ -25,6 +25,7 @@ import {
   type RuntimeSession,
   type TestCaseLocation,
 } from "../host/index.js";
+import { reportOf, type OpenedReport } from "../report/report.js";
 import { codePinsOf, type CodePins } from "./code-pins.js";
 
 /** How long the editor waits after the last change before the runtime checks the test case. */
@@ -202,12 +203,12 @@ export type Opened =
       readonly requirements: string;
       readonly problems: Problem[];
     }
-  | { readonly kind: "report" };
+  | { readonly kind: "report"; readonly report: OpenedReport };
 
 /** Asks the runtime to open a file. Throws a HostError, or a DocumentError for documents that are not valid. */
 export async function loadFile(session: RuntimeSession, path: string): Promise<Opened> {
   const answer = await session.request("load", { path });
-  if (answer["kind"] === "report") return { kind: "report" };
+  if (answer["kind"] === "report") return { kind: "report", report: reportOf(answer) };
   return {
     kind: "testcase",
     model: TestcaseModel.load(answer["testcase"], answer["layout"]).withScreenshots(
@@ -237,6 +238,11 @@ export interface TestcaseFile {
   readonly code: ShallowRef<CodeFiles>;
   /** The list of Python packages that the code imports (`requirements.txt`); empty for none. */
   readonly requirements: Ref<string>;
+  /**
+   * The report of a run that the user looks at; undefined when none is open. It lies over the
+   * test case, which stays as it is: closing the report (setting this to undefined) shows it again.
+   */
+  readonly report: ShallowRef<OpenedReport | undefined>;
   /** What the last validation found. */
   readonly problems: ShallowRef<readonly Problem[]>;
   /** The pins of the `code.python` nodes as their files have them, from the last validation. */
@@ -245,6 +251,8 @@ export interface TestcaseFile {
   readonly validationFailure: Ref<string>;
   newTestcase(): Promise<void>;
   open(): Promise<void>;
+  /** Opens the report file that the last run of this window wrote. */
+  openReport(path: string): Promise<void>;
   save(): Promise<void>;
   saveAs(): Promise<void>;
   /**
@@ -295,6 +303,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const hasRuntime = ref(false);
   const busy = ref(false);
   const failure = ref("");
+  const report = shallowRef<OpenedReport>();
   const problems = shallowRef<readonly Problem[]>([]);
   const codePins = shallowRef<readonly CodePins[]>([]);
   const validationFailure = ref("");
@@ -480,6 +489,13 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       validateSoon();
     }, openFailed);
 
+  const openReport = (path: string): Promise<void> =>
+    exclusive(async () => {
+      if (session === undefined) return;
+      const opened = await loadFile(session, path);
+      if (opened.kind === "report") report.value = opened.report;
+    }, openFailed);
+
   const open = (): Promise<void> =>
     exclusive(async () => {
       const runtime = session;
@@ -496,7 +512,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         throw error;
       }
       if (opened.kind === "report") {
-        failure.value = t("file.is_report");
+        // The runtime keeps the test case it had: a report is only looked at.
+        report.value = opened.report;
         return;
       }
       const displayed = await host.testCases.displayName(chosen);
@@ -653,6 +670,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     hasRuntime,
     busy,
     failure,
+    report,
     code,
     requirements,
     problems,
@@ -660,6 +678,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     validationFailure,
     newTestcase,
     open,
+    openReport,
     save,
     saveAs,
     useSession,

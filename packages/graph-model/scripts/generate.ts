@@ -22,12 +22,24 @@ const documentTypes: Record<string, string> = {
   "node-descriptor.schema.json": "NodeDescriptorFile",
   "screenshots-index.schema.json": "ScreenshotsIndex",
 };
-const schemaFiles = ["common.schema.json", ...Object.keys(documentTypes)];
+const schemaFiles = ["common.schema.json", "report.schema.json", ...Object.keys(documentTypes)];
+
+// What a session gives for a report file: the member `report` of the answer to `load`. It is a
+// part of the schema of the session protocol, and is kept here as a schema of its own.
+const reportContentFile = "report-content.schema.json";
+const reportContentType = "ReportContent";
 
 // Definitions whose default name would hide a global type or say too little.
 const definitionTypes: Record<string, Record<string, string>> = {
   "testcase.schema.json": { function: "TestcaseFunction" },
   "node-descriptor.schema.json": { descriptor: "NodeDescriptor" },
+  "report.schema.json": {
+    run: "ReportRun",
+    span: "ReportSpan",
+    step: "ReportStep",
+    value: "ReportValue",
+    log: "ReportLog",
+  },
 };
 
 const header = [
@@ -76,7 +88,7 @@ function schemasForTypes(schemas: ReadonlyMap<string, JsonObject>): Map<string, 
   const prepared = new Map<string, JsonObject>();
   for (const [file, schema] of schemas) {
     const copy = forTypeGenerator(schema) as JsonObject;
-    const typeName = documentTypes[file];
+    const typeName = file === reportContentFile ? reportContentType : documentTypes[file];
     if (typeName !== undefined) copy["title"] = typeName;
     const definitions = copy["$defs"];
     for (const [name, typeNameOfDefinition] of Object.entries(definitionTypes[file] ?? {})) {
@@ -98,7 +110,8 @@ async function generateTypes(schemas: ReadonlyMap<string, JsonObject>): Promise<
     read: (file: { url: string }) => JSON.stringify(prepared.get(basename(file.url))),
   };
   const parts: string[] = [];
-  for (const [file, typeName] of Object.entries(documentTypes)) {
+  const documents = { ...documentTypes, [reportContentFile]: reportContentType };
+  for (const [file, typeName] of Object.entries(documents)) {
     const schema = prepared.get(file);
     if (schema === undefined) throw new Error(`${file} is missing`);
     parts.push(
@@ -168,6 +181,20 @@ function generateData(schemas: ReadonlyMap<string, JsonObject>): string {
   ].join("\n");
 }
 
+/** The schema of the member `report` of the answer to `load`, with an `$id` next to the others. */
+function reportContentSchema(common: JsonObject): JsonObject {
+  const protocol = readJson(join(specRoot, "schemas", "session-protocol.schema.json"));
+  let part: unknown = protocol;
+  for (const key of ["$defs", "result:load", "properties", "report"]) {
+    part = isObject(part) ? part[key] : undefined;
+  }
+  const id = common["$id"];
+  if (!isObject(part) || typeof id !== "string") {
+    throw new Error("the answer to load of the session protocol has no member report");
+  }
+  return { $id: id.replace("common.schema.json", reportContentFile), ...part };
+}
+
 async function main(): Promise<number> {
   const check = process.argv.includes("--check");
   const schemas = new Map<string, JsonObject>();
@@ -176,6 +203,7 @@ async function main(): Promise<number> {
     if (!isObject(schema)) throw new Error(`${file} is not a JSON object`);
     schemas.set(file, schema);
   }
+  schemas.set(reportContentFile, reportContentSchema(schemas.get("common.schema.json") ?? {}));
 
   const outputs = new Map<string, string>([
     [join(generatedFolder, "spec-types.ts"), await generateTypes(schemas)],

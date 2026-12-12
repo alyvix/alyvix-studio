@@ -48,11 +48,18 @@ export type {
   Parameter,
   PinDefinition,
   Rect,
+  ReportContent,
+  ReportLog,
+  ReportRun,
+  ReportSpan,
+  ReportStep,
+  ReportValue,
   Testcase,
   TestcaseFunction,
   Variable,
 } from "./generated/spec-types.js";
 export { GraphView, TestcaseModel } from "./model.js";
+export { reportContent } from "./report.js";
 export type { EventGraphId, GraphRef, NodePin, NodePins, PinAddress, PinSide } from "./model.js";
 export { newScreenshotId, screenshotsOf, screenshotUsers } from "./screenshots.js";
 export type { DefinitionScreenshot } from "./screenshots.js";

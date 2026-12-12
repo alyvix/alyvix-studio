@@ -1,0 +1,15 @@
+{
+  "name": "@alyvix/report-player",
+  "version": "0.1.0",
+  "description": "The replay of a run of an Alyvix test case: the steps of the run on a timeline, and what the graph shows at each moment",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alyvix/graph-model": "^0.1.0",
+    "vue": "^3.5.47"
+  }
+}

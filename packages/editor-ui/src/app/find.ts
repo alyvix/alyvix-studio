@@ -26,7 +26,8 @@ function textsOf(value: unknown): string[] {
   return Object.values(value).flatMap(textsOf);
 }
 
-function titleOf(graph: GraphView, node: Node): string {
+/** The title of a node as the canvas shows it. */
+export function titleOf(graph: GraphView, node: Node): string {
   return (
     node.title ??
     graph.function(calledFunction(node) ?? "")?.name ??
