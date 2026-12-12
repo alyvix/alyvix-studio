@@ -234,6 +234,12 @@ let focusLater: string | undefined;
 /** The node this drawing was last asked to show. */
 let focused: string | undefined;
 
+/** The nodes of a graph that its layout gives no place. */
+function unplacedIn(graph: GraphView): Set<string> {
+  const places = graph.layout?.nodes ?? {};
+  return new Set(graph.nodes.filter(({ id }) => places[id] === undefined).map(({ id }) => id));
+}
+
 /** Draws the graph as the model has it now. `keep`: what the canvas knows about it stays. */
 function show(keep: boolean): void {
   const graph = props.editor.model.graph(props.graph);
@@ -253,8 +259,12 @@ function show(keep: boolean): void {
     graph === undefined
       ? []
       : withAnimation(forView(canvasEdges(graph, keep ? edges.value : [])), statuses.value);
-  // Another graph, opened in the far view: none of its nodes is in the page yet.
-  if (!keep && everyNode.value) stage(new Set());
+  // Another graph, opened in the far view: none of its nodes is in the page yet. Nodes without
+  // a place are not held back: they are laid out once the library has measured them all, and it
+  // tells that only once.
+  if (!keep && everyNode.value && graph !== undefined && unplacedIn(graph).size === 0) {
+    stage(new Set());
+  }
   // A new drawing starts with nothing selected.
   if (!keep) emit("selected", []);
 }
@@ -812,10 +822,7 @@ function tidy(): void {
 function placeNew(): void {
   const graph = view.value;
   if (graph === undefined || (props.running && !props.replay)) return;
-  const places = graph.layout?.nodes ?? {};
-  const unplaced = new Set(
-    graph.nodes.filter(({ id }) => places[id] === undefined).map(({ id }) => id),
-  );
+  const unplaced = unplacedIn(graph);
   if (unplaced.size === 0) return;
   const fresh = nodes.value.filter(({ id }) => unplaced.has(id));
   const others = measured(nodes.value.filter(({ id }) => !unplaced.has(id)));
