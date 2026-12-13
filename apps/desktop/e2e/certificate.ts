@@ -52,7 +52,9 @@ export function selfSigned(): Certificate {
     tlv(0x31, sequence(oid("2.5.4.3"), tlv(0x0c, Buffer.from("Alyvix test server")))),
   );
   const serial = randomBytes(8);
-  serial[0] = (serial[0] ?? 0) & 0x7f;
+  // A DER integer is positive with its first bit off, and must not begin with a zero byte
+  // it does not need: such a certificate is refused as badly padded.
+  serial[0] = ((serial[0] ?? 0) & 0x7f) | 0x40;
   const now = Date.now();
   const alternativeNames = sequence(
     tlv(0x87, Buffer.from([127, 0, 0, 1])),
