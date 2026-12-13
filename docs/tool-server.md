@@ -1,0 +1,302 @@
+# The tool server
+
+`alyvix-studio --mcp` starts Alyvix Studio without a window, as a server of the Model Context
+Protocol on standard input and output. A program that speaks the protocol (the **client**: the
+program in which a user talks with an assistant) can then open, build, check, save, run and record
+Alyvix test cases with the same tools as the assistant panel of Studio. The tools are described in
+the README ("The tools of an assistant"); this document says how the tool server offers them.
+
+The server is the package `packages/mcp-server`; the desktop application starts it with
+`apps/desktop/src/main/tool-server.ts`.
+
+## The parts
+
+```mermaid
+flowchart LR
+    CLIENT["Client of an assistant"]
+    subgraph process ["alyvix-studio --mcp (Electron main process, no window)"]
+        TS["apps/desktop main/tool-server.ts: startToolServer"]
+        ST["main/settings.ts: SettingsStore"]
+        RP["main/runtime/process.ts: RuntimeProcess"]
+        subgraph mcp ["packages/mcp-server"]
+            SRV["server.ts: serveOnStreams, createToolServer"]
+            SES["tool-session.ts: ToolSession (AssistantHost)"]
+            RES["run-result.ts: runResult"]
+        end
+        AT["assistant-tools: AssistantTools"]
+        ED["graph-model: TestcaseEditor"]
+        SHARED["editor-ui/session: loadFile, agreeOnProtocol, runEvent, recordedAction, code pins"]
+    end
+    RT["Alyvix runtime: python -m alyvix session --stdio"]
+    FILE[("settings.json")]
+    CLIENT -->|"JSON-RPC, one message per line, on standard input"| SRV
+    SRV -->|"results on standard output"| CLIENT
+    TS -->|"starts with the streams of the process"| SRV
+    TS -->|"where the runtime is"| ST
+    ST -->|"reads"| FILE
+    SRV -->|"call(name, input), after the schema check"| SES
+    SES -->|"the tools of an assistant, autoApply"| AT
+    AT -->|"commands, one at a time"| ED
+    SES -->|"pure parts shared with the editor"| SHARED
+    SES -->|"get_run_result"| RES
+    SES -->|"StartRuntime: start, request, close"| RP
+    RP -->|"JSON-RPC with Content-Length, on standard input and output"| RT
+```
+
+_The parts of the tool server and what passes between them. The package knows nothing of
+Electron: what it needs from outside is the function that starts a runtime (`StartRuntime`, in
+`runtime.ts`), which the desktop application gives. The tests give a fake one._
+
+- **The protocol** is served by the official TypeScript SDK (`@modelcontextprotocol/server`).
+  Each tool is registered with its JSON Schema; the SDK checks the input of a call against it
+  before the tool server gets it, and answers a wrong input with a tool error that names the
+  member that is wrong.
+- **The open test case** lives in a `TestcaseEditor`, as in a window. `ToolSession` is the host of
+  `AssistantTools` (`AssistantHost`) without a window: there is nobody to show a proposal to, so
+  `autoApply` is on and the proposal is settled after every call.
+- **The runtime** starts when a tool first needs it, the way Studio starts it: the setting
+  `runtime.python` of the user (the same `settings.json` as the window), else the variable
+  `ALYVIX_STUDIO_PYTHON`; then `initialize` with the protocol version of the editor. A runtime that
+  ends is started again by the next tool that needs it, and gets the file of the test case again.
+- **Calls are done one after the other**, in the order they came, also when a client sends
+  several at once.
+
+## One tool call
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as McpServer (SDK)
+    participant T as ToolSession
+    participant A as AssistantTools
+    participant E as TestcaseEditor
+    participant R as RuntimeProcess
+    participant P as Alyvix runtime
+    C->>S: tools/call validate {}
+    Note over S: the input is checked against the schema of validate
+    S->>T: call("validate", {})
+    T->>A: call("validate", {})
+    A->>T: validate(the test case, its code)
+    T->>R: request("validate", testcase, code, requirements)
+    R->>P: validate (Content-Length frame)
+    P-->>R: problems, code_pins
+    R-->>T: the answer, or a HostError after the time limit
+    T->>E: update_node, when the code of a node declares other pins
+    T-->>A: the problems
+    A-->>T: the result
+    T->>A: settle()
+    A-->>T: nothing to apply
+    T-->>S: the result
+    S-->>C: text content: the problems as JSON
+```
+
+_A call that reaches the runtime. A change (`add_node`, `connect`, ...) goes the same way until
+`AssistantTools`, which applies it to a copy; `settle` then executes it on the editor. A refusal
+comes back as a tool result with `isError` and a plain message: what is wrong and what to do._
+
+## Start and end of the process
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant M as main.ts
+    participant T as startToolServer
+    participant S as ToolSession
+    participant P as Alyvix runtime
+    C->>M: starts alyvix-studio --mcp
+    Note over M: no single-instance lock: a Studio window may be open
+    M->>T: startToolServer()
+    T->>T: browser data in the folder tool-server of the user data, wait for ready
+    T->>T: read settings.json, serve on standard input and output
+    C->>T: initialize, tools/list, tools/call ...
+    T->>S: the first call that needs the runtime
+    S->>P: start, initialize
+    alt the client closes standard input
+        C->>T: end of the input
+    else the process gets SIGTERM or SIGINT
+        C->>T: signal
+    end
+    T->>S: close()
+    S->>P: shutdown; the process tree is killed after 10 seconds
+    P-->>S: the process has ended, with its browsers
+    T->>M: app.exit(0)
+```
+
+_The life of the process. When the tool server is killed instead, the runtime sees the end of its
+own standard input, ends its run and ends too, as the session protocol says._
+
+- **Standard output carries only messages of the protocol.** Logs, and what the runtime writes on
+  its standard error, go to standard error. No tool gets the value of a secret, so no log holds one.
+- **Another Studio at the same time.** The tool server takes no single-instance lock, opens no
+  window and keeps no recovery copy, so it works while a Studio window of the same user is open.
+  Its browser data (caches, storage of Electron) is kept in the folder `tool-server` of the user
+  data folder, apart from the one of the window.
+- **On Windows** the main process of Electron gets nothing through `process.stdin`; the tool server
+  reads the file descriptor of standard input instead, which works on every system.
+
+## The tools
+
+The file tools exist only in the tool server: Studio has a window with an open test case, the tool
+server has none until the client opens or starts one. Any other tool before that answers that no
+test case is open, and names `open_testcase` and `new_testcase`.
+
+| Tool                   | What it does                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| `open_testcase`        | Opens a `.alyvix` file through the runtime (`load`); answers with its name and its problems     |
+| `new_testcase`         | Starts a new test case with the event graphs main, fail and exit                                |
+| `save_testcase`        | Saves through the runtime (`save`) into the file of the test case, or into a new `.alyvix` file |
+| `get_testcase_outline` | The whole test case in short: parameters, variables, and per graph the nodes, edges and groups  |
+| `get_node`             | One node with its inputs, config, measure, pins and edges                                       |
+| `get_node_type`        | What a node type is: its pins and the JSON Schema of its config                                 |
+| `read_code_node`       | The Python text of a code node                                                                  |
+| `write_code_node`      | A new Python text for a code node                                                               |
+| `validate`             | Full validation by the runtime; the pins of code nodes follow their code                        |
+| `run`                  | Saves the test case into its file and starts a run                                              |
+| `get_run_result`       | The state of the last run, or how it ended: the failed nodes, the message, the measures         |
+| `start_recording`      | Opens a browser where the user records; each step becomes a node                                |
+| `inspect_page`         | The accessibility tree of the page of the recording (only with `--allow-page-content`)          |
+| `test_locator`         | Counts and highlights what a locator finds in the page of the recording                         |
+| `add_node`             | Adds a node of a node type; the description names every node type                               |
+| `remove_nodes`         | Takes nodes away, with their edges                                                              |
+| `move_nodes`           | Puts nodes at new places                                                                        |
+| `resize_node`          | Gives a node a size of its own                                                                  |
+| `orient_nodes`         | Turns nodes, or gives them the direction of their graph again                                   |
+| `connect`              | Adds an execution edge or a data edge                                                           |
+| `disconnect`           | Takes an edge away                                                                              |
+| `set_input`            | Says where a data input takes its value from                                                    |
+| `update_node`          | Changes the title, the config, the measure of a node                                            |
+| `add_group`            | Puts a named box around nodes                                                                   |
+| `remove_group`         | Takes the box away; its nodes stay                                                              |
+| `update_group`         | Changes the name, the nodes or the measure of a group                                           |
+| `collapse_group`       | Draws a group as one node, or as its nodes again                                                |
+| `add_function`         | Adds a function with its entry and return nodes                                                 |
+| `remove_function`      | Takes a function away                                                                           |
+| `update_function`      | Changes the name, the description, the pins or the measure of a function                        |
+| `rename_function_pin`  | Gives a pin of a function another id                                                            |
+| `function_from_nodes`  | Moves nodes into a new function and calls it in their place                                     |
+| `expand_function`      | Puts a copy of the nodes of a function in the place of its call                                 |
+| `add_variable`         | Adds a variable to the test case or to a function                                               |
+| `update_variable`      | Changes a variable                                                                              |
+| `remove_variable`      | Takes a variable away                                                                           |
+| `add_parameter`        | Adds a parameter: a typed value that a run gets from outside                                    |
+| `update_parameter`     | Changes a parameter                                                                             |
+| `remove_parameter`     | Takes a parameter away                                                                          |
+| `remove_screenshot`    | Takes a screenshot away, and its id from the nodes that name it                                 |
+
+The client gets the full description and the input schema of each tool with `tools/list`; a unit
+test checks that the list is the one of `assistant-tools` plus the three file tools, and another
+one that this table names every tool.
+
+How the tools behave without a window:
+
+- **Files.** Only full paths of files whose name ends with `.alyvix`. Opening and saving go through
+  the runtime session, as in Studio: the tool server never reads an archive itself. A report of a
+  run is refused by `open_testcase`. A new test case is saved as a new file with an identity of
+  its own (`fresh`).
+- **Changes** are applied at once: every call that changes the test case is settled before the
+  answer goes back. Nothing is saved until `save_testcase` or `run`.
+- **`run`** saves the test case into its file first, because the runtime runs the file it saved
+  last; a new test case must be saved with a path before. The run gets the defaults of the
+  parameters: the tool server has no form and no vault, so a test case whose secret or file
+  parameters have no value is refused by the runtime, with its reason, and runs from Studio. The
+  browser shows its window, as the default of the run form of Studio.
+- **`start_recording`** answers as soon as the browser is open. The nodes come into the graph
+  while the user records, after the node of `after`, each with the picture of its step; the user
+  ends the recording with the button in the page.
+- **`inspect_page` and `test_locator`** work on the page of a recording. The runs of the tool
+  server never wait at a node, so there is no paused run to inspect.
+- **`validate`** writes the pins that the function of a `code.python` node declares into the
+  config of the node, as "Update the pins" of Studio does, and names those nodes in
+  `updated_pins`.
+
+## Registering the server in a client
+
+A client starts the server as a program with arguments. The way to write it down differs from one
+client to another; most take an entry like this one:
+
+```json
+{
+  "servers": {
+    "alyvix": {
+      "command": "<the full path of the Alyvix Studio program>",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+| Argument               | Meaning                                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `--mcp`                | Start the tool server instead of a window                                                                      |
+| `--allow-page-content` | `inspect_page` gives the content of pages to the client; without it, the tool refuses and says how to allow it |
+
+The runtime is the one of the settings of Studio (**Settings, Runtime**). In development, from a
+clone of this repository after `npm run build`, the command is the Electron program of the
+repository (the path that `node -e "console.log(require('electron'))"` prints in `apps/desktop`) with the arguments
+`<the full path of apps/desktop>` and `--mcp`; the variable `ALYVIX_STUDIO_PYTHON` can name the
+runtime when the setting is empty.
+
+## What leaves the machine
+
+The tool server itself sends nothing to a network: it talks with the client on standard input and
+output, and with the runtime process. But the client sends what it gets to the assistant, which
+usually runs at a provider. That is:
+
+- the documents of the test case: graphs, nodes and their inputs (also the values that a recording
+  wrote into them, such as the text typed into a field), parameters with their defaults,
+  variables, groups and functions;
+- the code of code nodes;
+- the problems of a validation and the results of runs: names of nodes, messages of failures,
+  measures. The runtime masks the values of secrets in everything it reports;
+- what a locator finds in a page (a count and rectangles), and, only with `--allow-page-content`,
+  the accessibility tree of the page of a recording, with its texts.
+
+Never: the value of a secret parameter (no tool reads the vault, and the documents of a test case
+never hold one; a recorded field that hides its text reads a secret parameter), the pictures of
+the test case or of a run, the files themselves.
+
+## What the calling program must ask its user
+
+There is no review in the tool server: a change is applied as soon as it is called. The client is
+the one that shows the user what the assistant wants to do, so it must:
+
+- ask the user before every call of a tool that changes the test case (the editing tools,
+  `write_code_node`) and show its input;
+- ask before `save_testcase` (it writes a file, and may write over one), and before
+  `open_testcase` and `new_testcase` (changes that were not saved are lost);
+- ask before `run` (it saves the test case, opens a browser and runs the test case on this
+  computer, its code nodes too, with the rights of the user) and before `start_recording` (it
+  opens a browser);
+- ask before it starts the server with `--allow-page-content`: from then on the content of the
+  pages of a recording goes to the assistant.
+
+The reading tools (`get_testcase_outline`, `get_node`, `get_node_type`, `read_code_node`,
+`validate`, `get_run_result`) change nothing but the pins of code nodes after `validate`, which
+follow code that the user already accepted.
+
+## Errors
+
+- A tool that fails answers with a tool result marked `isError` and a plain message: what is wrong
+  and what to do. Never a stack trace, an internal path of the program or a raw error of the
+  runtime: the messages of the runtime are written to be shown, and anything else becomes "The
+  tool server failed to do this", with the details on standard error.
+- **A runtime that cannot start** says why and what to install: no interpreter set (set one in
+  Studio, under Settings, Runtime), an interpreter that cannot be started (check the path), an
+  interpreter without the `alyvix` package (install it there), a runtime of another release
+  (install the one of the same release as Studio). The next call tries again.
+- **Known limit.** On Windows, Electron itself writes one empty line on standard output when it
+  starts, before any code of Studio runs. The readers of the official SDKs skip a line that is not
+  a message; a client that does not would see one line it cannot read before the first answer.
+
+## Tests
+
+- `packages/mcp-server/src/tool-server.test.ts`: the server with a fake runtime, through the
+  in-memory transport of the SDK: the list of the tools, the refusal before a test case is open,
+  a test case built, validated, saved and opened by a second server, a run and its result, a
+  recording, page content, wrong files and inputs, a runtime that cannot start, and the end of
+  the runtime when the session closes.
+- `apps/desktop/e2e/tool-server.test.ts`: the built application with `--mcp` and a real runtime,
+  while a Studio window of the same user is open. The client of the SDK builds a test case of two
+  nodes and an edge, validates it, saves it, and a second server opens the file and finds the
+  nodes. After each server, the test checks that the process ended by itself when its input
+  closed, and that every process it started, the runtime included, is gone.

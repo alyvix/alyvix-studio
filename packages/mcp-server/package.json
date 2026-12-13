@@ -1,0 +1,21 @@
+{
+  "name": "@alyvix/mcp-server",
+  "version": "0.1.0",
+  "description": "The tools of an assistant for other programs: the Model Context Protocol on standard input and output, on a runtime session without a window",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@alyvix/assistant-tools": "^0.1.0",
+    "@alyvix/editor-ui": "0.1.0",
+    "@alyvix/graph-model": "^0.1.0",
+    "@cfworker/json-schema": "^4.1.8",
+    "@modelcontextprotocol/server": "^2.5.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0"
+  }
+}

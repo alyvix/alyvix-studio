@@ -17,7 +17,9 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > nodes, with a picture of each action on its node and in the Screenshots tab; inspects the page
 > of a browser for the locators of an element; edits the code of code nodes, in its own view or in
 > the IDE of the user, and installs the Python packages that the code imports, after it asked the
-> user; and a small view of the settings of the user. The other packages below are added step by step.
+> user; and a small view of the settings of the user. Started with `--mcp`, the same application
+> opens no window and gives the tools of an assistant to other programs. The other packages below
+> are added step by step.
 
 ## Architecture
 
@@ -41,14 +43,17 @@ flowchart LR
     RP -->|"types of a report"| GM
     AT -->|"applies commands"| GM
     MCP -->|"offers the tools"| AT
+    MCP -->|"session parts without Vue: load, runs, recordings"| UI
     DESK -->|"hosts, through the HostBridge interface"| UI
+    DESK -->|"serves it with --mcp, on standard input and output"| MCP
     DESK -->|"JSON-RPC on standard input and output"| RUNTIME
 ```
 
 _The workspaces and how they depend on each other. Today `graph-model`, the host part, the canvas
 adapter and the first components of `editor-ui`, `theme`, `desktop`, the replay of
-`report-player` and `assistant-tools` exist; `mcp-server` and the panel of the assistant are
-planned. The editor talks to the outside only through
+`report-player`, `assistant-tools` and `mcp-server` exist; the panel of the assistant is planned.
+`mcp-server` takes from `editor-ui` only `@alyvix/editor-ui/host` and `@alyvix/editor-ui/session`,
+which import no Vue. The editor talks to the outside only through
 one interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a
 test case is a command of `graph-model`, which is the only place where a test case is
 modified._
@@ -1346,6 +1351,18 @@ the validation by the runtime and the tools of the session. The package knows no
 Electron, of Vue or of a provider of assistants: the panel of Studio and the tool server for
 other programs are two hosts of the same tools.
 
+### The tool server
+
+`alyvix-studio --mcp` serves the same tools through the Model Context Protocol on standard input
+and output, with no window (`packages/mcp-server`, `apps/desktop/src/main/tool-server.ts`). A
+program in which a user talks with an assistant (the client) starts it and calls the tools; three
+more tools open, start and save a test case, because there is no window with an open one. The
+server starts the runtime as Studio does, applies a change as soon as it is called (the client
+asks its user before each call), and ends with its runtime when the client closes its input.
+`--allow-page-content` lets `inspect_page` give the content of pages. The parts, one tool call,
+the start and the end, the list of the tools, how to register the server in a client, what leaves
+the machine and what the client must ask its user are in [docs/tool-server.md](docs/tool-server.md).
+
 ### Servers and the vault
 
 **Settings, Servers** keeps the profiles of the Alyvix Servers the user works with: a name, the
@@ -1625,8 +1642,11 @@ packages/graph-model/       the test case model: generated types, validation, lo
   src/generated/            generated: types, schemas, node descriptors, the blank test case (do not edit)
 packages/editor-ui/         the editor
   src/host/                 HostBridge, the companion messages, the list of settings
+  src/session/              @alyvix/editor-ui/session: the parts of src/app that a runtime session without
+                            a window uses too (the tool server), none of them with Vue
   src/app/                  mountEditor, the layout of the window (EditorApp), the left panel, the settings
-                            view, the first command to a runtime, opening and saving (testcase-file.ts),
+                            view, the first command to a runtime, opening and saving (testcase-file.ts;
+                            what load, save and validate carry, without state: testcase-documents.ts),
                             importing a script (conversion.ts, ScriptChoice, ConversionPanel),
                             the bottom panel with Problems, Run, Measures and Inspector, running a test
                             case (testcase-run.ts, run-record.ts, RunForm), recording (testcase-record.ts,
@@ -1671,6 +1691,10 @@ packages/assistant-tools/   the tools of an assistant: the tool definitions (def
   scripts/generate.ts       writes src/generated from the commands of graph-model and from inputs.ts;
                             --check compares instead
   src/generated/            generated: every tool with its description and input schema (do not edit)
+packages/mcp-server/        the tool server: the protocol on standard input and output (server.ts), the
+                            file tools (file-tools.ts), the host of the tools without a window and its
+                            runtime session (tool-session.ts), the answer of get_run_result
+                            (run-result.ts), the start of a runtime that its program gives (runtime.ts)
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
   scss/                     styles.scss and the overrides of Carbon components
   src/                      applyTheme: the class of the chosen theme on an element
@@ -1681,7 +1705,8 @@ apps/desktop/               the desktop application (Electron)
                             the IDE and watched for changes (workspace.ts), the install of the Python
                             packages of a test case (packages.ts), the vault (vault.ts), the server
                             profiles (servers.ts), the sign-in to a server (sign-in.ts) and the
-                            test cases of a server with their leases, runs and reports (server-testcases.ts)
+                            test cases of a server with their leases, runs and reports (server-testcases.ts),
+                            the tool server of --mcp (tool-server.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process
@@ -1690,6 +1715,7 @@ apps/desktop/               the desktop application (Electron)
 docs/host-bridge.md         the interface between the editor and its host, the companion pairing
 docs/desktop.md             the desktop application: processes, rules of the window, runtime process
 docs/settings.md            the settings file of the user: where it is, its sections, wrong values
+docs/tool-server.md         the tool server: parts, one tool call, start and end, the tools, privacy
 tests/                      repository checks: SPDX headers, licenses of the dependencies
 eslint.config.js            lint rules
 tsconfig.json               strict TypeScript settings for the whole repository
@@ -1798,6 +1824,13 @@ nothing, and measures the frames while the list of a node with 200 subs is scrol
 dragged (the same limits as the test of thirty subs). The rules are unit tests of
 `src/vision/component-list.test.ts`. Set `CANVAS_TEST_PAGE=vision.html` to look at it by hand;
 `CANVAS_TEST_QUERY=subs=200` gives 200 subs.
+
+The tool server has unit tests with a fake runtime, through the in-memory transport of the
+protocol SDK (`packages/mcp-server/src/tool-server.test.ts`); one of them checks that
+`docs/tool-server.md` lists every tool. Its end-to-end test (`apps/desktop/e2e/tool-server.test.ts`,
+with `ALYVIX_STUDIO_PYTHON` set) starts the built application with `--mcp` beside a Studio window,
+plays the client with the SDK on standard input and output, builds, validates and saves a test
+case, opens it again with a second server, and checks that no runtime process is left.
 
 The licenses allowed for dependencies are listed in `tests/dependency-licenses.test.ts`. The IBM
 Plex fonts are under the SIL Open Font License, which that test allows for the two font packages

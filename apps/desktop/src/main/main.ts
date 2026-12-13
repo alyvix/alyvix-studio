@@ -32,15 +32,19 @@ import { RecoveryStore } from "./recovery.js";
 import { ServerCopies } from "./server-testcases.js";
 import { ServerProfiles } from "./servers.js";
 import { SettingsStore } from "./settings.js";
+import { startToolServer, TOOL_SERVER_SWITCH } from "./tool-server.js";
 import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
 
 const builtFiles = join(import.meta.dirname, "..");
 
+// The tool server opens no window and keeps no recovery copy: it runs beside a Studio that is open.
+const toolServer = process.argv.includes(TOOL_SERVER_SWITCH);
+
 // One process has all the windows of a user data folder. Two processes would each take the
 // recovery copies of the other for what a crash left, and write the settings over each other.
 // A second start only asks the first process for another window, and ends.
-const firstProcess = app.requestSingleInstanceLock();
-if (!firstProcess) app.quit();
+const firstProcess = !toolServer && app.requestSingleInstanceLock();
+if (!toolServer && !firstProcess) app.quit();
 
 /** Opens one more window, once the application has started. */
 let openAnotherWindow: (() => void) | undefined;
@@ -191,7 +195,12 @@ async function start(): Promise<void> {
 
 // No top-level await here: Electron finishes loading this module before it becomes ready.
 // Only the first process starts the application: a later one has already asked to quit.
-if (firstProcess) {
+if (toolServer) {
+  startToolServer().catch((error: unknown) => {
+    console.error("The tool server could not start.", error);
+    app.exit(1);
+  });
+} else if (firstProcess) {
   void app
     .whenReady()
     .then(start)
