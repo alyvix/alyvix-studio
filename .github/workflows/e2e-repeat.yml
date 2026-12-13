@@ -83,7 +83,9 @@ jobs:
             else
               failed=$((failed + 1))
               echo "== round $round FAILED"
-              sed -n '/Failed Tests/,/Test Files/p' "round-$round.log" | cut -c1-600 | head -200
+              # A test that failed, a group whose preparation failed, or an error outside the tests.
+              sed -E -n '/Failed (Tests|Suites)|Unhandled/,/Test Files/p' "round-$round.log" | cut -c1-600 | head -200 > failed.txt
+              if [ -s failed.txt ]; then cat failed.txt; else tail -n 60 "round-$round.log" | cut -c1-600; fi
             fi
           done
           echo "failed rounds: $failed of 5"
