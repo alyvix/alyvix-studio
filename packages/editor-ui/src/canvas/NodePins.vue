@@ -38,6 +38,8 @@ const named = (pin: CanvasPin): boolean =>
 <template>
   <ul class="node-pins" :class="`node-pins--${position}`">
     <li v-for="pin in pins" :key="`${pin.side}:${pin.id}`" class="node-pins__pin">
+      <!-- The library labels every pin with one fixed word and gives it no role: a screen
+           reader gets what the pin is instead. -->
       <Handle
         :id="handleId(pin.side, pin.id)"
         class="pin"
@@ -53,6 +55,8 @@ const named = (pin: CanvasPin): boolean =>
         :type="pin.side === 'input' ? 'target' : 'source'"
         :position="position"
         :title="hint(pin)"
+        role="img"
+        :aria-label="hint(pin)"
       />
       <span v-if="labels && named(pin)" class="node-pins__label">{{ pin.label }}</span>
       <InlineLiteral

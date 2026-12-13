@@ -2127,9 +2127,8 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
       await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
       await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
       const found = await page.evaluate(async () => {
-        // The pins of the canvas library carry a label without a role, in the editor as here.
         const result = await (window as unknown as { axe: typeof axe }).axe.run(
-          { include: [['[data-test="server-compare"]']], exclude: [[".vue-flow__handle"]] },
+          { include: [['[data-test="server-compare"]']] },
           { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
         );
         return result.violations.flatMap((rule) =>
