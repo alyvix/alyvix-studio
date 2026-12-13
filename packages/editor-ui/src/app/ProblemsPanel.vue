@@ -4,7 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import { computed } from "vue";
-import type { Problem } from "./testcase-file.js";
+import type { Problem } from "./testcase-documents.js";
 
 // What the validation of the runtime found in the test case, and the warnings that Studio finds
 // itself, which need no runtime and never refuse a run. A problem that names a node leads to it.

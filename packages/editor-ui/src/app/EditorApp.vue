@@ -60,7 +60,7 @@ import { DEFAULT_PANEL_SIZES, panelSizesOf, type PanelName } from "./panel-size.
 import InspectorPanel from "./InspectorPanel.vue";
 import { inspectorAvailability } from "./inspector.js";
 import RecordForm from "./RecordForm.vue";
-import { startAddress } from "./record-nodes.js";
+import { browserSettings, startAddress } from "./record-nodes.js";
 import RecoveryNotice from "./RecoveryNotice.vue";
 import { isWaiting, statusesOf } from "./run-record.js";
 import RunForm from "./RunForm.vue";
@@ -76,9 +76,10 @@ import ServerRunsDialog from "./ServerRunsDialog.vue";
 import ServerSaveDialog from "./ServerSaveDialog.vue";
 import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf, type ShortcutAction } from "./shortcuts.js";
-import { graphOfProblem, useTestcaseFile, withStarterCode, type Problem } from "./testcase-file.js";
+import { withStarterCode, type Problem } from "./testcase-documents.js";
+import { graphOfProblem, useTestcaseFile } from "./testcase-file.js";
 import { useTestcaseInspector } from "./testcase-inspector.js";
-import { browserSettings, useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
+import { useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
 import { useTestcaseRun, type GoOnCommand, type RunRequest } from "./testcase-run.js";
 import VariablesPanel from "./VariablesPanel.vue";
 

@@ -7,7 +7,7 @@ import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import type { InstallPhase } from "./packages.js";
 import PackagesInstall from "./PackagesInstall.vue";
-import type { Problem } from "./testcase-file.js";
+import type { Problem } from "./testcase-documents.js";
 
 // The Python packages that the code of the test case imports (`requirements.txt`): one plain text
 // for the whole test case, shown with the code nodes. A change goes to the test case at once; the

@@ -17,16 +17,14 @@ import {
   type UnsavedAnswer,
 } from "../host/index.js";
 import { createTranslator } from "../i18n/index.js";
+import { problemsOf, savedScreenshots, withStarterCode } from "./testcase-documents.js";
 import {
   graphOfProblem,
   layoutWithViewports,
-  problemsOf,
   RECOVERY_DELAY_MS,
-  savedScreenshots,
   useTestcaseFile,
   VALIDATION_DELAY_MS,
   viewportKey,
-  withStarterCode,
 } from "./testcase-file.js";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "..", "alyvix-alpha", "alyvix");

@@ -89,6 +89,16 @@ export function anchorOf(graph: GraphView, node?: string): string | undefined {
   return undefined;
 }
 
+/**
+ * The browser settings of the test case in the editor, for a recording in a new browser. The
+ * runtime may hold another test case, or none: with these settings a picture of the recording has
+ * the size that a run of this test case gives.
+ */
+export function browserSettings(model: TestcaseModel): JsonObject {
+  // The settings follow the schema of the test case, so they are JSON.
+  return model.testcase.settings.browser as unknown as JsonObject;
+}
+
 /** The address a new recording proposes: the one of the first Go to node, when it is written in. */
 export function startAddress(graph: GraphView | undefined): string {
   const url = graph?.nodes.find(({ type }) => type === GOTO)?.inputs?.["url"];
