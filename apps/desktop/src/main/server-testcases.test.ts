@@ -104,15 +104,18 @@ function fakeServer(pageSize = 500): {
     const parts = url.pathname.split("/").slice(4);
     const found = state.testcases.find((testcase) => testcase.id === parts[1]);
     const writer = (): Response | undefined =>
-      state.viewer ? failure(401, "unauthorized", "Not allowed.") : undefined;
+      state.viewer
+        ? failure(
+            403,
+            "forbidden",
+            "Your role on this server, or the tenants you belong to, do not allow this request. Ask the administrator of the server.",
+          )
+        : undefined;
 
     if (parts[0] === "testcases" && parts.length === 1 && method === "GET") {
       const sorted = [...state.testcases].sort((a, b) => a.name.localeCompare(b.name));
       const [items, next] = page(sorted, url.searchParams);
-      return json(200, {
-        testcases: items.map(({ id, name }) => ({ id, name, created_at: "2026-12-01T10:00:00Z" })),
-        next_offset: next,
-      });
+      return json(200, { testcases: items.map(info), next_offset: next });
     }
     if (parts[0] === "testcases" && parts.length === 1 && method === "POST") {
       const name = url.searchParams.get("name") ?? "";
@@ -128,7 +131,26 @@ function fakeServer(pageSize = 500): {
       return json(201, info(created));
     }
     if (parts[0] === "testcases" && found === undefined) return failure(404, "not_found", "No.");
+    if (found !== undefined && parts.length === 2 && method === "PATCH") {
+      const refused = writer();
+      if (refused !== undefined) return refused;
+      const { name } = body as { name: string };
+      if (state.testcases.some((testcase) => testcase.name === name && testcase !== found)) {
+        return failure(409, "name_taken", "The tenant has another test case with this name.");
+      }
+      found.name = name;
+      return json(200, { id: found.id, name, created_at: "2026-12-01T10:00:00Z" });
+    }
     if (found !== undefined && parts.length === 2) return json(200, info(found));
+    if (found !== undefined && parts[2] === "revisions" && parts[4] === "graph") {
+      const stored = found.revisions.find((each) => each.id === parts[3]);
+      return stored === undefined
+        ? failure(404, "not_found", "No.")
+        : json(200, {
+            testcase: { archive: Buffer.from(stored.archive).toString() },
+            layout: { version: 1 },
+          });
+    }
     if (found !== undefined && parts[2] === "revisions" && parts[4] === "archive") {
       const stored = found.revisions.find((each) => each.id === parts[3]);
       return stored === undefined
@@ -148,7 +170,8 @@ function fakeServer(pageSize = 500): {
     }
     if (found !== undefined && parts[2] === "lease" && method === "PUT") {
       const asking = body as { holder: string; client_id: string };
-      if (writer() !== undefined) return failure(401, "unauthorized", "Not allowed.");
+      const refused = writer();
+      if (refused !== undefined) return refused;
       if (found.lease !== undefined && found.lease.client_id !== asking.client_id) {
         return failure(
           409,
@@ -246,15 +269,49 @@ test("the list has the head, who edits and how often each test case runs, page a
     execution: { enabled: false, intervalMinutes: 5 },
   });
   expect(listed[2]?.execution).toEqual({ enabled: true, intervalMinutes: 10 });
-  expect(server.asked.filter(({ path }) => path.startsWith("testcases?"))).toHaveLength(2);
+  // One request for each page and one for the schedules: no test case is read alone.
+  expect(server.asked.map(({ path }) => path.split("?")[0])).toEqual([
+    "testcases",
+    "testcases",
+    "schedules",
+  ]);
 
-  // A viewer may not see the schedules: the list has no execution then.
+  // A viewer may not see the schedules (403): the list has no execution then.
   server.viewer = true;
   expect((await listTestcases(server.call)).map(({ execution }) => execution)).toEqual([
     undefined,
     undefined,
     undefined,
   ]);
+});
+
+test("a sign-in that ended and a role that does not allow the request are told apart", async () => {
+  const answering =
+    (status: number, code: string): TenantCall =>
+    async () =>
+      failure(status, code, "The server says why.");
+  const signedOut = listTestcases(answering(401, "unauthorized"));
+  await expect(signedOut).rejects.toMatchObject({
+    code: "signed_out",
+    message: expect.stringContaining("Sign in again in Settings, Servers") as unknown,
+  });
+  await expect(signedOut).rejects.not.toMatchObject({
+    message: expect.stringContaining("role") as unknown,
+  });
+  const forbidden = listTestcases(answering(403, "forbidden"));
+  await expect(forbidden).rejects.toMatchObject({
+    code: "forbidden",
+    message: expect.stringContaining("Ask the administrator of the server") as unknown,
+  });
+  await expect(forbidden).rejects.not.toMatchObject({
+    message: expect.stringContaining("Sign in") as unknown,
+  });
+});
+
+test("a list item in the old shape, without head and lease, is not taken", async () => {
+  const old: TenantCall = async () =>
+    json(200, { testcases: [{ id: randomUUID(), name: "login" }], next_offset: null });
+  await expect(listTestcases(old)).rejects.toMatchObject({ code: "server_answer_invalid" });
 });
 
 test("a test case opened for edit takes the lease, keeps it while open, and gives it back", async () => {
@@ -367,6 +424,106 @@ test("a new test case is created only from a file that was prepared for it, unde
   );
   expect(created).toMatchObject({ editing: true, path, testcase: { name: "search & more" } });
   expect(server.testcases.find(({ id }) => id === created.testcase.id)?.lease?.holder).toBe(HOLDER);
+  await copies.close(owner);
+});
+
+test("a file saved as a revision of the test case it has the identity of: on the head shown, with the lease, renamed or not", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  stored(server, "search");
+  const copies = copiesOf(server);
+  const shownHead = login.revisions[0]?.id ?? "";
+
+  const first = await copies.newCopy(owner);
+  await writeFile(first, "mine");
+  // The name of another test case is refused, and nothing is saved.
+  await expect(
+    copies.saveAsRevision(owner, "Lab", login.id, shownHead, first, "search"),
+  ).rejects.toMatchObject({ code: "name_taken" });
+  expect(login.revisions).toHaveLength(1);
+  expect(login.lease).toBeUndefined();
+
+  // Somebody else edits it: nothing changes, and the error says who.
+  login.lease = { holder: "Bob on lab-2", client_id: "studio-b" };
+  await expect(
+    copies.saveAsRevision(owner, "Lab", login.id, shownHead, first, "login new"),
+  ).rejects.toMatchObject({
+    code: "lease_held",
+    message: expect.stringContaining("Bob on lab-2") as unknown,
+  });
+  expect(login.name).toBe("login");
+  delete login.lease;
+
+  // A head that is not the one the user was shown is a conflict that says who saved it.
+  login.revisions.push(revision(Buffer.from("bob's"), "bob"));
+  await expect(
+    copies.saveAsRevision(owner, "Lab", login.id, shownHead, first, undefined),
+  ).rejects.toMatchObject({ code: "head_changed", data: { savedBy: "bob" } });
+  expect(login.lease).toBeUndefined();
+
+  // Renamed, on top of the head shown, with the lease of this window.
+  const newest = login.revisions[1];
+  const renamed = await copies.saveAsRevision(
+    owner,
+    "Lab",
+    login.id,
+    newest?.id ?? "",
+    first,
+    "login new",
+  );
+  expect(renamed).toMatchObject({
+    editing: true,
+    path: first,
+    testcase: { id: login.id, name: "login new", head: { id: login.revisions[2]?.id } },
+  });
+  expect(renamed.testcase.editedBy).toBeUndefined();
+  expect(login.name).toBe("login new");
+  expect(Buffer.from(login.revisions[2]?.archive ?? []).toString()).toBe("mine");
+  const put = server.asked.findLast(({ path }) => path.endsWith("/head"));
+  expect(put?.headers["if-match"]).toBe(`"${newest?.content_sha256 ?? ""}"`);
+  expect(server.testcases.find(({ id }) => id === login.id)?.lease?.holder).toBe(HOLDER);
+  // The next save of the window is a revision on top of the one it saved.
+  await writeFile(first, "mine again");
+  await copies.save(owner, false);
+  expect(login.revisions).toHaveLength(4);
+  await copies.close(owner);
+  expect(login.lease).toBeUndefined();
+
+  // Keeping the name of the server: no rename.
+  const second = await copies.newCopy(owner);
+  await writeFile(second, "kept");
+  const kept = await copies.saveAsRevision(
+    owner,
+    "Lab",
+    login.id,
+    login.revisions[3]?.id ?? "",
+    second,
+    undefined,
+  );
+  expect(kept.testcase.name).toBe("login new");
+  // The refused name and the rename asked; keeping the name asks no more.
+  expect(server.asked.filter(({ method }) => method === "PATCH")).toHaveLength(2);
+
+  // Only a file that was prepared for the server is sent.
+  await expect(
+    copies.saveAsRevision(owner, "Lab", login.id, login.revisions[4]?.id ?? "", first, undefined),
+  ).rejects.toMatchObject({ code: "not_allowed" });
+  await copies.close(owner);
+});
+
+test("the graph of the newer revision of a conflict is read for the compare", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  const copies = copiesOf(server);
+  await copies.open(owner, "Lab", login.id, true);
+  await expect(copies.newerGraph(owner)).rejects.toMatchObject({ code: "no_newer_revision" });
+
+  login.revisions.push(revision(Buffer.from("bob's"), "bob"));
+  await expect(copies.save(owner, false)).rejects.toMatchObject({ code: "head_changed" });
+  expect(await copies.newerGraph(owner)).toEqual({
+    testcase: { archive: "bob's" },
+    layout: { version: 1 },
+  });
   await copies.close(owner);
 });
 

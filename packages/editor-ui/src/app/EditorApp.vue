@@ -64,6 +64,7 @@ import RunForm from "./RunForm.vue";
 import RunPanel from "./RunPanel.vue";
 import { useRunVariables } from "./run-variables.js";
 import { openRuntime } from "./runtime.js";
+import ServerCompare from "./ServerCompare.vue";
 import ServerConflictNotice from "./ServerConflictNotice.vue";
 import ServerOpenDialog from "./ServerOpenDialog.vue";
 import ServerSaveDialog from "./ServerSaveDialog.vue";
@@ -136,6 +137,9 @@ const {
 } = file;
 /** The dialog of a server that is open: "Open from server" or "Save to server". */
 const serverDialog = ref<"open" | "save">();
+/** The newer revision of a conflict is shown next to the user's version. */
+const comparing = ref(false);
+watch(conflict, () => (comparing.value = false));
 // The Python packages of the test case: installed by the host after it asked its user.
 const packages = usePackageInstall(file);
 const { phase: installPhase, failure: installFailure, output: installOutput } = packages;
@@ -882,7 +886,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="editor" :class="{ 'editor--report': report !== undefined }" :style="panelStyle">
+  <div
+    class="editor"
+    :class="{ 'editor--report': report !== undefined || comparing }"
+    :style="panelStyle"
+  >
     <header class="editor__bar">
       <h1 class="editor__title">{{ $t("app.title") }}</h1>
       <cv-button
@@ -1397,10 +1405,22 @@ onBeforeUnmount(() => {
       @close="serverDialog = undefined"
     />
     <ServerConflictNotice
-      v-if="conflict !== undefined"
+      v-if="conflict !== undefined && !comparing"
       :conflict="conflict"
       :name="name"
       @choose="file.resolveConflict"
+      @compare="comparing = true"
+    />
+    <!-- Over the whole editor, as a report; the choices of the conflict come back when it closes. -->
+    <ServerCompare
+      v-if="conflict !== undefined && comparing"
+      class="editor__report"
+      :conflict="conflict"
+      :yours="editor.model"
+      :theirs="file.newerRevision"
+      :rendering="rendering"
+      :clipboard="host.clipboard"
+      @close="comparing = false"
     />
 
     <RecoveryNotice

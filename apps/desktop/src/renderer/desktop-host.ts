@@ -190,7 +190,15 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       newCopy: () => ask("servers.new_copy", {}),
       createTestcase: (profile, name, path) =>
         ask("servers.create_testcase", { profile, name, path }),
+      saveAsRevision: (profile, testcaseId, headId, path, name) =>
+        ask(
+          "servers.save_as_revision",
+          name === undefined
+            ? { profile, testcaseId, headId, path }
+            : { profile, testcaseId, headId, path, name },
+        ),
       saveTestcase: (onTop) => ask("servers.save_testcase", { onTop }),
+      newerGraph: () => ask("servers.newer_graph", {}),
       setExecution: ({ enabled, intervalMinutes }) =>
         ask("servers.set_execution", { enabled, intervalMinutes }),
       closeTestcase: async () => {

@@ -782,7 +782,16 @@ export function registerHostHandlers(
     copies.create(sender, profile, name, path),
   );
 
+  handle(
+    appOrigin,
+    "servers.save_as_revision",
+    ({ profile, testcaseId, headId, path, name }, sender) =>
+      copies.saveAsRevision(sender, profile, testcaseId, headId, path, name),
+  );
+
   handle(appOrigin, "servers.save_testcase", ({ onTop }, sender) => copies.save(sender, onTop));
+
+  handle(appOrigin, "servers.newer_graph", (_payload, sender) => copies.newerGraph(sender));
 
   handle(appOrigin, "servers.set_execution", (execution, sender) =>
     copies.setExecution(sender, execution),

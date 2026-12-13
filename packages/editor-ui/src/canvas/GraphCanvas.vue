@@ -108,6 +108,8 @@ const props = withDefaults(
     shortcuts?: Shortcuts;
     /** The menu of a node offers "record from here". */
     recordable?: boolean;
+    /** The graph opens showing all of it, not where the file says it was looked at. */
+    whole?: boolean;
   }>(),
   {
     rendering: () => DEFAULT_RENDERING,
@@ -115,6 +117,7 @@ const props = withDefaults(
     replay: false,
     shortcuts: () => DEFAULT_SHORTCUTS,
     recordable: false,
+    whole: false,
   },
 );
 
@@ -245,7 +248,7 @@ function show(keep: boolean): void {
   const graph = props.editor.model.graph(props.graph);
   view.value = graph;
   if (!keep) {
-    const remembered = graph?.layout?.viewport;
+    const remembered = props.whole ? undefined : graph?.layout?.viewport;
     start.value =
       remembered === undefined
         ? { fitView: true, fitViewOptions: { maxZoom: 1 } }

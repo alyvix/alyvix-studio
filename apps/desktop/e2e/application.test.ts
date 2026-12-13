@@ -15,6 +15,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { inflateRawSync } from "node:zlib";
 import axe from "axe-core";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -1726,7 +1727,7 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
   }
   interface Testcase {
     readonly id: string;
-    readonly name: string;
+    name: string;
     readonly created_at: string;
     readonly revisions: Revision[];
     lease: Lease | null;
@@ -1746,6 +1747,13 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
   const schedules: Schedule[] = [];
   /** Each request that changed something: method and path. */
   const changes: string[] = [];
+  /** Each request that read something: its path. */
+  const reads: string[] = [];
+  /**
+   * How the server answers the list of the test cases: 401 as to a token that ended, 403 as to a
+   * user whose role does not allow it; undefined for the list.
+   */
+  let listRefusal: 401 | 403 | undefined;
 
   const head = (testcase: Testcase): Revision | undefined => testcase.revisions.at(-1);
   const revisionInfo = ({ bytes, ...info }: Revision): object => ({
@@ -1782,9 +1790,15 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     return revision;
   }
 
-  function addTestcase(name: string, bytes: Buffer, by: string): Testcase {
+  /** A test case; its id is a new one, or the identity of its file as the real server takes it. */
+  function addTestcase(
+    name: string,
+    bytes: Buffer,
+    by: string,
+    id: string = randomUUID(),
+  ): Testcase {
     const testcase: Testcase = {
-      id: randomUUID(),
+      id,
       name,
       created_at: new Date().toISOString(),
       revisions: [],
@@ -1830,6 +1844,7 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
           return;
         }
         if (method !== "GET") changes.push(`${method} ${url.pathname.slice(15)}`);
+        else reads.push(url.pathname.slice(15));
         const testcase = testcases.find((each) => each.id === id);
         if (collection === "schedules") {
           if (method === "GET") {
@@ -1844,29 +1859,46 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
           json(index === -1 ? 201 : 200, { schedule, warnings: [] });
         } else if (collection !== "testcases") {
           refuse(404, "not_found", "Not found.");
+        } else if (id === undefined && method === "GET" && listRefusal === 401) {
+          refuse(401, "unauthorized", "The token is missing, not valid or expired. Sign in again.");
+        } else if (id === undefined && method === "GET" && listRefusal === 403) {
+          refuse(
+            403,
+            "forbidden",
+            "Your role on this server, or the tenants you belong to, do not allow this request. Ask the administrator of the server.",
+          );
         } else if (id === undefined && method === "GET") {
-          const listed = testcases.map(({ id: each, name, created_at, revisions }) => ({
-            id: each,
-            name,
-            head_revision_id: revisions.at(-1)?.id ?? null,
-            created_at,
-          }));
-          json(200, { testcases: listed, next_offset: null });
+          json(200, { testcases: testcases.map(testcaseInfo), next_offset: null });
         } else if (id === undefined && method === "POST") {
           const name = url.searchParams.get("name") ?? "";
+          const identity = identityOf(body);
           if (testcases.some((each) => each.name === name)) {
+            refuse(409, "name_taken", "The tenant has another test case with this name.");
+          } else if (testcases.some((each) => each.id === identity)) {
+            refuse(409, "testcase_exists", "A test case with the identifier of this file exists.");
+          } else {
+            json(201, testcaseInfo(addTestcase(name, body, "studio@example.com", identity)));
+          }
+        } else if (testcase === undefined) {
+          refuse(404, "not_found", "Not found.");
+        } else if (part === undefined && method === "PATCH") {
+          const { name } = JSON.parse(body.toString("utf8")) as { name: string };
+          if (testcases.some((each) => each.name === name && each !== testcase)) {
             refuse(409, "name_taken", "The tenant has another test case with this name.");
             return;
           }
-          json(201, testcaseInfo(addTestcase(name, body, "studio@example.com")));
-        } else if (testcase === undefined) {
-          refuse(404, "not_found", "Not found.");
+          testcase.name = name;
+          json(200, { id: testcase.id, name, created_at: testcase.created_at });
         } else if (part === undefined) {
           json(200, testcaseInfo(testcase));
         } else if (part === "revisions") {
           const revision = testcase.revisions.find((each) => each.id === revisionId);
+          const graph = (entry: string): unknown =>
+            JSON.parse(zipEntry(revision?.bytes ?? Buffer.from(""), entry)?.toString() ?? "null");
           if (revision === undefined) refuse(404, "not_found", "Not found.");
-          else {
+          else if (url.pathname.endsWith("/graph")) {
+            json(200, { testcase: graph("testcase.json"), layout: graph("layout.json") });
+          } else {
             response
               .writeHead(200, { "content-type": "application/vnd.alyvix.testcase+zip" })
               .end(revision.bytes);
@@ -1966,8 +1998,11 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
   });
 
   test("the list shows each test case with its revision, its editor and its runs; one opens for edit, with a lease that ends when another test case opens", async () => {
+    reads.length = 0;
     await page.click('[data-test="file-open-from-server"]');
     await page.waitForSelector(row("checkout"));
+    // One request for the page of the list, one for the schedules: no test case is read alone.
+    expect(reads).toEqual(["testcases", "schedules"]);
     const portalRow = await page.textContent(row("portal_login"));
     expect(portalRow).toContain("by ada@example.com");
     expect(portalRow).toContain("Run by the server every 10 min");
@@ -2070,6 +2105,54 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     saveRevision(made, portal, "carol@example.com");
     await changeAndSave();
     expect(await page.textContent(conflict)).toContain("carol@example.com saved a newer revision");
+
+    // First a compare: theirs next to mine, both read-only, with the nodes that differ marked.
+    const compare = '[data-test="server-compare"]';
+    await page.click('[data-test="server-conflict-compare"]');
+    await page.waitForSelector(`${compare} [data-test="compare-summary"]`);
+    expect(await page.textContent(`${compare} [data-test="compare-theirs"] h3`)).toContain(
+      "carol@example.com",
+    );
+    // Theirs is the file of portal_login, mine a new test case with its own nodes.
+    await page.waitForSelector('[data-test="compare-yours"] [data-difference]');
+    await page.waitForSelector('[data-test="compare-theirs"] [data-difference]');
+    expect(await page.textContent(`${compare} [data-test="compare-summary"]`)).toMatch(
+      /^In Main: \d+ added, \d+ removed, \d+ changed by yours\.$/,
+    );
+    expect(await page.textContent('[data-test="compare-graph-main"]')).toContain("differ");
+    // Readable in the light and in the dark theme, and for a screen reader.
+    await page.evaluate(axe.source);
+    const broken: string[] = [];
+    for (const theme of ["dark", "light"]) {
+      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
+      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
+      const found = await page.evaluate(async () => {
+        // The pins of the canvas library carry a label without a role, in the editor as here.
+        const result = await (window as unknown as { axe: typeof axe }).axe.run(
+          { include: [['[data-test="server-compare"]']], exclude: [[".vue-flow__handle"]] },
+          { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
+        );
+        return result.violations.flatMap((rule) =>
+          rule.nodes.map(
+            (node) => `${rule.id}: ${node.target.join(" ")} (${node.any[0]?.message ?? ""})`,
+          ),
+        );
+      });
+      // The white on the green of the product is the color of every main button, not of the compare.
+      broken.push(
+        ...found
+          .filter((rule) => !rule.includes("foreground color: #ffffff, background color: #0a9d81"))
+          .map((rule) => `${theme} theme: ${rule}`),
+      );
+    }
+    expect(broken).toEqual([]);
+    // The keyboard goes back to the choices, which are all still there.
+    await page.focus('[data-test="server-compare-close"]');
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(compare, { state: "detached" });
+    await page.waitForSelector(conflict);
+    expect(made.revisions).toHaveLength(3);
+
     // Later: nothing is saved, and the question comes again with the next save.
     await page.click('[data-test="server-conflict-cancel"]');
     await page.waitForSelector(conflict, { state: "detached" });
@@ -2112,12 +2195,155 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
       await rm(folder, { recursive: true, force: true, maxRetries: 5 });
     }
   });
+
+  test("a file that the server knows under another name: rename it there, save it as a new test case, or keep the name of the server", async () => {
+    const onServer = addTestcase(
+      "portal on server",
+      portal,
+      "dora@example.com",
+      identityOf(portal),
+    );
+    const folder = await mkdtemp(join(tmpdir(), "studio-names-"));
+    const local = join(folder, "portal renamed.alyvix");
+    await copyFile(join(archives, "portal_login.alyvix"), local);
+    const exists = '[data-test="server-save-exists"]';
+    /** Opens the file of this computer and asks to save it to the server, which knows it. */
+    async function saveLocalFile(): Promise<void> {
+      await answerDialogs(started.application, { open: local, discard: true });
+      await page.click('[data-test="file-open"]');
+      await expect.poll(name).toBe("portal renamed");
+      await page.click('[data-test="file-save-to-server"]');
+      await page.waitForSelector('[data-test="server-save-name"]');
+      await page.click('[data-test="server-save-confirm"]');
+      await page.waitForSelector(exists);
+    }
+    try {
+      await saveLocalFile();
+      // Who saved what the file would go on top of, and the three choices with what each does.
+      const shown = await page.textContent(exists);
+      expect(shown).toContain("under the name “portal on server”");
+      expect(shown).toContain("by dora@example.com");
+      expect(await page.textContent('[data-test="server-save-rename"]')).toContain(
+        "Rename it on the server",
+      );
+      expect(await page.textContent('[data-test="server-save-as_new"]')).toContain(
+        "Save as a new test case",
+      );
+      expect(await page.textContent('[data-test="server-save-keep"]')).toContain(
+        "Keep the name of the server",
+      );
+      expect(shown).toContain("“portal on server” is called “portal renamed” from now on");
+
+      // Somebody else edits it: nothing is saved, and the dialog says who.
+      onServer.lease = {
+        holder: "Bob on desk-7",
+        client_id: "studio-of-bob",
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      };
+      await page.click('[data-test="server-save-rename"]');
+      await page
+        .locator('[data-test="server-save-refusal"]', { hasText: "Bob on desk-7 is editing" })
+        .waitFor();
+      expect(onServer.name).toBe("portal on server");
+      expect(onServer.revisions).toHaveLength(1);
+      onServer.lease = null;
+
+      // Renamed on the server, and the file is its newest revision, on top of the one shown.
+      changes.length = 0;
+      await page.click('[data-test="server-save-rename"]');
+      await page.waitForSelector('[data-test="server-save"]', { state: "detached" });
+      await expect.poll(name).toBe("portal renamed");
+      expect(onServer.name).toBe("portal renamed");
+      expect(onServer.revisions).toHaveLength(2);
+      expect(onServer.revisions[1]?.parent_revision_id).toBe(onServer.revisions[0]?.id);
+      expect(named("portal renamed").lease?.holder).toMatch(/ on /);
+      expect(changes).toEqual([
+        `PUT testcases/${onServer.id}/lease`,
+        `PATCH testcases/${onServer.id}`,
+        `PUT testcases/${onServer.id}/head`,
+      ]);
+      expect(await page.textContent('[data-test="server-status"]')).toContain("On Lab");
+
+      // Keep the name of the server: the file is its newest revision, under that name.
+      onServer.name = "portal on server";
+      await saveLocalFile();
+      await page.click('[data-test="server-save-keep"]');
+      await page.waitForSelector('[data-test="server-save"]', { state: "detached" });
+      await expect.poll(name).toBe("portal on server");
+      expect(onServer.name).toBe("portal on server");
+      expect(onServer.revisions).toHaveLength(3);
+
+      // A new test case: the file gets an identity of its own, and the other one stays.
+      const before = testcases.length;
+      await saveLocalFile();
+      await page.click('[data-test="server-save-as_new"]');
+      await page.waitForSelector('[data-test="server-save"]', { state: "detached" });
+      await expect.poll(name).toBe("portal renamed");
+      expect(testcases).toHaveLength(before + 1);
+      expect(named("portal renamed").id).not.toBe(onServer.id);
+      expect(onServer.revisions).toHaveLength(3);
+    } finally {
+      await page.click('[data-test="file-new"]');
+      await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+    }
+    // Three openings and three saves of a file through the runtime.
+  }, 180_000);
+
+  test("a sign-in that ended says to sign in again; a role that does not allow it says to ask the administrator", async () => {
+    try {
+      listRefusal = 401;
+      await page.click('[data-test="file-open-from-server"]');
+      const refusal = page.locator('[data-test="server-open-refusal"]');
+      await refusal.filter({ hasText: "Sign in again in Settings, Servers" }).waitFor();
+      expect(await refusal.textContent()).not.toContain("role");
+      await page.click('[data-test="server-open-cancel"]');
+
+      listRefusal = 403;
+      await page.click('[data-test="file-open-from-server"]');
+      await refusal.filter({ hasText: "Your role on this server does not allow this" }).waitFor();
+      expect(await refusal.textContent()).toContain("Ask the administrator of the server");
+      expect(await refusal.textContent()).not.toContain("Sign in");
+      await page.click('[data-test="server-open-cancel"]');
+    } finally {
+      listRefusal = undefined;
+    }
+  });
 });
 
 // The login page of the test case portal_login, served on this computer: a test never uses a site
 // of the internet. Under /slow/ the page comes after some seconds, time enough to stop the run.
 const LOGIN_PAGE =
   "<!doctype html><title>Login</title><label>Password <input type=password></label>";
+
+/**
+ * An entry of a zip archive, stored or deflated, by its name: what a fake server needs to read a
+ * test case file as the real one does.
+ */
+function zipEntry(zip: Buffer, name: string): Buffer | undefined {
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (end === -1) return undefined;
+  let at = zip.readUInt32LE(end + 16);
+  for (let index = 0; index < zip.readUInt16LE(end + 10); index += 1) {
+    const size = zip.readUInt32LE(at + 20);
+    const nameLength = zip.readUInt16LE(at + 28);
+    if (zip.toString("utf8", at + 46, at + 46 + nameLength) === name) {
+      const local = zip.readUInt32LE(at + 42);
+      const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      const data = zip.subarray(start, start + size);
+      return zip.readUInt16LE(at + 10) === 8 ? inflateRawSync(data) : data;
+    }
+    at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  return undefined;
+}
+
+/** The identity of a test case file (`testcase_id` of its manifest). */
+function identityOf(file: Buffer): string {
+  const manifest = JSON.parse(zipEntry(file, "manifest.json")?.toString() ?? "{}") as {
+    testcase_id?: string;
+  };
+  return manifest.testcase_id ?? randomUUID();
+}
 
 async function listen(server: Server): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

@@ -1256,8 +1256,18 @@ kept with Save as.
 **Save to server** asks for the name the first time and sends the test case as a new test case;
 from then on **Save** sends a new revision, based on the one that was opened. The same dialog has
 the switch **Enabled for execution** and its interval (every 5 minutes by default). When somebody
-else saved a newer revision in the meantime, Studio says who and when, and offers four plain
-choices: **Save mine on top**, **Open theirs**, **Save mine on this computer**, or **Decide later**.
+else saved a newer revision in the meantime, Studio says who and when, and offers plain choices:
+**Compare**, **Save mine on top**, **Open theirs**, **Save mine on this computer**, or **Decide
+later**. **Compare** shows their revision next to yours, both read-only, one graph at a time (Main,
+Fail, Exit and each function), with the nodes that differ marked as added, removed or changed;
+**Back to the choices** (or Escape) returns to the question.
+
+When the file is already on the server under another name (it was saved there before, then
+renamed here), **Save to server** says under which name and who saved its newest revision, and
+offers three choices, each with one line that says what happens: **Rename it on the server**,
+**Save as a new test case**, or **Keep the name of the server**. Renaming and keeping take the
+editing lease first (when somebody else holds it, Studio says who and saves nothing) and save
+the file on top of the newest revision of the server.
 
 ```mermaid
 sequenceDiagram
@@ -1274,17 +1284,21 @@ sequenceDiagram
     M->>S: PUT head, If-Match: the revision it is based on
     S-->>M: 412: somebody else saved
     M-->>W: head_changed (who, when)
-    W->>U: Save mine on top, Open theirs, Save mine on this computer, Decide later
-    U->>W: Save mine on top
+    W->>U: Compare, Save mine on top, Open theirs, Save mine on this computer, Decide later
+    U->>W: Compare
+    W->>M: servers.newer_graph
+    M->>S: GET the graph of their revision
+    M-->>W: their graph, shown next to mine with the differences marked
+    U->>W: Back to the choices, Save mine on top
     W->>M: servers.save_testcase (on top)
     M->>S: PUT head, If-Match: their revision
     S-->>M: 200: the new revision
 ```
 
-_Open, save and a conflict. The window names a profile and a test case only; the main process
-adds the token, and the revision check of the server, not the lease, is what keeps two saves from
-losing each other's work. The details are in [docs/desktop.md](docs/desktop.md) ("The test cases
-of a server")._
+_Open, save, and a conflict with its compare. The window names a profile and a test case only;
+the main process adds the token, and the revision check of the server, not the lease, is what
+keeps two saves from losing each other's work. The details, also of the three choices for a name,
+are in [docs/desktop.md](docs/desktop.md) ("The test cases of a server")._
 
 ## Getting started
 
@@ -1383,7 +1397,10 @@ packages/editor-ui/         the editor
                             (CodeView.vue, code-view.css), its line breakpoints (code-editor.ts), the
                             pins that the code declares (code-pins.ts), the Python packages of the test
                             case and their install (PackagesField, PackagesInstall, packages.ts), the
-                            server profiles and the vault in the settings (ServerSettings, VaultSettings)
+                            server profiles and the vault in the settings (ServerSettings, VaultSettings),
+                            the test cases of a server (ServerOpenDialog, ServerSaveDialog,
+                            ServerConflictNotice) and the compare with a newer revision (ServerCompare,
+                            CompareCanvas, revision-compare.ts)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
                             the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts),

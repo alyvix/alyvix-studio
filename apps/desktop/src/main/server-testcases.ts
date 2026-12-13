@@ -15,6 +15,7 @@ import { Validator } from "@cfworker/json-schema";
 import {
   HostError,
   type ExecutionSaved,
+  type RevisionGraph,
   type ServerCopy,
   type ServerExecution,
   type ServerRevision,
@@ -46,8 +47,8 @@ const PAGE = 500;
 /** No tenant has more pages: a server that never ends its list is stopped there. */
 const MAX_PAGES = 200;
 
-/** The test cases of a list are read so many at a time. */
-const PARALLEL_READS = 8;
+/** The largest graph of a revision (`testcase.json` and `layout.json`) that Studio reads. */
+const MAX_GRAPH_BYTES = 32 * 1024 * 1024;
 
 const uuid: object = { type: "string", format: "uuid" };
 const nullable = (schema: object): object => ({ oneOf: [{ type: "null" }, schema] });
@@ -64,35 +65,47 @@ const REVISION: object = {
   required: ["id", "content_sha256", "created_at"],
 };
 
-const LISTED_PROPERTIES: Record<string, object> = {
-  id: uuid,
-  name: { type: "string", minLength: 1, maxLength: 100 },
+const NAME: object = { type: "string", minLength: 1, maxLength: 100 };
+
+/** A test case with its head revision and its editing lease, in a list or alone. */
+const INFO: object = {
+  type: "object",
+  required: ["id", "name", "head", "lease"],
+  properties: {
+    id: uuid,
+    name: NAME,
+    head: nullable(REVISION),
+    lease: nullable({
+      type: "object",
+      properties: { holder: { type: "string", maxLength: 100 } },
+      required: ["holder"],
+    }),
+  },
 };
 
-const LISTED: object = { type: "object", properties: LISTED_PROPERTIES, required: ["id", "name"] };
-
-const TESTCASE_INFO = new Validator(
-  {
-    type: "object",
-    required: ["id", "name"],
-    properties: {
-      ...LISTED_PROPERTIES,
-      head: nullable(REVISION),
-      lease: nullable({
-        type: "object",
-        properties: { holder: { type: "string", maxLength: 100 } },
-        required: ["holder"],
-      }),
-    },
-  },
-  "2020-12",
-);
+const TESTCASE_INFO = new Validator(INFO, "2020-12");
 
 const TESTCASE_PAGE = new Validator(
   {
     type: "object",
-    properties: { testcases: { type: "array", items: LISTED }, next_offset: nextOffset },
+    properties: { testcases: { type: "array", items: INFO }, next_offset: nextOffset },
     required: ["testcases"],
+  },
+  "2020-12",
+);
+
+/** The answer to a new name: the test case without its head and lease. */
+const RENAMED = new Validator(
+  { type: "object", properties: { id: uuid, name: NAME }, required: ["id", "name"] },
+  "2020-12",
+);
+
+/** The graph of a revision, as `TestcaseModel.load` of the window takes it. */
+const GRAPH = new Validator(
+  {
+    type: "object",
+    properties: { testcase: { type: "object" }, layout: { type: "object" } },
+    required: ["testcase", "layout"],
   },
   "2020-12",
 );
@@ -173,8 +186,8 @@ interface Revision {
 interface TestcaseInfo {
   readonly id: string;
   readonly name: string;
-  readonly head?: Revision | null;
-  readonly lease?: { readonly holder: string } | null;
+  readonly head: Revision | null;
+  readonly lease: { readonly holder: string } | null;
 }
 
 interface Schedule {
@@ -206,10 +219,15 @@ function notUnderstood(): HostError {
 async function refusal(answer: Response): Promise<HostError> {
   const body = await jsonOf(answer);
   if (answer.status === 401) {
-    // The server answers 401 also to a user whose role does not allow the change.
     return new HostError(
-      "refused_by_server",
-      "The server refused the request. Your sign-in may have ended: sign in again in Settings, Servers. Changing test cases and their runs needs the role editor on the tenant: ask the administrator of the server.",
+      "signed_out",
+      "The server did not accept your sign-in: it ended, or the token is not valid any more. Sign in again in Settings, Servers, then try again.",
+    );
+  }
+  if (answer.status === 403) {
+    return new HostError(
+      "forbidden",
+      "Your role on this server does not allow this, or the tenant is not one of yours. Reading test cases needs the role viewer on the tenant; saving them and changing their runs needs the role editor. Ask the administrator of the server.",
     );
   }
   if (answer.status === 404) {
@@ -231,9 +249,13 @@ async function refusal(answer: Response): Promise<HostError> {
 }
 
 /** The JSON of a successful answer, checked against its schema. */
-async function answerOf(answer: Response, validator: Validator): Promise<unknown> {
+async function answerOf(
+  answer: Response,
+  validator: Validator,
+  maxBytes?: number,
+): Promise<unknown> {
   if (!answer.ok) throw await refusal(answer);
-  const body = await jsonOf(answer);
+  const body = await jsonOf(answer, maxBytes);
   if (body === undefined || !validator.validate(body).valid) throw notUnderstood();
   return body;
 }
@@ -293,7 +315,7 @@ async function schedulesOf(call: TenantCall): Promise<Schedule[] | undefined> {
       (page) => (page as { schedules: Schedule[] }).schedules,
     );
   } catch (error) {
-    if (error instanceof HostError && error.code === "refused_by_server") return undefined;
+    if (error instanceof HostError && error.code === "forbidden") return undefined;
     throw error;
   }
 }
@@ -313,36 +335,16 @@ function executionIn(
   return schedule === undefined ? DISABLED : executionOf(schedule);
 }
 
-/**
- * The test cases of a tenant, by name, with their head revision, who edits them and their
- * execution. The list of the server has neither, so each test case is read too.
- */
+/** The test cases of a tenant, by name, with their head revision, who edits them and their execution. */
 export async function listTestcases(call: TenantCall): Promise<ServerTestcase[]> {
   const listed = await allPages(
     call,
     "testcases",
     TESTCASE_PAGE,
-    (page) => (page as { testcases: { id: string }[] }).testcases,
+    (page) => (page as { testcases: TestcaseInfo[] }).testcases,
   );
   const schedules = await schedulesOf(call);
-  const read: ServerTestcase[] = [];
-  for (let start = 0; start < listed.length; start += PARALLEL_READS) {
-    const infos = await Promise.all(
-      listed.slice(start, start + PARALLEL_READS).map(async ({ id }) => {
-        try {
-          return await readInfo(call, id);
-        } catch (error) {
-          // Deleted since the list was read.
-          if (error instanceof HostError && error.code === "not_found") return undefined;
-          throw error;
-        }
-      }),
-    );
-    for (const info of infos) {
-      if (info !== undefined) read.push(testcaseOf(info, executionIn(schedules, info.id)));
-    }
-  }
-  return read;
+  return listed.map((info) => testcaseOf(info, executionIn(schedules, info.id)));
 }
 
 /** Downloads the file of a revision into `file`, within the size of a test case file. */
@@ -412,6 +414,63 @@ async function releaseLease(call: TenantCall, testcaseId: string, clientId: stri
   await answer.body?.cancel();
 }
 
+/** Gives a test case another name; its revisions, schedules and runs stay. */
+async function rename(call: TenantCall, testcaseId: string, name: string): Promise<string> {
+  const answer = await call(`testcases/${testcaseId}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  return ((await answerOf(answer, RENAMED)) as { name: string }).name;
+}
+
+/**
+ * Sends a file as the new head revision of a test case, on top of the revision whose content hash
+ * is `base`. Undefined when the head is another revision now.
+ */
+async function putHead(
+  call: TenantCall,
+  testcaseId: string,
+  base: string,
+  archive: Uint8Array<ArrayBuffer>,
+): Promise<Revision | undefined> {
+  const answer = await call(
+    `testcases/${testcaseId}/head`,
+    {
+      method: "PUT",
+      headers: {
+        "content-type": ARCHIVE_TYPE,
+        accept: "application/json",
+        "if-match": `"${base}"`,
+      },
+      body: archive,
+    },
+    ARCHIVE_TIMEOUT_MS,
+  );
+  if (answer.status === 412) {
+    await answer.body?.cancel();
+    return undefined;
+  }
+  return (await answerOf(answer, REVISION_ANSWER)) as Revision;
+}
+
+/** Somebody saved `head` after the revision that a save was based on. */
+function headChanged(head: Revision): HostError {
+  const { savedAt, savedBy } = revisionOf(head);
+  return new HostError(
+    "head_changed",
+    `${savedBy ?? "Someone"} saved a newer revision of this test case on the server.`,
+    savedBy === undefined ? { savedAt } : { savedAt, savedBy },
+  );
+}
+
+/** The head that a refused save found, for the error that says who saved it. */
+async function newHead(call: TenantCall, testcaseId: string): Promise<Revision> {
+  const { head } = await readInfo(call, testcaseId);
+  if (head === null) throw notUnderstood();
+  return head;
+}
+
 /**
  * Turns the runs of a test case on the server on or off: its oldest schedule is changed, and
  * keeps everything else it has; without one, a schedule of the head revision is made.
@@ -464,7 +523,7 @@ interface Copy {
   /** The content hash of the revision the copy is based on: `If-Match` of the next save. */
   base: string;
   /** The head that a refused save found: a save "on top of theirs" is based on it. */
-  newer: string | undefined;
+  newer: Revision | undefined;
   readonly renewal: NodeJS.Timeout | undefined;
 }
 
@@ -559,9 +618,7 @@ export class ServerCopies {
 
   /** Creates a test case on a server from a file of `newCopy`, and opens it for edit. */
   async create(owner: object, profile: string, name: string, path: string): Promise<ServerCopy> {
-    if (this.#drafts.get(owner)?.has(path) !== true) {
-      throw new HostError("not_allowed", "Studio sends to a server only files it prepared for it.");
-    }
+    this.#checkDraft(owner, path);
     const call = this.#call(profile);
     const answer = await call(
       `testcases?name=${encodeURIComponent(name)}`,
@@ -601,37 +658,83 @@ export class ServerCopies {
     }
     const call = this.#call(copy.profile);
     const id = copy.testcase.id;
-    const base = onTop ? (copy.newer ?? copy.base) : copy.base;
-    const answer = await call(
-      `testcases/${id}/head`,
-      {
-        method: "PUT",
-        headers: {
-          "content-type": ARCHIVE_TYPE,
-          accept: "application/json",
-          "if-match": `"${base}"`,
-        },
-        body: await archiveOf(copy.path),
-      },
-      ARCHIVE_TIMEOUT_MS,
-    );
-    if (answer.status === 412) {
-      await answer.body?.cancel();
-      const info = await readInfo(call, id);
-      if (!info.head) throw notUnderstood();
-      copy.newer = info.head.content_sha256;
-      const { savedAt, savedBy } = revisionOf(info.head);
-      throw new HostError(
-        "head_changed",
-        `${savedBy ?? "Someone"} saved a newer revision of this test case on the server.`,
-        savedBy === undefined ? { savedAt } : { savedAt, savedBy },
-      );
+    const base = onTop ? (copy.newer?.content_sha256 ?? copy.base) : copy.base;
+    const revision = await putHead(call, id, base, await archiveOf(copy.path));
+    if (revision === undefined) {
+      copy.newer = await newHead(call, id);
+      throw headChanged(copy.newer);
     }
-    const revision = (await answerOf(answer, REVISION_ANSWER)) as Revision;
     copy.base = revision.content_sha256;
     copy.newer = undefined;
     copy.testcase = { ...copy.testcase, head: revisionOf(revision) };
     return shown(copy);
+  }
+
+  /**
+   * Saves a file of `newCopy` as the new head revision of a test case that the server has, with the
+   * identity of the file, and opens it for edit. The save is based on the head `headId` that the
+   * user was shown: `head_changed` when the server has another one now. With `name` the test case
+   * is renamed first. The editing lease is taken before anything changes: `lease_held` says who
+   * holds it.
+   */
+  async saveAsRevision(
+    owner: object,
+    profile: string,
+    testcaseId: string,
+    headId: string,
+    path: string,
+    name: string | undefined,
+  ): Promise<ServerCopy> {
+    this.#checkDraft(owner, path);
+    const archive = await archiveOf(path);
+    const call = this.#call(profile);
+    const info = await readInfo(call, testcaseId);
+    if (info.head === null) throw notUnderstood();
+    if (info.head.id !== headId) throw headChanged(info.head);
+    const clientId = newClientId();
+    await takeLease(call, testcaseId, this.#holder, clientId);
+    let revision: Revision | undefined;
+    let saved: ServerTestcase;
+    try {
+      const named =
+        name === undefined || name === info.name ? info.name : await rename(call, testcaseId, name);
+      revision = await putHead(call, testcaseId, info.head.content_sha256, archive);
+      if (revision === undefined) throw headChanged(await newHead(call, testcaseId));
+      const execution = executionIn(await schedulesOf(call), testcaseId);
+      // The lease is the one of this window: nobody else is editing the test case.
+      saved = testcaseOf({ id: testcaseId, name: named, head: revision, lease: null }, execution);
+    } catch (error) {
+      await releaseLease(call, testcaseId, clientId).catch(logged);
+      throw error;
+    }
+    this.#drafts.get(owner)?.delete(path);
+    return this.#replace(owner, {
+      profile,
+      path,
+      clientId,
+      testcase: saved,
+      editing: true,
+      base: revision.content_sha256,
+      newer: undefined,
+      renewal: this.#renewal(call, testcaseId, clientId),
+    });
+  }
+
+  /** The graph of the newer revision that the last save of a window found on the server. */
+  async newerGraph(owner: object): Promise<RevisionGraph> {
+    const copy = this.#current(owner);
+    if (copy.newer === undefined) {
+      throw new HostError(
+        "no_newer_revision",
+        "Studio does not know of a newer revision of this test case. Save again: if somebody else saved meanwhile, Studio says so and you can compare then.",
+      );
+    }
+    const answer = await this.#call(copy.profile)(
+      `testcases/${copy.testcase.id}/revisions/${copy.newer.id}/graph`,
+      { headers: { accept: "application/json" } },
+      ARCHIVE_TIMEOUT_MS,
+    );
+    return (await answerOf(answer, GRAPH, MAX_GRAPH_BYTES)) as RevisionGraph;
   }
 
   /** Turns the runs of the test case of a window on the server on or off. */
@@ -699,6 +802,12 @@ export class ServerCopies {
     }, LEASE_RENEWAL_MS);
     timer.unref();
     return timer;
+  }
+
+  #checkDraft(owner: object, path: string): void {
+    if (this.#drafts.get(owner)?.has(path) !== true) {
+      throw new HostError("not_allowed", "Studio sends to a server only files it prepared for it.");
+    }
   }
 
   #current(owner: object): Copy {

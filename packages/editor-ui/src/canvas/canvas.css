@@ -287,6 +287,44 @@
   font-size: 0.75rem;
 }
 
+/*
+ * How a node differs in a compare of two revisions: the badge and the frame of a run state, with
+ * an icon and a word, so the color is never the only sign.
+ */
+.testcase-node[data-difference="added"] {
+  --canvas-status: var(--canvas-status-ok);
+}
+
+.testcase-node[data-difference="removed"] {
+  --canvas-status: var(--canvas-status-failed);
+  border-style: dashed;
+}
+
+.testcase-node[data-difference="changed"] {
+  --canvas-status: var(--canvas-status-warning);
+}
+
+.testcase-node[data-difference]:not(.testcase-node--selected) {
+  outline: 3px solid var(--canvas-status);
+}
+
+[data-difference="added"] .testcase-node__status::before {
+  content: "+";
+}
+
+[data-difference="removed"] .testcase-node__status::before {
+  content: "\2212";
+}
+
+[data-difference="changed"] .testcase-node__status::before {
+  content: "\2260";
+}
+
+.testcase-node.testcase-node--far[data-difference] .testcase-node__title {
+  background: var(--canvas-status);
+  color: var(--canvas-status-text);
+}
+
 /* The execution edge into a running node moves, in the color of a running node. */
 .graph-canvas .vue-flow__edge.edge-exec.animated {
   --xy-edge-stroke: var(--canvas-status-running);

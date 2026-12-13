@@ -142,9 +142,18 @@ test("the test cases of a server are asked by profile and id, from a closed list
   await host.servers.openTestcase("prod", id, true);
   await host.servers.newCopy();
   await host.servers.createTestcase("prod", "login", "C:\\copies\\1\\testcase.alyvix");
+  await host.servers.saveAsRevision("prod", id, id, "C:\\copies\\2\\testcase.alyvix");
+  await host.servers.saveAsRevision("prod", id, id, "C:\\copies\\2\\testcase.alyvix", "login 2");
   await host.servers.saveTestcase(false);
+  await host.servers.newerGraph();
   await host.servers.setExecution({ enabled: true, intervalMinutes: 5 });
   await host.servers.closeTestcase();
+  const revision = {
+    profile: "prod",
+    testcaseId: id,
+    headId: id,
+    path: "C:\\copies\\2\\testcase.alyvix",
+  };
   expect(asked).toEqual([
     ["servers.testcases", { profile: "prod" }],
     ["servers.open_testcase", { profile: "prod", testcaseId: id, edit: true }],
@@ -153,7 +162,10 @@ test("the test cases of a server are asked by profile and id, from a closed list
       "servers.create_testcase",
       { profile: "prod", name: "login", path: "C:\\copies\\1\\testcase.alyvix" },
     ],
+    ["servers.save_as_revision", revision],
+    ["servers.save_as_revision", { ...revision, name: "login 2" }],
     ["servers.save_testcase", { onTop: false }],
+    ["servers.newer_graph", {}],
     ["servers.set_execution", { enabled: true, intervalMinutes: 5 }],
     ["servers.close_testcase", {}],
   ]);

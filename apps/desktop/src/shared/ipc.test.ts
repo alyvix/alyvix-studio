@@ -57,6 +57,10 @@ test("the payloads the window sends are accepted", () => {
     }),
   ).toBe(true);
   expect(accepts("servers.save_testcase", { onTop: true })).toBe(true);
+  const revision = { profile: "Production", testcaseId: session, headId: session, path: "C:\\c" };
+  expect(accepts("servers.save_as_revision", revision)).toBe(true);
+  expect(accepts("servers.save_as_revision", { ...revision, name: "Portal login" })).toBe(true);
+  expect(accepts("servers.newer_graph", {})).toBe(true);
   expect(accepts("servers.set_execution", { enabled: true, intervalMinutes: 5 })).toBe(true);
   expect(accepts("servers.close_testcase", {})).toBe(true);
   expect(
@@ -192,6 +196,17 @@ test.each<[string, HostChannel, unknown]>([
     { profile: "p", name: "x".repeat(101), path: "C:/x" },
   ],
   ["a save to a server that names a file", "servers.save_testcase", { onTop: false, path: "C:/x" }],
+  [
+    "a revision on top of a head that is not an identifier",
+    "servers.save_as_revision",
+    { profile: "p", testcaseId: session, headId: "../x", path: "C:/x" },
+  ],
+  [
+    "a new name of a test case with a slash",
+    "servers.save_as_revision",
+    { profile: "p", testcaseId: session, headId: session, path: "C:/x", name: "a/b" },
+  ],
+  ["a graph of a revision that the window names", "servers.newer_graph", { revision: session }],
   [
     "runs on a server every zero minutes",
     "servers.set_execution",

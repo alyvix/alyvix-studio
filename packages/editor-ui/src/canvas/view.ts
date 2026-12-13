@@ -83,4 +83,15 @@ export interface CanvasBreakpoints {
 }
 
 /** Provided by the window; without it the nodes offer no breakpoints. */
-export const CANVAS_BREAKPOINTS: InjectionKey<CanvasBreakpoints> = Symbol("breakpoints");
+export const CANVAS_BREAKPOINTS: InjectionKey<CanvasBreakpoints | undefined> =
+  Symbol("breakpoints");
+
+/** How a node differs from the other revision in a compare of two revisions. */
+export type NodeDifference = "added" | "removed" | "changed";
+
+/**
+ * The difference of each node of the graph on the canvas, by the id of its box. Provided by the
+ * compare of two revisions; each node reads its own.
+ */
+export const NODE_DIFFERENCES: InjectionKey<Readonly<Ref<ReadonlyMap<string, NodeDifference>>>> =
+  Symbol("node differences");

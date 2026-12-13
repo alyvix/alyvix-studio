@@ -11,7 +11,7 @@ import type { ConflictChoice, ServerConflict } from "./testcase-file.js";
 // chooses what happens to the changes.
 
 const props = defineProps<{ conflict: ServerConflict; name: string }>();
-const emit = defineEmits<{ choose: [choice: ConflictChoice] }>();
+const emit = defineEmits<{ choose: [choice: ConflictChoice]; compare: [] }>();
 const { t } = useTranslation();
 
 const when = props.conflict.savedAt === "" ? "" : new Date(props.conflict.savedAt).toLocaleString();
@@ -48,6 +48,17 @@ const choices: readonly { choice: ConflictChoice; label: string; help: string }[
       }}
     </p>
     <ul class="server-conflict__choices">
+      <li>
+        <cv-button
+          kind="tertiary"
+          size="sm"
+          data-test="server-conflict-compare"
+          @click="emit('compare')"
+        >
+          {{ t("server.conflict.compare") }}
+        </cv-button>
+        <span class="bx--form__helper-text">{{ t("server.conflict.compare_help") }}</span>
+      </li>
       <li v-for="each in choices" :key="each.choice">
         <cv-button
           :kind="each.choice === 'mine' ? 'primary' : 'secondary'"

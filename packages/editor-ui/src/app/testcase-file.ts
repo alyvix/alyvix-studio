@@ -302,9 +302,24 @@ export interface TestcaseFile {
   /**
    * Sends the test case to a server as a new test case named `name`, and goes on with it there.
    * `newIdentity` sends a copy with an identity of its own, for a test case that the server
-   * already has (`testcase_exists`). Rejects with the HostError of the host.
+   * already has. Rejects with the HostError of the host; `testcase_exists` has the identity of
+   * the file as `testcaseId` in its `data`.
    */
   saveToServer(profile: string, name: string, newIdentity: boolean): Promise<boolean>;
+  /**
+   * Sends the test case to a server as the new head revision of the test case `testcaseId` that
+   * the server has, on top of its head `headId`, and goes on with it there; with `name` that test
+   * case is renamed first. Rejects with the HostError of the host (`lease_held`, `head_changed`,
+   * `name_taken`).
+   */
+  saveAsRevision(
+    profile: string,
+    testcaseId: string,
+    headId: string,
+    name: string | undefined,
+  ): Promise<boolean>;
+  /** The newer revision of the server that `conflict` is about. Rejects with a HostError. */
+  newerRevision(): Promise<TestcaseModel>;
   /** Changes how the server runs the open test case; resolves with the warnings of the server. */
   setExecution(execution: ServerExecution): Promise<readonly string[]>;
   /** Does what the user chose about `conflict`. */
@@ -609,7 +624,11 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     {
       upload,
       newIdentity = false,
-    }: { upload?: () => Promise<ServerCopy>; newIdentity?: boolean } = {},
+    }: {
+      /** Gets the identity of the file that was written. */
+      upload?: (written: string | undefined) => Promise<ServerCopy>;
+      newIdentity?: boolean;
+    } = {},
   ): Promise<void> {
     if (session === undefined) return;
     const current = editor.value;
@@ -641,10 +660,11 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         "The Alyvix runtime sent screenshots Studio cannot read.",
       );
     }
-    const copy = await upload?.();
+    const written = testcaseIdOf(answer);
+    const copy = await upload?.(written);
     location = target;
     hasFile.value = true;
-    testcaseId.value = testcaseIdOf(answer);
+    testcaseId.value = written;
     useServer(copy);
     name.value = copy?.testcase.name ?? (await host.testCases.displayName(target));
     // A change made while the file was written is not in the file.
@@ -760,16 +780,58 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       return true;
     });
 
+  /** Creates a test case on a server; `testcase_exists` gets the identity of the file in `data`. */
+  async function create(
+    profile: string,
+    serverName: string,
+    path: string,
+    written: string | undefined,
+  ): Promise<ServerCopy> {
+    try {
+      return await host.servers.createTestcase(profile, serverName, path);
+    } catch (error) {
+      const exists = error instanceof HostError && error.code === "testcase_exists";
+      if (!exists || written === undefined) throw error;
+      throw new HostError(error.code, error.message, { testcaseId: written });
+    }
+  }
+
   const saveToServer = (profile: string, serverName: string, newIdentity: boolean) =>
     guarded(async () => {
       if (session === undefined) return false;
       const path = await host.servers.newCopy();
       await write(
         { kind: "file", path },
-        { upload: () => host.servers.createTestcase(profile, serverName, path), newIdentity },
+        { upload: (written) => create(profile, serverName, path, written), newIdentity },
       );
       return true;
     });
+
+  const saveAsRevision = (
+    profile: string,
+    id: string,
+    headId: string,
+    serverName: string | undefined,
+  ): Promise<boolean> =>
+    guarded(async () => {
+      if (session === undefined) return false;
+      const path = await host.servers.newCopy();
+      await write(
+        { kind: "file", path },
+        { upload: () => host.servers.saveAsRevision(profile, id, headId, path, serverName) },
+      );
+      return true;
+    });
+
+  async function newerRevision(): Promise<TestcaseModel> {
+    const graph = await host.servers.newerGraph();
+    try {
+      return TestcaseModel.load(graph.testcase, graph.layout);
+    } catch (error) {
+      if (!(error instanceof DocumentError)) throw error;
+      throw new HostError("not_valid", t("server.compare.not_valid"));
+    }
+  }
 
   async function setExecution(execution: ServerExecution): Promise<readonly string[]> {
     const saved = await host.servers.setExecution(execution);
@@ -902,6 +964,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     saveAs,
     openFromServer,
     saveToServer,
+    saveAsRevision,
+    newerRevision,
     setExecution,
     resolveConflict,
     useSession,

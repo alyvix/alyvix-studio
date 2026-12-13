@@ -16,6 +16,7 @@ import {
 
 const CLIENT = "alyvix-studio";
 const TOKEN = `axp_${"ab".repeat(32)}`;
+const VIEWER_ELSEWHERE = `axp_${"ef".repeat(32)}`;
 
 /** An ID token as a provider makes it; the server checks the signature, Studio does not. */
 function idToken(exp: number): string {
@@ -61,7 +62,11 @@ beforeAll(async () => {
         json(200, { identity_provider: { issuer: `${base}/realms/alyvix`, client_id: CLIENT } });
       } else if (url.pathname === "/alpha/v1/our%20team/testcases") {
         const good = request.headers.authorization === `Bearer ${TOKEN}`;
-        json(good ? 200 : 401, good ? { testcases: [] } : { code: "unauthorized" });
+        // A known user whose role does not allow reading the tenant.
+        const known = request.headers.authorization === `Bearer ${VIEWER_ELSEWHERE}`;
+        if (good) json(200, { testcases: [] });
+        else if (known) json(403, { code: "forbidden" });
+        else json(401, { code: "unauthorized" });
       } else if (url.pathname === "/realms/alyvix/.well-known/openid-configuration") {
         json(200, {
           issuer: provider.wrongIssuer ? `${base}/realms/other` : `${base}/realms/alyvix`,
@@ -142,6 +147,10 @@ test("the server names its identity provider, and a token is tried on the tenant
   expect(provider.asked.at(-1)?.url.search).toBe("?limit=1");
   await expect(tryToken(fetch, base, "our team", `axp_${"cd".repeat(32)}`)).rejects.toMatchObject({
     code: "token_refused",
+    message: expect.stringContaining("not valid") as unknown,
+  });
+  await expect(tryToken(fetch, base, "our team", VIEWER_ELSEWHERE)).rejects.toMatchObject({
+    code: "forbidden",
     message: expect.stringContaining("our team") as unknown,
   });
   // Something that is not an Alyvix Server says so.

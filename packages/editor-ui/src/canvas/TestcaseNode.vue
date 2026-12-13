@@ -24,6 +24,7 @@ import {
   CANVAS_BREAKPOINTS,
   CANVAS_VIEW,
   CAPTURE_WARNINGS,
+  NODE_DIFFERENCES,
   RUN_NOTES,
   RUN_STATUSES,
 } from "./view.js";
@@ -52,6 +53,9 @@ const status = computed(() => statuses.value.get(props.id));
 /** Why the node failed in a replayed run. */
 const notes = inject(RUN_NOTES, undefined);
 const note = computed(() => notes?.value.get(props.id));
+/** How the node differs from the other revision, in a compare. */
+const differences = inject(NODE_DIFFERENCES, undefined);
+const difference = computed(() => differences?.value.get(props.id));
 
 /** The node of the test case; a collapsed group has none. */
 const node = computed(() =>
@@ -145,6 +149,7 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
     }"
     :data-category="data.category"
     :data-status="status"
+    :data-difference="difference"
   >
     <NodeResizer
       v-if="comment !== undefined && !far"
@@ -177,6 +182,19 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       <!-- The icon of the status comes from the style sheet, next to the word. -->
       <span v-if="status !== undefined" class="testcase-node__status" data-test="node-status">
         {{ statusLabel(status, t) }}
+      </span>
+      <span
+        v-if="difference !== undefined"
+        class="testcase-node__status"
+        data-test="node-difference"
+      >
+        {{
+          difference === "added"
+            ? t("compare.added")
+            : difference === "removed"
+              ? t("compare.removed")
+              : t("compare.changed")
+        }}
       </span>
     </header>
     <!-- Under the node, outside its box: the size of the node stays as it is. -->

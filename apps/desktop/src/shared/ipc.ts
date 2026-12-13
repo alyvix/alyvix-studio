@@ -9,6 +9,7 @@ import {
   type ExecutionSaved,
   type FoundRecoveryCopy,
   type JsonObject,
+  type RevisionGraph,
   type RunFile,
   type RunSecret,
   type SecretKey,
@@ -118,7 +119,13 @@ export interface HostRequests {
     payload: { profile: string; name: string; path: string };
     value: ServerCopy;
   };
+  /** `path`: a file that `servers.new_copy` gave to this window; `name`: rename it first. */
+  "servers.save_as_revision": {
+    payload: { profile: string; testcaseId: string; headId: string; path: string; name?: string };
+    value: ServerCopy;
+  };
   "servers.save_testcase": { payload: { onTop: boolean }; value: ServerCopy };
+  "servers.newer_graph": { payload: Record<string, never>; value: RevisionGraph };
   "servers.set_execution": { payload: ServerExecution; value: ExecutionSaved };
   "servers.close_testcase": { payload: Record<string, never>; value: null };
 }
@@ -412,12 +419,25 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     required: ["profile", "name", "path"],
     additionalProperties: false,
   },
+  "servers.save_as_revision": {
+    type: "object",
+    properties: {
+      profile: PROFILE_FIELDS_SCHEMA.properties.name,
+      testcaseId: { type: "string", format: "uuid" },
+      headId: { type: "string", format: "uuid" },
+      path: { type: "string", minLength: 1, maxLength: 4096 },
+      name: TESTCASE_NAME_SCHEMA,
+    },
+    required: ["profile", "testcaseId", "headId", "path"],
+    additionalProperties: false,
+  },
   "servers.save_testcase": {
     type: "object",
     properties: { onTop: { type: "boolean" } },
     required: ["onTop"],
     additionalProperties: false,
   },
+  "servers.newer_graph": noProperties,
   "servers.set_execution": {
     type: "object",
     properties: {

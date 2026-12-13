@@ -131,7 +131,8 @@ export async function providerOf(fetch: Fetch, base: string): Promise<Provider |
 
 /**
  * Tries a token on the tenant of the profile: it must at least read the test cases there, as
- * Studio needs it to. Fails with `token_refused` when the server does not take it.
+ * Studio needs it to. Fails with `token_refused` when the server does not take the token, and
+ * with `forbidden` when it takes it but the role of the user does not allow reading the tenant.
  */
 export async function tryToken(
   fetch: Fetch,
@@ -145,10 +146,17 @@ export async function tryToken(
   );
   await answer.body?.cancel();
   if (answer.ok) return;
-  if (answer.status === 401 || answer.status === 403) {
+  if (answer.status === 401) {
     throw new HostError(
       "token_refused",
-      `The server did not accept the sign-in for the tenant ${tenant}. Check the tenant, and that the token or the user may read its test cases (the role viewer or more).`,
+      "The server did not accept the sign-in: the token is not valid, or it expired. Sign in again with a new token, or again at the identity provider.",
+    );
+  }
+  // The server knows the user, whose role or tenants do not allow reading this tenant.
+  if (answer.status === 403) {
+    throw new HostError(
+      "forbidden",
+      `The server knows you, but your role does not allow reading the test cases of the tenant ${tenant}. Check the name of the tenant, or ask the administrator of the server for the role viewer or more on it.`,
     );
   }
   if (answer.status === 404) throw notAlyvix();
@@ -373,7 +381,7 @@ class LoopbackCallback {
 }
 
 /** The JSON of an answer, read up to a limit; undefined when it is not JSON. */
-export async function jsonOf(answer: Response): Promise<unknown> {
+export async function jsonOf(answer: Response, maxBytes = MAX_ANSWER_BYTES): Promise<unknown> {
   const reader = answer.body?.getReader();
   if (reader === undefined) return undefined;
   const chunks: Uint8Array[] = [];
@@ -382,7 +390,7 @@ export async function jsonOf(answer: Response): Promise<unknown> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > MAX_ANSWER_BYTES) {
+    if (size > maxBytes) {
       await reader.cancel();
       return undefined;
     }

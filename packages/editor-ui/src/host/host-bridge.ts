@@ -391,6 +391,12 @@ export interface ServerCopy {
   readonly path: string;
 }
 
+/** The graph of a revision on a server: its `testcase.json` and `layout.json`. */
+export interface RevisionGraph {
+  readonly testcase: JsonObject;
+  readonly layout: JsonObject;
+}
+
 /** The answer to a change of the execution: what may go wrong with the runs, from the server. */
 export interface ExecutionSaved {
   readonly execution: ServerExecution;
@@ -448,12 +454,31 @@ export interface ServerAccess {
   createTestcase(profile: string, name: string, path: string): Promise<ServerCopy>;
 
   /**
+   * Saves the file at `path` (from `newCopy`) as the new head revision of the test case
+   * `testcaseId` that the server has, the one with the identity of the file, and opens it for
+   * edit. The save is based on the head revision `headId` that the user was shown: `head_changed`
+   * (with the `data` of `saveTestcase`) when the server has a newer one now. With `name` the test
+   * case is renamed on the server first; `name_taken` when another test case has that name. The
+   * host takes the editing lease before anything changes: `lease_held` when somebody else holds it.
+   */
+  saveAsRevision(
+    profile: string,
+    testcaseId: string,
+    headId: string,
+    path: string,
+    name?: string,
+  ): Promise<ServerCopy>;
+
+  /**
    * Sends the copy of the open test case as its new head revision, on top of the revision it was
    * opened at or last saved as. `head_changed` when someone else saved in the meantime: `data`
    * has `savedAt` and, when the server knows it, `savedBy`. With `onTop` the copy is saved on top
    * of that newer revision. `read_only` for a test case opened read-only.
    */
   saveTestcase(onTop: boolean): Promise<ServerCopy>;
+
+  /** The graph of the newer revision that the last `head_changed` of the open test case found. */
+  newerGraph(): Promise<RevisionGraph>;
 
   /** Turns the runs of the open test case on the server on or off. */
   setExecution(execution: ServerExecution): Promise<ExecutionSaved>;

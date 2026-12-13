@@ -55,15 +55,25 @@ Rules that every implementation follows:
 - **The test cases of a server are a closed list of operations.** The editor names a profile and
   the id of a test case, never an address, a method or a path of the API: `testcases`,
   `openTestcase(profile, id, edit)`, `newCopy`, `createTestcase(profile, name, path)`,
-  `saveTestcase(onTop)`, `setExecution`, `closeTestcase`. The host keeps one test case of a server
-  per window. `openTestcase` downloads its head revision into a copy that the host chose, and
-  `newCopy` gives such a file for a first save; the runtime loads and saves that copy like any
-  file, and `createTestcase` and `saveTestcase` send it to the server. With `edit` the host takes
-  the editing lease and renews it until `closeTestcase`, or until the window closes. Refusals:
-  `lease_held` (another user edits it: open it read-only), `read_only` (a save of a test case
-  opened read-only), `name_taken`, `testcase_exists` (the server has the identity of the file:
-  save with `new_identity`), and `head_changed` with `data.savedAt` and `data.savedBy` (somebody
-  else saved after the revision the copy is based on: `saveTestcase(true)` saves on top of it).
+  `saveTestcase(onTop)`, `saveAsRevision(profile, id, headId, path, name?)`, `newerGraph`,
+  `setExecution`, `closeTestcase`. The host keeps one test case of a server per window.
+  `openTestcase` downloads its head revision into a copy that the host chose, and `newCopy` gives
+  such a file for a first save; the runtime loads and saves that copy like any file, and
+  `createTestcase`, `saveTestcase` and `saveAsRevision` send it to the server. With `edit` the
+  host takes the editing lease and renews it until `closeTestcase`, or until the window closes.
+  Refusals: `signed_out` (the token is missing, not valid or expired: sign in again), `forbidden`
+  (the role does not allow it: ask the administrator of the server), `lease_held` (another user
+  edits it: open it read-only), `read_only` (a save of a test case opened read-only),
+  `name_taken`, `testcase_exists` (the server has the identity of the file: save with
+  `new_identity`, or as a revision of that test case), and `head_changed` with `data.savedAt` and
+  `data.savedBy` (somebody else saved after the revision the copy is based on: `saveTestcase(true)`
+  saves on top of it).
+- **A file the server already has goes on top of its head.** `saveAsRevision` takes the editing
+  lease of that test case, renames it first when `name` is given, and saves the copy as a new
+  revision only when the head is still `headId`. The window then works on that test case.
+- **The compare reads only.** `newerGraph` gives the testcase and the layout of the newer revision
+  that the last `head_changed` named (`no_newer_revision` without one); the editor draws them on
+  a canvas that takes no change.
 - **The host decides where a run writes.** `RuntimeSession.start` is the only way to start a run:
   `request` refuses `run` and `debug`, and `start` takes only the parameters of a run that are
   the window's own (`testcase_name`, `trigger`, `arguments`, `headed`, `until`,

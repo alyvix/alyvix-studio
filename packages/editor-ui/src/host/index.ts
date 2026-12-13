@@ -13,6 +13,7 @@ export type {
   HostCapabilities,
   RecoveryAccess,
   RecoveryCopy,
+  RevisionGraph,
   RuntimeAccess,
   RuntimeAvailability,
   RunFile,
