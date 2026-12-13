@@ -357,8 +357,9 @@ runtime reads the HAR file of the report and answers rows._
   taken before the moment of the replay. Measured with a page that writes the time in its
   picture: with Chromium, Firefox and WebKit it is up to about a tenth of a second old (a
   browser that takes few pictures a second gives some older ones), and stays so over a video of
-  100 seconds and after a run waited at a breakpoint. The runtime works out the start of a video
-  from its end, so the time stamps that a browser gives to its pictures do not matter.
+  100 seconds and after a run waited at a breakpoint. The start of a Chromium video is the time
+  of its first picture, which Chromium gives exactly. Firefox and WebKit give the times of
+  their pictures late, so the runtime works out the start of their videos from the end.
   A video has no picture of a moment before its page opened or after it closed: for such a
   moment the panel shows a line of text in the place of the video, which says that the page was
   not open yet or was already closed, and not a picture of another moment.
