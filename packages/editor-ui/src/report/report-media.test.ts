@@ -7,6 +7,7 @@ import {
   matching,
   networkOf,
   useReportPictures,
+  videoPlace,
   waterfall,
   type NetworkRequest,
 } from "./report-media.js";
@@ -29,6 +30,20 @@ const missing: NetworkRequest = {
   status: 404,
   timings: { wait: 100 },
 };
+
+test("a video is put on the last picture that was surely taken by the moment", () => {
+  // A step that begins at 0.804 s and paints 10 ms later: the recorder puts that picture at
+  // 0.80 s, and the moment the step begins must still show the one before it.
+  expect(videoPlace(0.804, 6.24)).toBeCloseTo(0.78);
+  // Half a picture after its place, a picture was surely taken.
+  expect(videoPlace(0.821, 6.24)).toBeCloseTo(0.82);
+  expect(videoPlace(0.859, 6.24)).toBeCloseTo(0.82);
+  // Never before the first picture or after the end of the video.
+  expect(videoPlace(0, 6.24)).toBeCloseTo(0.02);
+  expect(videoPlace(-3, 6.24)).toBeCloseTo(0.02);
+  expect(videoPlace(100, 6.24)).toBe(6.24);
+  expect(videoPlace(0.49, Infinity)).toBeCloseTo(0.46);
+});
 
 describe("networkOf", () => {
   test("takes the rows of an answer of report.network", () => {

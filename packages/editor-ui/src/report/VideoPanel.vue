@@ -8,6 +8,7 @@ import { machineTime } from "@alyvix/report-player";
 import { useTranslation } from "i18next-vue";
 import { computed, ref, useTemplateRef, watch } from "vue";
 import { HostError, type RuntimeSession } from "../host/index.js";
+import { VIDEO_PICTURE_S, videoPlace } from "./report-media.js";
 
 // The video of the run, one for each page the browser opened. It has no controls of its own: it
 // shows the moment of the replay, so the player under the graph moves it.
@@ -70,9 +71,9 @@ const close = computed(() => exact.value === undefined);
 
 // The last picture of a video is of the moment its page closed within a tenth of a second.
 const EDGE = 0.1;
-// A picture of a video stays for a twenty-fifth of a second, and the clock of the browser and
-// the one of the run can differ by some hundredths: no more than that is given to the first one.
-const FIRST_EDGE = 0.04;
+// The clock of the browser and the one of the run can differ by some hundredths: no more than
+// the stay of one picture is given to the first one.
+const FIRST_EDGE = VIDEO_PICTURE_S;
 /**
  * Whether the moment of the replay is before the first picture of the chosen video or after its
  * last one: the page was not open yet, or was closed. The video has no picture of that moment,
@@ -103,8 +104,9 @@ function follow(): void {
     const part = duration > 0 ? Math.min(props.run / duration, 1) : 0;
     time = Number.isFinite(end) ? part * end : props.run / 1_000_000;
   }
-  time = Math.max(0, Math.min(time, end));
-  if (Math.abs(element.currentTime - time) > 0.04) element.currentTime = time;
+  time = videoPlace(time, end);
+  // The same picture is not asked for twice: a seek ends in `follow` again.
+  if (Math.abs(element.currentTime - time) > VIDEO_PICTURE_S / 8) element.currentTime = time;
 }
 watch(() => props.run, follow);
 </script>

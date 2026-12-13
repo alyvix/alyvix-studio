@@ -8,6 +8,21 @@
 import { shallowReactive } from "vue";
 import { HostError, type JsonObject, type JsonValue, type RuntimeSession } from "../host/index.js";
 
+/** How long a picture of a video stays, in seconds: a recorder writes 25 of them a second. */
+export const VIDEO_PICTURE_S = 0.04;
+
+/**
+ * Where a video of `length` seconds is put to show a moment, in seconds from its start. A
+ * recorder gives a picture the place nearest to its time, which can be half a picture before
+ * the picture was taken. So the picture to show is the last one that was surely taken by the
+ * moment: a video never shows what had not happened yet. The place is the middle of the stay
+ * of that picture, where a time that is a little off still shows it.
+ */
+export function videoPlace(moment: number, length: number): number {
+  const picture = Math.max(Math.floor(moment / VIDEO_PICTURE_S - 0.5), 0);
+  return Math.min((picture + 0.5) * VIDEO_PICTURE_S, length);
+}
+
 /** A picture of a report: a frame of the screenshots of the run, or a definition screenshot. */
 export type ReportPictureKey = { readonly frame: number } | { readonly id: string };
 
