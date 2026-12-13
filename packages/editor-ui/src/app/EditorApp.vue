@@ -64,6 +64,9 @@ import RunForm from "./RunForm.vue";
 import RunPanel from "./RunPanel.vue";
 import { useRunVariables } from "./run-variables.js";
 import { openRuntime } from "./runtime.js";
+import ServerConflictNotice from "./ServerConflictNotice.vue";
+import ServerOpenDialog from "./ServerOpenDialog.vue";
+import ServerSaveDialog from "./ServerSaveDialog.vue";
 import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf, type ShortcutAction } from "./shortcuts.js";
 import { graphOfProblem, useTestcaseFile, withStarterCode, type Problem } from "./testcase-file.js";
@@ -128,7 +131,11 @@ const {
   problems,
   codePins,
   validationFailure,
+  server,
+  conflict,
 } = file;
+/** The dialog of a server that is open: "Open from server" or "Save to server". */
+const serverDialog = ref<"open" | "save">();
 // The Python packages of the test case: installed by the host after it asked its user.
 const packages = usePackageInstall(file);
 const { phase: installPhase, failure: installFailure, output: installOutput } = packages;
@@ -916,6 +923,24 @@ onBeforeUnmount(() => {
           {{ $t("file.save_as") }}
         </cv-button>
         <cv-button
+          kind="ghost"
+          size="sm"
+          data-test="file-open-from-server"
+          :disabled="busy || running || recording"
+          @click="serverDialog = 'open'"
+        >
+          {{ $t("file.open_from_server") }}
+        </cv-button>
+        <cv-button
+          kind="ghost"
+          size="sm"
+          data-test="file-save-to-server"
+          :disabled="busy || running || recording"
+          @click="serverDialog = 'save'"
+        >
+          {{ $t("file.save_to_server") }}
+        </cv-button>
+        <cv-button
           v-if="recordingLive"
           kind="secondary"
           size="sm"
@@ -1034,6 +1059,16 @@ onBeforeUnmount(() => {
         {{ $t("file.needs_runtime") }}
       </span>
       <span class="editor__name" data-test="testcase-name">{{ name }}</span>
+      <span v-if="server !== undefined" class="editor__note" data-test="server-status">
+        {{ $t("server.on_server", { profile: server.profile }) }}
+      </span>
+      <span v-if="server?.editing === false" class="editor__note" data-test="server-read-only">
+        {{
+          server.testcase.editedBy === undefined
+            ? $t("server.read_only")
+            : $t("server.read_only_by", { holder: server.testcase.editedBy })
+        }}
+      </span>
       <NodeFinder
         ref="finder"
         :model="editor.model"
@@ -1351,6 +1386,23 @@ onBeforeUnmount(() => {
       @cancel="recordFormOpen = false"
     />
 
+    <ServerOpenDialog
+      v-if="serverDialog === 'open'"
+      :open="file.openFromServer"
+      @close="serverDialog = undefined"
+    />
+    <ServerSaveDialog
+      v-if="serverDialog === 'save'"
+      :file="file"
+      @close="serverDialog = undefined"
+    />
+    <ServerConflictNotice
+      v-if="conflict !== undefined"
+      :conflict="conflict"
+      :name="name"
+      @choose="file.resolveConflict"
+    />
+
     <RecoveryNotice
       v-if="recovered !== null"
       :name="recovered.name"
@@ -1451,6 +1503,8 @@ onBeforeUnmount(() => {
 
 .editor__bar {
   display: flex;
+  /* A narrow window shows the bar on two lines rather than cut it off. */
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--cds-spacing-03);
   padding: 0 var(--cds-spacing-05);

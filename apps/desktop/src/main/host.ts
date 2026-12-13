@@ -45,6 +45,7 @@ import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
+import type { ServerCopies } from "./server-testcases.js";
 import type { ServerProfiles } from "./servers.js";
 import type { SettingsStore } from "./settings.js";
 import type { Vault } from "./vault.js";
@@ -301,12 +302,15 @@ const unsavedWindows = new WeakSet<WebContents>();
 /** The windows that close once their test case is saved: the user chose Save before closing. */
 const closingAfterSave = new WeakSet<WebContents>();
 
+/** The windows that had a copy of a test case of a server: it goes when they do. */
+const withCopies = new WeakSet<WebContents>();
+
 /**
  * Registers the handler of every channel. Only pages of `appOrigin` are answered. The report of
  * the last run of a window is written into a folder of its own in `reportFolder`, and the code of
  * a test case that is debugged into a folder of its own in `workspaces`, never into a folder that
  * a window names. A window reaches the vault only for the secret parameters of test cases; the
- * tokens of `servers` stay in this process.
+ * tokens of `servers` stay in this process, and `copies` reaches the servers with them.
  */
 export function registerHostHandlers(
   appOrigin: string,
@@ -316,6 +320,7 @@ export function registerHostHandlers(
   recovery: RecoveryStore,
   vault: Vault,
   servers: ServerProfiles,
+  copies: ServerCopies,
 ): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
@@ -757,6 +762,45 @@ export function registerHostHandlers(
     await servers.forgetCertificate(profile);
     return null;
   });
+
+  handle(appOrigin, "servers.testcases", ({ profile }) => copies.list(profile));
+
+  handle(appOrigin, "servers.open_testcase", async ({ profile, testcaseId, edit }, sender) => {
+    const copy = await copies.open(followed(sender), profile, testcaseId, edit);
+    // The runtime of the window loads and saves the copy, as a file of a dialog.
+    fileLocation(copy.path, sender);
+    return copy;
+  });
+
+  handle(appOrigin, "servers.new_copy", async (_payload, sender) => {
+    const path = await copies.newCopy(followed(sender));
+    fileLocation(path, sender);
+    return path;
+  });
+
+  handle(appOrigin, "servers.create_testcase", ({ profile, name, path }, sender) =>
+    copies.create(sender, profile, name, path),
+  );
+
+  handle(appOrigin, "servers.save_testcase", ({ onTop }, sender) => copies.save(sender, onTop));
+
+  handle(appOrigin, "servers.set_execution", (execution, sender) =>
+    copies.setExecution(sender, execution),
+  );
+
+  handle(appOrigin, "servers.close_testcase", async (_payload, sender) => {
+    await copies.close(sender);
+    return null;
+  });
+
+  /** A window that goes away ends the lease of its test case of a server, and its copies. */
+  function followed(sender: WebContents): WebContents {
+    if (!withCopies.has(sender)) {
+      withCopies.add(sender);
+      sender.once("destroyed", () => void copies.close(sender));
+    }
+    return sender;
+  }
 
   handle(appOrigin, "settings.write", async ({ changes }, sender) => {
     const python = changes["runtime.python"];

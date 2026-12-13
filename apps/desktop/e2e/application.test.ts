@@ -1702,6 +1702,418 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
   });
 });
 
+describe.skipIf(realPython === "")("test cases on a server, with a runtime", () => {
+  const TOKEN = `axp_${"7c".repeat(32)}`;
+  const certificate = selfSigned();
+  let started: Started;
+  let page: Page;
+  let address = "";
+  let portal: Buffer;
+
+  interface Revision {
+    readonly id: string;
+    readonly testcase_id: string;
+    readonly parent_revision_id: string | null;
+    readonly content_sha256: string;
+    readonly created_by: string | null;
+    readonly created_at: string;
+    readonly bytes: Buffer;
+  }
+  interface Lease {
+    readonly holder: string;
+    readonly client_id: string;
+    readonly expires_at: string;
+  }
+  interface Testcase {
+    readonly id: string;
+    readonly name: string;
+    readonly created_at: string;
+    readonly revisions: Revision[];
+    lease: Lease | null;
+  }
+  interface Schedule {
+    readonly id: number;
+    readonly testcase_id: string;
+    readonly revision_id: string | null;
+    readonly interval_minutes: number;
+    readonly timeperiod_id: number | null;
+    readonly location: string | null;
+    readonly enabled: boolean;
+    readonly parameters: object;
+  }
+  /** What the server of the test has: as the real one keeps it, without its database. */
+  const testcases: Testcase[] = [];
+  const schedules: Schedule[] = [];
+  /** Each request that changed something: method and path. */
+  const changes: string[] = [];
+
+  const head = (testcase: Testcase): Revision | undefined => testcase.revisions.at(-1);
+  const revisionInfo = ({ bytes, ...info }: Revision): object => ({
+    ...info,
+    logic_sha256: info.content_sha256,
+    required_capabilities: [],
+    size_bytes: bytes.length,
+    origin: "studio",
+  });
+  const testcaseInfo = (testcase: Testcase): object => {
+    const last = head(testcase);
+    return {
+      id: testcase.id,
+      name: testcase.name,
+      head_revision_id: last?.id ?? null,
+      created_at: testcase.created_at,
+      head: last === undefined ? null : revisionInfo(last),
+      lease: testcase.lease,
+    };
+  };
+
+  /** A new head revision of a test case, as another user saves it. */
+  function saveRevision(testcase: Testcase, bytes: Buffer, by: string | null): Revision {
+    const revision: Revision = {
+      id: randomUUID(),
+      testcase_id: testcase.id,
+      parent_revision_id: head(testcase)?.id ?? null,
+      content_sha256: createHash("sha256").update(bytes).digest("hex"),
+      created_by: by,
+      created_at: new Date().toISOString(),
+      bytes,
+    };
+    testcase.revisions.push(revision);
+    return revision;
+  }
+
+  function addTestcase(name: string, bytes: Buffer, by: string): Testcase {
+    const testcase: Testcase = {
+      id: randomUUID(),
+      name,
+      created_at: new Date().toISOString(),
+      revisions: [],
+      lease: null,
+    };
+    saveRevision(testcase, bytes, by);
+    testcases.push(testcase);
+    return testcase;
+  }
+
+  const named = (name: string): Testcase => {
+    const found = testcases.find((testcase) => testcase.name === name);
+    if (found === undefined) throw new Error(`the server has no test case ${name}`);
+    return found;
+  };
+
+  // The Alyvix Server of the test: the routes of the test cases, their leases and their
+  // schedules under /alpha/v1/ours/, in the shapes of the real server.
+  const server = createHttpsServer(
+    { key: certificate.key, cert: certificate.certificate },
+    (request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const body = Buffer.concat(chunks);
+        const url = new URL(request.url ?? "/", "https://127.0.0.1");
+        const method = request.method ?? "GET";
+        const json = (code: number, value: object): void => {
+          response
+            .writeHead(code, { "content-type": "application/json" })
+            .end(JSON.stringify(value));
+        };
+        const refuse = (code: number, error: string, message: string): void => {
+          json(code, { code: error, message, request_id: randomUUID() });
+        };
+        if (request.headers.authorization !== `Bearer ${TOKEN}`) {
+          refuse(401, "unauthorized", "Sign in.");
+          return;
+        }
+        const [tenant, collection, id, part, revisionId] = url.pathname.split("/").slice(3);
+        if (tenant !== "ours") {
+          refuse(404, "not_found", "Not found.");
+          return;
+        }
+        if (method !== "GET") changes.push(`${method} ${url.pathname.slice(15)}`);
+        const testcase = testcases.find((each) => each.id === id);
+        if (collection === "schedules") {
+          if (method === "GET") {
+            json(200, { schedules, next_offset: null });
+            return;
+          }
+          const fields = JSON.parse(body.toString("utf8")) as Omit<Schedule, "id">;
+          const index = schedules.findIndex((each) => String(each.id) === id);
+          const schedule = { ...fields, id: index === -1 ? schedules.length + 1 : Number(id) };
+          if (index === -1) schedules.push(schedule);
+          else schedules[index] = schedule;
+          json(index === -1 ? 201 : 200, { schedule, warnings: [] });
+        } else if (collection !== "testcases") {
+          refuse(404, "not_found", "Not found.");
+        } else if (id === undefined && method === "GET") {
+          const listed = testcases.map(({ id: each, name, created_at, revisions }) => ({
+            id: each,
+            name,
+            head_revision_id: revisions.at(-1)?.id ?? null,
+            created_at,
+          }));
+          json(200, { testcases: listed, next_offset: null });
+        } else if (id === undefined && method === "POST") {
+          const name = url.searchParams.get("name") ?? "";
+          if (testcases.some((each) => each.name === name)) {
+            refuse(409, "name_taken", "The tenant has another test case with this name.");
+            return;
+          }
+          json(201, testcaseInfo(addTestcase(name, body, "studio@example.com")));
+        } else if (testcase === undefined) {
+          refuse(404, "not_found", "Not found.");
+        } else if (part === undefined) {
+          json(200, testcaseInfo(testcase));
+        } else if (part === "revisions") {
+          const revision = testcase.revisions.find((each) => each.id === revisionId);
+          if (revision === undefined) refuse(404, "not_found", "Not found.");
+          else {
+            response
+              .writeHead(200, { "content-type": "application/vnd.alyvix.testcase+zip" })
+              .end(revision.bytes);
+          }
+        } else if (part === "head") {
+          const base = (request.headers["if-match"] ?? "").replaceAll('"', "");
+          if (base !== head(testcase)?.content_sha256) {
+            refuse(412, "head_changed", "The test case was saved by someone else in the meantime.");
+            return;
+          }
+          json(200, revisionInfo(saveRevision(testcase, body, "studio@example.com")));
+        } else if (part === "lease" && method === "PUT") {
+          const { holder, client_id } = JSON.parse(body.toString("utf8")) as Lease;
+          const held = testcase.lease;
+          if (held !== null && held.client_id !== client_id) {
+            refuse(409, "lease_held", `The test case is being edited by ${held.holder}.`);
+            return;
+          }
+          testcase.lease = {
+            holder,
+            client_id,
+            expires_at: new Date(Date.now() + 120_000).toISOString(),
+          };
+          json(200, testcase.lease);
+        } else if (part === "lease" && method === "DELETE") {
+          if (testcase.lease?.client_id === url.searchParams.get("client_id")) {
+            testcase.lease = null;
+          }
+          response.writeHead(204).end();
+        } else {
+          refuse(404, "not_found", "Not found.");
+        }
+      });
+    },
+  );
+
+  const name = (): Promise<string | null> => page.textContent('[data-test="testcase-name"]');
+  const row = (testcase: string): string =>
+    `[data-test="server-testcase"][data-name="${testcase}"]`;
+
+  async function openFromServer(testcase: string, edit: boolean): Promise<void> {
+    await page.click('[data-test="file-open-from-server"]');
+    await page.waitForSelector(row(testcase));
+    await page.click(
+      `${row(testcase)} [data-test="${edit ? "server-testcase-open" : "server-testcase-read-only"}"]`,
+    );
+  }
+
+  beforeAll(async () => {
+    portal = await readFile(join(archives, "portal_login.alyvix"));
+    addTestcase("portal_login", portal, "ada@example.com");
+    schedules.push({
+      id: 1,
+      testcase_id: named("portal_login").id,
+      revision_id: null,
+      interval_minutes: 10,
+      timeperiod_id: null,
+      location: null,
+      enabled: true,
+      parameters: {},
+    });
+    addTestcase("checkout", portal, "bob@example.com").lease = {
+      holder: "Bob on desk-7",
+      client_id: "studio-of-bob",
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    };
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    address = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+    await vaultReady(page);
+    await answerServerQuestions(started.application, { trust: true });
+    await page.click('[data-test="server-add"]');
+    await page.fill('[data-test="server-name"]', "Lab");
+    await page.fill('[data-test="server-url"]', address);
+    await page.fill('[data-test="server-tenant"]', "ours");
+    const radio = await page.getAttribute('[data-test="server-method-token"]', "id");
+    await page.click(`label[for="${radio ?? ""}"]`);
+    await page.click('[data-test="server-save"]');
+    await page.click('[data-test="server-Lab"] [data-test="server-sign-in"]');
+    await page.fill('[data-test="server-token"]', TOKEN);
+    await page.click('[data-test="server-send-token"]');
+    await page.waitForSelector(
+      '[data-test="server-Lab"] [data-test="server-state"][data-signed-in="true"]',
+      {
+        timeout: 30_000,
+      },
+    );
+    await page.click('[data-test="settings-button"]');
+  });
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+  });
+
+  test("the list shows each test case with its revision, its editor and its runs; one opens for edit, with a lease that ends when another test case opens", async () => {
+    await page.click('[data-test="file-open-from-server"]');
+    await page.waitForSelector(row("checkout"));
+    const portalRow = await page.textContent(row("portal_login"));
+    expect(portalRow).toContain("by ada@example.com");
+    expect(portalRow).toContain("Run by the server every 10 min");
+    expect(portalRow).not.toContain("Being edited");
+    const checkoutRow = await page.textContent(row("checkout"));
+    expect(checkoutRow).toContain("Being edited by Bob on desk-7");
+    expect(checkoutRow).toContain("Not run by the server");
+
+    await page.click(`${row("portal_login")} [data-test="server-testcase-open"]`);
+    await page.waitForSelector('[data-test="server-open"]', { state: "detached" });
+    await expect.poll(name).toBe("portal_login");
+    await page.waitForSelector(canvasNode("n3"));
+    expect(await page.textContent('[data-test="server-status"]')).toContain("On Lab");
+    expect(await page.locator('[data-test="server-read-only"]').count()).toBe(0);
+    // Other users see who edits it; the name is the one of the user of this computer.
+    expect(named("portal_login").lease?.holder).toMatch(/ on /);
+
+    // The token never reaches the window.
+    expect((await page.content()).includes(TOKEN)).toBe(false);
+
+    await page.click('[data-test="file-new"]');
+    await expect.poll(name).toBe("New test case");
+    await expect.poll(() => named("portal_login").lease).toBeNull();
+    expect(await page.locator('[data-test="server-status"]').count()).toBe(0);
+  });
+
+  test("a test case that another user edits opens read-only, and Save says how to keep the changes", async () => {
+    await openFromServer("checkout", true);
+    await page
+      .locator('[data-test="server-open-refusal"]', {
+        hasText: "Bob on desk-7 is editing “checkout”",
+      })
+      .waitFor();
+    await page.click('[data-test="server-open-held-read-only"]');
+    await expect.poll(name).toBe("checkout");
+    expect(await page.textContent('[data-test="server-read-only"]')).toContain(
+      "Read-only: being edited by Bob on desk-7",
+    );
+    expect(named("checkout").lease?.holder).toBe("Bob on desk-7");
+
+    await addGoTo(page);
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="file-save"]');
+    await page.locator('[data-test="file-failure"]', { hasText: "Save as" }).waitFor();
+    expect(named("checkout").revisions).toHaveLength(1);
+
+    await answerDialogs(started.application, { discard: true });
+    await page.click('[data-test="file-new"]');
+    await expect.poll(name).toBe("New test case");
+  });
+
+  test("a new test case is saved to the server with a name and enabled for execution; the next save is a revision on top", async () => {
+    await addGoTo(page);
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="file-save-to-server"]');
+    await page.waitForSelector('[data-test="server-save-profile"]');
+    // A name that the tenant has already is refused, with what to do.
+    await page.fill('[data-test="server-save-name"]', "portal_login");
+    await page.click('[data-test="server-save-confirm"]');
+    await page
+      .locator('[data-test="server-save-refusal"]', { hasText: "Choose another name" })
+      .waitFor();
+
+    await page.fill('[data-test="server-save-name"]', "made here");
+    const toggle = await page.getAttribute('input[data-test="server-save-enabled"]', "id");
+    await page.click(`label[for="${toggle ?? ""}"]`);
+    await page.fill('[data-test="server-save-interval"]', "15");
+    changes.length = 0;
+    await page.click('[data-test="server-save-confirm"]');
+    await page.waitForSelector('[data-test="server-save"]', { state: "detached" });
+    await expect.poll(name).toBe("made here");
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    const made = named("made here");
+    expect(made.lease?.holder).toMatch(/ on /);
+    expect(schedules.at(-1)).toMatchObject({
+      testcase_id: made.id,
+      enabled: true,
+      interval_minutes: 15,
+    });
+    expect(changes).toEqual(["POST testcases", `PUT testcases/${made.id}/lease`, "POST schedules"]);
+
+    await addGoTo(page);
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    expect(made.revisions).toHaveLength(2);
+    expect(made.revisions[1]?.parent_revision_id).toBe(made.revisions[0]?.id);
+  });
+
+  test("a save after somebody else saved says who; mine goes on top, theirs opens, or mine stays on this computer", async () => {
+    const made = named("made here");
+    const conflict = '[data-test="server-conflict"]';
+    async function changeAndSave(): Promise<void> {
+      await addGoTo(page);
+      await page.waitForSelector('[data-test="unsaved"]');
+      await page.click('[data-test="file-save"]');
+      await page.waitForSelector(conflict);
+    }
+
+    saveRevision(made, portal, "carol@example.com");
+    await changeAndSave();
+    expect(await page.textContent(conflict)).toContain("carol@example.com saved a newer revision");
+    // Later: nothing is saved, and the question comes again with the next save.
+    await page.click('[data-test="server-conflict-cancel"]');
+    await page.waitForSelector(conflict, { state: "detached" });
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(1);
+    expect(made.revisions).toHaveLength(3);
+
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector(conflict);
+    await page.click('[data-test="server-conflict-mine"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    expect(made.revisions).toHaveLength(4);
+    expect(made.revisions[3]?.parent_revision_id).toBe(made.revisions[2]?.id);
+
+    // Theirs: the newer revision opens, without the changes, and the lease stays.
+    saveRevision(made, portal, "carol@example.com");
+    await changeAndSave();
+    const lease = made.lease;
+    await page.click('[data-test="server-conflict-theirs"]');
+    await page.waitForSelector(canvasNode("n3"));
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    expect(await name()).toBe("made here");
+    expect(made.lease).toEqual(lease);
+
+    // Mine on this computer: the test case goes on as a file, and the lease ends. The newer
+    // revision has other content than the one opened, or it would be the same revision.
+    saveRevision(made, made.revisions[1]?.bytes ?? Buffer.from(""), "carol@example.com");
+    await changeAndSave();
+    const folder = await mkdtemp(join(tmpdir(), "studio-server-"));
+    try {
+      const kept = join(folder, "mine.alyvix");
+      await answerDialogs(started.application, { save: kept });
+      await page.click('[data-test="server-conflict-local"]');
+      await expect.poll(name).toBe("mine");
+      expect((await stat(kept)).size).toBeGreaterThan(0);
+      expect(await page.locator('[data-test="server-status"]').count()).toBe(0);
+      await expect.poll(() => made.lease).toBeNull();
+      expect(made.revisions).toHaveLength(6);
+    } finally {
+      await page.click('[data-test="file-new"]');
+      await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
+
 // The login page of the test case portal_login, served on this computer: a test never uses a site
 // of the internet. Under /slow/ the page comes after some seconds, time enough to stop the run.
 const LOGIN_PAGE =

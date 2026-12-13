@@ -619,8 +619,9 @@ open stays. A report file opens the report of its run over the test case ("The r
 run"). A new test case is saved with `fresh`, so it gets an identity of its own and nothing
 of the last file the runtime loaded: no picture and no file that a step sends._
 
-- **New** starts `TestcaseModel.blank()`. **Open**, **Save** and **Save as** are offered only while
-  a runtime is running; without one the top bar says so.
+- **New** starts `TestcaseModel.blank()`. **Open**, **Save**, **Save as**, **Open from server**
+  and **Save to server** are offered only while a runtime is running; without one the top bar says
+  so. A test case of a server is described in "Test cases on a server" below.
 - Before unsaved changes are lost (New, Open, closing the window or quitting) the host asks the
   user.
 - The runtime keeps the archive it loaded last and takes from it what the JSON documents do not
@@ -1243,6 +1244,48 @@ _Where the vault sits. The window can name a kept secret of a test case only by 
 (`parameter:<testcase id>`, the name of the parameter); it can never name a server token, and it
 never gets a value back. The main process puts the value into the run request itself._
 
+#### Test cases on a server
+
+**Open from server** lists the test cases of the tenant of a profile: the name, when and by whom
+the last revision was saved, who is editing it ("Being edited by ..."), and whether the server runs
+it. **Open** takes the editing lease, which Studio renews while the test case is open and releases
+when another test case opens or the window closes. When another user holds the lease, Studio says
+who and offers **Open read-only**: the test case can be looked at and run here, and changes are
+kept with Save as.
+
+**Save to server** asks for the name the first time and sends the test case as a new test case;
+from then on **Save** sends a new revision, based on the one that was opened. The same dialog has
+the switch **Enabled for execution** and its interval (every 5 minutes by default). When somebody
+else saved a newer revision in the meantime, Studio says who and when, and offers four plain
+choices: **Save mine on top**, **Open theirs**, **Save mine on this computer**, or **Decide later**.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant W as Window (editor)
+    participant M as Main process (ServerCopies)
+    participant S as Alyvix Server
+    U->>W: Open from server, Open
+    W->>M: servers.open_testcase (profile, id, edit)
+    M->>S: take the lease, download the head revision
+    M-->>W: a copy that the runtime may load
+    U->>W: changes, then Save
+    W->>M: servers.save_testcase
+    M->>S: PUT head, If-Match: the revision it is based on
+    S-->>M: 412: somebody else saved
+    M-->>W: head_changed (who, when)
+    W->>U: Save mine on top, Open theirs, Save mine on this computer, Decide later
+    U->>W: Save mine on top
+    W->>M: servers.save_testcase (on top)
+    M->>S: PUT head, If-Match: their revision
+    S-->>M: 200: the new revision
+```
+
+_Open, save and a conflict. The window names a profile and a test case only; the main process
+adds the token, and the revision check of the server, not the lease, is what keeps two saves from
+losing each other's work. The details are in [docs/desktop.md](docs/desktop.md) ("The test cases
+of a server")._
+
 ## Getting started
 
 ### Requirements
@@ -1286,18 +1329,18 @@ npm start
 
 builds the desktop application and starts it. The window opens on a new test case:
 
-| Area       | Content                                                                                                                                                   |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Top bar    | New, Open, Save, Save as; the name and save state; Undo, Redo; Run and Debug, or Pause or the steps, and Stop; Settings                                   |
-| Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above); Screenshots: the pictures of the test case |
-| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function and each code file the user opened                     |
-| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                                                                   |
-| Properties | The properties of the selected node (see "The properties panel" above)                                                                                    |
-| Problems   | What the runtime found in the test case, and the warnings of the pictures of vision nodes; a problem that names a node leads to it                        |
-| Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it                                                      |
-| Measures   | The measures of the run: value, warning and critical limits, state                                                                                        |
-| Variables  | While a run waits: its variables (they can be changed), the parameters sent, the values of the pins of the node                                           |
-| Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                                                        |
+| Area       | Content                                                                                                                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top bar    | New, Open, Save, Save as, Open from server, Save to server; the name, the server and the save state; Undo, Redo; Run and Debug, or Pause or the steps, and Stop; Settings. A narrow window shows it on two lines |
+| Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above); Screenshots: the pictures of the test case                                                        |
+| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function and each code file the user opened                                                                            |
+| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                                                                                                                          |
+| Properties | The properties of the selected node (see "The properties panel" above)                                                                                                                                           |
+| Problems   | What the runtime found in the test case, and the warnings of the pictures of vision nodes; a problem that names a node leads to it                                                                               |
+| Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it                                                                                                             |
+| Measures   | The measures of the run: value, warning and critical limits, state                                                                                                                                               |
+| Variables  | While a run waits: its variables (they can be changed), the parameters sent, the values of the pins of the node                                                                                                  |
+| Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                                                                                                               |
 
 Nodes are added from the palette or from the search menu of the canvas (right click or Tab). A new
 group is called Group and a new function Function, until the user gives them a name in the
@@ -1373,7 +1416,8 @@ apps/desktop/               the desktop application (Electron)
                             the IDE of the user at a breakpoint in the code (ide.ts), the code written for
                             the IDE and watched for changes (workspace.ts), the install of the Python
                             packages of a test case (packages.ts), the vault (vault.ts), the server
-                            profiles (servers.ts) and the sign-in to a server (sign-in.ts)
+                            profiles (servers.ts), the sign-in to a server (sign-in.ts) and the
+                            test cases of a server with their leases (server-testcases.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process

@@ -126,6 +126,8 @@ the built application (`apps/desktop/e2e`).
 | The window never gets the value of a secret or a token back; it names a kept secret only as `parameter:<testcase id>` and a name, never a server token                                                                | `parameterSecret` in `shared/ipc.ts`, `secrets.*` in `host.ts`                        |
 | The window names a server only by the name of its profile; every request to a server is made by the main process, with no redirect and a time limit                                                                   | `servers.*` in `host.ts`, `#fetch` in `servers.ts`                                    |
 | A certificate the system does not trust is used only after the user saw its fingerprint and said yes, for the host of that one profile; the trust can be taken back                                                   | `#trust`, `#checkedNetwork` in `servers.ts`                                           |
+| The test cases of a server are a closed list of operations: the window names a profile and the UUID of a test case, never an address, a method or a path of the API                                                   | `servers.*_testcase`, `servers.testcases` in `host.ts`, `server-testcases.ts`         |
+| The window sends to a server only a file that the main process prepared for that window; the runtime loads and saves the copy of a test case of a server only because the main process registered it as chosen        | `ServerCopies.create`, `fileLocation` in `host.ts`                                    |
 | The vault is not written with the weak protection of Linux without a secret service: a passphrase is asked instead                                                                                                    | `systemCipher` in `main.ts`, `vault.ts`                                               |
 
 The developer tools of the window can be opened only when the application is not packaged.
@@ -943,6 +945,69 @@ server with a certificate of a known authority goes straight to the request._
   vault is `vault_unreadable` and is kept until the user deletes the vault, after a native
   question. Deleting the vault signs every profile out.
 
+### The test cases of a server
+
+`ServerCopies` (`main/server-testcases.ts`) keeps the test case of a server that each window has
+open, with a copy of its file in `server-copies` of the user data folder (emptied at each start).
+The runtime loads and saves that copy like a file the user chose; the main process sends it to the
+server. The requests go through `ServerProfiles.callTenant`, which adds the token of the profile.
+
+```mermaid
+sequenceDiagram
+    participant E as Editor (testcase-file.ts)
+    participant R as Runtime session
+    participant M as ServerCopies (main process)
+    participant S as Alyvix Server
+    E->>M: servers.open_testcase { profile, testcaseId, edit: true }
+    M->>S: GET testcases/{id} (head revision, lease)
+    M->>S: PUT testcases/{id}/lease { holder, client_id }
+    S-->>M: 200, or 409 lease_held: the editor offers "Open read-only"
+    M->>S: GET testcases/{id}/revisions/{head}/archive
+    M-->>E: the copy: its path, the test case, editing
+    E->>R: load { path of the copy }
+    loop every 60 seconds while it is open
+        M->>S: PUT testcases/{id}/lease
+    end
+    E->>R: save { path of the copy, ... }
+    E->>M: servers.save_testcase { onTop: false }
+    M->>S: PUT testcases/{id}/head, If-Match: the hash of the revision it is based on
+    alt nobody saved in the meantime
+        S-->>M: 200, the new revision: the next save is based on it
+    else somebody else saved
+        S-->>M: 412 head_changed
+        M->>S: GET testcases/{id}: who saved the head, and when
+        M-->>E: head_changed { savedBy, savedAt }
+        Note over E: the user chooses: mine on top, open theirs,<br/>mine on this computer, or later
+        E->>M: mine on top: servers.save_testcase { onTop: true }
+        M->>S: PUT testcases/{id}/head, If-Match: the hash of their revision
+    end
+    E->>M: servers.close_testcase (another test case, or the window closes)
+    M->>S: DELETE testcases/{id}/lease?client_id=...
+```
+
+_Open for edit, save, and the conflict. "Open theirs" downloads the head again and keeps the
+lease; "mine on this computer" is Save as, after which the test case is a file and its lease ends._
+
+- **The list.** `GET testcases` gives only names and ids, so each test case is read too (eight at
+  a time) for its head revision and its lease; `GET schedules` gives its runs. A user whose role
+  does not show schedules (the server answers 401) sees no runs, and the save dialog says so.
+- **A first save.** `servers.new_copy` gives a new file of the window; the runtime saves the test
+  case into it (with `new_identity` for "Save as a new test case" after `testcase_exists`), and
+  `servers.create_testcase` sends it with `POST testcases?name=`. The name is 1 to 100 characters
+  without `/`, `\` or a control character. The window then works on that test case, with its lease.
+- **Saves.** `PUT testcases/{id}/head` with `If-Match`, the content hash of the revision the copy
+  is based on. A test case opened read-only is never sent (`read_only`).
+- **The lease.** Taken when a test case opens for edit, renewed every 60 seconds (the server keeps
+  it two minutes), released when the window opens another test case or closes. The holder that
+  other users see is "user on computer", from the operating system. A failed renewal is only
+  logged: the lease is advice, the `If-Match` check of a save is the guarantee. A lease that Studio
+  could not release, because it quit at once, ends by itself after two minutes.
+- **Enabled for execution.** The oldest schedule of the test case: `PUT schedules/{id}` changes
+  `enabled` and `interval_minutes` and keeps everything else; without one, turning it on makes a
+  schedule with `POST schedules`. The warnings of the server are shown after the save.
+- **Limits.** A test case file is at most 64 MiB, both ways, and has five minutes; a JSON answer is
+  at most 1 MiB and has 30 seconds. A list stops after 200 pages of 500.
+
 ## The runtime process
 
 `RuntimeProcess` (`main/runtime/process.ts`) owns one runtime process and speaks the session
@@ -993,7 +1058,7 @@ gets._
 | `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                            |
 | `recovery`     | The recovery copies of this section                                                                                                                                                                                  |
 | `secrets`      | The vault: store, ask, remove the secrets of the parameters of a test case; its state, the passphrase, its deletion                                                                                                  |
-| `servers`      | The profiles, sign-in with a token or at the identity provider, sign-out, the trust of a certificate; `request` is not built yet (`not_available`)                                                                   |
+| `servers`      | The profiles, sign-in with a token or at the identity provider, sign-out, the trust of a certificate; the test cases of a server: list, open with the editing lease or read-only, create, save, runs on or off       |
 
 ## Running it
 

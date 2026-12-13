@@ -352,19 +352,49 @@ export interface ServerProfile extends ServerProfileFields {
   readonly trustedCertificate?: string;
 }
 
-export interface ServerRequest {
-  readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** A path of the server API below `/alpha/v1/`, without the origin. */
-  readonly path: string;
-  readonly query?: Readonly<Record<string, string>>;
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly body?: JsonObject | Uint8Array;
+/** A revision of a test case on a server. */
+export interface ServerRevision {
+  readonly id: string;
+  /** Who saved it, as the server names the user; missing when the server does not know. */
+  readonly savedBy?: string;
+  /** ISO 8601. */
+  readonly savedAt: string;
 }
 
-export interface ServerResponse {
-  readonly status: number;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body: JsonObject | Uint8Array | null;
+/** Whether a server runs a test case by itself, and how often. */
+export interface ServerExecution {
+  readonly enabled: boolean;
+  readonly intervalMinutes: number;
+}
+
+/** A test case of the tenant of a server profile. */
+export interface ServerTestcase {
+  /** The identity of the test case (`testcase_id` of its file). */
+  readonly id: string;
+  readonly name: string;
+  /** The revision that runs; missing until the first one is stored. */
+  readonly head?: ServerRevision;
+  /** Who is editing it now ("being edited by ..."); missing when nobody is. */
+  readonly editedBy?: string;
+  /** How the server runs it; missing when the user may not see the schedules of the tenant. */
+  readonly execution?: ServerExecution;
+}
+
+/** A test case of a server that the editor opened or saved there. */
+export interface ServerCopy {
+  readonly profile: string;
+  /** With `head`: the revision that the copy is based on. */
+  readonly testcase: ServerTestcase;
+  /** The editor holds the editing lease. False: it was opened read-only, and is not saved back. */
+  readonly editing: boolean;
+  /** The copy of its file that the host keeps, for the runtime to load and save. */
+  readonly path: string;
+}
+
+/** The answer to a change of the execution: what may go wrong with the runs, from the server. */
+export interface ExecutionSaved {
+  readonly execution: ServerExecution;
+  readonly warnings: readonly string[];
 }
 
 export interface ServerAccess {
@@ -392,11 +422,44 @@ export interface ServerAccess {
   /** Takes back the trust in the certificate of a server: the next sign-in asks again. */
   forgetCertificate(profile: string): Promise<void>;
 
+  // The test cases of a server. The host calls the server with the token of the profile; the
+  // editor names a profile and a test case, never an address. An editor has one test case of a
+  // server open at a time: opening, creating or closing another one ends the one before.
+
+  /** The test cases of the tenant of a profile, by name. */
+  testcases(profile: string): Promise<readonly ServerTestcase[]>;
+
   /**
-   * Calls the API of a server with the token of the profile. The host adds the token, checks the
-   * certificate of the server and refuses paths outside the Alyvix API.
+   * Opens a test case of a server: the host downloads the file of its head revision into a copy
+   * that the runtime loads and saves (`ServerCopy.path`). With `edit` the host takes the editing
+   * lease first, and renews it until the test case is closed; `lease_held` says who holds it,
+   * and the test case can then be opened read-only.
    */
-  request(profile: string, request: ServerRequest): Promise<ServerResponse>;
+  openTestcase(profile: string, testcaseId: string, edit: boolean): Promise<ServerCopy>;
+
+  /** A new file where the runtime saves a test case before `createTestcase` sends it. */
+  newCopy(): Promise<string>;
+
+  /**
+   * Creates a test case on a server from the file at `path` (from `newCopy`), with this name,
+   * and opens it for edit. `name_taken`: the tenant has another test case with this name;
+   * `testcase_exists`: the server has a test case with the identity of the file.
+   */
+  createTestcase(profile: string, name: string, path: string): Promise<ServerCopy>;
+
+  /**
+   * Sends the copy of the open test case as its new head revision, on top of the revision it was
+   * opened at or last saved as. `head_changed` when someone else saved in the meantime: `data`
+   * has `savedAt` and, when the server knows it, `savedBy`. With `onTop` the copy is saved on top
+   * of that newer revision. `read_only` for a test case opened read-only.
+   */
+  saveTestcase(onTop: boolean): Promise<ServerCopy>;
+
+  /** Turns the runs of the open test case on the server on or off. */
+  setExecution(execution: ServerExecution): Promise<ExecutionSaved>;
+
+  /** Ends the editing lease of the open test case of the server, and forgets its copy. */
+  closeTestcase(): Promise<void>;
 }
 
 // -------------------------------------------------------------------------------------- errors

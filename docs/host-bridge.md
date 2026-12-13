@@ -30,16 +30,16 @@ flowchart LR
 
 _The editor depends only on the interface. Each host implements it with what it has._
 
-| Part           | What the editor can ask                                                                                                                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not                                                                                                                        |
-| `testCases`    | Choose a file to open or save; the name of a location; ask before unsaved changes are lost                                                                                                                             |
-| `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one; open the code in the IDE of the user and be told when a code file changes there; install the Python packages of the test case |
-| `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes                                                                                                                         |
-| `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes                                                                                                                             |
-| `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used                                                                                                                                 |
-| `secrets`      | Store a secret, ask whether it exists, remove it; the state of the vault, its passphrase, its deletion. **There is no method to read one**                                                                             |
-| `servers`      | List, save and remove the profiles; sign in (with a token, or at the identity provider) and out; take back the trust of a certificate; call the API of a server                                                        |
+| Part           | What the editor can ask                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not                                                                                                                          |
+| `testCases`    | Choose a file to open or save; the name of a location; ask before unsaved changes are lost                                                                                                                               |
+| `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one; open the code in the IDE of the user and be told when a code file changes there; install the Python packages of the test case   |
+| `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes                                                                                                                           |
+| `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes                                                                                                                               |
+| `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used                                                                                                                                   |
+| `secrets`      | Store a secret, ask whether it exists, remove it; the state of the vault, its passphrase, its deletion. **There is no method to read one**                                                                               |
+| `servers`      | List, save and remove the profiles; sign in (with a token, or at the identity provider) and out; take back the trust of a certificate; list, open, create and save the test cases of a server; turn their runs on or off |
 
 Rules that every implementation follows:
 
@@ -51,8 +51,19 @@ Rules that every implementation follows:
   tokens of the servers are in the same vault, but the editor can never name them. A vault that
   needs a passphrase answers `vault_locked` until `unlock` was called (`state()` says which).
 - **Tokens stay in the host.** `servers.signIn(profile, token?)` takes a typed personal access
-  token once and keeps it; a profile shows only whether it is signed in. The desktop host does
-  not build `servers.request` yet (`not_available`).
+  token once and keeps it; a profile shows only whether it is signed in.
+- **The test cases of a server are a closed list of operations.** The editor names a profile and
+  the id of a test case, never an address, a method or a path of the API: `testcases`,
+  `openTestcase(profile, id, edit)`, `newCopy`, `createTestcase(profile, name, path)`,
+  `saveTestcase(onTop)`, `setExecution`, `closeTestcase`. The host keeps one test case of a server
+  per window. `openTestcase` downloads its head revision into a copy that the host chose, and
+  `newCopy` gives such a file for a first save; the runtime loads and saves that copy like any
+  file, and `createTestcase` and `saveTestcase` send it to the server. With `edit` the host takes
+  the editing lease and renews it until `closeTestcase`, or until the window closes. Refusals:
+  `lease_held` (another user edits it: open it read-only), `read_only` (a save of a test case
+  opened read-only), `name_taken`, `testcase_exists` (the server has the identity of the file:
+  save with `new_identity`), and `head_changed` with `data.savedAt` and `data.savedBy` (somebody
+  else saved after the revision the copy is based on: `saveTestcase(true)` saves on top of it).
 - **The host decides where a run writes.** `RuntimeSession.start` is the only way to start a run:
   `request` refuses `run` and `debug`, and `start` takes only the parameters of a run that are
   the window's own (`testcase_name`, `trigger`, `arguments`, `headed`, `until`,
@@ -88,8 +99,8 @@ Rules that every implementation follows:
   editor never sends `report.artifact` itself.
 - **Errors are `HostError`** with a stable `code` and a message that can be shown to the user. For
   a failed command of a session the code is the `data.code` of the protocol.
-- **Server calls go through the host**, which adds the token, checks the certificate and refuses
-  paths outside the Alyvix API. The editor never sees a token.
+- **Server calls go through the host**, which adds the token and checks the certificate. The
+  editor never sees a token.
 
 ## The local companion
 

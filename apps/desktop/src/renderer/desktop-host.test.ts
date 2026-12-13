@@ -129,9 +129,34 @@ test("a save that the main process asks for is done by the editor and answered",
 
 test("the parts that are not built yet say so", async () => {
   const host = createDesktopHost(fakeApi({}).api);
-  await expect(host.servers.request("p", { method: "GET", path: "server" })).rejects.toMatchObject({
-    code: "not_available",
-  });
+  await expect(
+    host.testCases.displayName({ kind: "server", profile: "p", testcaseId: "t" }),
+  ).rejects.toMatchObject({ code: "not_available" });
+});
+
+test("the test cases of a server are asked by profile and id, from a closed list of requests", async () => {
+  const { api, asked } = fakeApi({});
+  const host = createDesktopHost(api);
+  const id = "0b8f4e9e-3c1d-4d59-9d53-3f6d8f0f4a11";
+  await host.servers.testcases("prod");
+  await host.servers.openTestcase("prod", id, true);
+  await host.servers.newCopy();
+  await host.servers.createTestcase("prod", "login", "C:\\copies\\1\\testcase.alyvix");
+  await host.servers.saveTestcase(false);
+  await host.servers.setExecution({ enabled: true, intervalMinutes: 5 });
+  await host.servers.closeTestcase();
+  expect(asked).toEqual([
+    ["servers.testcases", { profile: "prod" }],
+    ["servers.open_testcase", { profile: "prod", testcaseId: id, edit: true }],
+    ["servers.new_copy", {}],
+    [
+      "servers.create_testcase",
+      { profile: "prod", name: "login", path: "C:\\copies\\1\\testcase.alyvix" },
+    ],
+    ["servers.save_testcase", { onTop: false }],
+    ["servers.set_execution", { enabled: true, intervalMinutes: 5 }],
+    ["servers.close_testcase", {}],
+  ]);
 });
 
 test("the vault and the servers are asked by key and by profile, and a token goes only to sign in", async () => {

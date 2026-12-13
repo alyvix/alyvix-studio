@@ -3,6 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import {
   app,
@@ -28,6 +29,7 @@ import {
 import { isMediaAddress, serveMedia } from "./media.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
 import { RecoveryStore } from "./recovery.js";
+import { ServerCopies } from "./server-testcases.js";
 import { ServerProfiles } from "./servers.js";
 import { SettingsStore } from "./settings.js";
 import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
@@ -154,6 +156,14 @@ async function start(): Promise<void> {
   const servers = await ServerProfiles.open(userData, vault, () =>
     session.fromPartition(`servers-${randomUUID()}`),
   );
+  // The copies of the test cases that the windows opened from servers; none outlives a start.
+  const serverCopies = join(userData, "server-copies");
+  await rm(serverCopies, { recursive: true, force: true });
+  const copies = new ServerCopies(
+    serverCopies,
+    (profile) => (path, init, timeoutMs) => servers.callTenant(profile, path, init, timeoutMs),
+    leaseHolder(),
+  );
   // The code of a test case that is debugged, by the id of the test case, for the IDE.
   registerHostHandlers(
     APP_ORIGIN,
@@ -163,6 +173,7 @@ async function start(): Promise<void> {
     recovery,
     vault,
     servers,
+    copies,
   );
   openAnotherWindow = () => openWindow(recovery);
   openWindow(recovery);
@@ -196,6 +207,23 @@ const systemCipher: SystemCipher = {
   encrypt: (text) => safeStorage.encryptString(text),
   decrypt: (data) => safeStorage.decryptString(data),
 };
+
+/**
+ * The name that other users of a server see while this user edits a test case there: the user of
+ * the system and the computer, as the server knows nothing better to show from a token.
+ */
+function leaseHolder(): string {
+  let user = "";
+  try {
+    user = userInfo().username;
+  } catch (error) {
+    // Some systems have no name for the user of a process.
+    console.error("The name of the user is not known.", error);
+  }
+  const holder = user === "" ? `Alyvix Studio on ${hostname()}` : `${user} on ${hostname()}`;
+  // The server takes a name of 1 to 100 characters, without control characters.
+  return holder.replace(/\p{Cc}/gu, "").slice(0, 100);
+}
 
 /** The frame of the window and what Chromium draws itself follow the theme of the settings. */
 function followTheme(values: JsonObject): void {

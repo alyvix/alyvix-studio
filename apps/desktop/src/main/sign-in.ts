@@ -373,7 +373,7 @@ class LoopbackCallback {
 }
 
 /** The JSON of an answer, read up to a limit; undefined when it is not JSON. */
-async function jsonOf(answer: Response): Promise<unknown> {
+export async function jsonOf(answer: Response): Promise<unknown> {
   const reader = answer.body?.getReader();
   if (reader === undefined) return undefined;
   const chunks: Uint8Array[] = [];

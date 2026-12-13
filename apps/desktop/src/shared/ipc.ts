@@ -6,13 +6,17 @@
 
 import {
   SETTING_DEFINITIONS,
+  type ExecutionSaved,
   type FoundRecoveryCopy,
   type JsonObject,
   type RunFile,
   type RunSecret,
   type SecretKey,
+  type ServerCopy,
+  type ServerExecution,
   type ServerProfile,
   type ServerProfileFields,
+  type ServerTestcase,
   type SessionCloseReason,
   type TestCaseLocation,
   type UnsavedAnswer,
@@ -102,6 +106,21 @@ export interface HostRequests {
   "servers.cancel_sign_in": { payload: { profile: string }; value: null };
   "servers.sign_out": { payload: { profile: string }; value: null };
   "servers.forget_certificate": { payload: { profile: string }; value: null };
+  // The test cases of a server: the window names a profile and a test case, never an address.
+  "servers.testcases": { payload: { profile: string }; value: ServerTestcase[] };
+  "servers.open_testcase": {
+    payload: { profile: string; testcaseId: string; edit: boolean };
+    value: ServerCopy;
+  };
+  "servers.new_copy": { payload: Record<string, never>; value: string };
+  /** `path`: a file that `servers.new_copy` gave to this window. */
+  "servers.create_testcase": {
+    payload: { profile: string; name: string; path: string };
+    value: ServerCopy;
+  };
+  "servers.save_testcase": { payload: { onTop: boolean }; value: ServerCopy };
+  "servers.set_execution": { payload: ServerExecution; value: ExecutionSaved };
+  "servers.close_testcase": { payload: Record<string, never>; value: null };
 }
 
 export type HostChannel = keyof HostRequests;
@@ -163,6 +182,19 @@ export const PROFILE_FIELDS_SCHEMA = {
   required: ["name", "url", "tenant", "method"],
   additionalProperties: false,
 } as const;
+
+/**
+ * The name of a test case on a server, as the server takes it: 1 to 100 characters, with no
+ * slash, backslash or control character.
+ */
+const TESTCASE_NAME_SCHEMA = {
+  type: "string",
+  pattern: "^[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
+  maxLength: 100,
+} as const;
+
+/** The longest interval between two runs on a server that Studio offers: one year. */
+const MAX_INTERVAL_MINUTES = 366 * 24 * 60;
 
 /** The longest secret a window stores, and the longest passphrase of the vault. */
 const MAX_SECRET_LENGTH = 65_536;
@@ -358,6 +390,44 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   "servers.cancel_sign_in": onlyProfile,
   "servers.sign_out": onlyProfile,
   "servers.forget_certificate": onlyProfile,
+  "servers.testcases": onlyProfile,
+  "servers.open_testcase": {
+    type: "object",
+    properties: {
+      profile: PROFILE_FIELDS_SCHEMA.properties.name,
+      testcaseId: { type: "string", format: "uuid" },
+      edit: { type: "boolean" },
+    },
+    required: ["profile", "testcaseId", "edit"],
+    additionalProperties: false,
+  },
+  "servers.new_copy": noProperties,
+  "servers.create_testcase": {
+    type: "object",
+    properties: {
+      profile: PROFILE_FIELDS_SCHEMA.properties.name,
+      name: TESTCASE_NAME_SCHEMA,
+      path: { type: "string", minLength: 1, maxLength: 4096 },
+    },
+    required: ["profile", "name", "path"],
+    additionalProperties: false,
+  },
+  "servers.save_testcase": {
+    type: "object",
+    properties: { onTop: { type: "boolean" } },
+    required: ["onTop"],
+    additionalProperties: false,
+  },
+  "servers.set_execution": {
+    type: "object",
+    properties: {
+      enabled: { type: "boolean" },
+      intervalMinutes: { type: "integer", minimum: 1, maximum: MAX_INTERVAL_MINUTES },
+    },
+    required: ["enabled", "intervalMinutes"],
+    additionalProperties: false,
+  },
+  "servers.close_testcase": noProperties,
 };
 
 /** The answer to a request. A failure is data, because an error loses its code between processes. */

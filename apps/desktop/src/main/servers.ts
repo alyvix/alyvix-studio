@@ -21,6 +21,7 @@ import { PROFILE_FIELDS_SCHEMA } from "../shared/ipc.js";
 import { writeAtomically } from "./files.js";
 import {
   ACCESS_TOKEN_PATTERN,
+  apiAddress,
   providerOf,
   serverAddress,
   signInAtProvider,
@@ -264,6 +265,39 @@ export class ServerProfiles {
     }
   }
 
+  /**
+   * Calls a route of the tenant of a profile, `path` below `/alpha/v1/{tenant}/`, with the token
+   * of the profile, which goes only to the address it was given for. No redirect, and at most
+   * `timeoutMs`. Fails with `not_signed_in` when the profile has no token that can be used.
+   */
+  async callTenant(
+    name: string,
+    path: string,
+    init: RequestInit & { headers?: Record<string, string> } = {},
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<Response> {
+    const profile = this.#find(name);
+    const token = await this.#token(profile);
+    if (token === undefined) {
+      throw new HostError(
+        "not_signed_in",
+        `You are not signed in to the server "${name}". Sign in in Settings, Servers, then try again.`,
+      );
+    }
+    const url = apiAddress(profile.url, `${encodeURIComponent(profile.tenant)}/${path}`);
+    const headers = { ...init.headers, authorization: `Bearer ${token}` };
+    try {
+      return await this.#send(url, { ...init, headers }, timeoutMs);
+    } catch (error) {
+      // The trust in a certificate is given at the sign-in, where the user sees it.
+      if (!(error instanceof CertificateRefused)) throw error;
+      throw new HostError(
+        "certificate_invalid",
+        `The certificate of ${error.host} is not trusted. Sign in again in Settings, Servers, to see it.`,
+      );
+    }
+  }
+
   /** A token the server took for the profile: the one typed, or one of its identity provider. */
   async #signedToken(
     profile: StoredProfile,
@@ -425,9 +459,12 @@ export class ServerProfiles {
     return network;
   }
 
-  /** Every request of a sign-in: no redirect, a time limit, and a refusal that says why. */
-  readonly #fetch: Fetch = async (url, init = {}) => {
-    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  /** The requests of a sign-in, with the usual time limit. */
+  readonly #fetch: Fetch = (url, init = {}) => this.#send(url, init, REQUEST_TIMEOUT_MS);
+
+  /** Every request to a server or a provider: no redirect, a time limit, and a refusal that says why. */
+  async #send(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+    const timeout = AbortSignal.timeout(timeoutMs);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     const { host, hostname } = new URL(url);
     this.#refused.delete(hostname);
@@ -443,5 +480,5 @@ export class ServerProfiles {
         `Studio could not reach ${host}. Check the address and the network, then try again.`,
       );
     }
-  };
+  }
 }

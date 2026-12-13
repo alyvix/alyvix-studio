@@ -23,6 +23,8 @@ import {
   type JsonValue,
   type Disposable,
   type RuntimeSession,
+  type ServerCopy,
+  type ServerExecution,
   type TestCaseLocation,
 } from "../host/index.js";
 import { reportOf, type OpenedReport } from "../report/report.js";
@@ -92,6 +94,21 @@ export interface Viewport {
 export type Translate = (key: string, values?: Record<string, string>) => string;
 
 type FileLocation = Extract<TestCaseLocation, { kind: "file" }>;
+
+/** Someone else saved the test case on the server after the revision the editor started from. */
+export interface ServerConflict {
+  /** ISO 8601. */
+  readonly savedAt: string;
+  /** Missing when the server does not know who. */
+  readonly savedBy?: string;
+}
+
+/**
+ * What the user does about a conflict: save the changes on top of the newer revision, open the
+ * newer revision (the changes are lost), save the changes in a file of this computer, or nothing
+ * for now.
+ */
+export type ConflictChoice = "mine" | "theirs" | "local" | "cancel";
 
 function isObject(value: JsonValue | undefined): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -263,12 +280,35 @@ export interface TestcaseFile {
   readonly codePins: ShallowRef<readonly CodePins[]>;
   /** Why the last validation could not be done; empty when it was done. */
   readonly validationFailure: Ref<string>;
+  /**
+   * The test case of a server that is open: Save sends it there as a new revision. Undefined for
+   * a file of this computer or a new test case.
+   */
+  readonly server: ShallowRef<ServerCopy | undefined>;
+  /** A save to the server found a newer revision there; undefined once the user chose. */
+  readonly conflict: ShallowRef<ServerConflict | undefined>;
   newTestcase(): Promise<void>;
   open(): Promise<void>;
   /** Opens the report file that the last run of this window wrote. */
   openReport(path: string): Promise<void>;
   save(): Promise<void>;
   saveAs(): Promise<void>;
+  /**
+   * Opens a test case of a server, after the question about unsaved changes; with `edit` the
+   * host takes its editing lease. False when nothing was opened. Rejects with the HostError of the
+   * host, for the dialog to show: `lease_held` says who edits it, and it can be opened read-only.
+   */
+  openFromServer(profile: string, testcaseId: string, edit: boolean): Promise<boolean>;
+  /**
+   * Sends the test case to a server as a new test case named `name`, and goes on with it there.
+   * `newIdentity` sends a copy with an identity of its own, for a test case that the server
+   * already has (`testcase_exists`). Rejects with the HostError of the host.
+   */
+  saveToServer(profile: string, name: string, newIdentity: boolean): Promise<boolean>;
+  /** Changes how the server runs the open test case; resolves with the warnings of the server. */
+  setExecution(execution: ServerExecution): Promise<readonly string[]>;
+  /** Does what the user chose about `conflict`. */
+  resolveConflict(choice: ConflictChoice): Promise<void>;
   /**
    * The runtime to use from now on; undefined while there is none. A new runtime gets the file of
    * the test case: the promise resolves once it has it.
@@ -322,6 +362,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const problems = shallowRef<readonly Problem[]>([]);
   const codePins = shallowRef<readonly CodePins[]>([]);
   const validationFailure = ref("");
+  const server = shallowRef<ServerCopy>();
+  const conflict = shallowRef<ServerConflict>();
 
   let session: RuntimeSession | undefined;
   let codeListener: Disposable | undefined;
@@ -366,7 +408,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     try {
       await host.recovery.keep({
         name: name.value,
-        ...(location === null ? {} : { location }),
+        // The copy of a test case of a server does not outlive the editor.
+        ...(location === null || server.value !== undefined ? {} : { location }),
         testcase: asJson(model.testcase),
         layout: asJson(layoutWithViewports(model, viewports)),
         code: withStarterCode(model.testcase, code.value),
@@ -382,17 +425,29 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
 
   let stopListening = editor.value.onChange(changed);
 
+  /** The test case of a server goes on, or ends: then the host ends its lease and its copy. */
+  function useServer(next: ServerCopy | undefined): void {
+    if (server.value !== undefined && next === undefined) {
+      // The lease ends by itself on the server when the host cannot end it.
+      host.servers.closeTestcase().catch(() => undefined);
+    }
+    server.value = next;
+    conflict.value = undefined;
+  }
+
   function replace(
     next: TestcaseEditor,
     nextLocation: FileLocation | null,
     nextCode: CodeFiles,
     nextRequirements: string,
+    nextServer?: ServerCopy,
   ): void {
     stopListening();
     editor.value = next;
     stopListening = next.onChange(changed);
     location = nextLocation;
     hasFile.value = nextLocation !== null;
+    useServer(nextServer);
     testcaseId.value = undefined;
     code.value = nextCode;
     savedCode = nextCode;
@@ -464,7 +519,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     const target = location ?? (await host.testCases.pickToSave(name.value));
     if (target?.kind !== "file") return false;
     try {
-      await write(target);
+      if (server.value !== undefined && target === location) await sendToServer(target, false);
+      else await write(target);
     } catch (error) {
       if (!(error instanceof HostError)) throw error;
       failure.value = saveFailed(error.message);
@@ -542,7 +598,19 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       validateSoon();
     }, openFailed);
 
-  async function write(target: FileLocation): Promise<void> {
+  /**
+   * Writes the test case into `target`. `upload` then sends the file to a server: the test case
+   * counts as saved only once it is there, and goes on as the test case of the server that
+   * `upload` gives. Any other write ends the test case of a server. `newIdentity` gives the file
+   * an identity of its own.
+   */
+  async function write(
+    target: FileLocation,
+    {
+      upload,
+      newIdentity = false,
+    }: { upload?: () => Promise<ServerCopy>; newIdentity?: boolean } = {},
+  ): Promise<void> {
     if (session === undefined) return;
     const current = editor.value;
     const model = current.model;
@@ -561,7 +629,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       ...(sent === undefined ? {} : { screenshots: sent.map(sentScreenshot) }),
       // A new test case has an identity of its own and nothing of the last file loaded: no
       // picture, no file that a step sends.
-      ...(location === null ? { fresh: true } : {}),
+      ...(location === null ? { fresh: true } : newIdentity ? { new_identity: true } : {}),
     });
     let stored: DefinitionScreenshot[];
     try {
@@ -573,10 +641,12 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         "The Alyvix runtime sent screenshots Studio cannot read.",
       );
     }
+    const copy = await upload?.();
     location = target;
     hasFile.value = true;
     testcaseId.value = testcaseIdOf(answer);
-    name.value = await host.testCases.displayName(target);
+    useServer(copy);
+    name.value = copy?.testcase.name ?? (await host.testCases.displayName(target));
     // A change made while the file was written is not in the file.
     if (current.model === model) current.markSaved();
     if (code.value === files) savedCode = files;
@@ -598,8 +668,136 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
 
   const save = (): Promise<void> => {
     const target = location;
-    return target === null ? saveAs() : exclusive(() => write(target), saveFailed);
+    if (target === null) return saveAs();
+    return exclusive(
+      () => (server.value === undefined ? write(target) : sendToServer(target, false)),
+      saveFailed,
+    );
   };
+
+  /**
+   * Saves the copy of the test case of the server and sends it there as a new revision; with
+   * `onTop`, on top of the newer revision of a conflict. A conflict waits for the user's choice.
+   */
+  async function sendToServer(target: FileLocation, onTop: boolean): Promise<void> {
+    try {
+      await write(target, { upload: () => host.servers.saveTestcase(onTop) });
+    } catch (error) {
+      if (!(error instanceof HostError) || error.code !== "head_changed") throw error;
+      const savedAt = text(error.data?.["savedAt"]) ?? "";
+      const savedBy = text(error.data?.["savedBy"]);
+      conflict.value = savedBy === undefined ? { savedAt } : { savedAt, savedBy };
+    }
+  }
+
+  /**
+   * Runs one action of the server dialogs at a time. Unlike `exclusive`, a refusal goes back to
+   * the dialog, which shows it with the choices it has.
+   */
+  async function guarded(action: () => Promise<boolean>): Promise<boolean> {
+    if (busy.value) return false;
+    busy.value = true;
+    failure.value = "";
+    try {
+      return await action();
+    } catch (error) {
+      if (error instanceof DocumentError) throw new HostError("not_valid", t("file.not_valid"));
+      throw error;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  /** Opens the copy of a test case of a server that the host downloads. */
+  async function openServerCopy(
+    runtime: RuntimeSession,
+    profile: string,
+    id: string,
+    edit: boolean,
+  ): Promise<void> {
+    const copy = await host.servers.openTestcase(profile, id, edit);
+    /** The host keeps only the new copy now: the test case on screen stays, without a file. */
+    async function notOpened(): Promise<void> {
+      await host.servers.closeTestcase().catch(() => undefined);
+      if (server.value === undefined) {
+        await reloadInRuntime(runtime);
+        return;
+      }
+      server.value = undefined;
+      location = null;
+      hasFile.value = false;
+    }
+    let opened: Opened;
+    try {
+      opened = await loadFile(runtime, copy.path);
+    } catch (error) {
+      await notOpened();
+      throw error;
+    }
+    if (opened.kind === "report") {
+      await notOpened();
+      throw new HostError("not_valid", t("file.not_valid"));
+    }
+    replace(
+      new TestcaseEditor(opened.model),
+      { kind: "file", path: copy.path },
+      opened.code,
+      opened.requirements,
+      copy,
+    );
+    testcaseId.value = opened.testcaseId;
+    name.value = copy.testcase.name;
+    problems.value = opened.problems;
+    validationFailure.value = "";
+    validateSoon();
+  }
+
+  const openFromServer = (profile: string, id: string, edit: boolean): Promise<boolean> =>
+    guarded(async () => {
+      const runtime = session;
+      if (runtime === undefined || !(await mayDiscard())) return false;
+      await openServerCopy(runtime, profile, id, edit);
+      return true;
+    });
+
+  const saveToServer = (profile: string, serverName: string, newIdentity: boolean) =>
+    guarded(async () => {
+      if (session === undefined) return false;
+      const path = await host.servers.newCopy();
+      await write(
+        { kind: "file", path },
+        { upload: () => host.servers.createTestcase(profile, serverName, path), newIdentity },
+      );
+      return true;
+    });
+
+  async function setExecution(execution: ServerExecution): Promise<readonly string[]> {
+    const saved = await host.servers.setExecution(execution);
+    const copy = server.value;
+    if (copy !== undefined) {
+      server.value = { ...copy, testcase: { ...copy.testcase, execution: saved.execution } };
+    }
+    return saved.warnings;
+  }
+
+  async function resolveConflict(choice: ConflictChoice): Promise<void> {
+    conflict.value = undefined;
+    const copy = server.value;
+    const target = location;
+    const runtime = session;
+    if (choice === "cancel" || copy === undefined || target === null || runtime === undefined) {
+      return;
+    }
+    if (choice === "mine") {
+      await exclusive(() => sendToServer(target, true), saveFailed);
+    } else if (choice === "theirs") {
+      // The user chose to lose the changes: no question about them.
+      const { profile, testcase } = copy;
+      await exclusive(() => openServerCopy(runtime, profile, testcase.id, true), openFailed);
+    } else {
+      await saveAs();
+    }
+  }
 
   async function restore(copy: FoundRecoveryCopy): Promise<"restored" | "cancelled" | "not_valid"> {
     if (busy.value || !(await mayDiscard())) return "cancelled";
@@ -695,11 +893,17 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     problems,
     codePins,
     validationFailure,
+    server,
+    conflict,
     newTestcase,
     open,
     openReport,
     save,
     saveAs,
+    openFromServer,
+    saveToServer,
+    setExecution,
+    resolveConflict,
     useSession,
     viewportChanged: (graph, viewport) => viewports.set(viewportKey(graph), viewport),
     changeCode,

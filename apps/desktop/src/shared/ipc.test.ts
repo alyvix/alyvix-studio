@@ -45,6 +45,20 @@ test("the payloads the window sends are accepted", () => {
   ).toBe(true);
   expect(accepts("servers.sign_in", { profile: "Production", token: "axp_1" })).toBe(true);
   expect(accepts("servers.sign_in", { profile: "Production" })).toBe(true);
+  expect(accepts("servers.testcases", { profile: "Production" })).toBe(true);
+  expect(
+    accepts("servers.open_testcase", { profile: "Production", testcaseId: session, edit: false }),
+  ).toBe(true);
+  expect(
+    accepts("servers.create_testcase", {
+      profile: "Production",
+      name: "Portal login (EU)",
+      path: "C:\\copies\\1\\testcase.alyvix",
+    }),
+  ).toBe(true);
+  expect(accepts("servers.save_testcase", { onTop: true })).toBe(true);
+  expect(accepts("servers.set_execution", { enabled: true, intervalMinutes: 5 })).toBe(true);
+  expect(accepts("servers.close_testcase", {})).toBe(true);
   expect(
     accepts("runtime.start_run", {
       session,
@@ -157,6 +171,32 @@ test.each<[string, HostChannel, unknown]>([
     { name: "p", url: "https://x", tenant: "a/../b", method: "token" },
   ],
   ["a sign-in that names an address", "servers.sign_in", { profile: "p", url: "https://x" }],
+  [
+    "a test case of a server named by a path",
+    "servers.open_testcase",
+    { profile: "p", testcaseId: "../x", edit: true },
+  ],
+  [
+    "a request to a server with its own address",
+    "servers.testcases",
+    { profile: "p", path: "/alpha/v1/other/testcases" },
+  ],
+  [
+    "a name of a test case with a slash",
+    "servers.create_testcase",
+    { profile: "p", name: "a/b", path: "C:/x" },
+  ],
+  [
+    "a name of a test case longer than the server takes",
+    "servers.create_testcase",
+    { profile: "p", name: "x".repeat(101), path: "C:/x" },
+  ],
+  ["a save to a server that names a file", "servers.save_testcase", { onTop: false, path: "C:/x" }],
+  [
+    "runs on a server every zero minutes",
+    "servers.set_execution",
+    { enabled: true, intervalMinutes: 0 },
+  ],
   ["a picture without a path", "runtime.read_picture", { session, path: "" }],
   ["a video that is another artifact", "runtime.video_address", { session, name: "network.har" }],
   ["a video that is a path", "runtime.video_address", { session, name: "../video.webm" }],

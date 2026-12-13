@@ -184,8 +184,18 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       forgetCertificate: async (profile) => {
         await ask("servers.forget_certificate", { profile });
       },
-      // Open from and save to a server come with their own task.
-      request: () => notBuilt("Requests to a server"),
+      testcases: (profile) => ask("servers.testcases", { profile }),
+      openTestcase: (profile, testcaseId, edit) =>
+        ask("servers.open_testcase", { profile, testcaseId, edit }),
+      newCopy: () => ask("servers.new_copy", {}),
+      createTestcase: (profile, name, path) =>
+        ask("servers.create_testcase", { profile, name, path }),
+      saveTestcase: (onTop) => ask("servers.save_testcase", { onTop }),
+      setExecution: ({ enabled, intervalMinutes }) =>
+        ask("servers.set_execution", { enabled, intervalMinutes }),
+      closeTestcase: async () => {
+        await ask("servers.close_testcase", {});
+      },
     },
   };
 }
