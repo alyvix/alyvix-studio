@@ -536,14 +536,15 @@ export class ServerCopies {
     const clientId = kept ? before.clientId : newClientId();
     if (edit && !kept) await takeLease(call, testcaseId, this.#holder, clientId);
     const path = this.#newPath();
+    let execution: ServerExecution | undefined;
     try {
       await download(call, testcaseId, head.id, path);
+      execution = executionIn(await schedulesOf(call), testcaseId);
     } catch (error) {
       await rm(dirname(path), { recursive: true, force: true });
       if (edit && !kept) await releaseLease(call, testcaseId, clientId).catch(logged);
       throw error;
     }
-    const execution = executionIn(await schedulesOf(call), testcaseId);
     return this.#replace(owner, {
       profile,
       path,
@@ -649,6 +650,30 @@ export class ServerCopies {
     this.#drafts.delete(owner);
     await Promise.all(drafts.map((path) => rm(dirname(path), { recursive: true, force: true })));
     if (copy !== undefined) await this.#end(copy, false);
+  }
+
+  /** Whether a window has a test case of a server open, or a file prepared for one. */
+  get inUse(): boolean {
+    return this.#copies.size > 0 || this.#drafts.size > 0;
+  }
+
+  /**
+   * Ends the leases and removes the copies of every window, for the application that quits. The
+   * servers are waited for `timeoutMs` at most: a lease that is not given back ends by itself.
+   */
+  async closeAll(timeoutMs: number): Promise<void> {
+    const owners = new Set([...this.#copies.keys(), ...this.#drafts.keys()]);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        Promise.all([...owners].map((owner) => this.close(owner))),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** The new copy of a window takes the place of the one before, whose lease ends. */

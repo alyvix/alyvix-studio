@@ -404,6 +404,53 @@ test("the execution changes the oldest schedule and keeps its other fields, or m
   await copies.close(owner);
 });
 
+test("the application that quits gives every lease back, and does not wait long for a server", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  const cart = stored(server, "cart");
+  const copies = copiesOf(server);
+  expect(copies.inUse).toBe(false);
+  await copies.open(owner, "Lab", login.id, true);
+  await copies.open({}, "Lab", cart.id, true);
+  expect(copies.inUse).toBe(true);
+
+  await copies.closeAll(5000);
+  expect(login.lease).toBeUndefined();
+  expect(cart.lease).toBeUndefined();
+  expect(await readdir(folder)).toEqual([]);
+  expect(copies.inUse).toBe(false);
+
+  // A server that does not answer holds the application for the given time only.
+  const silent = new ServerCopies(
+    folder,
+    () => (path, init) =>
+      init?.method === "DELETE" ? new Promise<Response>(() => undefined) : server.call(path, init),
+    HOLDER,
+  );
+  await silent.open(owner, "Lab", login.id, true);
+  const began = Date.now();
+  await silent.closeAll(50);
+  expect(Date.now() - began).toBeLessThan(2000);
+});
+
+test("an opening that fails after the download leaves no lease and no copy behind", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  const copies = new ServerCopies(
+    folder,
+    () => async (path, init) =>
+      path.startsWith("schedules")
+        ? failure(500, "internal", "The server failed.")
+        : server.call(path, init),
+    HOLDER,
+  );
+  await expect(copies.open(owner, "Lab", login.id, true)).rejects.toMatchObject({
+    code: "server_failed",
+  });
+  expect(login.lease).toBeUndefined();
+  expect(await readdir(folder)).toEqual([]);
+});
+
 test("a file larger than a server takes is refused, and leaves nothing behind", async () => {
   const server = fakeServer();
   const login = stored(server, "login");

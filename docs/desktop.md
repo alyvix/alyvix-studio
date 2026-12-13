@@ -1000,8 +1000,10 @@ lease; "mine on this computer" is Save as, after which the test case is a file a
 - **The lease.** Taken when a test case opens for edit, renewed every 60 seconds (the server keeps
   it two minutes), released when the window opens another test case or closes. The holder that
   other users see is "user on computer", from the operating system. A failed renewal is only
-  logged: the lease is advice, the `If-Match` check of a save is the guarantee. A lease that Studio
-  could not release, because it quit at once, ends by itself after two minutes.
+  logged: the lease is advice, the `If-Match` check of a save is the guarantee. When the application
+  quits it releases the leases of all its windows first, and waits three seconds at most for the
+  servers. A lease that Studio could not release, because it crashed or the server did not answer,
+  ends by itself after two minutes.
 - **Enabled for execution.** The oldest schedule of the test case: `PUT schedules/{id}` changes
   `enabled` and `interval_minutes` and keeps everything else; without one, turning it on makes a
   schedule with `POST schedules`. The warnings of the server are shown after the save.

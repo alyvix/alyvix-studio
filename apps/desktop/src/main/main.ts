@@ -61,7 +61,13 @@ app.on("web-contents-created", (_event, contents) => {
 
 app.on("window-all-closed", () => app.quit());
 
-let runtimesEnded = false;
+/** How long a quit waits for the servers to take back the editing leases of the windows. */
+const LEASE_RELEASE_MS = 3000;
+
+/** The test cases of servers that the windows have open, once the application has started. */
+let serverCopies: ServerCopies | undefined;
+
+let endedForQuit = false;
 app.on("before-quit", (event) => {
   // A window with unsaved changes asks first (its `close` handler); the runtimes are closed only
   // once the user has agreed to lose them.
@@ -73,13 +79,16 @@ app.on("before-quit", (event) => {
     for (const window of unsaved) window.close();
     return;
   }
-  if (runtimesEnded || !hasOpenSessions()) return;
-  // The runtime processes and their browsers must not outlive the application.
+  if (endedForQuit || (!hasOpenSessions() && serverCopies?.inUse !== true)) return;
+  // The runtime processes and their browsers must not outlive the application, and other users
+  // of a server must not see a test case as "being edited" by one that is gone.
   event.preventDefault();
-  void closeAllSessions().finally(() => {
-    runtimesEnded = true;
-    app.quit();
-  });
+  void Promise.allSettled([closeAllSessions(), serverCopies?.closeAll(LEASE_RELEASE_MS)]).finally(
+    () => {
+      endedForQuit = true;
+      app.quit();
+    },
+  );
 });
 
 function openWindow(recovery: RecoveryStore): void {
@@ -157,13 +166,14 @@ async function start(): Promise<void> {
     session.fromPartition(`servers-${randomUUID()}`),
   );
   // The copies of the test cases that the windows opened from servers; none outlives a start.
-  const serverCopies = join(userData, "server-copies");
-  await rm(serverCopies, { recursive: true, force: true });
+  const copiesFolder = join(userData, "server-copies");
+  await rm(copiesFolder, { recursive: true, force: true });
   const copies = new ServerCopies(
-    serverCopies,
+    copiesFolder,
     (profile) => (path, init, timeoutMs) => servers.callTenant(profile, path, init, timeoutMs),
     leaseHolder(),
   );
+  serverCopies = copies;
   // The code of a test case that is debugged, by the id of the test case, for the IDE.
   registerHostHandlers(
     APP_ORIGIN,
