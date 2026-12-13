@@ -86,6 +86,9 @@ test("the vision searches that ran are listed in their order, found or not by th
       }),
       span(3, "click", 200),
       span(4, "boxes", 250, { status: "failed", error_code: "screenshot_geometry_mismatch" }),
+      // A search of a given picture ends well also when it finds nothing.
+      span(8, "image", 600, { attributes: { found: false, score: 0.4, threshold: 0.9 } }),
+      span(9, "boxes", 700, { attributes: { found: true } }),
       span(6, "object", 400, { status: "not_executed" }),
       span(7, "object", 500, { kind: "detail" }),
     ]),
@@ -96,6 +99,8 @@ test("the vision searches that ran are listed in their order, found or not by th
     ["object", "found", 41_000],
     ["boxes", "failed", 2_000_000],
     ["image", "not_found", 2_000_000],
+    ["image", "not_found", 2_000_000],
+    ["boxes", "found", 2_000_000],
   ]);
   // One line for each image component with a score, with the threshold of the test case that ran.
   expect(steps[0]?.scores).toEqual([

@@ -216,7 +216,7 @@
       },
       "vision": {
         "none": "The run reached no vision node that looks for something on the page.",
-        "caption": "The vision nodes that the run reached, in its order. Found or not comes from how the node ended, not from the score: the score is taken before the colors are checked.",
+        "caption": "The vision nodes that the run reached, in its order. Found or not comes from how the node ended, and for a search of a given picture from what it found; never from the score, which is taken before the colors are checked.",
         "node": "Node",
         "result": "Result",
         "scores": "Best score and threshold",

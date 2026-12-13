@@ -383,6 +383,8 @@ runtime reads the HAR file of the report and answers rows._
   `vision.find_rectangles`, `vision.read_text`) and that the run reached, in the order the nodes
   began; a node that ran again is there each time. Found or not comes from how the span ended:
   `ok`, `warning` and `critical` are found, `vision_not_found` is not found, anything else failed.
+  A search of a given picture (the input `image`) ends well also with nothing found: the
+  attribute `found` of its span says so, and `false` is not found.
   It never comes from the score, which the runtime takes before it compares the colors. Next to
   it: the best score of each template in the look that counted (`score` of `vision.find_image`,
   `score_<component>` of each image component of `vision.object`), the threshold of the test case

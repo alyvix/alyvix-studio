@@ -769,7 +769,8 @@ the video and the network log stay in the report file, and the runtime gives the
   log with a filter and a waterfall. **Transactions** (`TransactionList`): the measures of the
   run side by side; a click takes the replay to one. **Vision** (`VisionList`,
   `report/vision-report.ts`): each vision node that looks for something and that the run
-  reached, in its order, found or not by how its span ended (never by the score, which the
+  reached, in its order, found or not by how its span ended and by its attribute `found` (a
+  search of a given picture ends well also with nothing found; never by the score, which the
   runtime takes before it compares the colors), with the best score of each template next to its
   threshold (one line for each image component of a vision object) and its time; a click takes
   the replay to one. How the pictures, the video and the network log reach the window is in

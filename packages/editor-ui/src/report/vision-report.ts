@@ -30,7 +30,8 @@ const SEARCHES: ReadonlySet<string> = new Set([
 
 /**
  * How a search ended, from the outcome of its span. A score never tells it: the score is taken
- * before the colors are checked, so a score over the threshold can still be "not found".
+ * before the colors are checked, so a score over the threshold can still be "not found". A
+ * search of a given picture ends well also with nothing found: its attribute `found` tells it.
  */
 export type VisionOutcome = "found" | "not_found" | "failed";
 
@@ -55,6 +56,7 @@ export interface VisionStep {
 }
 
 function outcomeOf(span: ReportSpan): VisionOutcome {
+  if (span.attributes?.found === false) return "not_found";
   if (span.status === "ok" || span.status === "warning" || span.status === "critical") {
     return "found";
   }
