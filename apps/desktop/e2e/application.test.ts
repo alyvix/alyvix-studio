@@ -3406,7 +3406,8 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
     await expect
       .poll(async () => (await settingsOnDisk(started.settingsFile)) as object)
       .toMatchObject({ debug: { ide: "vscode" } });
-    expect(await page.locator('[data-test="debug-ide-command"]').count()).toBe(0);
+    // The file is written before the window hears the new choice.
+    await expect.poll(() => page.locator('[data-test="debug-ide-command"]').count()).toBe(0);
     await page.locator('[data-test="debug-ide-other"]').check({ force: true });
     const command = '[data-test="debug-ide-command"]';
     await page.waitForSelector(command);
