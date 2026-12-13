@@ -17,9 +17,9 @@ import {
   type UnsavedAnswer,
 } from "@alyvix/editor-ui/host";
 import {
-  CODE_FILE_PATTERN,
   HOST_PAYLOAD_SCHEMAS,
   MAX_CODE_FILE_BYTES,
+  PYTHON_FILE_PATTERN,
   SAVE_CHANNEL,
   SESSION_CHANNEL,
   type HostChannel,
@@ -192,7 +192,7 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
           items: {
             type: "object",
             properties: {
-              file: { type: "string", pattern: CODE_FILE_PATTERN },
+              file: { type: "string", pattern: PYTHON_FILE_PATTERN },
               line: { type: "integer", minimum: 1 },
             },
             required: ["file", "line"],

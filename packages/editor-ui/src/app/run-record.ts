@@ -42,6 +42,8 @@ export interface RunSpan {
   readonly durationMs?: number | undefined;
   readonly warningMs?: number | undefined;
   readonly criticalMs?: number | undefined;
+  /** The stable code of the failure of the span: `tests_invalid`, for example. */
+  readonly errorCode?: string | undefined;
   /** The sentence of the runtime when the span failed: safe to show, by the protocol. */
   readonly errorMessage?: string | undefined;
 }
@@ -312,6 +314,7 @@ function spanOf(params: JsonObject, finished: boolean): ReportedSpan | undefined
     durationMs: duration === undefined ? undefined : duration / 1000,
     warningMs: count(params["warning_ms"]),
     criticalMs: count(params["critical_ms"]),
+    errorCode: text(params["error_code"]),
     errorMessage: text(params["error_message"]),
   };
 }

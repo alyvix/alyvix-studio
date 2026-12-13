@@ -355,6 +355,8 @@ export interface TestcaseFile {
    * step of the undo list of the graphs.
    */
   changeCode(file: string, text: string): void;
+  /** Takes a code file out of the test case: a change like a new text. */
+  removeCode(file: string): void;
   /** A new list of Python packages: a change of the test case like one of the code. */
   changeRequirements(text: string): void;
   /**
@@ -1016,6 +1018,12 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     changed();
   }
 
+  function removeCode(file: string): void {
+    if (code.value[file] === undefined) return;
+    code.value = Object.fromEntries(Object.entries(code.value).filter(([name]) => name !== file));
+    changed();
+  }
+
   function changeRequirements(text: string): void {
     if (requirements.value === text) return;
     requirements.value = text;
@@ -1082,6 +1090,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     useSession,
     viewportChanged: (graph, viewport) => viewports.set(viewportKey(graph), viewport),
     changeCode,
+    removeCode,
     changeRequirements,
     conversion,
     importScript,

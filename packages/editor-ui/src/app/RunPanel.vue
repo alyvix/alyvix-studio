@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { statusLabel } from "../canvas/run-status.js";
+import { failedBySettings } from "./pytest-settings.js";
 import { displayStatus, type NodeReference, type RunSpan, type RunState } from "./run-record.js";
 
 // The run that is going on, or the last one: its state, its spans with their durations, and its
@@ -22,6 +23,8 @@ const emit = defineEmits<{
   choose: [place: RunSpan | NodeReference];
   /** The user wants to see the run again on the graph: `path` is its report file. */
   replay: [path: string];
+  /** A node failed because of the settings of pytest: the user wants to see them. */
+  "pytest-settings": [];
 }>();
 const { t } = useTranslation();
 
@@ -140,6 +143,15 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
           </button>
           <p v-if="span.errorMessage !== undefined" class="run-panel__error">
             {{ span.errorMessage }}
+            <button
+              v-if="failedBySettings(span.errorCode, span.errorMessage)"
+              type="button"
+              class="run-panel__call"
+              data-test="run-pytest-settings"
+              @click="emit('pytest-settings')"
+            >
+              {{ t("pytest.open") }}
+            </button>
           </p>
         </li>
       </ol>
@@ -201,6 +213,10 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.run-panel__error .run-panel__call {
+  margin-left: var(--cds-spacing-03);
 }
 
 .run-panel__call:focus-visible {

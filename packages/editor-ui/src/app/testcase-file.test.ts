@@ -321,6 +321,28 @@ describe("useTestcaseFile", () => {
     expect(runtime.unsaved).toEqual([true, false]);
   });
 
+  test("the settings of pytest come with the code and go back with it; taken out, they are a change", async () => {
+    const settings = "[pytest]\nmarkers =\n    slow: long tests\n";
+    runtime.answers["load"] = () => ({
+      ...portalLogin(),
+      code: { "code/n7.py": "def test_one():\n    pass\n", "code/pytest.ini": settings },
+    });
+    const file = await opened();
+    expect(file.code.value["code/pytest.ini"]).toBe(settings);
+    const saved = (): JsonObject | undefined =>
+      runtime.sent.findLast(({ method }) => method === "save")?.params;
+    await file.save();
+    expect(saved()?.["code"]).toMatchObject({ "code/pytest.ini": settings });
+
+    file.removeCode("code/pytest.ini");
+    expect(file.modified.value).toBe(true);
+    await file.save();
+    expect(saved()?.["code"]).not.toHaveProperty(["code/pytest.ini"]);
+    // A file that is not there is no change.
+    file.removeCode("code/pytest.ini");
+    expect(file.modified.value).toBe(false);
+  });
+
   test("the list of packages comes with the file; a change of it is checked, kept and saved like one of the code", async () => {
     runtime.answers["load"] = () => ({ ...portalLogin(), requirements: "requests==2.32.3\n" });
     const file = await opened();

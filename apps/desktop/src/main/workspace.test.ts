@@ -57,6 +57,36 @@ test("the code is written with the rule of the runtime", async () => {
   expect(await readFile(join(folder, ".vscode", "launch.json"), "utf8")).toBe("{}");
 });
 
+test("the settings of pytest are written, kept, and removed once the test case has none", async () => {
+  await mkdir(join(folder, "code", "lib"), { recursive: true });
+  // Only `code/pytest.ini` is the settings: another folder or another name stays.
+  await writeFile(join(folder, "code", "lib", "pytest.ini"), "[pytest]\n");
+  await writeFile(join(folder, "code", "setup.cfg"), "[tool:pytest]\n");
+
+  await checkOut(folder, { "code/n1.py": "", "code/pytest.ini": "[pytest]\nmarkers = slow\n" });
+  expect(await readFile(join(folder, "code", "pytest.ini"), "utf8")).toBe(
+    "[pytest]\nmarkers = slow\n",
+  );
+
+  await checkOut(folder, { "code/n1.py": "" });
+  expect((await readdir(join(folder, "code"))).sort()).toEqual(["lib", "n1.py", "setup.cfg"]);
+  expect(await readdir(join(folder, "code", "lib"))).toEqual(["pytest.ini"]);
+});
+
+test.runIf(process.platform === "win32")(
+  "on Windows the settings are found whatever the case of their name, as the runtime finds them",
+  async () => {
+    await mkdir(join(folder, "code"), { recursive: true });
+    await writeFile(join(folder, "code", "PyTest.ini"), "[pytest]\n");
+
+    await checkOut(folder, { "code/pytest.ini": "[pytest]\n" });
+    expect(await readdir(join(folder, "code"))).toEqual(["PyTest.ini"]);
+
+    await checkOut(folder, {});
+    expect(await readdir(join(folder, "code"))).toEqual([]);
+  },
+);
+
 test("a changed file comes back once, in the form of the editor; written texts and others do not", async () => {
   const heard: [string, string][] = [];
   watcher = await CodeWatcher.start(folder, (file, text) => heard.push([file, text]));
@@ -68,8 +98,10 @@ test("a changed file comes back once, in the form of the editor; written texts a
   // The IDE saves with Windows line ends and a byte order mark.
   await writeFile(join(folder, "code", "n2.py"), "﻿a = 2\r\nb = 3\r\n");
   await writeFile(join(folder, "code", "lib", "tools.py"), "x = 1\n");
+  await writeFile(join(folder, "code", "pytest.ini"), "[pytest]\r\nmarkers = slow\r\n");
   // Not code files, too large, not UTF-8: none of them comes back.
   await writeFile(join(folder, "code", "n2.py.tmp"), "draft");
+  await writeFile(join(folder, "code", "lib", "pytest.ini"), "[pytest]\n");
   await writeFile(join(folder, "code", "big.py"), "#".repeat(MAX_CODE_FILE_BYTES + 1));
   await writeFile(join(folder, "code", "latin.py"), Buffer.from([0x23, 0xe9, 0x0a]));
   await expect
@@ -78,19 +110,20 @@ test("a changed file comes back once, in the form of the editor; written texts a
       expect.arrayContaining([
         ["code/n2.py", "a = 2\nb = 3\n"],
         ["code/lib/tools.py", "x = 1\n"],
+        ["code/pytest.ini", "[pytest]\nmarkers = slow\n"],
       ]),
     );
   await wait(400);
-  expect(heard).toHaveLength(2);
+  expect(heard).toHaveLength(3);
 
   // The same text again, or a file deleted, is no change.
   await writeFile(join(folder, "code", "n2.py"), "a = 2\nb = 3\n");
   await unlink(join(folder, "code", "lib", "tools.py"));
   await wait(400);
-  expect(heard).toHaveLength(2);
+  expect(heard).toHaveLength(3);
 
   watcher.close();
   await writeFile(join(folder, "code", "n2.py"), "after = True\n");
   await wait(400);
-  expect(heard).toHaveLength(2);
+  expect(heard).toHaveLength(3);
 });

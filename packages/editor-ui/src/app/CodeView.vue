@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import "./code-view.css";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { python } from "@codemirror/lang-python";
+import { python as pythonLanguage } from "@codemirror/lang-python";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
@@ -27,11 +27,14 @@ import { actionOf, type Shortcuts } from "./shortcuts.js";
 
 // The code of one code node, in a tab of its own. The text is the one of the test case: each
 // change goes to the test case at once, and the text editor keeps its own undo. A click in the
-// gutter, or the key of the settings, sets a breakpoint on a line.
+// gutter, or the key of the settings, sets a breakpoint on a line. A code file that is not
+// Python, the settings of pytest, is plain text without breakpoints.
 
 const props = defineProps<{
   /** The path of the file in the archive, `code/n7.py`. */
   file: string;
+  /** The file is Python: its words have colors and its lines can have a breakpoint. */
+  python: boolean;
   text: string;
   /** A run goes on: the code is shown, not changed. */
   readOnly: boolean;
@@ -87,12 +90,11 @@ onMounted(() => {
     state: EditorState.create({
       doc: props.text,
       extensions: [
-        breakpointGutter(),
+        ...(props.python ? [breakpointGutter()] : []),
         lineNumbers(),
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-        python(),
-        syntaxHighlighting(classHighlighter),
+        ...(props.python ? [pythonLanguage(), syntaxHighlighting(classHighlighter)] : []),
         locked.of(EditorState.readOnly.of(props.readOnly)),
         EditorView.contentAttributes.of({
           "aria-label": t("code.label", { file: props.file }),
@@ -101,6 +103,7 @@ onMounted(() => {
         }),
         EditorView.domEventHandlers({
           keydown: (event, editor) => {
+            if (!props.python) return false;
             if (actionOf(props.shortcuts, event) !== "debug_toggle_breakpoint") return false;
             event.preventDefault();
             editor.dispatch(toggledBreakpoint(editor.state, cursorLine(editor.state)));
@@ -110,6 +113,7 @@ onMounted(() => {
         EditorView.updateListener.of((update) => {
           const text = update.docChanged ? update.state.doc.toString() : props.text;
           if (text !== props.text) emit("change", text);
+          if (!props.python) return;
           const lines = breakpointLines(update.state);
           if (!sameLines(lines, props.lines)) emit("lines", lines);
         }),
@@ -117,7 +121,7 @@ onMounted(() => {
       ],
     }),
   });
-  view.dispatch(withBreakpoints(props.lines));
+  if (props.python) view.dispatch(withBreakpoints(props.lines));
 });
 
 // A new text from outside (the IDE of the user): only what differs is replaced.
@@ -134,7 +138,7 @@ watch(
 watch(
   () => props.lines,
   (lines) => {
-    if (view !== undefined && !sameLines(lines, breakpointLines(view.state))) {
+    if (props.python && view !== undefined && !sameLines(lines, breakpointLines(view.state))) {
       view.dispatch(withBreakpoints(lines));
     }
   },
@@ -173,6 +177,8 @@ onBeforeUnmount(() => view?.destroy());
       >
         {{ ideFailure }}
       </span>
+      <!-- What else the window offers for this file. -->
+      <slot />
     </div>
     <div v-if="pins !== undefined" class="code-view__bar" data-test="code-pins-changed">
       <span>{{ t("code.pins_changed") }}</span>
@@ -186,8 +192,11 @@ onBeforeUnmount(() => view?.destroy());
         {{ t("code.update_pins") }}
       </cv-button>
     </div>
-    <p :id="helpId" class="code-view__note">
+    <p v-if="python" :id="helpId" class="code-view__note">
       {{ t("code.help", { key: shownKey(shortcuts.debug_toggle_breakpoint) }) }}
+    </p>
+    <p v-else :id="helpId" class="code-view__note" data-test="code-note">
+      <slot name="note" />
     </p>
     <div ref="host" class="code-view__text"></div>
   </section>

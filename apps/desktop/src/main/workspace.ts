@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { CODE_FILE_PATTERN, MAX_CODE_FILE_BYTES } from "../shared/ipc.js";
 
 const CODE_FILE = new RegExp(CODE_FILE_PATTERN);
+const PYTEST_SETTINGS = "code/pytest.ini";
 
 /** How long a file must stay quiet before it is read: an IDE may write it in steps. */
 const QUIET_MS = 100;
@@ -36,8 +37,9 @@ async function holds(path: string, data: Buffer): Promise<boolean> {
 
 /**
  * Writes the code files into the workspace with the rule of the runtime (`_check_out` in
- * `alyvix/session/runner.py`): a file is written only when it differs, a code file of `code` or
- * `code/lib` that the test case does not have is removed, and nothing else is touched.
+ * `alyvix/session/runner.py`): a file is written only when it differs, a Python file of `code`
+ * or `code/lib` and a `code/pytest.ini` that the test case does not have are removed, and
+ * nothing else is touched.
  */
 export async function checkOut(
   folder: string,
@@ -53,8 +55,10 @@ export async function checkOut(
     await mkdir(dirname(path), { recursive: true });
     if (!(await holds(path, data))) await writeFile(path, data);
   }
-  // The runtime finds them with a pattern that ignores case on Windows only.
-  const python = process.platform === "win32" ? /\.py$/i : /\.py$/;
+  // The runtime finds them with patterns that ignore case on Windows only.
+  const ignoreCase = process.platform === "win32";
+  const python = ignoreCase ? /\.py$/i : /\.py$/;
+  const settings = ignoreCase ? /^pytest\.ini$/i : /^pytest\.ini$/;
   for (const part of ["code", "code/lib"]) {
     let items: Dirent[];
     try {
@@ -64,9 +68,12 @@ export async function checkOut(
       throw error;
     }
     for (const item of items) {
-      if (item.isFile() && python.test(item.name) && !wanted.has(`${part}/${item.name}`)) {
-        await unlink(join(folder, part, item.name));
-      }
+      if (!item.isFile()) continue;
+      // The settings are one file with one name: on Windows, `PyTest.ini` is that file too.
+      const unwanted = python.test(item.name)
+        ? !wanted.has(`${part}/${item.name}`)
+        : part === "code" && settings.test(item.name) && !wanted.has(PYTEST_SETTINGS);
+      if (unwanted) await unlink(join(folder, part, item.name));
     }
   }
 }

@@ -3132,6 +3132,32 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     await page.click('[data-test="server-runs-close"]');
     await page.waitForSelector(runsDialog, { state: "detached" });
   }, 180_000);
+
+  test("a test case with the settings of pytest keeps them through a save to the server", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "studio-server-pytest-"));
+    const file = join(folder, "with_settings.alyvix");
+    const settings = "[pytest]\nmarkers =\n    slow: long tests\n";
+    await promisify(execFile)(realPython, ["-I", "-c", PYTEST_CASE, file, settings]);
+    const bytes = await readFile(file);
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+    const made = addTestcase("with_settings", bytes, "ada@example.com", identityOf(bytes));
+
+    await answerDialogs(started.application, { discard: true });
+    await openFromServer("with_settings", true);
+    await expect.poll(name).toBe("with_settings");
+    await page.waitForSelector(canvasNode("tests"));
+    await addGoTo(page);
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    expect(made.revisions).toHaveLength(2);
+    expect(
+      zipEntry(made.revisions[1]?.bytes ?? Buffer.from(""), "code/pytest.ini")?.toString(),
+    ).toBe(settings);
+
+    await page.click('[data-test="file-new"]');
+    await expect.poll(name).toBe("New test case");
+  });
 });
 
 // The login page of the test case portal_login, served on this computer: a test never uses a site
@@ -4711,6 +4737,256 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
     await expect
       .poll(async () => (await settingsOnDisk(started.settingsFile)) as object)
       .toMatchObject({ debug: { ide: "other", ide_command: "myeditor {file}:{line}" } });
+  });
+});
+
+// Writes a test case with one Script node, `tests`, whose code is a test file for pytest, and
+// with the settings of pytest given as the second argument, when there is one.
+const PYTEST_CASE = `
+import sys
+from pathlib import Path
+from alyvix import testcase
+def only_start(name):
+    return {"nodes": [{"id": name, "type": "flow.start"}], "edges": []}
+logic = {
+    "format": 1,
+    "settings": {
+        "browser": {"engine": "chromium", "viewport": {"width": 640, "height": 400},
+                    "device_scale_factor": 1, "locale": "en-US"},
+        "screenshots": {"on_success": False, "on_failure": False, "definition": False},
+        "artifacts": {"video": "off", "network_log": "off", "diagnostic_trace": "off"},
+        "measures": {"default_detail": "basic", "timing_source": "browser", "declared_from_code": True},
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+        "main": {
+            "nodes": [{"id": "start", "type": "flow.start"}, {"id": "tests", "type": "code.script"}],
+            "edges": [{"kind": "exec", "from": ["start", "then"], "to": ["tests", "in"]}],
+        },
+        "fail": only_start("f1"),
+        "exit": only_start("e1"),
+    },
+    "functions": {},
+}
+made = testcase.new(logic)
+made.archive.insert("code/tests.py", b"def test_one():\\n    assert True\\n")
+if len(sys.argv) > 2:
+    made.archive.insert("code/pytest.ini", sys.argv[2].encode())
+testcase.save(made, Path(sys.argv[1]))
+`;
+
+describe.skipIf(realPython === "")("the settings of pytest, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let report: string;
+  const text = '[data-test="code-text"]';
+  const settingsOf = async (file: string): Promise<string | undefined> =>
+    zipEntry(await readFile(file), "code/pytest.ini")?.toString("utf8");
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), "studio-pytest-"));
+    report = join(folder, "ide.json");
+    started = await start({
+      runtimePython: realPython,
+      settings: {
+        debug: {
+          ide: "other",
+          ide_command: `"${process.execPath}" "${join(import.meta.dirname, "fake-ide.mjs")}" {file} {line} {port} "${report}"`,
+        },
+      },
+    });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+  });
+  afterAll(async () => {
+    await started.stop();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  /** Writes a test case with a test file, and with these settings when they are given. */
+  async function testCase(name: string, settings?: string): Promise<string> {
+    const file = join(folder, `${name}.alyvix`);
+    await promisify(execFile)(realPython, [
+      "-I",
+      "-c",
+      PYTEST_CASE,
+      file,
+      ...(settings === undefined ? [] : [settings]),
+    ]);
+    return file;
+  }
+
+  async function openFile(file: string): Promise<void> {
+    await answerDialogs(started.application, { open: file, discard: true });
+    await page.click('[data-test="file-open"]');
+    await expect
+      .poll(() => page.textContent('[data-test="testcase-name"]'))
+      .toBe(file.split(/[\\/]/).pop()?.replace(".alyvix", ""));
+    await page.waitForSelector(canvasNode("tests"));
+  }
+
+  async function openTests(): Promise<void> {
+    await page.click(`${canvasNode("tests")} .testcase-node__title`);
+    await page.click('[data-test="edit-code"]');
+    await page.waitForSelector('[data-test="code-pytest-settings"]');
+  }
+
+  /** Puts this text in the place of the one of the code view, as a paste does. */
+  async function paste(pasted: string): Promise<void> {
+    await page.click(text);
+    await page.keyboard.press(`${MAIN}+A`);
+    await page.locator(text).evaluate((content, given) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", given);
+      content.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    }, pasted);
+  }
+
+  test("the settings of a test file are made on first use, edited, kept through save and open, and removed after a question that names the file", async () => {
+    const file = await testCase("first");
+    await openFile(file);
+    await openTests();
+    await page.click('[data-test="code-pytest-settings"]');
+    await expect.poll(() => page.textContent('[data-test="code-file"]')).toBe("code/pytest.ini");
+    const first = (await page.textContent(text)) ?? "";
+    expect(first).toContain("[pytest]");
+    expect(first).toContain("# Settings of pytest for the test files of this test case");
+    await page.waitForSelector('[data-test="unsaved"]');
+    // A text file: no breakpoints, no colors of Python, and what the run decides by itself.
+    expect(await page.locator(".code-view__breakpoints").count()).toBe(0);
+    expect(await page.locator(".code-view .tok-keyword").count()).toBe(0);
+    expect(await page.textContent('[data-test="code-note"]')).toContain(
+      "The browser, the video, the trace and the pictures come from the settings of the test case, whatever this file says.",
+    );
+
+    const settings = "[pytest]\nmarkers =\n    slow: long tests\n";
+    await paste(settings);
+    await expect
+      .poll(() => page.locator(".code-view .cm-line").allTextContents())
+      .toEqual(["[pytest]", "markers =", "    slow: long tests", ""]);
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    expect(await settingsOf(file)).toBe(settings);
+
+    // Opened again, the file has them as they were: nothing changes when they are shown.
+    await openFile(file);
+    await openTests();
+    await page.click('[data-test="code-pytest-settings"]');
+    await expect.poll(() => page.textContent('[data-test="code-file"]')).toBe("code/pytest.ini");
+    expect(await page.textContent(text)).toContain("slow: long tests");
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+
+    // The question names the file; Keep keeps it.
+    await page.click('[data-test="pytest-remove"]');
+    expect(await page.textContent('[data-test="pytest-remove-question"]')).toContain(
+      "Remove code/pytest.ini from the test case?",
+    );
+    await page.click('[data-test="pytest-keep"]');
+    await page.waitForSelector('[data-test="pytest-remove-question"]', { state: "detached" });
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    await page.click('[data-test="pytest-remove"]');
+    await page.click('[data-test="pytest-remove-confirm"]');
+    await page.waitForSelector('[data-test="code-tab-pytest-settings"]', { state: "detached" });
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    expect(await settingsOf(file)).toBeUndefined();
+  });
+
+  test("a run that pytest refuses because of the settings says why at the node, and leads to the settings", async () => {
+    await openFile(await testCase("refused", "[pytest]\naddopts = --no-such-option\n"));
+    await page.click('[data-test="run-start"]');
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    await page.click('[data-test="bottom-run"]');
+    // The sentence of the runtime, whole: the option, the file, and what to do.
+    const error = page.locator(".run-panel__error", { hasText: "code/pytest.ini" });
+    expect(await error.textContent()).toContain(
+      "pytest does not accept the settings of code/pytest.ini: unrecognized arguments: --no-such-option. Take that option out of the file, or correct it.",
+    );
+    await error.locator('[data-test="run-pytest-settings"]').click();
+    await expect.poll(() => page.textContent('[data-test="code-file"]')).toBe("code/pytest.ini");
+    expect(await page.textContent(text)).toContain("addopts = --no-such-option");
+  });
+
+  test("Open in the IDE of a test file writes the settings into the workspace, and a change saved there comes back", async () => {
+    const settings = "[pytest]\nmarkers = slow\n";
+    const file = await testCase("in_ide", settings);
+    await openFile(file);
+    await openTests();
+    await rm(report, { force: true });
+    await page.click('[data-test="code-open-in-ide"]');
+    await expect.poll(() => readFile(report, "utf8").catch(() => "")).toContain("tests.py");
+    const { sent } = JSON.parse(await readFile(report, "utf8")) as { sent: { file: string } };
+    const written = join(dirname(sent.file), "pytest.ini");
+    expect(await readFile(written, "utf8")).toBe(settings);
+
+    // Saved by the IDE with Windows line ends: the window shows it, as a change not saved.
+    await page.click('[data-test="code-pytest-settings"]');
+    await page.waitForSelector('[data-test="code-tab-pytest-settings"]');
+    await writeFile(written, "[pytest]\r\nmarkers = slow\r\naddopts = -q\r\n");
+    await expect.poll(() => page.textContent(text)).toContain("addopts = -q");
+    await page.waitForSelector('[data-test="unsaved"]');
+
+    // Removed from the test case, they leave the workspace at the next Open in the IDE.
+    await page.click('[data-test="pytest-remove"]');
+    await page.click('[data-test="pytest-remove-confirm"]');
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    await page.click('[data-test="code-tab-tests"]');
+    await rm(report, { force: true });
+    await page.click('[data-test="code-open-in-ide"]');
+    await expect.poll(() => readFile(report, "utf8").catch(() => "")).toContain("tests.py");
+    await expect.poll(() => readFile(written, "utf8").catch(() => "gone")).toBe("gone");
+  });
+
+  test("the settings, their question and the failure they caused pass the accessibility rules in the light and in the dark theme", async () => {
+    await openFile(await testCase("looked_at", "[pytest]\naddopts = --no-such-option\n"));
+    await page.click('[data-test="run-start"]');
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    await page.click('[data-test="bottom-run"]');
+    await page.click('[data-test="run-pytest-settings"]');
+    await page.click('[data-test="pytest-remove"]');
+    await page.waitForSelector('[data-test="pytest-remove-question"]');
+    await page.evaluate(axe.source);
+    const broken: string[] = [];
+    for (const theme of ["light", "dark"]) {
+      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
+      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
+      for (const part of ['[data-test="code-view"]', '[data-test="run-panel"]']) {
+        const found = await page.evaluate(async (selector) => {
+          const result = await (window as unknown as { axe: typeof axe }).axe.run(selector, {
+            runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+          });
+          return result.violations.map(
+            (rule) =>
+              `${rule.id}: ${rule.nodes.map((node) => `${node.target.join(" ")} (${node.any[0]?.message ?? ""})`).join(" | ")}`,
+          );
+        }, part);
+        broken.push(...found.map((rule) => `${theme} theme, ${part}: ${rule}`));
+      }
+    }
+    // The green of the product on the light background is under the contrast the rules ask:
+    // every link and ghost button of the light theme has these colors.
+    const brand = "foreground color: #0a9d81, background color: #f4f4f4";
+    const others = broken
+      .map((rule) =>
+        rule
+          .split(" | ")
+          .filter((node) => !node.includes(brand))
+          .join(" | "),
+      )
+      .filter((rule) => rule.includes("("));
+    expect(others).toEqual([]);
   });
 });
 

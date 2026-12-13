@@ -29,7 +29,7 @@ flowchart LR
     end
     INST["Alyvix runtime: python -m alyvix packages install FILE"]
     EXT["IDE of the user"]
-    WS[("workspaces/&lt;testcase_id&gt;: code/*.py, .vscode/launch.json")]
+    WS[("workspaces/&lt;testcase_id&gt;: code/*.py, code/pytest.ini, .vscode/launch.json")]
     RT["Alyvix runtime: python -m alyvix session --stdio"]
     FILE[("settings.json")]
     COPIES[("recovery/*.json")]
@@ -107,8 +107,8 @@ the built application (`apps/desktop/e2e`).
 | `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                                                                    | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                                                                                 |
 | The code of a test case that is debugged is written only into a folder the main process chose, named by the id of the test case, which must be a UUID                                                                 | `workspaceFolder` in `ide.ts`, `runtime.start_run` in `host.ts`                                                                  |
 | At a breakpoint in the code only the command of the settings is started, with a file of that folder; a window changes the command only after the user said yes                                                        | `showInIde`, `confirmIdeCommand`, `settings.write` in `host.ts`                                                                  |
-| "Open in the IDE" gives code files and a file of them, never a folder: at most 500 files with a name of the runtime rule, each at most 1 MiB                                                                          | `HOST_PAYLOAD_SCHEMAS`, `runtime.open_in_ide` in `host.ts`                                                                       |
-| The code goes only into the workspace folder of the test case of that session, and only `code/*.py` and `code/lib/*.py` files are written or removed                                                                  | `checkOut` in `workspace.ts`, `runtime.open_in_ide` in `host.ts`                                                                 |
+| "Open in the IDE" gives code files and a Python file of them, never a folder: at most 500 files with a name of the runtime rule, each at most 1 MiB                                                                   | `HOST_PAYLOAD_SCHEMAS`, `runtime.open_in_ide` in `host.ts`                                                                       |
+| The code goes only into the workspace folder of the test case of that session, and only `code/*.py`, `code/lib/*.py` and `code/pytest.ini` are written or removed                                                     | `checkOut` in `workspace.ts`, `runtime.open_in_ide` in `host.ts`                                                                 |
 | A code file comes back to the window only from that folder, with a name of the rule, at most 1 MiB and valid UTF-8                                                                                                    | `CodeWatcher` in `workspace.ts`                                                                                                  |
 | The commands of a run that waits carry exactly the parameters of the protocol (`pause`, `resume`, the steps, `set_breakpoints`, `get_variables`, `set_variable`, `evaluate_pin`)                                      | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                                                                      |
 | A recovery copy names only a file the user chose; the window never learns where copies are kept                                                                                                                       | `chosenFiles`, `recovery.keep` in `host.ts`                                                                                      |
@@ -658,9 +658,15 @@ folder; the main process chooses the folder and starts only the command of the s
   text changes, and goes away with its line, its file or its node. Marks are not saved.
 - **The workspace folder** is the one of the debug run (`workspaceFolder`). A test case that was
   never saved has no id yet, so "Open in the IDE" asks to save it first. `checkOut` follows the
-  rule of the runtime: a file is written only when its bytes differ, a `code/*.py` or
-  `code/lib/*.py` file that the test case does not have is removed, and nothing else is touched.
-  `{port}` of a command is empty here, because no run waits.
+  rule of the runtime (`_check_out`): a file is written only when its bytes differ, a
+  `code/*.py` or `code/lib/*.py` file and a `code/pytest.ini` that the test case does not have
+  are removed, and nothing else is touched. On Windows the names are compared without case, as
+  the runtime finds them. `{port}` of a command is empty here, because no run waits.
+- **The settings of pytest.** `code/pytest.ini` is a code file like the others
+  (`CODE_FILE_PATTERN` in `ipc.ts`, the rule of the runtime): it is written into the workspace,
+  removed from there when the test case no longer has it, and comes back when the IDE saves it.
+  It has no lines to stop on, so a breakpoint and the file of "Open in the IDE" are always a
+  Python file (`PYTHON_FILE_PATTERN`).
 - **Watching.** From the first "Open in the IDE" or debug run of a session, the main process
   watches the `code` folder of the workspace, until the session ends or loads another test case.
   A changed file comes back only when its name follows the rule, it has at most 1 MiB and it is

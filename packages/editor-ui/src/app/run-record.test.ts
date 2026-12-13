@@ -189,7 +189,11 @@ test("a run that fails keeps the sentence of the runtime, and the nodes it did n
       ["n3", "skipped"],
     ]),
   );
-  expect(state.spans[1]).toMatchObject({ status: "timed_out", errorMessage: sentence });
+  expect(state.spans[1]).toMatchObject({
+    status: "timed_out",
+    errorCode: "web_timeout",
+    errorMessage: sentence,
+  });
   expect(state.spans[2]).toMatchObject({ id: 3, depth: 1, status: "not_executed" });
   expect(state.end).toMatchObject({ exit: "failed", state: 3, errorMessage: sentence });
 });

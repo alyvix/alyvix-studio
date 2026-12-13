@@ -67,6 +67,7 @@ import RunForm from "./RunForm.vue";
 import RunPanel from "./RunPanel.vue";
 import { useRunVariables } from "./run-variables.js";
 import { openRuntime } from "./runtime.js";
+import { isTestFile, PYTEST_SETTINGS, STARTER_SETTINGS } from "./pytest-settings.js";
 import ScriptChoice from "./ScriptChoice.vue";
 import ServerCompare from "./ServerCompare.vue";
 import ServerConflictNotice from "./ServerConflictNotice.vue";
@@ -249,10 +250,15 @@ function closeFunction(id: string): void {
 
 /** The test case as it is now: each step of the editor gives a new one. */
 const model = shallowRef(editor.value.model);
-/** The code files that have a tab, each with the code node it belongs to. */
-const codeTabs = ref<{ file: string; graph: GraphRef; node: string; label: string }[]>([]);
+/**
+ * The code files that have a tab, each with the code node it belongs to; the settings of pytest
+ * belong to no node (`node` null).
+ */
+const codeTabs = ref<{ file: string; graph: GraphRef; node: string | null; label: string }[]>([]);
 /** The code file whose tab is shown in the place of the canvas. */
 const codeFile = ref<string>();
+/** The user asked to remove the settings of pytest, and has not answered the question yet. */
+const removingSettings = ref(false);
 const codeTab = computed(() => codeTabs.value.find((tab) => tab.file === codeFile.value));
 const NO_LINES: ReadonlySet<number> = new Set();
 /** The text of the code tab: the starter file while the node has none. */
@@ -261,20 +267,33 @@ const codeText = computed(() =>
     ? ""
     : (withStarterCode(model.value.testcase, code.value)[codeTab.value.file] ?? ""),
 );
+/** The node of the code tab, when the tab is the code of a node. */
+const codeTabNode = computed(() => {
+  const tab = codeTab.value;
+  return tab === undefined || tab.node === null
+    ? undefined
+    : model.value.graph(tab.graph)?.node(tab.node);
+});
 /** The pins of the function in the code of the tab, when its node has other ones. */
 const codeTabPins = computed(() => {
   const tab = codeTab.value;
-  const node = tab === undefined ? undefined : model.value.graph(tab.graph)?.node(tab.node);
-  return tab === undefined ? undefined : changedPins(codePins.value, tab.graph.id, node);
+  return tab === undefined || tab.node === null
+    ? undefined
+    : changedPins(codePins.value, tab.graph.id, codeTabNode.value);
 });
 const openCodeInIde = computed(() => {
   const tab = codeTab.value;
-  return host.capabilities.externalIde && hasRuntime.value && tab !== undefined
+  return host.capabilities.externalIde && hasRuntime.value && tab !== undefined && tab.node !== null
     ? (line: number) => file.openInIde(tab.file, line)
     : undefined;
 });
+/** The code of the tab is a test file that pytest runs: its settings can be opened from there. */
+const codeTabTests = computed(
+  () => codeTabNode.value?.type === "code.script" && isTestFile(codeText.value),
+);
 
-function codeTabLabel(node: string, target: GraphRef): string {
+function codeTabLabel(node: string | null, target: GraphRef): string {
+  if (node === null) return t("pytest.tab", { file: PYTEST_SETTINGS });
   const found = editor.value.model.graph(target)?.node(node);
   return t("code.tab", { node: found?.title ?? node, file: `code/${node}.py` });
 }
@@ -304,6 +323,33 @@ function openCode(node: string): void {
 function closeCode(closed: string): void {
   codeTabs.value = codeTabs.value.filter((tab) => tab.file !== closed);
   if (codeFile.value === closed) codeFile.value = undefined;
+  if (closed === PYTEST_SETTINGS) removingSettings.value = false;
+}
+
+/**
+ * Opens the settings of pytest in a tab of their own. A test case without them gets the first
+ * settings now: a change, as a typed one.
+ */
+function openPytestSettings(): void {
+  if (code.value[PYTEST_SETTINGS] === undefined) {
+    if (locked.value) return;
+    file.changeCode(PYTEST_SETTINGS, STARTER_SETTINGS);
+  }
+  if (!codeTabs.value.some((tab) => tab.file === PYTEST_SETTINGS)) {
+    codeTabs.value.push({
+      file: PYTEST_SETTINGS,
+      graph: graph.value,
+      node: null,
+      label: codeTabLabel(null, graph.value),
+    });
+  }
+  codeFile.value = PYTEST_SETTINGS;
+}
+
+/** Takes the settings out of the test case, once the user said yes. */
+function removePytestSettings(): void {
+  file.removeCode(PYTEST_SETTINGS);
+  closeCode(PYTEST_SETTINGS);
 }
 
 /** The vision node whose picture has a tab: one picture at a time. */
@@ -352,7 +398,7 @@ watch(codeFile, (shown) => {
 /** "Update the pins" in the code view: the pins of the function become the pins of its node. */
 function takePinsOfCode(): void {
   const tab = codeTab.value;
-  const node = tab === undefined ? undefined : model.value.graph(tab.graph)?.node(tab.node);
+  const node = codeTabNode.value;
   const pins = codeTabPins.value;
   if (tab === undefined || node === undefined || pins === undefined) return;
   const result = editor.value.execute(updatePins(tab.graph, node, pins));
@@ -402,7 +448,9 @@ watch(
       }));
       // The code of a node goes away with the node, and has the title of the node.
       for (const tab of codeTabs.value) {
-        if (current.model.graph(tab.graph)?.node(tab.node) === undefined) closeCode(tab.file);
+        if (tab.node !== null && current.model.graph(tab.graph)?.node(tab.node) === undefined) {
+          closeCode(tab.file);
+        }
       }
       codeTabs.value = codeTabs.value.map((tab) => ({
         ...tab,
@@ -1330,7 +1378,7 @@ onBeforeUnmount(() => {
             type="button"
             role="tab"
             class="editor__tab"
-            :data-test="`code-tab-${tab.node}`"
+            :data-test="`code-tab-${tab.node ?? 'pytest-settings'}`"
             :aria-selected="codeFile === tab.file"
             @click="codeFile = tab.file"
           >
@@ -1339,7 +1387,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="editor__close"
-            :data-test="`close-code-${tab.node}`"
+            :data-test="`close-code-${tab.node ?? 'pytest-settings'}`"
             :aria-label="$t('graphs.close', { name: tab.label })"
             @click="closeCode(tab.file)"
           >
@@ -1397,6 +1445,7 @@ onBeforeUnmount(() => {
         class="editor__canvas"
         role="tabpanel"
         :file="codeTab.file"
+        :python="codeTab.node !== null"
         :text="codeText"
         :read-only="locked"
         :lines="breakpoints.lines.value.get(codeTab.file) ?? NO_LINES"
@@ -1407,7 +1456,53 @@ onBeforeUnmount(() => {
         @change="codeChanged"
         @lines="codeLinesChanged"
         @update-pins="takePinsOfCode"
-      />
+      >
+        <cv-button
+          v-if="codeTabTests"
+          kind="ghost"
+          size="sm"
+          data-test="code-pytest-settings"
+          :disabled="locked && code[PYTEST_SETTINGS] === undefined"
+          @click="openPytestSettings"
+        >
+          {{ $t("pytest.settings") }}
+        </cv-button>
+        <template v-if="codeTab.node === null">
+          <cv-button
+            v-if="!removingSettings"
+            kind="danger--ghost"
+            size="sm"
+            data-test="pytest-remove"
+            :disabled="locked"
+            @click="removingSettings = true"
+          >
+            {{ $t("pytest.remove") }}
+          </cv-button>
+          <template v-else>
+            <span role="alert" data-test="pytest-remove-question">
+              {{ $t("pytest.remove_question", { file: PYTEST_SETTINGS }) }}
+            </span>
+            <cv-button
+              kind="danger"
+              size="sm"
+              data-test="pytest-remove-confirm"
+              :disabled="locked"
+              @click="removePytestSettings"
+            >
+              {{ $t("pytest.remove_confirm") }}
+            </cv-button>
+            <cv-button
+              kind="ghost"
+              size="sm"
+              data-test="pytest-keep"
+              @click="removingSettings = false"
+            >
+              {{ $t("pytest.keep") }}
+            </cv-button>
+          </template>
+        </template>
+        <template #note>{{ $t("pytest.owned_by_run") }}</template>
+      </CodeView>
       <GraphCanvas
         v-show="onCanvas"
         ref="canvas"
@@ -1494,6 +1589,7 @@ onBeforeUnmount(() => {
           :replayable="hasRuntime && !running && !recording && !busy"
           @choose="showProblem"
           @replay="file.openReport"
+          @pytest-settings="openPytestSettings"
         >
           <PackagesInstall
             v-if="waitingRun !== undefined && runState?.phase === 'refused'"

@@ -915,6 +915,32 @@ view, and during a run the view is read-only.
   saved in the IDE comes back into the test case as if it were typed. The view and the IDE do
   not merge: **the last writer wins**. The rules are in [docs/desktop.md](docs/desktop.md) ("The
   code view, and the code that comes back").
+- **The settings of pytest.** The code of a Script node that is a test file for pytest (a
+  `test_…` function or a `Test…` class at its top) offers "pytest settings". It opens
+  `code/pytest.ini` as a text tab (no Python colours, no breakpoints); a test case without the
+  file gets `[pytest]` and one comment line first, as a change that is not saved. A sentence
+  under the bar says what the run decides by itself: the browser, the video, the trace and the
+  pictures come from the settings of the test case. "Remove the settings" asks first, naming the
+  file. The file is a code file like the others: saved, opened, sent to a server, written into
+  the workspace of the IDE and taken back from there (`pytest-settings.ts`, `workspace.ts`).
+  When a run fails because pytest refuses the settings (`tests_invalid`, `tests_missing` with
+  the file named), the Run tab shows the sentence of the runtime under the node and offers "Open
+  the pytest settings".
+
+```mermaid
+flowchart LR
+    CODE["code view of a test file<br/>(CodeView.vue)"] -->|"pytest settings"| TAB["tab code/pytest.ini<br/>made with [pytest] on first use"]
+    RUN["Run tab: node failed with<br/>tests_invalid / tests_missing"] -->|"Open the pytest settings"| TAB
+    TAB -->|"typed text: changeCode"| FILE[("code of the test case<br/>(useTestcaseFile)")]
+    TAB -->|"Remove the settings, then Remove: removeCode"| FILE
+    FILE -->|"save, open, save to a server"| ARCHIVE[(".alyvix file")]
+    FILE -->|"Open in the IDE: checkOut writes or removes it"| WS[("workspace/code/pytest.ini")]
+    WS -->|"saved in the IDE: CodeWatcher"| FILE
+```
+
+_Where the settings of pytest are opened, and where they go. The runtime reads them when a test
+file runs; Studio only keeps them with the code._
+
 - **Python packages.** The properties panel of a code node has the field "Python packages": the
   `requirements.txt` of the test case, one package on a line with its exact version
   (`name==1.2.3`). It is saved, checked and kept in the recovery copy with the test case; a line
@@ -1603,7 +1629,8 @@ packages/editor-ui/         the editor
                             the recovery notice, the keys, the borders that resize and hide the three
                             panels (PanelBorder, panel-size.ts; setting `editor.panels`), the code view
                             (CodeView.vue, code-view.css), its line breakpoints (code-editor.ts), the
-                            pins that the code declares (code-pins.ts), the Python packages of the test
+                            pins that the code declares (code-pins.ts), the settings of pytest
+                            (pytest-settings.ts), the Python packages of the test
                             case and their install (PackagesField, PackagesInstall, packages.ts), the
                             server profiles and the vault in the settings (ServerSettings, VaultSettings),
                             the test cases of a server (ServerOpenDialog, ServerSaveDialog,

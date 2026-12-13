@@ -333,6 +333,16 @@
     "update_pins": "Update the pins",
     "help": "Click left of a line number, or press {{key}}, to set or remove a breakpoint on a line. Press Escape, then Tab, to leave the code."
   },
+  "pytest": {
+    "settings": "pytest settings",
+    "open": "Open the pytest settings",
+    "tab": "pytest settings ({{file}})",
+    "owned_by_run": "These settings are for the test files of this test case. The browser, the video, the trace and the pictures come from the settings of the test case, whatever this file says.",
+    "remove": "Remove the settings",
+    "remove_question": "Remove {{file}} from the test case? Its test files then run with the default settings of pytest.",
+    "remove_confirm": "Remove",
+    "keep": "Keep"
+  },
   "vision": {
     "edit": "Draw on the picture",
     "tab": "{{node}} (picture)",

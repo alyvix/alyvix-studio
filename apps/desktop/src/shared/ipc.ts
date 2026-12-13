@@ -154,8 +154,14 @@ const sessionId = { type: "string", format: "uuid" } as const;
 /** The longest text that goes to the clipboard: far more than any copied graph. */
 const MAX_CLIPBOARD_TEXT = 20_000_000;
 
-/** The name of a code file in a test case, as the runtime has it (`CODE_FILE`). */
-export const CODE_FILE_PATTERN = "^code/(lib/)?[A-Za-z0-9_]+\\.py$";
+/**
+ * The name of a code file in a test case, as the runtime has it (`CODE_FILE`): a Python file
+ * of `code` or `code/lib`, or the settings of pytest, `code/pytest.ini`.
+ */
+export const CODE_FILE_PATTERN = "^code/((lib/)?[A-Za-z0-9_]+\\.py|pytest\\.ini)$";
+
+/** The name of a Python file of the code: the files that have lines to stop on. */
+export const PYTHON_FILE_PATTERN = "^code/(lib/)?[A-Za-z0-9_]+\\.py$";
 
 /** The largest code file that goes into or comes back from the workspace of a test case. */
 export const MAX_CODE_FILE_BYTES = 1024 * 1024;
@@ -348,7 +354,7 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
         maxProperties: MAX_CODE_FILES,
         additionalProperties: { type: "string", maxLength: MAX_CODE_FILE_BYTES },
       },
-      file: codeFile,
+      file: { type: "string", pattern: PYTHON_FILE_PATTERN },
       line: { type: "integer", minimum: 1 },
     },
     required: ["session", "code", "file", "line"],

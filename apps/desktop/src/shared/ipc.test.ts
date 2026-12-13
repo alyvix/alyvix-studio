@@ -86,7 +86,7 @@ test("the payloads the window sends are accepted", () => {
   expect(
     accepts("runtime.open_in_ide", {
       session,
-      code: { "code/n1.py": "x = 1\n", "code/lib/tools.py": "" },
+      code: { "code/n1.py": "x = 1\n", "code/lib/tools.py": "", "code/pytest.ini": "[pytest]\n" },
       file: "code/n1.py",
       line: 4,
     }),
@@ -244,6 +244,16 @@ test.each<[string, HostChannel, unknown]>([
     "a file for the IDE that is not a code file",
     "runtime.open_in_ide",
     { session, code: {}, file: "testcase.json", line: 1 },
+  ],
+  [
+    "code for the IDE with settings of pytest in another folder",
+    "runtime.open_in_ide",
+    { session, code: { "code/lib/pytest.ini": "" }, file: "code/n1.py", line: 1 },
+  ],
+  [
+    "the settings of pytest as the file to open at a line",
+    "runtime.open_in_ide",
+    { session, code: { "code/pytest.ini": "" }, file: "code/pytest.ini", line: 1 },
   ],
   [
     "a line for the IDE before the first one",
