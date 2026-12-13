@@ -1953,9 +1953,9 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     await expect.poll(shown, colour).toBe("red");
     await at(1, 6);
     await expect.poll(shown, colour).toBe("green");
-    // The second page opened after both presses of the first one, and has its own video.
-    await at(2, 7);
-    await expect.poll(shown, colour).toBe("white");
+    // The second page has its own video. It is not looked at before its press: the video of a
+    // page that stands still begins with the first picture taken after it opened, which can be
+    // the one of the press.
     await at(2, 9);
     await expect.poll(shown, colour).toBe("red");
     await at(1, 9);

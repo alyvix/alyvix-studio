@@ -360,6 +360,8 @@ runtime reads the HAR file of the report and answers rows._
   after a run waited at a breakpoint; with Firefox it is from four to seven tenths of a second
   old, because Firefox gives the first pictures of a page before the runtime can watch them, so
   the runtime takes a later picture for the start of the video.
+  A video has no picture from before its first one: for an earlier moment the panel shows the
+  first picture, and on a page that stands still that can be the picture of its first action.
 - **The network table** shows the start of each request on the clock of the machine, from the
   start of the run, and does not follow the replay.
 
