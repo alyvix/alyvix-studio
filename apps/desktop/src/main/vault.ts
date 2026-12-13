@@ -224,14 +224,16 @@ export class Vault {
   }
 
   async has(scope: string, name: string): Promise<boolean> {
-    await this.#writing;
-    return this.#load()[scope]?.[name] !== undefined;
+    return (await this.value(scope, name)) !== undefined;
   }
 
   /** The value of a secret, for this process only; undefined when there is none. */
   async value(scope: string, name: string): Promise<string | undefined> {
     await this.#writing;
-    return this.#load()[scope]?.[name];
+    // A parameter may be named like a member of every object, such as `constructor`.
+    const entries = this.#load();
+    const values = Object.hasOwn(entries, scope) ? entries[scope] : undefined;
+    return values !== undefined && Object.hasOwn(values, name) ? values[name] : undefined;
   }
 
   store(scope: string, name: string, value: string): Promise<void> {

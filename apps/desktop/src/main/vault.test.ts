@@ -80,6 +80,25 @@ test("the system protects the vault where it can, and a value is only kept, neve
   );
 });
 
+test("a secret named like a member of every object is there only when it was kept", async () => {
+  const vault = await Vault.open(folder, system(), derive);
+  await vault.store("parameter:t1", "password", SECRET);
+  for (const name of ["constructor", "toString", "__proto__"]) {
+    expect(await vault.has("parameter:t1", name)).toBe(false);
+    expect(await vault.value("parameter:t1", name)).toBe(undefined);
+    expect(await vault.has(name, "password")).toBe(false);
+  }
+  await vault.store("parameter:t1", "__proto__", "kept");
+  await vault.store("parameter:t1", "constructor", "kept too");
+  const again = await Vault.open(folder, system(), derive);
+  expect(await again.value("parameter:t1", "__proto__")).toBe("kept");
+  expect(await again.value("parameter:t1", "constructor")).toBe("kept too");
+  expect(await again.value("parameter:t1", "password")).toBe(SECRET);
+  await again.remove("parameter:t1", "__proto__");
+  expect(await again.has("parameter:t1", "__proto__")).toBe(false);
+  expect(await again.has("parameter:t1", "constructor")).toBe(true);
+});
+
 test("changes made at the same time are all kept", async () => {
   const vault = await Vault.open(folder, system(), derive);
   await Promise.all(

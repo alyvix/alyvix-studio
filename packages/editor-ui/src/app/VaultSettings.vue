@@ -17,6 +17,8 @@ const { t } = useTranslation();
 
 const state = ref<VaultState>();
 const passphrase = ref("");
+/** A new passphrase is typed twice: nobody sees a slip of the keys in a hidden field. */
+const repeated = ref("");
 /** What the host said about the last action, when it failed. */
 const refusal = ref("");
 
@@ -55,7 +57,13 @@ async function act(action: () => Promise<void>): Promise<void> {
 
 function unlock(): void {
   const typed = passphrase.value;
+  const same = state.value !== "new" || typed === repeated.value;
   passphrase.value = "";
+  repeated.value = "";
+  if (!same) {
+    refusal.value = t("vault.passphrases_differ");
+    return;
+  }
   void act(() => host.secrets.unlock(typed));
 }
 
@@ -84,6 +92,20 @@ onMounted(() => act(() => Promise.resolve()));
       <div v-if="state === 'new'" class="bx--form__helper-text">
         {{ t("vault.new_passphrase_help") }}
       </div>
+    </div>
+    <div v-if="state === 'new'" class="bx--form-item">
+      <label class="bx--label" for="vault-passphrase-again">
+        {{ t("vault.new_passphrase_again") }}
+      </label>
+      <input
+        id="vault-passphrase-again"
+        v-model="repeated"
+        class="bx--text-input"
+        type="password"
+        autocomplete="off"
+        data-test="vault-passphrase-again"
+        @keydown.enter="unlock"
+      />
     </div>
     <p v-if="refusal !== ''" role="alert" class="vault-settings__refusal" data-test="vault-refusal">
       {{ refusal }}

@@ -916,6 +916,7 @@ server with a certificate of a known authority goes straight to the request._
   or `http://` for `127.0.0.1`, `[::1]` and `localhost`, with no user, query or fragment. A new
   address or way to sign in signs the profile out; a new address also drops the trust. A file that
   is not valid is never overwritten: Studio says so (`servers_file_invalid`) until it is corrected.
+  A profile is removed only after a native question of the main process.
 - **Tokens.** In the vault under `server:<profile name>`, with the address they were made for:
   a token is used only for that address and only before its end (`expires_at`, from the ID
   token). There is no refresh token: when the token ends, the profile shows "Not signed in".
@@ -935,7 +936,7 @@ server with a certificate of a known authority goes straight to the request._
   `{ "format": 1, "protection": "passphrase", "key": { "algorithm": "argon2id", "memory_kib",
 "passes", "parallelism", "salt" }, "nonce", "data" }` (AES-256-GCM, the tag at the end of
   `data`). Its state for the window is `system`, `new` (a passphrase must be chosen, at least 12
-  characters), `locked` or `open`. A wrong passphrase is `wrong_passphrase`; a file that is not a
+  characters, typed twice in the window), `locked` or `open`. A wrong passphrase is `wrong_passphrase`; a file that is not a
   vault is `vault_unreadable` and is kept until the user deletes the vault, after a native
   question. Deleting the vault signs every profile out.
 

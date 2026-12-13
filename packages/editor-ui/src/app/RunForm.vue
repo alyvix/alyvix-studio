@@ -135,7 +135,12 @@ async function runSecrets(): Promise<Record<string, RunSecret> | undefined> {
     const key = current === undefined ? undefined : { scope: current, name };
     if (key !== undefined && (value === undefined || value === "") && kept.value[name] === true) {
       chosen[name] = key;
-    } else if (key !== undefined && value !== undefined && keep.value[name] === true) {
+    } else if (
+      key !== undefined &&
+      value !== undefined &&
+      value !== "" &&
+      keep.value[name] === true
+    ) {
       try {
         await props.vault.store(key, value);
       } catch (error) {

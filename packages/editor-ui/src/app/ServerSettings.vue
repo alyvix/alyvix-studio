@@ -4,7 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import { useTranslation } from "i18next-vue";
-import { onMounted, ref, shallowRef } from "vue";
+import { onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import {
   HostError,
   type ServerProfile,
@@ -91,6 +91,11 @@ async function sendToken(): Promise<void> {
 }
 
 onMounted(() => act(() => Promise.resolve()));
+
+// Without this view nobody could cancel the sign-in, and the profile would refuse another one.
+onBeforeUnmount(() => {
+  if (waiting.value !== undefined) void host.servers.cancelSignIn(waiting.value);
+});
 
 /** The vault changed (unlocked or deleted): who is signed in may have changed too. */
 defineExpose({ refresh: () => act(() => Promise.resolve()) });
@@ -208,6 +213,7 @@ defineExpose({ refresh: () => act(() => Promise.resolve()) });
               kind="primary"
               size="sm"
               data-test="server-sign-in"
+              :disabled="waiting !== undefined"
               @click="signIn(profile)"
             >
               {{ t("servers.sign_in") }}

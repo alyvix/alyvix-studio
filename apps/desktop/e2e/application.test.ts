@@ -1036,6 +1036,7 @@ async function vaultReady(page: Page): Promise<void> {
   await page.waitForSelector(`${vaultState}[data-state]`);
   if ((await page.getAttribute(vaultState, "data-state")) === "new") {
     await page.fill('[data-test="vault-passphrase"]', "a passphrase for the tests");
+    await page.fill('[data-test="vault-passphrase-again"]', "a passphrase for the tests");
     await page.click('[data-test="vault-unlock"]');
     await page.waitForSelector(`${vaultState}[data-state="open"]`, { timeout: 30_000 });
   }
@@ -1058,7 +1059,7 @@ async function answerServerQuestions(
       if (buttons[0] === "Trust this certificate") {
         main.trustQuestion = detail;
         response = trust ? 0 : 1;
-      } else if (buttons[0] === "Delete the vault") {
+      } else if (buttons[0] === "Delete the vault" || buttons[0] === "Remove the profile") {
         response = 0;
       }
       return Promise.resolve({ response, checkboxChecked: false });
@@ -1316,11 +1317,21 @@ describe("the vault with a passphrase", () => {
     try {
       await expect.poll(state).toBe("new");
       await first.page.fill('[data-test="vault-passphrase"]', "too short");
+      await first.page.fill('[data-test="vault-passphrase-again"]', "too short");
       await first.page.click('[data-test="vault-unlock"]');
       await first.page
         .locator('[data-test="vault-refusal"]', { hasText: "12 characters" })
         .waitFor();
+      // A slip of the keys in a field nobody can read makes no vault.
       await first.page.fill('[data-test="vault-passphrase"]', "the passphrase of the vault");
+      await first.page.fill('[data-test="vault-passphrase-again"]', "the passphrase of the vaukt");
+      await first.page.click('[data-test="vault-unlock"]');
+      await first.page
+        .locator('[data-test="vault-refusal"]', { hasText: "not the same" })
+        .waitFor();
+      expect(await state()).toBe("new");
+      await first.page.fill('[data-test="vault-passphrase"]', "the passphrase of the vault");
+      await first.page.fill('[data-test="vault-passphrase-again"]', "the passphrase of the vault");
       await first.page.click('[data-test="vault-unlock"]');
       await expect.poll(state, { timeout: 30_000 }).toBe("open");
     } finally {

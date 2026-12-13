@@ -723,7 +723,17 @@ export function registerHostHandlers(
     return null;
   });
 
-  handle(appOrigin, "servers.remove_profile", async ({ profile }) => {
+  handle(appOrigin, "servers.remove_profile", async ({ profile }, sender) => {
+    const { response } = await dialog.showMessageBox(windowOf(sender), {
+      type: "question",
+      message: `Remove the server profile "${profile}"?`,
+      detail:
+        "Studio forgets its address, signs you out of it and stops trusting its certificate. Nothing changes on the server.",
+      buttons: ["Remove the profile", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) throw new HostError("cancelled", "The profile was kept.");
     await servers.remove(profile);
     return null;
   });

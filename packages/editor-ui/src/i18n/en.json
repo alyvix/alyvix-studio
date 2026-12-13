@@ -935,6 +935,8 @@
     "state_new": "This computer cannot protect secrets by itself. Choose a passphrase to keep secrets and server tokens in an encrypted vault.",
     "passphrase": "Passphrase of the vault",
     "new_passphrase": "New passphrase",
+    "new_passphrase_again": "Type the new passphrase again",
+    "passphrases_differ": "The two passphrases are not the same. Type the new passphrase twice again.",
     "new_passphrase_help": "At least 12 characters. Studio cannot recover it: if you forget it, delete the vault and keep your secrets again.",
     "unlock": "Unlock",
     "create": "Create the vault",
