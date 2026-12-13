@@ -270,9 +270,10 @@
 
 /*
  * In the far view a node is its title bar, which takes the color of the state. The badge keeps
- * its icon; the word stays for screen readers.
+ * its icon; the word stays for screen readers. The selector names the node twice to win over the
+ * color of the category, which is set further down.
  */
-.testcase-node--far[data-status] .testcase-node__title {
+.testcase-node.testcase-node--far[data-status] .testcase-node__title {
   background: var(--canvas-status);
   color: var(--canvas-status-text);
 }
