@@ -640,6 +640,69 @@ of the last file the runtime loaded: no picture and no file that a step sends._
   vision node"). A problem that names a node shows the graph of that node, selects the node and
   brings it to the middle of the canvas.
 
+#### Importing a script
+
+A script of the browser library becomes a new test case: the user drops it on the window, or
+chooses **Import a script…** next to Open. The runtime converts it (`convert` of the session
+protocol); the editor never reads the script.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant A as EditorApp.vue
+    participant F as useTestcaseFile
+    participant H as HostBridge
+    participant R as Runtime session
+    alt drop
+        U->>A: drops a file on the window
+        A->>H: testCases.droppedFile(file)
+    else menu
+        U->>A: Import a script…
+        A->>H: testCases.pickScript()
+    end
+    H-->>A: file location
+    Note over A: fileKind: .alyvix opens as Open does,<br/>another ending that is not a script is refused with a sentence
+    opt a .py file
+        A->>U: ScriptChoice: Convert into nodes, Run as it is, Cancel
+    end
+    A->>F: importScript(location, asScript)
+    F->>R: convert (path, as_script when Run as it is)
+    alt script_invalid, file_not_found, file_not_readable
+        R-->>F: error with a sentence for the user
+        Note over F: failure in the status bar, the open test case stays
+    else converted
+        R-->>F: testcase, layout without places, code, problems, notes
+        F->>H: askAboutChanges() when the open test case has unsaved changes
+        Note over F: a new TestcaseEditor, not saved, without a file
+        F-->>A: conversion (the notes)
+        Note over A: the canvas lays the nodes out,<br/>the Conversion tab comes to the front
+    end
+```
+
+_From a dropped or chosen script to a new test case. The question about unsaved changes comes
+only once the script could be converted, because `convert` changes nothing in the runtime: a
+script that cannot become a test case leaves everything as it was._
+
+- **The endings.** `.py` is Python; `.ts`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`, `.tsx` and
+  `.jsx` are TypeScript or JavaScript, as the runtime reads them (`fileKind` in
+  `packages/editor-ui/src/app/conversion.ts`). A dropped `.alyvix` file is opened as Open does it.
+- **A Python file** asks first (`ScriptChoice.vue`): "Convert into nodes" gives a node for each
+  step that the converter knows, and keeps the rest as code; "Run as it is" gives one Script node
+  that runs the file unchanged (`as_script`), and every action in the browser is still measured.
+  A TypeScript or JavaScript file is always converted.
+- **The new test case** has the name of the script, is not saved and has no file: Save asks
+  where, and writes it with an identity of its own (`fresh`). The converter places no node; the
+  canvas lays each graph out when it is first shown, as for any file without places.
+- **The conversion report** (`ConversionPanel.vue`) is the tab Conversion of the bottom panel. It
+  says how many notes there are of each kind, then lists them: what to look at first
+  (`attention`), the lines kept as code (`code`), then what is for information (`info`), each
+  with its line in the script. A note about a node selects the node and shows it. The tab stays
+  while the test case on screen is the converted one, also after a save; another test case takes
+  it away.
+- **Refusals.** A script that cannot become a test case (`script_invalid`) shows the sentence of
+  the runtime, which says what to do; a file that is gone or cannot be read adds what to check.
+  The open test case stays as it was.
+
 ### Running a test case
 
 **Run** in the top bar saves the test case when needed (the runtime runs the file it loaded or
@@ -1532,6 +1595,7 @@ packages/editor-ui/         the editor
   src/host/                 HostBridge, the companion messages, the list of settings
   src/app/                  mountEditor, the layout of the window (EditorApp), the left panel, the settings
                             view, the first command to a runtime, opening and saving (testcase-file.ts),
+                            importing a script (conversion.ts, ScriptChoice, ConversionPanel),
                             the bottom panel with Problems, Run, Measures and Inspector, running a test
                             case (testcase-run.ts, run-record.ts, RunForm), recording (testcase-record.ts,
                             record-nodes.ts, RecordForm), the inspector (testcase-inspector.ts,

@@ -4,22 +4,26 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import { useTranslation } from "i18next-vue";
+import { computed } from "vue";
 
 // The panel under the canvas, with one tab for each of its parts. The parts stay in the page
 // while another tab is shown, so a list keeps where it was scrolled to.
 
-type BottomTab = "problems" | "run" | "variables" | "measures" | "inspector";
+type BottomTab = "problems" | "run" | "variables" | "measures" | "inspector" | "conversion";
 
+/** `conversion`: the test case was imported from a script, and its notes have a tab. */
+const props = defineProps<{ conversion: boolean }>();
 const tab = defineModel<BottomTab>({ required: true });
 const { t } = useTranslation();
 
-const tabs: readonly { id: BottomTab; label: string }[] = [
+const tabs = computed((): readonly { id: BottomTab; label: string }[] => [
   { id: "problems", label: t("problems.title") },
   { id: "run", label: t("run.panel.title") },
   { id: "variables", label: t("variables.title") },
   { id: "measures", label: t("measures.title") },
   { id: "inspector", label: t("inspector.title") },
-];
+  ...(props.conversion ? [{ id: "conversion" as const, label: t("import.report.title") }] : []),
+]);
 </script>
 
 <template>
@@ -52,6 +56,9 @@ const tabs: readonly { id: BottomTab; label: string }[] = [
     </div>
     <div v-show="tab === 'inspector'" class="bottom-panel__part" role="tabpanel">
       <slot name="inspector" />
+    </div>
+    <div v-if="conversion" v-show="tab === 'conversion'" class="bottom-panel__part" role="tabpanel">
+      <slot name="conversion" />
     </div>
   </section>
 </template>

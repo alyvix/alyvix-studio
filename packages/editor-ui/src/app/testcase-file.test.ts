@@ -810,6 +810,114 @@ describe("useTestcaseFile", () => {
     expect(runtime.sent.at(-1)?.params).not.toHaveProperty("screenshots");
     expect(file.editor.value.model.screenshots.map(({ id }) => id)).toEqual(["s0"]);
   });
+
+  describe("importing a script", () => {
+    const script = { kind: "file", path: "C:\\scripts\\kept_code.py" } as const;
+    /** The answer of `convert` for the conversion fixture of the runtime: one note, on n3. */
+    const converted = (): JsonObject => {
+      const expected = JSON.parse(
+        readFileSync(join(fixtures, "..", "tests", "conversions", "kept_code.py.json"), "utf8"),
+      ) as { testcase: JsonObject; code: Record<string, string[]>; notes: JsonValue };
+      // The fixture keeps each code file as a list of its lines.
+      const code = Object.fromEntries(
+        Object.entries(expected.code).map(([path, lines]) => [path, lines.join("\n")]),
+      );
+      return {
+        testcase: expected.testcase,
+        layout: { format: expected.testcase["format"] ?? null, graphs: {}, functions: {} },
+        code,
+        problems: [],
+        notes: expected.notes,
+      };
+    };
+
+    test("opens as a new test case that is not saved, with its notes, until another test case opens", async () => {
+      const file = await opened();
+      runtime.answers["convert"] = () => converted();
+      await file.importScript(script, false);
+      expect(runtime.sent.at(-1)).toEqual({ method: "convert", params: { path: script.path } });
+      expect(file.failure.value).toBe("");
+      expect(file.name.value).toContain("kept_code");
+      expect(file.hasFile.value).toBe(false);
+      expect(file.modified.value).toBe(true);
+      expect(
+        file.editor.value.model.graph({ kind: "event", id: "main" })?.node("n3"),
+      ).toBeDefined();
+      expect(Object.keys(file.code.value)).toContain("code/n3.py");
+      expect(file.conversion.value).toEqual([
+        {
+          kind: "code",
+          line: 20,
+          message: "Lines 20 to 28 of the script have no node: kept as code.",
+          node: "n3",
+        },
+      ]);
+
+      // Saved, it is a new test case with an identity of its own, and still the converted one.
+      await file.save();
+      expect(runtime.sent.at(-1)).toMatchObject({
+        method: "save",
+        params: { path: "C:\\cases\\copy.alyvix", fresh: true },
+      });
+      expect(file.modified.value).toBe(false);
+      expect(file.conversion.value).toHaveLength(1);
+
+      await file.open();
+      expect(file.conversion.value).toBeUndefined();
+    });
+
+    test("run as it is asks the runtime for one node that runs the script", async () => {
+      const file = await opened();
+      runtime.answers["convert"] = () => converted();
+      await file.importScript(script, true);
+      expect(runtime.sent.at(-1)).toEqual({
+        method: "convert",
+        params: { path: script.path, as_script: true },
+      });
+    });
+
+    test("a script that cannot be converted leaves the open test case and says what to do; unsaved changes are asked about only then", async () => {
+      const file = await opened();
+      file.editor.value.execute(moveStart);
+      const before = file.editor.value;
+      runtime.answer = "cancel";
+
+      runtime.answers["convert"] = () => {
+        throw new HostError(
+          "script_invalid",
+          "Line 3 is not Python. Correct it, then import again.",
+        );
+      };
+      await file.importScript(script, false);
+      expect(file.failure.value).toBe(
+        "The script was not imported: Line 3 is not Python. Correct it, then import again.",
+      );
+      runtime.answers["convert"] = () => {
+        throw new HostError("file_not_found", "The file does not exist.");
+      };
+      await file.importScript(script, false);
+      expect(file.failure.value).toBe(
+        "The script was not imported: The file does not exist. Check that the script is still in its folder and that you may read it, then import it again.",
+      );
+      runtime.answers["convert"] = () => ({ ...converted(), layout: { format: 1 } });
+      await file.importScript(script, false);
+      expect(file.failure.value).toContain("cannot show the test case");
+      expect(file.editor.value).toBe(before);
+      expect(file.modified.value).toBe(true);
+
+      // Converted, but the user keeps the changes of the open test case.
+      runtime.answers["convert"] = () => converted();
+      await file.importScript(script, false);
+      expect(file.editor.value).toBe(before);
+      expect(file.conversion.value).toBeUndefined();
+      expect(file.failure.value).toBe("");
+
+      runtime.answer = "discard";
+      await file.importScript(script, false);
+      expect(file.editor.value).not.toBe(before);
+      expect(file.conversion.value).toHaveLength(1);
+    });
+  });
 });
 
 test("a code node without a file gets a starter file, and a file that is there is kept", () => {

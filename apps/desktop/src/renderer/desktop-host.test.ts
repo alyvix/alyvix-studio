@@ -40,9 +40,31 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
         saveListener = given;
         return () => undefined;
       },
+      // The preload script names the file itself; here the table answers for it.
+      droppedFile: (file) => {
+        asked.push(["testcases.dropped", file.name]);
+        return Promise.resolve(
+          (replies["testcases.dropped"] ?? { ok: true, value: null }) as HostReply<null>,
+        );
+      },
     },
   };
 }
+
+test("a dropped file comes back as its location, or as the HostError of the main process", async () => {
+  const location = { kind: "file", path: "C:\\scripts\\login.py" } as const;
+  const dropped = new File(["print(1)"], "login.py");
+  const { api, asked } = fakeApi({ "testcases.dropped": { ok: true, value: location } });
+  expect(await createDesktopHost(api).testCases.droppedFile(dropped)).toEqual(location);
+  expect(asked).toEqual([["testcases.dropped", "login.py"]]);
+
+  const refused = fakeApi({
+    "testcases.dropped": { ok: false, error: { code: "invalid_request", message: "No." } },
+  });
+  await expect(createDesktopHost(refused.api).testCases.droppedFile(dropped)).rejects.toMatchObject(
+    { name: "HostError", code: "invalid_request" },
+  );
+});
 
 test("a failure of the main process comes back as a HostError with its code", async () => {
   const { api } = fakeApi({

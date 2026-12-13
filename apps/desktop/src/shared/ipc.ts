@@ -29,6 +29,12 @@ import {
 /** The requests of the window, by channel: what is sent and what comes back. */
 export interface HostRequests {
   "testcases.pick_to_open": { payload: Record<string, never>; value: TestCaseLocation | null };
+  "testcases.pick_script": { payload: Record<string, never>; value: TestCaseLocation | null };
+  /**
+   * A file that the user dropped on the window. Only the preload script sends it, with the path of
+   * the dropped file: `invoke` of the window refuses this channel (`DROPPED_CHANNEL`).
+   */
+  "testcases.dropped": { payload: { path: string }; value: TestCaseLocation | null };
   "testcases.pick_to_save": { payload: { suggestedName: string }; value: TestCaseLocation | null };
   "testcases.display_name": { payload: { path: string }; value: string };
   "testcases.ask_about_changes": { payload: Record<string, never>; value: UnsavedAnswer };
@@ -242,6 +248,13 @@ const onlySession = {
 /** The JSON schema of the payload of each channel. */
 export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   "testcases.pick_to_open": noProperties,
+  "testcases.pick_script": noProperties,
+  "testcases.dropped": {
+    type: "object",
+    properties: { path: { type: "string", minLength: 1, maxLength: 4096 } },
+    required: ["path"],
+    additionalProperties: false,
+  },
   "testcases.pick_to_save": {
     type: "object",
     properties: { suggestedName: { type: "string", maxLength: 255 } },
@@ -534,7 +547,18 @@ export interface DesktopApi {
   onSettingsChanged(listener: (changes: JsonObject) => void): () => void;
   /** The main process asks for a save. Returns the function that ends the listening. */
   onSaveRequested(listener: () => void): () => void;
+  /**
+   * Gives the main process the path of a file that the user dropped on the window. The value is
+   * null for a file that has no path on this machine.
+   */
+  droppedFile(file: File): Promise<HostReply<TestCaseLocation | null>>;
 }
+
+/**
+ * The channel of a dropped file. Only `droppedFile` of the preload script sends on it, with the
+ * path that Electron gives for the dropped `File`: the window cannot make up such a path.
+ */
+export const DROPPED_CHANNEL = "testcases.dropped";
 
 /**
  * The channel on which the main process asks the window to save its test case; the window

@@ -574,7 +574,7 @@ describe("the window", () => {
       require: "undefined",
       process: "undefined",
       module: "undefined",
-      api: ["invoke", "onSaveRequested", "onSessionMessage", "onSettingsChanged"],
+      api: ["droppedFile", "invoke", "onSaveRequested", "onSessionMessage", "onSettingsChanged"],
     });
   });
 
@@ -1704,6 +1704,259 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     expect(replies).toMatchObject([
       { ok: false, error: { code: "not_allowed" } },
       { ok: false, error: { code: "not_allowed" } },
+    ]);
+  });
+});
+
+/** The scripts of the conversion tests of the runtime, each with its expected test case. */
+const conversions = join(applicationFolder, "..", "..", "alyvix-alpha", "tests", "conversions");
+
+/**
+ * Drops a file of the disk on an element of the window, as a drop from the file manager does. A
+ * page cannot make a file with a path itself: the file comes from a file input that the test
+ * fills, and goes into the drop from there.
+ */
+async function dropFile(page: Page, path: string, on = ".graph-canvas"): Promise<void> {
+  const input = await page.evaluateHandle(() => {
+    const element = document.createElement("input");
+    element.type = "file";
+    element.hidden = true;
+    document.body.append(element);
+    return element;
+  });
+  await input.setInputFiles(path);
+  await page.evaluate(
+    ([element, selector]) => {
+      const transfer = new DataTransfer();
+      const file = element.files?.[0];
+      if (file !== undefined) transfer.items.add(file);
+      element.remove();
+      const target = document.querySelector(selector) ?? document.body;
+      for (const type of ["dragenter", "dragover", "drop"]) {
+        target.dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
+        );
+      }
+    },
+    [input, on] as const,
+  );
+}
+
+describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  const name = (): Promise<string | null> => page.textContent('[data-test="testcase-name"]');
+  const notes = '[data-test="conversion-note"]';
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), "studio-import-"));
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-import"]', { timeout: 30_000 });
+  });
+  afterAll(async () => {
+    await started.stop();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("a TypeScript script dropped on the window becomes a new test case with the report of its conversion, whose notes lead to their nodes", async () => {
+    await dropFile(page, join(conversions, "partly_python.ts"));
+    await expect.poll(name).toBe("partly_python");
+    await page.waitForSelector('[data-test="unsaved"]');
+    // No question for a script that is not Python: it is converted.
+    expect(await page.locator('[data-test="script-choice"]').count()).toBe(0);
+    expect(await page.getAttribute('[data-test="bottom-conversion"]', "aria-selected")).toBe(
+      "true",
+    );
+    expect(await page.textContent('[data-test="conversion-summary"]')).toBe(
+      "4 to look at, 3 kept as code, 0 for information.",
+    );
+    // What needs the user comes first, each note with its line.
+    const kinds = await page
+      .locator(notes)
+      .evaluateAll((items) => items.map((item) => item.getAttribute("data-kind")));
+    expect(kinds).toEqual([
+      "attention",
+      "attention",
+      "attention",
+      "attention",
+      "code",
+      "code",
+      "code",
+    ]);
+    const note = page.locator(notes, { hasText: "Line 17" });
+    expect(await note.textContent()).toContain("the node fails until its code is written");
+
+    // The graph is laid out by the editor: no two nodes on one place.
+    await page.waitForSelector(canvasNode("n3"));
+    const overlaps = (): Promise<number> =>
+      page
+        .locator(".vue-flow__node")
+        .evaluateAll(
+          (items) =>
+            items.length - new Set(items.map((item) => (item as HTMLElement).style.transform)).size,
+        );
+    await expect.poll(overlaps).toBe(0);
+
+    await note.click();
+    await page.waitForSelector(`${canvasNode("n3")}.selected`);
+    // A note about the whole script leads nowhere.
+    expect(await page.locator(notes, { hasText: "Line 8" }).isDisabled()).toBe(true);
+
+    // The report stays reachable as long as this test case is the one on screen.
+    await page.click('[data-test="bottom-problems"]');
+    await page.click('[data-test="bottom-conversion"]');
+    await page.waitForSelector('[data-test="conversion"]');
+  });
+
+  test("a Python file asks how to import it: Cancel keeps the test case, Run as it is gives one Script node, Convert into nodes gives the nodes", async () => {
+    const script = join(conversions, "kept_code.py");
+    await answerDialogs(started.application, { open: script, discard: true });
+    await page.click('[data-test="file-import"]');
+    const choice = page.locator('[data-test="script-choice"]');
+    await choice.waitFor();
+    expect(await choice.textContent()).toContain("Import kept_code.py");
+    await page.click('[data-test="script-choice-cancel"]');
+    await choice.waitFor({ state: "detached" });
+    expect(await name()).toBe("partly_python");
+
+    await page.click('[data-test="file-import"]');
+    await page.click('[data-test="script-choice-script"]');
+    await expect.poll(name).toBe("kept_code");
+    // One node that runs the script, after Start.
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(2);
+    expect(await page.textContent(".vue-flow__node:not([data-id='n1'])")).toContain("Script");
+    expect(await page.locator('[data-test="bottom-conversion"]').count()).toBe(1);
+
+    // A drop asks about the unsaved changes first, as Open does: Cancel keeps them.
+    const asked = await questionsAsked(started.application);
+    await answerDialogs(started.application, { discard: false });
+    await dropFile(page, script);
+    await page.click('[data-test="script-choice-nodes"]');
+    await expect.poll(() => questionsAsked(started.application)).toBe(asked + 1);
+    expect(await page.locator(".vue-flow__node").count()).toBe(2);
+
+    await answerDialogs(started.application, { discard: true });
+    await dropFile(page, script);
+    await page.click('[data-test="script-choice-nodes"]');
+    await page.waitForSelector(canvasNode("n3"));
+    expect(await page.textContent('[data-test="conversion-summary"]')).toBe(
+      "0 to look at, 1 kept as code, 0 for information.",
+    );
+
+    // Saved, it is still the converted test case; another one takes its report away.
+    await answerDialogs(started.application, { save: join(folder, "kept_code.alyvix") });
+    await page.click('[data-test="file-save"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    await page.waitForSelector('[data-test="bottom-conversion"]');
+    await page.click('[data-test="file-new"]');
+    await page.waitForSelector('[data-test="bottom-conversion"]', { state: "detached" });
+    expect(await page.getAttribute('[data-test="bottom-problems"]', "aria-selected")).toBe("true");
+  });
+
+  test("a script that cannot be converted says why and what to do, and the test case stays; a test case dropped opens, another file is refused", async () => {
+    const broken = join(folder, "broken.py");
+    await writeFile(broken, "def login(:\n    pass\n");
+    await dropFile(page, broken);
+    await page.click('[data-test="script-choice-nodes"]');
+    const failure = page.locator('[data-test="file-failure"]');
+    await failure.waitFor();
+    expect(await failure.textContent()).toMatch(/^The script was not imported: .+/);
+    expect(await name()).toBe("New test case");
+    expect(await page.locator('[data-test="bottom-conversion"]').count()).toBe(0);
+
+    // A file that went away between the choice and the conversion.
+    const gone = join(folder, "gone.js");
+    await writeFile(gone, "console.log(1);\n");
+    await answerDialogs(started.application, { open: gone });
+    await rm(gone);
+    await page.click('[data-test="file-import"]');
+    await failure.filter({ hasText: "Check that the script is still in its folder" }).waitFor();
+
+    await dropFile(page, join(archives, "portal_login.alyvix"));
+    await expect.poll(name).toBe("portal_login");
+    await page.waitForSelector(canvasNode("n3"));
+
+    const notes = join(folder, "notes.txt");
+    await writeFile(notes, "Not a script.");
+    await dropFile(page, notes);
+    await failure.filter({ hasText: "Studio cannot import notes.txt" }).waitFor();
+    expect(await name()).toBe("portal_login");
+  });
+
+  test("the choice and the report of a conversion pass the accessibility rules in the light and in the dark theme", async () => {
+    await dropFile(page, join(conversions, "journey.ts"));
+    await page.waitForSelector('[data-test="conversion"]');
+    await page.evaluate(axe.source);
+    const broken: string[] = [];
+    for (const theme of ["light", "dark"]) {
+      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
+      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
+      await dropFile(page, join(conversions, "kept_code.py"));
+      await page.waitForSelector('[data-test="script-choice"]');
+      for (const part of ['[data-test="conversion"]', '[data-test="script-choice"]']) {
+        const found = await page.evaluate(async (selector) => {
+          const result = await (window as unknown as { axe: typeof axe }).axe.run(selector, {
+            runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+          });
+          return result.violations.map(
+            (rule) =>
+              `${rule.id}: ${rule.nodes.map((node) => `${node.target.join(" ")} (${node.any[0]?.message ?? ""})`).join(" | ")}`,
+          );
+        }, part);
+        broken.push(...found.map((rule) => `${theme} theme, ${part}: ${rule}`));
+      }
+      await page.keyboard.press("Escape");
+      await page.waitForSelector('[data-test="script-choice"]', { state: "detached" });
+    }
+    // White text on the green of the product is under the contrast the rules ask: every main
+    // button of the product has these colors.
+    const brand = "foreground color: #ffffff, background color: #0a9d81";
+    const others = broken
+      .map((rule) =>
+        rule
+          .split(" | ")
+          .filter((node) => !node.includes(brand))
+          .join(" | "),
+      )
+      .filter((rule) => rule.includes("("));
+    expect(others).toEqual([]);
+  });
+
+  test("the window cannot convert a file it did not get from a dialog or a drop, nor name a dropped file itself", async () => {
+    const replies = await page.evaluate(
+      async (path) => {
+        const api = window.alyvixDesktop;
+        const opened = await api.invoke("runtime.start", {});
+        if (!opened.ok) return [opened];
+        const { session } = opened.value;
+        await api.invoke("runtime.request", {
+          session,
+          method: "initialize",
+          params: { protocol_version: 1, host: { name: "test", version: "1.0.0" } },
+        });
+        const answers = [
+          await api.invoke("runtime.request", { session, method: "convert", params: { path } }),
+          await api.invoke("testcases.dropped", { path }).then(
+            () => "answered",
+            () => "refused",
+          ),
+          // A file the page made itself has no path: nothing is named.
+          await api.droppedFile(new File(["print(1)"], "made.py")),
+        ];
+        await api.invoke("runtime.close", { session });
+        return answers;
+      },
+      join(folder, "not-chosen.py"),
+    );
+    expect(replies).toEqual([
+      expect.objectContaining({
+        ok: false,
+        error: expect.objectContaining({ code: "not_allowed" }),
+      }),
+      "refused",
+      { ok: true, value: null },
     ]);
   });
 });

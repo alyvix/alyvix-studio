@@ -4,10 +4,11 @@
 // Runs in the window before the editor, in a world of its own. It gives the editor one small
 // object and nothing of Electron or Node.js.
 
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import {
   DESKTOP_API_NAME,
+  DROPPED_CHANNEL,
   SAVE_CHANNEL,
   SESSION_CHANNEL,
   SETTINGS_CHANNEL,
@@ -16,8 +17,12 @@ import {
 } from "../shared/ipc.js";
 
 const api: DesktopApi = {
-  // The main process answers only the channels it knows, and checks every payload.
-  invoke: (channel, payload) => ipcRenderer.invoke(channel, payload),
+  // The main process answers only the channels it knows, and checks every payload. The path of a
+  // dropped file comes only from `droppedFile`, never from the page.
+  invoke: (channel, payload) =>
+    channel === DROPPED_CHANNEL
+      ? Promise.reject(new Error("This channel is not open to the page."))
+      : ipcRenderer.invoke(channel, payload),
   onSessionMessage: (listener) => {
     const forward = (_event: IpcRendererEvent, message: SessionMessage): void => listener(message);
     ipcRenderer.on(SESSION_CHANNEL, forward);
@@ -32,6 +37,13 @@ const api: DesktopApi = {
     const forward = (): void => listener();
     ipcRenderer.on(SAVE_CHANNEL, forward);
     return () => ipcRenderer.removeListener(SAVE_CHANNEL, forward);
+  },
+  droppedFile: (file) => {
+    // Empty for a file that the page made itself: it has no path on this machine.
+    const path = webUtils.getPathForFile(file);
+    return path === ""
+      ? Promise.resolve({ ok: true, value: null })
+      : ipcRenderer.invoke(DROPPED_CHANNEL, { path });
   },
 };
 

@@ -33,7 +33,7 @@ _The editor depends only on the interface. Each host implements it with what it 
 | Part           | What the editor can ask                                                                                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not                                                                                                                          |
-| `testCases`    | Choose a file to open or save; the name of a location; ask before unsaved changes are lost                                                                                                                               |
+| `testCases`    | Choose a file to open or save, or a script to import; the location of a dropped file; the name of a location; ask before unsaved changes are lost                                                                        |
 | `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one; open the code in the IDE of the user and be told when a code file changes there; install the Python packages of the test case   |
 | `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes                                                                                                                           |
 | `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes                                                                                                                               |
@@ -108,9 +108,11 @@ Rules that every implementation follows:
   `cancelInstall` ends an install that is going on. A refusal is a `HostError`: `cancelled`,
   `not_saved`, `install_running`, `requirements_invalid`, or `packages_not_installed` with the
   last lines of the installer in `data.output`.
-- **The editor names only locations its host gave it.** A path for `load`, `save` or
-  `capture.report` comes from `pickToOpen` or `pickToSave`, or is the report of the last run or of
-  a run of a server that the host wrote; the desktop host refuses any other one (`not_allowed`).
+- **The editor names only locations its host gave it.** A path for `load`, `convert`, `save` or
+  `capture.report` comes from `pickToOpen`, `pickScript`, `pickToSave` or `droppedFile`, or is the
+  report of the last run or of a run of a server that the host wrote; the desktop host refuses any
+  other one (`not_allowed`). `droppedFile` takes the `File` of a drop and gives null for a file
+  that has no path on the machine, such as one that the page made itself.
 - **The editor never reads a file.** `RuntimeSession.readPicture` gives a picture as a `data:`
   address, and only for a path that the runtime named to that session (in `record.action` or in
   the answer of `screenshot.read`, `capture.screenshot`, `capture.report` or `report.picture`); the desktop host

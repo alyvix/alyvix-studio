@@ -56,6 +56,15 @@ const TEST_CASE_FILTERS = [
   { name: "All files", extensions: ["*"] },
 ];
 
+/** The scripts that the runtime converts (`convert` of the session protocol). */
+const SCRIPT_FILTERS = [
+  {
+    name: "Scripts of the browser library",
+    extensions: ["py", "ts", "mts", "cts", "js", "mjs", "cjs", "tsx", "jsx"],
+  },
+  { name: "All files", extensions: ["*"] },
+];
+
 interface OwnedSession {
   readonly process: RuntimeProcess;
   /** The Python interpreter of the runtime process: the packages are installed with it. */
@@ -89,7 +98,7 @@ interface OwnedSession {
 const sessions = new Map<string, OwnedSession>();
 
 /** Session commands that read or write the file named by their `path`. */
-const FILE_COMMANDS = new Set(["load", "save", "capture.report"]);
+const FILE_COMMANDS = new Set(["load", "convert", "save", "capture.report"]);
 
 /** Session commands that start a run: only `runtime.start_run` sends them. */
 const RUN_COMMANDS = new Set(["run", "debug"]);
@@ -250,6 +259,12 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
       required: ["path", "testcase", "layout", "code", "requirements"],
       additionalProperties: false,
     },
+    convert: {
+      type: "object",
+      properties: { path: { type: "string" }, as_script: { type: "boolean" } },
+      required: ["path"],
+      additionalProperties: false,
+    },
     "screenshot.read": {
       type: "object",
       properties: { id: identifier },
@@ -304,7 +319,10 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
   }).map(([method, schema]) => [method, new Validator(schema, "2020-12")]),
 );
 
-/** The files each window got from a dialog of this process: the only ones it may name. */
+/**
+ * The files each window got from a dialog of this process, or that the user dropped on it: the
+ * only ones it may name.
+ */
 const chosenFiles = new WeakMap<WebContents, Set<string>>();
 
 /**
@@ -346,6 +364,19 @@ export function registerHostHandlers(
     });
     return fileLocation(filePaths[0], sender);
   });
+
+  handle(appOrigin, "testcases.pick_script", async (_payload, sender) => {
+    const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
+      properties: ["openFile"],
+      filters: SCRIPT_FILTERS,
+    });
+    return fileLocation(filePaths[0], sender);
+  });
+
+  // The user chose the file by dropping it: the preload script names it (`DROPPED_CHANNEL`).
+  handle(appOrigin, "testcases.dropped", ({ path }, sender) =>
+    Promise.resolve(fileLocation(path, sender)),
+  );
 
   handle(appOrigin, "testcases.pick_to_save", async ({ suggestedName }, sender) => {
     const { filePath } = await dialog.showSaveDialog(windowOf(sender), {

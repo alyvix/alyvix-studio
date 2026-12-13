@@ -29,12 +29,16 @@ import {
 } from "../host/index.js";
 import { reportOf, type OpenedReport } from "../report/report.js";
 import { codePinsOf, type CodePins } from "./code-pins.js";
+import { notesOf, type ConversionNote } from "./conversion.js";
 
 /** How long the editor waits after the last change before the runtime checks the test case. */
 export const VALIDATION_DELAY_MS = 500;
 
 /** How long the editor waits after the last change before the host keeps a recovery copy. */
 export const RECOVERY_DELAY_MS = 1000;
+
+/** The runtime could not use a path: the user gets its sentence and what to do about it. */
+const FILE_REFUSALS: ReadonlySet<string> = new Set(["file_not_found", "file_not_readable"]);
 
 /** The code files of a test case, by their path in the archive (for example `code/n7.py`). */
 export type CodeFiles = Readonly<Record<string, string>>;
@@ -293,7 +297,8 @@ export interface TestcaseFile {
   /** A save to the server found a newer revision there; undefined once the user chose. */
   readonly conflict: ShallowRef<ServerConflict | undefined>;
   newTestcase(): Promise<void>;
-  open(): Promise<void>;
+  /** Opens the file that the user chooses, or `location`: a file dropped on the editor. */
+  open(location?: TestCaseLocation): Promise<void>;
   /** Opens the report file that the last run of this window wrote. */
   openReport(path: string): Promise<void>;
   /**
@@ -353,6 +358,19 @@ export interface TestcaseFile {
   /** A new list of Python packages: a change of the test case like one of the code. */
   changeRequirements(text: string): void;
   /**
+   * The notes of the conversion when the test case on screen was imported from a script, for as
+   * long as it stays the one on screen (also once saved); undefined for any other test case.
+   */
+  readonly conversion: ShallowRef<readonly ConversionNote[] | undefined>;
+  /**
+   * Imports a script that the user chose or dropped: the runtime converts it (`convert`), with
+   * `asScript` into one node that runs it as it is, and the editor shows the result as a new test
+   * case that is not saved. The question about unsaved changes comes once the script could be
+   * converted; a script that cannot leaves the open test case as it is, and the reason in
+   * `failure`.
+   */
+  importScript(script: TestCaseLocation, asScript: boolean): Promise<void>;
+  /**
    * Saves the test case when it has changes or no file, then asks the host to install the packages
    * of its list. False when nothing was asked, because the test case was not saved (the reason is
    * in `failure`). Rejects with the HostError of `RuntimeSession.installPackages`.
@@ -392,6 +410,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const validationFailure = ref("");
   const server = shallowRef<ServerCopy>();
   const conflict = shallowRef<ServerConflict>();
+  const conversion = shallowRef<readonly ConversionNote[]>();
 
   let session: RuntimeSession | undefined;
   let codeListener: Disposable | undefined;
@@ -482,6 +501,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     requirements.value = nextRequirements;
     savedRequirements = nextRequirements;
     codePins.value = [];
+    conversion.value = undefined;
     indexWanted = false;
     viewports.clear();
     followModified();
@@ -633,12 +653,12 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     host.servers.closeRun().catch(() => undefined);
   }
 
-  const open = (): Promise<void> =>
+  const open = (given?: TestCaseLocation): Promise<void> =>
     exclusive(async () => {
       const runtime = session;
       // Asked before the file is chosen: loading changes the archive the runtime keeps.
       if (runtime === undefined || !(await mayDiscard())) return;
-      const chosen = await host.testCases.pickToOpen();
+      const chosen = given ?? (await host.testCases.pickToOpen());
       if (chosen?.kind !== "file") return;
       let opened: Opened;
       try {
@@ -662,6 +682,45 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       // The answer of `load` has no pins of the code: a validation gives them.
       validateSoon();
     }, openFailed);
+
+  const importScript = (script: TestCaseLocation, asScript: boolean): Promise<void> =>
+    exclusive(
+      async () => {
+        const runtime = session;
+        if (runtime === undefined || script.kind !== "file") return;
+        let answer: JsonObject;
+        try {
+          answer = await runtime.request("convert", {
+            path: script.path,
+            ...(asScript ? { as_script: true } : {}),
+          });
+        } catch (error) {
+          if (!(error instanceof HostError) || !FILE_REFUSALS.has(error.code)) throw error;
+          throw new HostError(error.code, t("import.check_file", { reason: error.message }));
+        }
+        let model: TestcaseModel;
+        try {
+          model = TestcaseModel.load(answer["testcase"], answer["layout"]);
+        } catch (error) {
+          if (!(error instanceof DocumentError)) throw error;
+          throw new HostError("not_valid", t("import.not_valid"));
+        }
+        const files = codeFilesOf(answer["code"]);
+        // `convert` changes nothing in the runtime, so the question can wait until here.
+        if (!(await mayDiscard())) return;
+        const displayed = await host.testCases.displayName(script);
+        const converted = new TestcaseEditor(model);
+        // A new test case that is not saved yet: the user saves it where they want.
+        converted.markUnsaved();
+        replace(converted, null, files, "");
+        conversion.value = notesOf(answer["notes"]);
+        name.value = displayed;
+        problems.value = problemsOf(answer["problems"]);
+        validationFailure.value = "";
+        validateSoon();
+      },
+      (reason) => t("import.failed", { reason }),
+    );
 
   /**
    * Writes the test case into `target`. `upload` then sends the file to a server: the test case
@@ -1024,6 +1083,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     viewportChanged: (graph, viewport) => viewports.set(viewportKey(graph), viewport),
     changeCode,
     changeRequirements,
+    conversion,
+    importScript,
     installPackages,
     cancelInstall: async () => {
       await session?.cancelInstall();

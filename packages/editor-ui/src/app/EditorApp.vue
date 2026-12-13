@@ -38,10 +38,13 @@ import {
   type JsonObject,
   type JsonValue,
   type RuntimeSession,
+  type TestCaseLocation,
 } from "../host/index.js";
 import { useBreakpoints } from "./breakpoints.js";
 import { changedPins, updatePins } from "./code-pins.js";
 import CodeView from "./CodeView.vue";
+import { fileKind, type ConversionNote, type ScriptImport } from "./conversion.js";
+import ConversionPanel from "./ConversionPanel.vue";
 import { useHost } from "./host.js";
 import LeftPanel from "./LeftPanel.vue";
 import NodeFinder from "./NodeFinder.vue";
@@ -64,6 +67,7 @@ import RunForm from "./RunForm.vue";
 import RunPanel from "./RunPanel.vue";
 import { useRunVariables } from "./run-variables.js";
 import { openRuntime } from "./runtime.js";
+import ScriptChoice from "./ScriptChoice.vue";
 import ServerCompare from "./ServerCompare.vue";
 import ServerConflictNotice from "./ServerConflictNotice.vue";
 import ServerOpenDialog from "./ServerOpenDialog.vue";
@@ -135,6 +139,7 @@ const {
   validationFailure,
   server,
   conflict,
+  conversion,
 } = file;
 /** The dialog of a server that is open: "Open from server", "Save to server" or its runs. */
 const serverDialog = ref<"open" | "save" | "runs">();
@@ -214,7 +219,9 @@ const canTakePicture = computed(
 const recordFormOpen = ref(false);
 /** "Record from here" on this node, once the run form is filled in. */
 const recordFrom = shallowRef<{ node: string; replaceRest: boolean }>();
-const bottomTab = ref<"problems" | "run" | "variables" | "measures" | "inspector">("problems");
+const bottomTab = ref<"problems" | "run" | "variables" | "measures" | "inspector" | "conversion">(
+  "problems",
+);
 const graphTabs: readonly { id: EventGraphId; label: string }[] = [
   { id: "main", label: t("graphs.main") },
   { id: "fail", label: t("graphs.fail") },
@@ -758,6 +765,95 @@ function showProblem(problem: Pick<Problem, "graph" | "node">): void {
   if (target !== undefined && problem.node !== undefined) void showNode(target, problem.node);
 }
 
+/** Shows the node that a note of the conversion is about, in the graph that has it. */
+function showNote(note: ConversionNote): void {
+  const node = note.node;
+  if (node === undefined) return;
+  const found = editor.value.model.graphs.find((each) => each.node(node) !== undefined);
+  if (found !== undefined) void showNode(found.ref, node);
+}
+
+// The notes of an imported script come to the front; they go away with their test case.
+watch(conversion, (notes) => {
+  if (notes !== undefined) {
+    bottomTab.value = "conversion";
+    if (panels.value.bottom === 0) resizePanel("bottom", DEFAULT_PANEL_SIZES.bottom);
+  } else if (bottomTab.value === "conversion") {
+    bottomTab.value = "problems";
+  }
+});
+
+/** A Python file that waits for the choice: convert it into nodes, or run it as it is. */
+const scriptChoice = shallowRef<TestCaseLocation & { kind: "file" }>();
+
+/** A file can be opened or imported now. */
+const canImport = computed(
+  () => hasRuntime.value && !busy.value && !running.value && !recording.value,
+);
+
+/** The name of a file with its ending, as the user knows it. */
+function fileName(location: { path: string }): string {
+  return location.path.split(/[\\/]/).pop() ?? location.path;
+}
+
+/** Imports a script, or opens a test case or a report, by the ending of the name of the file. */
+async function importFile(location: TestCaseLocation | null): Promise<void> {
+  if (location?.kind !== "file") return;
+  const kind = fileKind(location.path);
+  if (kind === "python") scriptChoice.value = location;
+  else if (kind === "script") await file.importScript(location, false);
+  else if (kind === "testcase") await file.open(location);
+  else failure.value = t("import.unknown_file", { name: fileName(location) });
+}
+
+async function scriptChosen(choice: ScriptImport): Promise<void> {
+  const script = scriptChoice.value;
+  scriptChoice.value = undefined;
+  if (script !== undefined && choice !== "cancel") {
+    await file.importScript(script, choice === "script");
+  }
+}
+
+/** "Import a script": the host lets the user choose the file. */
+async function pickScript(): Promise<void> {
+  try {
+    await importFile(await host.testCases.pickScript());
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    failure.value = t("import.failed", { reason: error.message });
+  }
+}
+
+function draggedOver(event: DragEvent): void {
+  const transfer = event.dataTransfer;
+  if (transfer === null || !transfer.types.includes("Files")) return;
+  event.preventDefault();
+  transfer.dropEffect = "copy";
+}
+
+/** A file dropped anywhere on the window is imported, or opened. */
+async function droppedFile(event: DragEvent): Promise<void> {
+  const dropped = event.dataTransfer?.files[0];
+  if (dropped === undefined) return;
+  event.preventDefault();
+  if (!canImport.value) {
+    refusal.value = hasRuntime.value ? t("import.not_now") : t("file.needs_runtime");
+    return;
+  }
+  // The file is what the user wants to see now: what lies over the editor goes away.
+  file.closeReport();
+  settingsOpen.value = false;
+  serverDialog.value = undefined;
+  try {
+    const location = await host.testCases.droppedFile(dropped);
+    if (location === null) failure.value = t("import.not_a_file");
+    else await importFile(location);
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    failure.value = t("file.open_failed", { reason: error.message });
+  }
+}
+
 const finder = useTemplateRef("finder");
 
 /** The keys of the window; the canvas has its own, and a field keeps its own undo. */
@@ -918,6 +1014,8 @@ onBeforeUnmount(() => {
     class="editor"
     :class="{ 'editor--report': report !== undefined || comparing }"
     :style="panelStyle"
+    @dragover="draggedOver"
+    @drop="droppedFile"
   >
     <header class="editor__bar">
       <h1 class="editor__title">{{ $t("app.title") }}</h1>
@@ -939,6 +1037,15 @@ onBeforeUnmount(() => {
           @click="file.open()"
         >
           {{ $t("file.open") }}
+        </cv-button>
+        <cv-button
+          kind="ghost"
+          size="sm"
+          data-test="file-import"
+          :disabled="busy || running || recording"
+          @click="pickScript"
+        >
+          {{ $t("import.script") }}
         </cv-button>
         <cv-button
           kind="ghost"
@@ -1363,7 +1470,15 @@ onBeforeUnmount(() => {
       @resize="resizePanel('bottom', $event)"
       @settle="keepPanels"
     />
-    <BottomPanel v-show="!settingsOpen" v-model="bottomTab" class="editor__bottom">
+    <BottomPanel
+      v-show="!settingsOpen"
+      v-model="bottomTab"
+      class="editor__bottom"
+      :conversion="conversion !== undefined"
+    >
+      <template #conversion>
+        <ConversionPanel v-if="conversion !== undefined" :notes="conversion" @choose="showNote" />
+      </template>
       <template #problems>
         <ProblemsPanel
           :problems="problems"
@@ -1423,6 +1538,12 @@ onBeforeUnmount(() => {
       :testcase-id="testcaseId"
       @run="startRun"
       @cancel="closeRunForm"
+    />
+
+    <ScriptChoice
+      v-if="scriptChoice !== undefined"
+      :name="fileName(scriptChoice)"
+      @choose="scriptChosen"
     />
 
     <RecordForm

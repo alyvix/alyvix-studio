@@ -69,6 +69,19 @@ export interface TestCaseAccess {
   pickToOpen(): Promise<TestCaseLocation | null>;
 
   /**
+   * Lets the user choose a script of the browser library to import (Python, TypeScript or
+   * JavaScript). Null when the user cancels.
+   */
+  pickScript(): Promise<TestCaseLocation | null>;
+
+  /**
+   * The location of a file that the user dropped on the editor, which the editor may then open or
+   * import as a file chosen in a dialog. Null when the host cannot name the file: one that is not
+   * on a disk of this machine, for example.
+   */
+  droppedFile(file: File): Promise<TestCaseLocation | null>;
+
+  /**
    * Lets the user choose where to save. The name of a test case is the name of its file, so the
    * name is part of the answer. Null when the user cancels.
    */

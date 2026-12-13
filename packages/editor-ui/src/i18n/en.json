@@ -62,6 +62,36 @@
     "save_failed": "The test case was not saved: {{reason}}",
     "not_valid": "The file was not opened: its test case is not valid for this version of Alyvix Studio."
   },
+  "import": {
+    "script": "Import a script…",
+    "failed": "The script was not imported: {{reason}}",
+    "check_file": "{{reason}} Check that the script is still in its folder and that you may read it, then import it again.",
+    "not_valid": "Alyvix Studio cannot show the test case that the runtime made of it. Use a runtime of the same version as Alyvix Studio, then import the script again.",
+    "not_now": "A file can be dropped once the run, the recording or the file action that goes on now has ended.",
+    "not_a_file": "Studio cannot use this file: drop a file that is saved on this computer.",
+    "unknown_file": "Studio cannot import {{name}}. Drop a script of the browser library (.py, .ts, .mts, .cts, .js, .mjs, .cjs, .tsx, .jsx) to import it, or an .alyvix file to open it.",
+    "choice": {
+      "title": "Import {{name}}",
+      "text": "This Python file can become a test case in two ways.",
+      "nodes": "Convert into nodes",
+      "nodes_help": "Each step becomes a node that you can edit in the graph; what cannot become a node is kept as code.",
+      "script": "Run as it is",
+      "script_help": "The file stays as it is, in one Script node; every action in the browser is still measured.",
+      "cancel": "Cancel",
+      "cancel_help": "Nothing is imported, and the open test case stays as it is."
+    },
+    "report": {
+      "title": "Conversion",
+      "label": "Notes of the conversion",
+      "summary": "{{attention}} to look at, {{code}} kept as code, {{info}} for information.",
+      "none": "The script was converted with nothing to note.",
+      "attention": "Look at these before you use the test case",
+      "code": "Lines kept as code",
+      "info": "For information",
+      "line": "Line {{line}}",
+      "whole": "Whole script"
+    }
+  },
   "report": {
     "title": "Report of a run",
     "close": "Close the report",

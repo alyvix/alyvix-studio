@@ -100,7 +100,9 @@ the built application (`apps/desktop/e2e`).
 | A request is answered only for the main frame of a page of the application                                                                                                                                            | `handle` in `host.ts`                                                                                                            |
 | Every request is checked against the JSON schema of its channel before anything is done                                                                                                                               | `HOST_PAYLOAD_SCHEMAS`, `handle` in `host.ts`                                                                                    |
 | A failure reaches the page as a code and a safe message; the details stay in the main process                                                                                                                         | `handle` in `host.ts`                                                                                                            |
-| The runtime reads and writes only files the user chose in a dialog of the main process                                                                                                                                | `chosenFiles`, `runtime.request` in `host.ts`                                                                                    |
+| The runtime reads and writes only files the user chose in a dialog of the main process, or dropped on the window (`load`, `convert`, `save`, `capture.report`)                                                        | `chosenFiles`, `FILE_COMMANDS`, `runtime.request` in `host.ts`                                                                   |
+| The path of a dropped file comes only from the preload script, from the `File` of the drop; the page cannot send that channel, and a file that the page made has no path                                              | `droppedFile`, `DROPPED_CHANNEL` in `preload.ts`, `testcases.dropped` in `host.ts`                                               |
+| `convert` carries only `path` and `as_script`                                                                                                                                                                         | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                                                                      |
 | A run writes its report only into the folder the main process chose; the window cannot name one                                                                                                                       | `runtime.start_run` in `host.ts`, `main.ts`                                                                                      |
 | `debug` starts only through `runtime.start_run`, with `options` and `stop_on_entry` alone: the window never names the workspace folder of the code                                                                    | `DEBUG_PARAMS`, `runtime.start_run` in `host.ts`                                                                                 |
 | The code of a test case that is debugged is written only into a folder the main process chose, named by the id of the test case, which must be a UUID                                                                 | `workspaceFolder` in `ide.ts`, `runtime.start_run` in `host.ts`                                                                  |
@@ -156,6 +158,35 @@ sequenceDiagram
 _A window names a path only after a dialog of the main process gave it to that window. The same
 check holds for `save`, after `testcases.pick_to_save` or after the file was opened. The path a
 window gets is the one of a file the user chose; the window cannot make one up._
+
+**A dropped file, and a script to import.** "Import a script…" opens a dialog of the main
+process for scripts of the browser library (`testcases.pick_script`); the file is then a chosen
+one, as above, and the runtime may `convert` it. A file dropped on the window takes another way,
+because no dialog was shown:
+
+```mermaid
+sequenceDiagram
+    participant P as Page (EditorApp.vue)
+    participant L as preload.ts
+    participant H as host.ts (main process)
+    participant R as RuntimeProcess
+    P->>L: droppedFile(the File of the drop)
+    L->>L: webUtils.getPathForFile(file)
+    alt the File has no path (the page made it)
+        L-->>P: { ok: true, value: null }
+    else a file of the disk
+        L->>H: invoke("testcases.dropped", { path })
+        Note over H: chosenFiles of this window gets the path
+        H-->>L: { kind: "file", path }
+        L-->>P: the location
+        P->>H: runtime.request convert (path, as_script) or load (path)
+        H->>R: request, once the path is in chosenFiles
+    end
+```
+
+_Only the preload script sends on `testcases.dropped` (`DROPPED_CHANNEL`): its `invoke`, the one
+the page has, refuses that channel, and the path comes from Electron for a `File` of a real
+drop. A `File` that the page made has no path, so the page cannot name a file this way._
 
 **Unsaved changes.** The editor tells the main process whether its test case has unsaved changes
 (`testcases.set_unsaved`). While it has, closing the window, or quitting the application, first
@@ -1260,7 +1291,7 @@ gets._
 | Part           | State                                                                                                                                                                                                                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                                                                                                                                                         |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                                                                                                                                                          |
+| `testCases`    | Open and save dialogs, the dialog of a script to import, the files dropped on the window, file names, the question before changes are lost                                                                                                                                                                                       |
 | `runtime`      | Sessions, commands, events, runs and debug runs with typed or kept secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE, the install of the Python packages                                                                                                             |
 | `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                                                                                                                                                            |
 | `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                                                                                                                                        |

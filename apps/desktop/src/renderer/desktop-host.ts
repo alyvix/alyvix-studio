@@ -12,7 +12,7 @@ import {
   type SessionCloseReason,
   type SessionEvent,
 } from "@alyvix/editor-ui/host";
-import type { DesktopApi, HostChannel, HostRequests } from "../shared/ipc.js";
+import type { DesktopApi, HostChannel, HostReply, HostRequests } from "../shared/ipc.js";
 
 interface SessionListeners {
   readonly event: Set<(event: SessionEvent) => void>;
@@ -20,14 +20,18 @@ interface SessionListeners {
   readonly code: Set<(file: string, text: string) => void>;
 }
 
+/** The value of a reply of the main process; a failure becomes a HostError again. */
+function valueOf<Value>(reply: HostReply<Value>): Value {
+  if (!reply.ok) throw new HostError(reply.error.code, reply.error.message, reply.error.data);
+  return reply.value;
+}
+
 export function createDesktopHost(api: DesktopApi): HostBridge {
   async function ask<Channel extends HostChannel>(
     channel: Channel,
     payload: HostRequests[Channel]["payload"],
   ): Promise<HostRequests[Channel]["value"]> {
-    const reply = await api.invoke(channel, payload);
-    if (!reply.ok) throw new HostError(reply.error.code, reply.error.message, reply.error.data);
-    return reply.value;
+    return valueOf(await api.invoke(channel, payload));
   }
 
   const sessions = new Map<string, SessionListeners>();
@@ -98,6 +102,8 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
     capabilities: { localFiles: true, runtime: "local", externalIde: true },
     testCases: {
       pickToOpen: () => ask("testcases.pick_to_open", {}),
+      pickScript: () => ask("testcases.pick_script", {}),
+      droppedFile: async (file) => valueOf(await api.droppedFile(file)),
       pickToSave: (suggestedName) => ask("testcases.pick_to_save", { suggestedName }),
       displayName: (location) =>
         location.kind === "file"
