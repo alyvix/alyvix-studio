@@ -7,15 +7,17 @@ Alyvix test cases with the same tools as the assistant panel of Studio. The tool
 the README ("The tools of an assistant"); this document says how the tool server offers them.
 
 The server is the package `packages/mcp-server`; the desktop application starts it with
-`apps/desktop/src/main/tool-server.ts`.
+`apps/desktop/src/main/tool-server.ts`. The tool server is a plain Node.js program, with no part
+of Electron: the Studio program runs it as Node.js (the variable `ELECTRON_RUN_AS_NODE`), so no
+browser engine starts for it.
 
 ## The parts
 
 ```mermaid
 flowchart LR
     CLIENT["Client of an assistant"]
-    subgraph process ["alyvix-studio --mcp (Electron main process, no window)"]
-        TS["apps/desktop main/tool-server.ts: startToolServer"]
+    subgraph process ["The tool server (the Studio program as Node.js, no window)"]
+        TS["apps/desktop main/tool-server.ts: serveTools"]
         ST["main/settings.ts: SettingsStore"]
         RP["main/runtime/process.ts: RuntimeProcess"]
         subgraph mcp ["packages/mcp-server"]
@@ -99,15 +101,18 @@ comes back as a tool result with `isError` and a plain message: what is wrong an
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant M as main.ts
-    participant T as startToolServer
+    participant M as main.ts (Electron)
+    participant T as tool-server-main.ts (Node.js)
     participant S as ToolSession
     participant P as Alyvix runtime
-    C->>M: starts alyvix-studio --mcp
-    Note over M: no single-instance lock: a Studio window may be open
-    M->>T: startToolServer()
-    T->>T: browser data in the folder tool-server of the user data, wait for ready
-    T->>T: read settings.json, serve on standard input and output
+    alt the client starts the tool server as Node.js
+        C->>T: starts the Studio program with ELECTRON_RUN_AS_NODE and tool-server.js
+    else the client starts alyvix-studio --mcp
+        C->>M: starts the Studio program with --mcp
+        Note over M: no single-instance lock: a Studio window may be open
+        M->>T: starts itself again as Node.js on tool-server.js, with its own streams and its user data folder
+    end
+    T->>T: serveTools: read settings.json, serve on standard input and output
     C->>T: initialize, tools/list, tools/call ...
     T->>S: the first call that needs the runtime
     S->>P: start, initialize
@@ -119,20 +124,28 @@ sequenceDiagram
     T->>S: close()
     S->>P: shutdown; the process tree is killed after 10 seconds
     P-->>S: the process has ended, with its browsers
-    T->>M: app.exit(0)
+    T->>M: the process ends with code 0, and main.ts ends with the same code
 ```
 
-_The life of the process. When the tool server is killed instead, the runtime sees the end of its
-own standard input, ends its run and ends too, as the session protocol says._
+_The life of the process, in the two ways to start it. When the tool server is killed instead,
+the runtime sees the end of its own standard input, ends its run and ends too, as the session
+protocol says._
 
-- **Standard output carries only messages of the protocol.** Logs, and what the runtime writes on
-  its standard error, go to standard error. No tool gets the value of a secret, so no log holds one.
+- **Standard output carries only messages of the protocol**, from its first byte: an end-to-end
+  test reads it raw. Logs, and what the runtime writes on its standard error, go to standard
+  error. No tool gets the value of a secret, so no log holds one.
+- **Why plain Node.js.** On Windows, the graphical start of Electron writes one empty line on
+  standard output before any code of an application runs, and no option turns that off. Started
+  as Node.js, the Studio program writes nothing of its own. With `--mcp` the graphical start
+  comes first and only then starts the tool server, so on Windows that one line is still there:
+  use the Node.js way there (see "Registering the server in a client").
 - **Another Studio at the same time.** The tool server takes no single-instance lock, opens no
   window and keeps no recovery copy, so it works while a Studio window of the same user is open.
-  Its browser data (caches, storage of Electron) is kept in the folder `tool-server` of the user
-  data folder, apart from the one of the window.
-- **On Windows** the main process of Electron gets nothing through `process.stdin`; the tool server
-  reads the file descriptor of standard input instead, which works on every system.
+  It reads the same `settings.json` as the window: the one of the user data folder that Electron
+  gives the window, or the one of the argument `--user-data-dir=<folder>`.
+- **What the tool server starts** never gets the variable `ELECTRON_RUN_AS_NODE`: the tool server
+  takes it out of its own environment first, so that the runtime, a browser or an application of
+  the user start as they always do.
 
 ## The tools
 
@@ -211,30 +224,46 @@ How the tools behave without a window:
 
 ## Registering the server in a client
 
-A client starts the server as a program with arguments. The way to write it down differs from one
-client to another; most take an entry like this one:
+A client starts the server as a program with arguments and variables. The way to write it down
+differs from one client to another; most take an entry like this one, which works on every
+system and is the one to use on Windows:
 
 ```json
 {
   "servers": {
     "alyvix": {
       "command": "<the full path of the Alyvix Studio program>",
-      "args": ["--mcp"]
+      "args": ["<the full path of dist/main/tool-server.js in apps/desktop>"],
+      "env": { "ELECTRON_RUN_AS_NODE": "1" }
     }
   }
 }
 ```
 
-| Argument               | Meaning                                                                                                        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `--mcp`                | Start the tool server instead of a window                                                                      |
-| `--allow-page-content` | `inspect_page` gives the content of pages to the client; without it, the tool refuses and says how to allow it |
+On macOS and Linux the short form does the same:
 
-The runtime is the one of the settings of Studio (**Settings, Runtime**). In development, from a
-clone of this repository after `npm run build`, the command is the Electron program of the
-repository (the path that `node -e "console.log(require('electron'))"` prints in `apps/desktop`) with the arguments
-`<the full path of apps/desktop>` and `--mcp`; the variable `ALYVIX_STUDIO_PYTHON` can name the
-runtime when the setting is empty.
+```json
+{
+  "servers": {
+    "alyvix": {
+      "command": "<the full path of the Alyvix Studio program>",
+      "args": ["<the full path of apps/desktop>", "--mcp"]
+    }
+  }
+}
+```
+
+| Argument                   | Meaning                                                                                                        |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `--mcp`                    | Short form only: start the tool server instead of a window                                                     |
+| `--allow-page-content`     | `inspect_page` gives the content of pages to the client; without it, the tool refuses and says how to allow it |
+| `--user-data-dir=<folder>` | Read `settings.json` in this folder instead of the user data folder of Studio                                  |
+
+The runtime is the one of the settings of Studio (**Settings, Runtime**); the variable
+`ALYVIX_STUDIO_PYTHON` can name it when the setting is empty. Studio has no installer yet, so the
+paths are the ones of a clone of this repository after `npm run build`: the Studio program is the
+Electron program of the repository (the path that `node -e "console.log(require('electron'))"`
+prints in `apps/desktop`).
 
 ## What leaves the machine
 
@@ -284,9 +313,6 @@ follow code that the user already accepted.
   Studio, under Settings, Runtime), an interpreter that cannot be started (check the path), an
   interpreter without the `alyvix` package (install it there), a runtime of another release
   (install the one of the same release as Studio). The next call tries again.
-- **Known limit.** On Windows, Electron itself writes one empty line on standard output when it
-  starts, before any code of Studio runs. The readers of the official SDKs skip a line that is not
-  a message; a client that does not would see one line it cannot read before the first answer.
 
 ## Tests
 
@@ -295,8 +321,13 @@ follow code that the user already accepted.
   a test case built, validated, saved and opened by a second server, a run and its result, a
   recording, page content, wrong files and inputs, a runtime that cannot start, and the end of
   the runtime when the session closes.
-- `apps/desktop/e2e/tool-server.test.ts`: the built application with `--mcp` and a real runtime,
-  while a Studio window of the same user is open. The client of the SDK builds a test case of two
-  nodes and an edge, validates it, saves it, and a second server opens the file and finds the
-  nodes. After each server, the test checks that the process ended by itself when its input
-  closed, and that every process it started, the runtime included, is gone.
+- `apps/desktop/src/main/user-data.test.ts`: the user data folder on each system.
+- `apps/desktop/e2e/tool-server.test.ts`: the built tool server, started as a client starts it.
+  Without a runtime: the first byte of standard output belongs to the answer to `initialize`, and
+  the process ends by itself when its input closes; the short form with `--mcp` lists the same
+  tools and leaves no process behind. With a real runtime, while a Studio window of the same user
+  is open: the client of the SDK builds a test case of two nodes and an edge, validates it, saves
+  it, and a second server opens the file and finds the nodes. After each server, the test checks
+  that the process ended by itself when its input closed, and that every process it started, the
+  runtime included, is gone. The test also checks that the user data folder the tool server
+  works out is the one Electron gives the window.

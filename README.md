@@ -1354,7 +1354,10 @@ other programs are two hosts of the same tools.
 ### The tool server
 
 `alyvix-studio --mcp` serves the same tools through the Model Context Protocol on standard input
-and output, with no window (`packages/mcp-server`, `apps/desktop/src/main/tool-server.ts`). A
+and output, with no window (`packages/mcp-server`, `apps/desktop/src/main/tool-server.ts`). The
+tool server is a plain Node.js program that the Studio program runs as Node.js, so that its
+standard output carries only messages of the protocol; on Windows a client starts it that way
+itself. A
 program in which a user talks with an assistant (the client) starts it and calls the tools; three
 more tools open, start and save a test case, because there is no window with an open one. The
 server starts the runtime as Studio does, applies a change as soon as it is called (the client
@@ -1706,7 +1709,8 @@ apps/desktop/               the desktop application (Electron)
                             packages of a test case (packages.ts), the vault (vault.ts), the server
                             profiles (servers.ts), the sign-in to a server (sign-in.ts) and the
                             test cases of a server with their leases, runs and reports (server-testcases.ts),
-                            the tool server of --mcp (tool-server.ts)
+                            the tool server of --mcp (tool-server.ts, its program
+                            tool-server-main.ts, its user data folder user-data.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process
@@ -1828,9 +1832,11 @@ dragged (the same limits as the test of thirty subs). The rules are unit tests o
 The tool server has unit tests with a fake runtime, through the in-memory transport of the
 protocol SDK (`packages/mcp-server/src/tool-server.test.ts`); one of them checks that
 `docs/tool-server.md` lists every tool. Its end-to-end test (`apps/desktop/e2e/tool-server.test.ts`,
-with `ALYVIX_STUDIO_PYTHON` set) starts the built application with `--mcp` beside a Studio window,
-plays the client with the SDK on standard input and output, builds, validates and saves a test
-case, opens it again with a second server, and checks that no runtime process is left.
+with `ALYVIX_STUDIO_PYTHON` set) starts the built tool server beside a Studio window, plays the
+client with the SDK on standard input and output, builds, validates and saves a test case, opens
+it again with a second server, and checks that no runtime process is left. Two more tests need no
+runtime: the first byte of the standard output belongs to a message of the protocol, and the
+short form with `--mcp` serves the same tools.
 
 The licenses allowed for dependencies are listed in `tests/dependency-licenses.test.ts`. The IBM
 Plex fonts are under the SIL Open Font License, which that test allows for the two font packages

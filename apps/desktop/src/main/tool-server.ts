@@ -1,17 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// `alyvix-studio --mcp`: the tools of an assistant for other programs, through the Model Context
-// Protocol on standard input and output. No window opens; the runtime starts as Studio starts it.
+// The tool server: the tools of an assistant for other programs, through the Model Context
+// Protocol on standard input and output. It is a plain Node.js program with no part of Electron:
+// the Studio program runs it as Node.js (see tool-server-main.ts), because the graphical start
+// of Electron writes an empty line on the standard output on Windows before any code of Studio
+// runs, and that output must carry only messages of the protocol.
 
-import { createReadStream } from "node:fs";
-import { join } from "node:path";
-import { app } from "electron";
+import { mkdir } from "node:fs/promises";
 import { serveOnStreams, ToolSession } from "@alyvix/mcp-server";
 import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
 import { SettingsStore } from "./settings.js";
+import { userDataFolder } from "./user-data.js";
 
-/** The switch that starts the tool server instead of a window. */
+/** The switch with which the Studio program starts the tool server instead of a window. */
 export const TOOL_SERVER_SWITCH = "--mcp";
 
 /** The switch that lets `inspect_page` give the content of pages to the client. */
@@ -22,37 +24,33 @@ export const PAGE_CONTENT_SWITCH = "--allow-page-content";
  * then the runtime ends too. Standard output carries only messages of the protocol: the logs go
  * to standard error.
  */
-export async function startToolServer(): Promise<void> {
-  // The data of the browser engine is kept apart from the one of a Studio window that is open.
-  app.setPath("sessionData", join(app.getPath("userData"), "tool-server"));
-  await app.whenReady();
-  app.dock?.hide();
+export async function serveTools(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
   // The settings of the user say where the runtime is, as for a window; they are read again at
   // every start of the runtime.
-  const settings = await SettingsStore.open(app.getPath("userData"), () => undefined);
+  const userData = userDataFolder(argv, env);
+  // Electron makes the folder for a window; here Studio may never have started for this user.
+  await mkdir(userData, { recursive: true });
+  const settings = await SettingsStore.open(userData, () => undefined);
   const session = new ToolSession({
     startRuntime: (listeners) =>
       RuntimeProcess.start(
-        runtimeCommand(String(settings.values["runtime.python"]), process.env),
+        runtimeCommand(String(settings.values["runtime.python"]), env),
         listeners,
       ),
-    allowPageContent: process.argv.includes(PAGE_CONTENT_SWITCH),
+    allowPageContent: argv.includes(PAGE_CONTENT_SWITCH),
   });
-  // On Windows the main process of Electron gets no data through `process.stdin`; a stream of
-  // the file descriptor gets it on every system.
-  const input = createReadStream("", { fd: 0 });
-  const served = serveOnStreams(session, input, process.stdout);
+  const served = serveOnStreams(session, process.stdin, process.stdout);
   let ending = false;
   const end = (): void => {
     if (ending) return;
     ending = true;
     void Promise.allSettled([served.close(), session.close()]).finally(() => {
       settings.close();
-      app.exit(0);
+      process.exit(0);
     });
   };
-  input.once("end", end);
-  input.once("error", (error) => {
+  process.stdin.once("end", end);
+  process.stdin.once("error", (error) => {
     console.error("The standard input cannot be read any more.", error);
     end();
   });

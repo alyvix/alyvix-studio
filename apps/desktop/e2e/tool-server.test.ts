@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Starts the built application as the tool server (`--mcp`) and speaks the Model Context
-// Protocol with it on its standard input and output, as the client of an assistant does, with a
-// real runtime. Build the application first: `npm run test:e2e` does both.
+// Starts the tool server of the built application and speaks the Model Context Protocol with it
+// on its standard input and output, as the client of an assistant does, with a real runtime.
+// Build the application first: `npm run test:e2e` does both.
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { _electron as electron } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { userDataFolder } from "../src/main/user-data.js";
 
 const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
 const realPython = process.env[RUNTIME_PYTHON_VARIABLE] ?? "";
@@ -38,14 +40,32 @@ interface Served {
   readonly errors: () => string;
 }
 
-/** Starts the tool server with its own user data folder, as a client starts it. */
-async function serve(userData: string): Promise<Served> {
+/** The Studio program: in a clone, the Electron program of the repository. */
+function studioProgram(): string {
   const program: unknown = createRequire(import.meta.url)("electron");
   if (typeof program !== "string") throw new Error("the Electron program was not found");
+  return program;
+}
+
+/**
+ * The two ways to start the tool server with its own user data folder: the program as plain
+ * Node.js on the built tool server, and the program with `--mcp`, which does the same by itself.
+ */
+function command(userData: string, way: "node" | "switch") {
+  const folder = `--user-data-dir=${userData}`;
+  return way === "node"
+    ? {
+        args: [join(applicationFolder, "dist", "main", "tool-server.js"), folder],
+        env: { ...environment(), ELECTRON_RUN_AS_NODE: "1" },
+      }
+    : { args: [applicationFolder, "--mcp", folder], env: environment() };
+}
+
+/** Starts the tool server as a client starts it. */
+async function serve(userData: string, way: "node" | "switch" = "node"): Promise<Served> {
   const transport = new StdioClientTransport({
-    command: program,
-    args: [applicationFolder, "--mcp", `--user-data-dir=${userData}`],
-    env: environment(),
+    command: studioProgram(),
+    ...command(userData, way),
     stderr: "pipe",
   });
   let errors = "";
@@ -114,7 +134,7 @@ function alive(pid: number): boolean {
 /** Ends the tool server as a client does, and checks that nothing it started is left. */
 async function end({ client, pid, errors }: Served): Promise<void> {
   const started = await descendants(pid);
-  // The runtime of the session is among them, beside the helpers of Electron.
+  // The runtime of the session is among them.
   expect(started.map(({ name }) => name).join(" ")).toMatch(/python/i);
   const before = Date.now();
   await client.close();
@@ -125,6 +145,67 @@ async function end({ client, pid, errors }: Served): Promise<void> {
     .poll(() => started.filter((child) => alive(child.pid)), { timeout: 20_000 })
     .toEqual([]);
 }
+
+describe("the tool server, before it needs a runtime", () => {
+  let folder: string;
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), "studio-tools-"));
+  });
+
+  afterAll(async () => {
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("the standard output carries a message of the protocol from its first byte", async () => {
+    const { args, env } = command(join(folder, "first-byte"), "node");
+    const server = spawn(studioProgram(), args, { env, stdio: ["pipe", "pipe", "inherit"] });
+    try {
+      server.stdin.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "end-to-end test", version: "1.0.0" },
+          },
+        })}\n`,
+      );
+      let output = "";
+      for await (const chunk of server.stdout) {
+        output += (chunk as Buffer).toString("utf8");
+        if (output.includes("\n")) break;
+      }
+      // No empty line, no banner: the first line is the answer.
+      expect(output.startsWith("{"), JSON.stringify(output.slice(0, 80))).toBe(true);
+      expect(JSON.parse(output.slice(0, output.indexOf("\n")))).toMatchObject({
+        jsonrpc: "2.0",
+        id: 1,
+      });
+      server.stdin.end();
+      // The server ends by itself when its input closes.
+      if (server.exitCode === null) await once(server, "exit");
+      expect(server.exitCode).toBe(0);
+    } finally {
+      server.kill();
+    }
+  });
+
+  test("the Studio program with --mcp serves the same tools, and ends with them", async () => {
+    const { client, pid } = await serve(join(folder, "switch"), "switch");
+    const { tools } = await client.listTools();
+    expect(tools.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(["open_testcase", "new_testcase", "save_testcase", "add_node"]),
+    );
+    const started = await descendants(pid);
+    await client.close();
+    await expect
+      .poll(() => [pid, ...started.map((child) => child.pid)].filter(alive), { timeout: 20_000 })
+      .toEqual([]);
+  });
+});
 
 // Needs a real runtime: set the variable to the Python of an environment that has `alyvix`.
 describe.skipIf(realPython === "")("the tool server, with a runtime", () => {
@@ -147,6 +228,12 @@ describe.skipIf(realPython === "")("the tool server, with a runtime", () => {
     });
     try {
       await (await studio.firstWindow()).waitForSelector("h1");
+      // Without the argument, the tool server reads the settings where the window keeps them.
+      const [appData, name] = await studio.evaluate(({ app }) => [
+        app.getPath("appData"),
+        app.getName(),
+      ]);
+      expect(userDataFolder([], process.env)).toBe(join(appData ?? "", name ?? ""));
       const file = join(folder, "built.alyvix");
 
       const first = await serve(userData);

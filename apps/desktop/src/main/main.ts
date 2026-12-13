@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { hostname, userInfo } from "node:os";
@@ -32,7 +33,8 @@ import { RecoveryStore } from "./recovery.js";
 import { ServerCopies } from "./server-testcases.js";
 import { ServerProfiles } from "./servers.js";
 import { SettingsStore } from "./settings.js";
-import { startToolServer, TOOL_SERVER_SWITCH } from "./tool-server.js";
+import { PAGE_CONTENT_SWITCH, TOOL_SERVER_SWITCH } from "./tool-server.js";
+import { USER_DATA_SWITCH } from "./user-data.js";
 import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
 
 const builtFiles = join(import.meta.dirname, "..");
@@ -193,14 +195,38 @@ async function start(): Promise<void> {
   openWindow(recovery);
 }
 
-// No top-level await here: Electron finishes loading this module before it becomes ready.
-// Only the first process starts the application: a later one has already asked to quit.
-if (toolServer) {
-  startToolServer().catch((error: unknown) => {
+/**
+ * Starts this program again as plain Node.js on the tool server (tool-server-main.ts), with the
+ * streams of this process, and ends when it ends. The tool server uses no part of Electron.
+ */
+function startToolServer(): void {
+  const userData = app.getPath("userData");
+  // The browser engine of this process keeps its data apart from a Studio window that is open.
+  app.setPath("sessionData", join(userData, "tool-server"));
+  void app.whenReady().then(() => app.dock?.hide());
+  const server = spawn(
+    process.execPath,
+    [
+      join(import.meta.dirname, "tool-server.js"),
+      `${USER_DATA_SWITCH}${userData}`,
+      ...process.argv.filter((argument) => argument === PAGE_CONTENT_SWITCH),
+    ],
+    { stdio: "inherit", env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } },
+  );
+  server.once("error", (error) => {
     console.error("The tool server could not start.", error);
     app.exit(1);
   });
-} else if (firstProcess) {
+  server.once("exit", (code) => app.exit(code ?? 1));
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.once(signal, () => server.kill(signal));
+  }
+}
+
+// No top-level await here: Electron finishes loading this module before it becomes ready.
+// Only the first process starts the application: a later one has already asked to quit.
+if (toolServer) startToolServer();
+else if (firstProcess) {
   void app
     .whenReady()
     .then(start)

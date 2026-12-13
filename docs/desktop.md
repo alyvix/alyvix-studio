@@ -1291,8 +1291,10 @@ gets._
   never read as part of the protocol.
 - **A message from the runtime** is accepted only when it is a result, an error or an event of
   JSON-RPC 2.0 and at most 64 MiB long. Anything else breaks the session.
-- **Without a window**, `alyvix-studio --mcp` starts one `RuntimeProcess` the same way for the
-  tool server, and ends it when the tool server ends ([tool-server.md](tool-server.md)).
+- **Without a window**, the tool server starts one `RuntimeProcess` the same way, and ends it
+  when it ends itself. It is a second built module, `dist/main/tool-server.js`, that the Studio
+  program runs as plain Node.js; `alyvix-studio --mcp` starts it that way
+  ([tool-server.md](tool-server.md)).
 
 ## What of HostBridge works today
 
