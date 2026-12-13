@@ -1840,10 +1840,10 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
     await answerDialogs(started.application, { discard: true });
     await dropFile(page, script);
     await page.click('[data-test="script-choice-nodes"]');
-    await page.waitForSelector(canvasNode("n3"));
-    expect(await page.textContent('[data-test="conversion-summary"]')).toBe(
-      "0 to look at, 1 kept as code, 0 for information.",
-    );
+    // The canvas draws only the nodes in its view: the notes tell which conversion is shown.
+    await expect
+      .poll(() => page.textContent('[data-test="conversion-summary"]'))
+      .toBe("0 to look at, 1 kept as code, 0 for information.");
 
     // Saved, it is still the converted test case; another one takes its report away.
     await answerDialogs(started.application, { save: join(folder, "kept_code.alyvix") });
