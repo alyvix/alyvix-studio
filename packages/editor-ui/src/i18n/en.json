@@ -82,7 +82,7 @@
       "speed": "Speed",
       "speed_value": "{{speed}}×",
       "skip_waits": "Skip waits",
-      "skip_waits_help": "On: a step that took long is played in a moment. Off: every step takes the time it took in the run.",
+      "skip_waits_help": "On: the time in which a step only waited is played in a moment; the calls of a script or of a code node are still played as long as they took. Off: every step takes the time it took in the run.",
       "follow": "Go into functions",
       "follow_help": "On: the replay shows the nodes inside each called function. Off: a call is one step.",
       "time": "{{now}} of {{total}} s",

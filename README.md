@@ -752,8 +752,12 @@ the video and the network log stay in the report file, and the runtime gives the
   measured group shows the state of its own span.
 - **The controls** (`PlayerBar`): play and pause, one step forward or back, to the start and to
   the end, the speed (`SPEEDS`), a block for each step that leads to it, and a slider through the
-  whole replay. With "Skip waits" a step takes at most `MAX_DWELL_MS` of the replay, however long
-  it took in the run, and never less than `MIN_DWELL_MS`. Without "Go into functions" the steps
+  whole replay. With "Skip waits" the time in which a step did nothing that the report tells
+  takes at most `MAX_DWELL_MS` of the replay, however long it took in the run, and a step never
+  takes less than `MIN_DWELL_MS`. The time in which the report tells what the step did inside
+  itself, one thing after the other (the calls of a script or of a code node, the watched
+  requests: `busyUntil` of a step), is always played as long as it took, so that the video of a
+  script is not rushed through. Without "Go into functions" the steps
   inside a function are left out and its call is one step.
 - **An older report** has no `flow.jsonl`. The replay then goes through its measured nodes only,
   and the view says so.

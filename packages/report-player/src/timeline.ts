@@ -29,10 +29,18 @@ export interface ReplayStep extends NodeRef {
   readonly span?: ReportSpan | undefined;
   /** Why the node failed, as a sentence that is safe to show. */
   readonly message?: string | undefined;
+  /**
+   * Until when the report tells one by one what the node did inside itself: the calls of its
+   * code, its watched requests. That time is no wait, and a video shows it.
+   */
+  readonly busyUntil?: number | undefined;
 }
 
 export interface ReplayOptions {
-  /** A long step is played in `MAX_DWELL_MS`: the replay does not wait as the run did. */
+  /**
+   * The replay does not wait as the run did: of a long step, the time in which the report tells
+   * nothing is played in `MAX_DWELL_MS`.
+   */
   readonly skipWaits: boolean;
   /** The nodes inside the called functions are steps too; without it a call is one step. */
   readonly follow: boolean;
@@ -83,6 +91,23 @@ function callsAbove(span: ReportSpan, spans: ReadonlyMap<number, ReportSpan>): N
   return calls;
 }
 
+/** Until when each node has detail spans under it, by the id of the span of the node. */
+function busyUntil(spans: ReadonlyMap<number, ReportSpan>): Map<number, number> {
+  const until = new Map<number, number>();
+  for (const span of spans.values()) {
+    if (span.kind !== "detail" || span.start_offset_us === undefined) continue;
+    let owner = span.parent_span_id === null ? undefined : spans.get(span.parent_span_id);
+    // A detail can be inside another one, as a call inside a test of a test file.
+    while (owner?.kind === "detail") {
+      owner = owner.parent_span_id === null ? undefined : spans.get(owner.parent_span_id);
+    }
+    if (owner === undefined) continue;
+    const end = span.start_offset_us + (span.wall_us ?? 0);
+    until.set(owner.span_id, Math.max(until.get(owner.span_id) ?? 0, end));
+  }
+  return until;
+}
+
 /**
  * The failed step that the failure of the run comes from, by its index: the first one that
  * failed, and inside it (a call, a loop) the step that failed there. -1 when no step failed.
@@ -105,6 +130,7 @@ export function originOf(steps: readonly ReplayStep[]): number {
 export function stepsOf(report: ReportContent): ReplayStep[] {
   const spans = new Map(report.spans.map((span) => [span.span_id, span]));
   const duration = report.run.duration_us;
+  const busy = busyUntil(spans);
   let steps: ReplayStep[];
   if (report.flow.length > 0) {
     steps = report.flow.map((line) => {
@@ -118,6 +144,7 @@ export function stepsOf(report: ReportContent): ReplayStep[] {
         status: statusOf(span?.status ?? line.status),
         span,
         message: span?.error_message,
+        busyUntil: span === undefined ? undefined : busy.get(span.span_id),
       };
     });
   } else {
@@ -137,6 +164,7 @@ export function stepsOf(report: ReportContent): ReplayStep[] {
             status: statusOf(span.status),
             span,
             message: span.error_message,
+            busyUntil: busy.get(span.span_id),
           },
         ];
       })
@@ -161,6 +189,25 @@ interface Segment {
   /** The same in microseconds of the run; a travel takes no time of the run. */
   readonly run: number;
   readonly span: number;
+  /** The first microseconds of `span` that are played as long as they took. */
+  readonly busy: number;
+}
+
+/** The time of the run, from the start of a segment, after `played` milliseconds of its replay. */
+function runIn(segment: Segment, played: number): number {
+  const real = segment.busy / 1000;
+  if (played <= real) return played * 1000;
+  const rest = segment.length - real;
+  const part = rest > 0 ? Math.min((played - real) / rest, 1) : 1;
+  return segment.busy + part * (segment.span - segment.busy);
+}
+
+/** How far into the replay of a segment a time of the run is, counted from its start. */
+function playedIn(segment: Segment, run: number): number {
+  const real = segment.busy / 1000;
+  if (run <= segment.busy) return run / 1000;
+  const rest = segment.span - segment.busy;
+  return real + Math.min((run - segment.busy) / rest, 1) * (segment.length - real);
 }
 
 /** The index of the last item that is not after `value`; -1 when all are. */
@@ -178,7 +225,8 @@ function lastNotAfter<T>(items: readonly T[], value: number, of: (item: T) => nu
 /**
  * The replay of the steps of a run. Each step is a travel of the marker into its node, then the
  * time until the next step begins; the time of the run is played as it was, but never shorter
- * than `MIN_DWELL_MS` for a step, and never longer than `MAX_DWELL_MS` when the waits are skipped.
+ * than `MIN_DWELL_MS` for a step. When the waits are skipped, the time of a step after the last
+ * thing that the report tells of it (`busyUntil`) is never longer than `MAX_DWELL_MS`.
  */
 export class Timeline {
   /** The steps that are played: all, or without the nodes inside the functions. */
@@ -201,13 +249,14 @@ export class Timeline {
     options: ReplayOptions,
   ) {
     this.steps = options.follow ? all : all.filter((step) => step.callStack.length === 0);
-    const dwell = (span: number): number =>
-      Math.min(Math.max(span / 1000, MIN_DWELL_MS), options.skipWaits ? MAX_DWELL_MS : Infinity);
+    const longest = options.skipWaits ? MAX_DWELL_MS : Infinity;
     const segments: Segment[] = [];
     let play = 0;
-    const add = (step: number, travel: boolean, run: number, span: number): void => {
-      const length = travel ? TRAVEL_MS : dwell(span);
-      segments.push({ step, travel, play, length, run, span });
+    const add = (step: number, travel: boolean, run: number, span: number, known = 0): void => {
+      const busy = Math.min(Math.max(known, 0), span);
+      const dwell = Math.max(busy / 1000 + Math.min((span - busy) / 1000, longest), MIN_DWELL_MS);
+      const length = travel ? TRAVEL_MS : dwell;
+      segments.push({ step, travel, play, length, run, span, busy });
       play += length;
     };
     const first = this.steps[0]?.start ?? duration;
@@ -216,7 +265,8 @@ export class Timeline {
     this.steps.forEach((step, index) => {
       const next = this.steps[index + 1]?.start ?? Math.max(duration, step.end);
       add(index, true, step.start, 0);
-      add(index, false, step.start, Math.max(0, next - step.start));
+      const known = (step.busyUntil ?? step.start) - step.start;
+      add(index, false, step.start, Math.max(0, next - step.start), known);
     });
     this.segments = segments;
     this.dwells = segments.filter((segment) => !segment.travel);
@@ -229,7 +279,7 @@ export class Timeline {
       const part = own[index];
       // A step that goes on after its own part, such as a call, ends when the run says.
       if (part === undefined || step.end > part.run + part.span) return step.end;
-      return Math.min(step.end, part.run + part.span * (1 - SHOWN_END_MS / part.length));
+      return Math.min(step.end, part.run + runIn(part, part.length - SHOWN_END_MS));
     });
     this.ends = [...this.shown].sort((one, other) => one - other);
   }
@@ -251,7 +301,7 @@ export class Timeline {
     }
     return {
       play: position,
-      run: segment.run + part * segment.span,
+      run: segment.run + runIn(segment, part * segment.length),
       step: segment.step,
       settled: part >= 0.5 || position >= this.length,
     };
@@ -261,8 +311,7 @@ export class Timeline {
   playOf(run: number): number {
     const segment = this.dwells[lastNotAfter(this.dwells, run, (one) => one.run)];
     if (segment === undefined) return 0;
-    const part = segment.span > 0 ? Math.min((run - segment.run) / segment.span, 1) : 0;
-    return segment.play + part * segment.length;
+    return segment.play + playedIn(segment, run - segment.run);
   }
 
   /** A position where a step that ended in its own part shows how it ended. */

@@ -249,3 +249,38 @@ test("a run without a node is still a replay of its time", () => {
   expect(empty.length).toBe(2000);
   expect(empty.at(1000)).toMatchObject({ step: -1, run: 1000 * MS });
 });
+
+test("what the report tells of the inside of a step is played as it was, also when the waits are skipped", () => {
+  // A script of 10 s: its calls go on until 4 s (one of them inside another detail), then it
+  // works for 6 s without telling anything.
+  const steps = stepsOf(
+    report({
+      spans: [
+        span(1, null, { kind: "run" }),
+        ran(2, "script", 0, 10_000 * MS),
+        span(3, 2, { kind: "detail", start_offset_us: 500 * MS, wall_us: 1500 * MS }),
+        span(4, 3, { kind: "detail", start_offset_us: 3000 * MS, wall_us: 1000 * MS }),
+        ran(5, "after", 10_000 * MS, 10 * MS),
+      ],
+      flow: [
+        { ...line("script", 0, 10_000 * MS), span_id: 2 },
+        { ...line("after", 10_000 * MS, 10 * MS), span_id: 5 },
+      ],
+    }),
+  );
+  expect(steps.map((step) => step.busyUntil)).toEqual([4000 * MS, undefined]);
+
+  const skipping = new Timeline(steps, 10_010 * MS, { skipWaits: true, follow: true });
+  expect(skipping.length).toBe(2 * TRAVEL_MS + 4000 + MAX_DWELL_MS + MIN_DWELL_MS);
+  const began = skipping.playOfStep(0);
+  // The calls: one second of the replay is one second of the run.
+  expect(skipping.at(began + 2500).run).toBeCloseTo(2500 * MS);
+  expect(skipping.playOf(2500 * MS)).toBeCloseTo(began + 2500);
+  // The rest: 6 s of the run in `MAX_DWELL_MS` of the replay.
+  expect(skipping.at(began + 4000 + MAX_DWELL_MS / 2).run).toBeCloseTo(7000 * MS);
+  expect(skipping.playOf(7000 * MS)).toBeCloseTo(began + 4000 + MAX_DWELL_MS / 2);
+
+  const real = new Timeline(steps, 10_010 * MS, { skipWaits: false, follow: true });
+  expect(real.length).toBe(2 * TRAVEL_MS + 10_000 + MIN_DWELL_MS);
+  expect(real.at(real.playOfStep(0) + 7000).run).toBeCloseTo(7000 * MS);
+});

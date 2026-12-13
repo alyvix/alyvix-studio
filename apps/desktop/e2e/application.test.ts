@@ -3614,6 +3614,54 @@ async function visionCases(folder: string): Promise<Server> {
   return site;
 }
 
+// Writes a test case of one script that starts its own browser, presses the button of the page
+// twice with a wait after each press, and keeps the video of the run.
+const SCRIPT_CASE = `
+import sys
+from pathlib import Path
+from alyvix import testcase
+SCRIPT = """
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as library:
+    browser = library.chromium.launch()
+    page = browser.new_page(viewport={"width": 640, "height": 400})
+    page.goto("SITE")
+    page.wait_for_timeout(1500)
+    page.click("button")
+    page.wait_for_timeout(1500)
+    page.click("button")
+    page.wait_for_timeout(1500)
+    browser.close()
+"""
+def only_start(name):
+    return {"nodes": [{"id": name, "type": "flow.start"}], "edges": []}
+logic = {
+    "format": 1,
+    "settings": {
+        "browser": {"engine": "chromium", "viewport": {"width": 640, "height": 400},
+                    "device_scale_factor": 1, "locale": "en-US"},
+        "screenshots": {"on_success": False, "on_failure": False, "definition": False},
+        "artifacts": {"video": "always", "network_log": "off", "diagnostic_trace": "off"},
+        "measures": {"default_detail": "basic", "timing_source": "browser", "declared_from_code": True},
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+        "main": {
+            "nodes": [{"id": "start", "type": "flow.start"}, {"id": "code", "type": "code.script"}],
+            "edges": [{"kind": "exec", "from": ["start", "then"], "to": ["code", "in"]}],
+        },
+        "fail": only_start("f1"),
+        "exit": only_start("e1"),
+    },
+    "functions": {},
+}
+made = testcase.new(logic)
+made.archive.insert("code/code.py", SCRIPT.replace("SITE", sys.argv[1]).encode())
+testcase.save(made, Path(sys.argv[2]))
+`;
+
 describe.skipIf(realPython === "")("the video of a report, with a runtime", () => {
   let started: Started;
   let page: Page;
@@ -3792,6 +3840,73 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     await page.click('[data-test="report-close"]');
     await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
   });
+
+  test("the video of the browser of a script is played as long as its calls took, also with the waits skipped", async () => {
+    const run = promisify(execFile);
+    const site = `http://127.0.0.1:${String((server.address() as { port: number }).port)}`;
+    const scripts = join(folder, "script");
+    await mkdir(scripts);
+    await run(realPython, ["-I", "-c", SCRIPT_CASE, site, join(scripts, "script.alyvix")]);
+    await run(realPython, [
+      "-I",
+      "-m",
+      "alyvix",
+      "run",
+      "--output-dir",
+      scripts,
+      join(scripts, "script.alyvix"),
+    ]);
+    const written = (await readdir(scripts)).find((name) => name.endsWith(".report.alyvix"));
+    if (written === undefined) throw new Error("the run wrote no report");
+    await openFile(join(scripts, written));
+    await page.waitForSelector('[data-test="report-view"]');
+    await page.click('[data-test="report-tab-video"]');
+    await page.waitForSelector('[data-test="report-video"]');
+    // The waits are skipped, as in a window that was just opened: the script is one long step.
+    expect(await page.locator('[data-test="player-skip-waits"]').isChecked()).toBe(true);
+    await page.click('[data-test="player-start"]');
+
+    // What the video panel shows while the replay plays, each time it changes, with the time.
+    const seen: { colour: string; at: number }[] = [];
+    await page.click('[data-test="player-play"]');
+    const began = Date.now();
+    const playing = page.locator('[data-test="player-play"][aria-pressed="true"]');
+    while ((await playing.count()) > 0 && Date.now() - began < 60_000) {
+      // One reading in the page: the panel changes between two readings from here.
+      const colour = await page.evaluate(() => {
+        const outside = document.querySelector('[data-test="report-video-outside"]');
+        if (outside !== null) return outside.getAttribute("data-outside") ?? "";
+        const video = document.querySelector<HTMLVideoElement>('[data-test="report-video-player"]');
+        const context = document.createElement("canvas").getContext("2d");
+        if (video === null || context === null || video.readyState < 2) return "";
+        context.canvas.width = video.videoWidth;
+        context.canvas.height = video.videoHeight;
+        context.drawImage(video, 0, 0);
+        const middle = [video.videoWidth / 2, video.videoHeight / 2].map(Math.floor) as [
+          number,
+          number,
+        ];
+        const [red = 0, green = 0, blue = 0] = context.getImageData(...middle, 1, 1).data;
+        const lit = `${red > 128 ? "r" : ""}${green > 128 ? "g" : ""}${blue > 128 ? "b" : ""}`;
+        return { rgb: "white", r: "red", g: "green" }[lit] ?? `unknown (${lit})`;
+      });
+      if (colour !== "" && seen.at(-1)?.colour !== colour) {
+        seen.push({ colour, at: Date.now() - began });
+      }
+    }
+    const told = seen.map(({ colour, at }) => `${colour} at ${String(at)} ms`).join(", ");
+    // Before the browser of the script opened its page, then the page before and after each press.
+    expect(
+      seen.map(({ colour }) => colour).filter((colour) => colour !== "after"),
+      told,
+    ).toEqual(["before", "white", "red", "green"]);
+    // The script waited 1.5 s after each press: the replay shows each colour about as long.
+    const [white, red, green] = seen.slice(1);
+    expect((red?.at ?? 0) - (white?.at ?? 0), told).toBeGreaterThan(1000);
+    expect((green?.at ?? 0) - (red?.at ?? 0), told).toBeGreaterThan(1000);
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
+  }, 180_000);
 
   test("a graph without a layout that is first shown in the far view has its nodes in the page", async () => {
     await openFile(join(folder, "colours.alyvix"));
