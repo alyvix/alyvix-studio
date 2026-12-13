@@ -2521,7 +2521,9 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     expect(failed).toContain("No place of the tenant has the location rome.");
     expect(failed).toMatch(/Started by its schedule, 12[.,]3 s/);
     // A run that could not start has no report: the row says so instead of offering to open it.
-    expect(failed).toContain("No report: this run could not start.");
+    expect(failed).toContain(
+      "No report: this run could not start. Fix its error on the server, then run again.",
+    );
     expect(await runRows().nth(2).locator('[data-test="server-run-report"]').count()).toBe(0);
     expect(await runsDialogRules()).toEqual([]);
 
@@ -2602,12 +2604,14 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     });
     await stateIs("not_started");
     expect(await runState().textContent()).toContain(
-      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline.",
+      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline. Fix this on the server (for example, start the runner of that place), then run again.",
     );
     // Its run has no report: nothing offers to open it, here or in the list.
     await expect.poll(() => runRows().first().getAttribute("data-run-id")).toBe(failed.id);
     expect(await page.locator('[data-test="server-run-open"]').count()).toBe(0);
-    expect(await runRows().first().textContent()).toContain("No report: this run could not start.");
+    expect(await runRows().first().textContent()).toContain(
+      "No report: this run could not start. Fix its error on the server, then run again.",
+    );
     expect(await runsDialogRules()).toEqual([]);
 
     // A run that ended but was not stored.
@@ -2675,7 +2679,7 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     });
     await stateIs("not_started");
     expect(await runState().textContent()).toContain(
-      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline.",
+      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline. Fix this on the server (for example, start the runner of that place), then run again.",
     );
     expect(await page.locator('[data-test="report-view"]').count()).toBe(0);
     expect(await page.locator('[data-test="server-run-open"]').count()).toBe(0);

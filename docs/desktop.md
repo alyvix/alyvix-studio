@@ -1184,7 +1184,7 @@ sequenceDiagram
     else Run once, and the run is stored (finished with a run id)
         U->>D: Open the run
     else a run that did not start or was not stored
-        D->>U: why, and that there is no report to open
+        D->>U: why, that there is no report to open, and what to fix before running again
     end
 ```
 
@@ -1199,7 +1199,8 @@ list._
   Each row shows when the run started (in the time of the user's computer), how it ended, who
   started it (its schedule, Run once, or an upload of a run made elsewhere), how long it took, and
   its error. A run that could not start (the server gives it no `runtime_version`) has no report:
-  its row says so instead of offering **Open**.
+  its row says so, and to fix its error on the server before running again, instead of offering
+  **Open**.
 - **The report file.** A random folder in `server-copies` of the user data folder; it is removed
   when the report closes, when another run opens, when the window closes or opens another test
   case, and at the next start. Studio checks `Content-Length` first and stops reading past 64 MiB

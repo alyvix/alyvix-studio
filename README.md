@@ -1327,8 +1327,8 @@ tenant has more than one place, Studio asks where; when the test case has change
 on the server yet, Studio says so and offers **Save to the server and run** or **Run the revision
 of the server**. The dialog then says where the run is (waiting, running, stored, or why it did
 not start or was not stored) and offers **Open the run** at the end of a stored run. A run that
-could not start has no report: the dialog and its row in the list say so instead of offering to
-open it. **Verify on the server**
+could not start has no report: the dialog and its row in the list say so, and what to fix on the
+server before running again, instead of offering to open it. **Verify on the server**
 runs it once in the same way, with the same questions (**Save to the server and verify**); when
 the run is stored, it opens by itself in the report player with the list Vision in front.
 
