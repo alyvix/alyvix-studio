@@ -1,0 +1,224 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { expect, test } from "vitest";
+import { TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
+import {
+  AssistantTools,
+  toolDefinitions,
+  type AssistantHost,
+  type CodeFiles,
+  type Proposal,
+  type ToolResult,
+} from "./index.js";
+
+const main = { kind: "event", id: "main" } as const;
+
+/** A host that writes down what it was asked, and answers a review as the test says. */
+class FakeHost implements AssistantHost {
+  files: Record<string, string> = {};
+  accept = true;
+  readonly reviews: Proposal[] = [];
+  readonly sessionCalls: string[] = [];
+  validated: { nodes: number; code: CodeFiles } | undefined;
+  /** What the user does while the review is open. */
+  duringReview: () => void = () => undefined;
+
+  code(): CodeFiles {
+    return this.files;
+  }
+
+  writeCode(files: CodeFiles): void {
+    this.files = { ...this.files, ...files };
+  }
+
+  review(proposal: Proposal): Promise<boolean> {
+    this.reviews.push(proposal);
+    this.duringReview();
+    return Promise.resolve(this.accept);
+  }
+
+  validate(model: TestcaseModel, code: CodeFiles): Promise<ToolResult> {
+    this.validated = { nodes: model.graph(main)?.nodes.length ?? 0, code };
+    return Promise.resolve({ ok: true, content: { problems: [] } });
+  }
+
+  session(name: string): Promise<ToolResult> {
+    this.sessionCalls.push(name);
+    return Promise.resolve({ ok: true, content: {} });
+  }
+}
+
+function start(): { editor: TestcaseEditor; host: FakeHost; tools: AssistantTools } {
+  const editor = new TestcaseEditor(TestcaseModel.blank());
+  const host = new FakeHost();
+  return { editor, host, tools: new AssistantTools(editor, host) };
+}
+
+function addNode(tools: AssistantTools, type: string, id: string): Promise<ToolResult> {
+  return tools.call("add_node", { graph: main, node: { type, id }, position: { x: 0, y: 200 } });
+}
+
+function nodeIds(model: TestcaseModel): string[] {
+  return model.graph(main)?.nodes.map((node) => node.id) ?? [];
+}
+
+test("every command but the one that needs a picture is a tool, with the node types in add_node", () => {
+  const definitions = toolDefinitions();
+  const names = definitions.map((tool) => tool.name);
+  expect(names).toEqual(expect.arrayContaining(["add_node", "connect", "set_input", "validate"]));
+  expect(names).toContain("remove_screenshot");
+  expect(names).not.toContain("add_screenshot");
+  expect(new Set(names).size).toBe(names.length);
+  for (const tool of definitions) {
+    expect(tool.description).not.toBe("");
+    expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
+  }
+  // The member that says which command it is became the name of the tool.
+  const connect = definitions.find((tool) => tool.name === "connect");
+  expect(Object.keys(connect?.inputSchema["properties"] ?? {})).toEqual(["graph", "from", "to"]);
+  expect(connect?.inputSchema["required"]).toEqual(["graph", "from", "to"]);
+  const addNodeTool = definitions.find((tool) => tool.name === "add_node");
+  expect(addNodeTool?.description).toContain("web.click (Click)");
+});
+
+test("changes wait in a proposal that the reading tools see, and become one undo step", async () => {
+  const { editor, host, tools } = start();
+  const before = editor.model;
+
+  expect(await addNode(tools, "web.goto", "open")).toEqual({
+    ok: true,
+    content: { created: ["open"] },
+  });
+  expect(await addNode(tools, "web.click", "press")).toMatchObject({ ok: true });
+  expect(
+    await tools.call("connect", { graph: main, from: ["open", "then"], to: ["press", "in"] }),
+  ).toMatchObject({ ok: true });
+
+  expect(editor.model).toBe(before);
+  expect(tools.proposal?.commands).toHaveLength(3);
+  expect(tools.proposal?.before).toBe(before);
+  const outline = await tools.call("get_testcase_outline", {});
+  expect(JSON.stringify(outline)).toContain('"id":"press"');
+  expect(await tools.call("get_node", { graph: main, node: "press" })).toMatchObject({
+    ok: true,
+    content: { node: { type: "web.click" }, edges: [{ from: ["open", "then"] }] },
+  });
+
+  expect(await tools.settle()).toBe("accepted");
+  expect(host.reviews).toHaveLength(1);
+  expect(tools.proposal).toBeUndefined();
+  expect(nodeIds(editor.model)).toEqual(expect.arrayContaining(["open", "press"]));
+  expect(editor.undo()).toBe(true);
+  expect(editor.model).toBe(before);
+  expect(await tools.settle()).toBe("nothing");
+});
+
+test("rejected changes leave the test case as it was", async () => {
+  const { editor, host, tools } = start();
+  const before = editor.model;
+  host.accept = false;
+  await addNode(tools, "web.click", "press");
+  expect(await tools.settle()).toBe("rejected");
+  expect(editor.model).toBe(before);
+  expect(editor.canUndo).toBe(false);
+  expect(tools.proposal).toBeUndefined();
+});
+
+test("with automatic application nobody is asked", async () => {
+  const { editor, host, tools } = start();
+  tools.autoApply = true;
+  await addNode(tools, "web.click", "press");
+  expect(await tools.settle()).toBe("accepted");
+  expect(host.reviews).toHaveLength(0);
+  expect(nodeIds(editor.model)).toContain("press");
+});
+
+test("a refused command, a wrong input and an unknown tool change nothing and say why", async () => {
+  const { tools } = start();
+  expect(
+    await tools.call("connect", { graph: main, from: ["a", "then"], to: ["b", "in"] }),
+  ).toMatchObject({ ok: false, reason: "connection_refused" });
+  expect(await tools.call("add_node", { graph: main, node: { type: "web.click" } })).toMatchObject({
+    ok: false,
+    reason: "invalid_input",
+  });
+  expect(await tools.call("add_node", "web.click")).toMatchObject({ reason: "invalid_input" });
+  expect(await tools.call("get_node_type", { type: "web.fly" })).toMatchObject({
+    reason: "unknown_type",
+  });
+  expect(await tools.call("add_screenshot", {})).toMatchObject({ reason: "unknown_tool" });
+  expect(tools.proposal).toBeUndefined();
+});
+
+test("a change of the user drops the changes that wait", async () => {
+  const { editor, host, tools } = start();
+  await addNode(tools, "web.click", "press");
+  editor.execute({ type: "add_variable", variable: { name: "count", type: "integer" } });
+
+  expect(await tools.call("get_testcase_outline", {})).toMatchObject({
+    reason: "testcase_changed",
+  });
+  expect(tools.proposal).toBeUndefined();
+  expect(await tools.settle()).toBe("nothing");
+
+  // Also when the user changes the test case while the review is open.
+  await addNode(tools, "web.click", "press");
+  host.duringReview = () => {
+    editor.execute({ type: "add_variable", variable: { name: "other", type: "integer" } });
+  };
+  expect(await tools.settle()).toBe("testcase_changed");
+  expect(nodeIds(editor.model)).not.toContain("press");
+});
+
+test("a run settles the changes first, and does not start when they are rejected", async () => {
+  const { editor, host, tools } = start();
+  await addNode(tools, "web.click", "press");
+  expect(await tools.call("run", {})).toMatchObject({ ok: true });
+  expect(host.sessionCalls).toEqual(["run"]);
+  expect(nodeIds(editor.model)).toContain("press");
+
+  host.accept = false;
+  await addNode(tools, "web.click", "again");
+  expect(await tools.call("start_recording", { url: "https://example.org" })).toMatchObject({
+    reason: "changes_rejected",
+  });
+  expect(host.sessionCalls).toEqual(["run"]);
+  expect(await tools.call("get_run_result", {})).toMatchObject({ ok: true });
+});
+
+test("the content of a page is given only when the user allowed it", async () => {
+  const { host, tools } = start();
+  expect(await tools.call("inspect_page", {})).toMatchObject({
+    reason: "page_content_not_allowed",
+  });
+  expect(host.sessionCalls).toEqual([]);
+  tools.pageContentAllowed = true;
+  expect(await tools.call("inspect_page", {})).toMatchObject({ ok: true });
+  expect(host.sessionCalls).toEqual(["inspect_page"]);
+});
+
+test("the code of a code node waits with the other changes", async () => {
+  const { host, tools } = start();
+  await addNode(tools, "web.click", "press");
+  expect(await tools.call("write_code_node", { node: "press", code: "x = 1\n" })).toMatchObject({
+    reason: "not_a_code_node",
+  });
+  await addNode(tools, "code.python", "sum");
+  expect(await tools.call("read_code_node", { node: "sum" })).toMatchObject({ reason: "no_code" });
+  expect(await tools.call("write_code_node", { node: "sum", code: "x = 1\n" })).toMatchObject({
+    ok: true,
+  });
+  expect(await tools.call("read_code_node", { node: "sum" })).toEqual({
+    ok: true,
+    content: { code: "x = 1\n" },
+  });
+
+  await tools.call("validate", {});
+  expect(host.validated?.code).toEqual({ "code/sum.py": "x = 1\n" });
+  expect(host.validated?.nodes).toBe(3);
+  expect(host.files).toEqual({});
+
+  expect(await tools.settle()).toBe("accepted");
+  expect(host.files).toEqual({ "code/sum.py": "x = 1\n" });
+});

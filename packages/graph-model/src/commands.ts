@@ -126,6 +126,10 @@ const editableItemProperties = ["name", "type", "default", "description"] as con
 
 export type Command =
   | {
+      /**
+       * Adds a node of a node type to a graph. `created` is its id. The node is connected
+       * to nothing: its edges are commands of their own.
+       */
       readonly type: "add_node";
       readonly graph: GraphRef;
       /**
@@ -142,6 +146,7 @@ export type Command =
       readonly nodes: readonly string[];
     }
   | {
+      /** Puts nodes at new places on the canvas, by node id. Only layout.json changes. */
       readonly type: "move_nodes";
       readonly graph: GraphRef;
       readonly positions: Readonly<Record<string, Position>>;
@@ -163,13 +168,18 @@ export type Command =
       readonly orientation: Orientation | null;
     }
   | {
-      /** Adds an edge from an output pin to an input pin, when `checkConnection` allows it. */
+      /**
+       * Adds an edge from an output pin to an input pin: an execution edge between execution
+       * pins, a data edge between data pins. Refused, with the reason, when the pins do not
+       * fit (`checkConnection`).
+       */
       readonly type: "connect";
       readonly graph: GraphRef;
       readonly from: PinRef;
       readonly to: PinRef;
     }
   | {
+      /** Takes away the edge between an output pin and an input pin. */
       readonly type: "disconnect";
       readonly graph: GraphRef;
       readonly from: PinRef;
@@ -184,6 +194,7 @@ export type Command =
       readonly source: InputSource | null;
     }
   | {
+      /** Changes properties of a node: its title, its config, its measure and the like. */
       readonly type: "update_node";
       readonly graph: GraphRef;
       readonly node: string;
@@ -204,6 +215,7 @@ export type Command =
       readonly group: string;
     }
   | {
+      /** Changes the name, the nodes or the measure of a group. */
       readonly type: "update_group";
       readonly graph: GraphRef;
       readonly group: string;
@@ -217,17 +229,18 @@ export type Command =
       readonly collapsed: boolean;
     }
   | {
-      /** A new function: an entry node and a return node, connected. */
+      /** Adds a function: an entry node and a return node, connected. `created` is its id. */
       readonly type: "add_function";
       /** Without an id the function gets the first free one of the test case. */
       readonly function: { readonly id?: string; readonly name: string };
     }
   | {
-      /** Refused while a Call function node of the test case calls the function. */
+      /** Takes a function away. Refused while a Call function node of the test case calls it. */
       readonly type: "remove_function";
       readonly function: string;
     }
   | {
+      /** Changes the name, the description, the pins or the measure of a function. */
       readonly type: "update_function";
       readonly function: string;
       readonly changes: FunctionChanges;
@@ -263,12 +276,13 @@ export type Command =
       readonly node: string;
     }
   | {
-      /** A variable of the test case, or of the function `function` names. */
+      /** Adds a variable to the test case, or to the function that `function` names. */
       readonly type: "add_variable";
       readonly function?: string;
       readonly variable: Variable;
     }
   | {
+      /** Changes a variable of the test case, or of the function `function` names. */
       readonly type: "update_variable";
       readonly function?: string;
       /** The name of the variable. */
@@ -276,20 +290,25 @@ export type Command =
       readonly changes: VariableChanges;
     }
   | {
-      /** Refused while a node uses the variable. */
+      /** Takes a variable away. Refused while a node uses it. */
       readonly type: "remove_variable";
       readonly function?: string;
       readonly variable: string;
     }
-  | { readonly type: "add_parameter"; readonly parameter: Parameter }
   | {
+      /** Adds a parameter to the test case: a typed value that a run gets from outside. */
+      readonly type: "add_parameter";
+      readonly parameter: Parameter;
+    }
+  | {
+      /** Changes a parameter of the test case. */
       readonly type: "update_parameter";
       /** The name of the parameter. */
       readonly parameter: string;
       readonly changes: ParameterChanges;
     }
   | {
-      /** Refused while a node or the settings use the parameter. */
+      /** Takes a parameter away. Refused while a node or the settings use it. */
       readonly type: "remove_parameter";
       readonly parameter: string;
     }

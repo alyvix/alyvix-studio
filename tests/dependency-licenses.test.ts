@@ -9,6 +9,9 @@ import { repositoryRoot } from "./repository-files.js";
 // Licenses that can be combined with GPL-3.0-or-later. A new one is added here only after
 // checking it against the GNU license list.
 const allowedLicenses = new Set([
+  // The Zero-clause BSD license asks for nothing; the GNU list names it compatible as long as
+  // the copyright and license notices of the package stay in it.
+  "0BSD",
   "Apache-2.0",
   "BSD-2-Clause",
   "BSD-3-Clause",

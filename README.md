@@ -28,7 +28,8 @@ flowchart LR
         UI["editor-ui: canvas, nodes, panels"]
         RP["report-player: the replay of a run, without drawing"]
         TH["theme: Carbon tokens, light and dark themes, fonts"]
-        MCP["mcp-server: editing commands as tools"]
+        AT["assistant-tools: the tools of an assistant, the review of its changes"]
+        MCP["mcp-server: the tools for other programs"]
     end
     subgraph apps ["apps/"]
         DESK["desktop: Electron main process, preload script, window"]
@@ -38,14 +39,16 @@ flowchart LR
     UI -->|"styles"| TH
     UI -->|"plays the report of a run"| RP
     RP -->|"types of a report"| GM
-    MCP -->|"runs commands"| GM
+    AT -->|"applies commands"| GM
+    MCP -->|"offers the tools"| AT
     DESK -->|"hosts, through the HostBridge interface"| UI
     DESK -->|"JSON-RPC on standard input and output"| RUNTIME
 ```
 
 _The workspaces and how they depend on each other. Today `graph-model`, the host part, the canvas
-adapter and the first components of `editor-ui`, `theme`, `desktop` and the replay of
-`report-player` exist; `mcp-server` is planned. The editor talks to the outside only through
+adapter and the first components of `editor-ui`, `theme`, `desktop`, the replay of
+`report-player` and `assistant-tools` exist; `mcp-server` and the panel of the assistant are
+planned. The editor talks to the outside only through
 one interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a
 test case is a command of `graph-model`, which is the only place where a test case is
 modified._
@@ -1176,6 +1179,78 @@ code of a code node with "Copy as code". `useTestcaseInspector`
 checks its answers and holds the rules; the flow is in [docs/desktop.md](docs/desktop.md)
 ("Inspecting").
 
+### The tools of an assistant
+
+`packages/assistant-tools` is what an assistant gets to work on a test case: a list of tools,
+each with a name, a description and the JSON Schema of its input, and the object that does a
+tool call. No tool is written by hand twice:
+
+- **The edit tools are the commands of `graph-model`.** `scripts/generate.ts` reads the type
+  `Command` (`packages/graph-model/src/commands.ts`) and makes one tool of each command, with
+  the same name: the comment above a command is the description of the tool, and the members
+  of the command are its input. A new command is a new tool after `npm run generate --workspace
+@alyvix/assistant-tools`; a command without a comment stops the generator. `add_screenshot` is
+  left out: a screenshot comes with a picture, which only a capture makes.
+- **The other tools** are the members of the interface `ToolInputs` (`src/inputs.ts`), read the
+  same way: `get_testcase_outline`, `get_node`, `get_node_type`, `read_code_node`,
+  `write_code_node`, `validate`, `run`, `get_run_result`, `start_recording`, `inspect_page`,
+  `test_locator`.
+- **The node types come from the descriptors.** `toolDefinitions` writes the id and the title of
+  every node type of the catalog into the description of `add_node`, and `get_node_type` answers
+  with the whole descriptor of one type, so no text about the nodes is kept by hand.
+
+The result, `src/generated/tool-schemas.ts`, is kept in Git and checked by `npm run
+generate:check`. The three members of a tool definition (`name`, `description`, `inputSchema`)
+are the ones that the tool protocols of the assistants ask for.
+
+```mermaid
+sequenceDiagram
+    participant A as Assistant
+    participant T as AssistantTools
+    participant H as Host (AssistantHost)
+    participant E as TestcaseEditor
+    A->>T: call("add_node", input)
+    Note over T: the input is checked against the schema of the tool
+    T->>T: applyCommand on the test case of the proposal
+    T-->>A: the ids it made, or the refusal with its reason
+    A->>T: call("get_testcase_outline")
+    T-->>A: the test case with the changes that wait
+    A->>T: call("validate")
+    T->>H: validate(the test case with the changes, its code)
+    H-->>T: the problems the runtime finds
+    T-->>A: the problems
+    Note over A,H: the turn of the assistant is over
+    H->>T: settle()
+    T->>H: review(proposal)
+    H-->>T: the answer of the user, accept or reject
+    T->>E: execute(the commands), when accepted
+    T->>H: writeCode(the new code files), when accepted
+    T-->>H: accepted, rejected, testcase_changed or nothing
+```
+
+_One turn of an assistant. Nothing reaches the test case of the editor before the user accepts._
+
+- **A change waits in a proposal** (`AssistantTools`, `src/assistant.ts`). A command is applied
+  to a copy that shares everything unchanged with the test case of the editor, so a refused
+  command answers at once with its reason, and the reading tools and `validate` see the changes
+  made so far. The new text of a code file waits in the same proposal.
+- **The user accepts or rejects the whole proposal.** `settle` asks the host to show it
+  (`review`): `before` and `after` are two test cases, which the view that compares two
+  revisions can draw. Accepted, the commands become one step of the undo list. With `autoApply`,
+  which the user sets for a conversation, nobody is asked.
+- **`run` and `start_recording` work on the test case of the editor**, so they settle the
+  proposal first, and start nothing when the user rejects it.
+- **When the user changes the test case meanwhile**, the proposal no longer fits: it is dropped,
+  and the next tool call tells the assistant to read the test case again.
+- **Privacy.** The documents of a test case never hold the value of a secret. `inspect_page`
+  gives the content of a page, so it answers only when `pageContentAllowed` is set, which the
+  user does for a conversation.
+
+The host gives what the package cannot do alone (`AssistantHost`): the code files, the review,
+the validation by the runtime and the tools of the session. The package knows nothing of
+Electron, of Vue or of a provider of assistants: the panel of Studio and the tool server for
+other programs are two hosts of the same tools.
+
 ### Servers and the vault
 
 **Settings, Servers** keeps the profiles of the Alyvix Servers the user works with: a name, the
@@ -1493,6 +1568,12 @@ packages/editor-ui/         the editor
   src/i18n/                 the translator and en.json, the sentences of the editor
 packages/report-player/     the replay of a run, without drawing: the steps of a report and the timeline
                             of the replay (timeline.ts), the player that a view binds to (replay.ts)
+packages/assistant-tools/   the tools of an assistant: the tool definitions (definitions.ts), the inputs
+                            of the tools that are not commands (inputs.ts), what the reading tools
+                            answer (read.ts), the tool calls and the proposal (assistant.ts)
+  scripts/generate.ts       writes src/generated from the commands of graph-model and from inputs.ts;
+                            --check compares instead
+  src/generated/            generated: every tool with its description and input schema (do not edit)
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
   scss/                     styles.scss and the overrides of Carbon components
   src/                      applyTheme: the class of the chosen theme on an element
@@ -1527,7 +1608,7 @@ package.json                workspaces, scripts, tool versions
 | Format                                                    | `npm run format:check`   |
 | Lint                                                      | `npm run lint`           |
 | Types                                                     | `npm run typecheck`      |
-| Generated files match the pinned specification            | `npm run generate:check` |
+| Generated files match the specification and the commands  | `npm run generate:check` |
 | Tests (including SPDX headers and dependency licenses)    | `npm test`               |
 | Advisories                                                | `npm audit`              |
 | All of the first five                                     | `npm run check`          |

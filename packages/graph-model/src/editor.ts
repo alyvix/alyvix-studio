@@ -31,7 +31,8 @@ export class TestcaseEditor {
 
   constructor(
     model: TestcaseModel,
-    private readonly options: CommandOptions = { defaultOrientation: "vertical" },
+    /** What `applyCommand` needs to make of a command what this editor makes of it. */
+    readonly options: CommandOptions = { defaultOrientation: "vertical" },
   ) {
     this.current = model;
     this.saved = model;

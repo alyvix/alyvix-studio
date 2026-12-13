@@ -1,0 +1,19 @@
+{
+  "name": "@alyvix/assistant-tools",
+  "version": "0.1.0",
+  "description": "The tools with which an assistant reads and changes an Alyvix test case, made from the commands of the editor, with the review of its changes",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "node --experimental-strip-types scripts/generate.ts",
+    "generate:check": "node --experimental-strip-types scripts/generate.ts --check"
+  },
+  "dependencies": {
+    "@alyvix/graph-model": "^0.1.0",
+    "@cfworker/json-schema": "^4.1.8"
+  }
+}
