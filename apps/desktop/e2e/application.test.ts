@@ -2828,6 +2828,20 @@ document.querySelector("button").onclick = () => {
 };
 </script>`;
 
+// Prints what a report says about the time of its videos and of its steps, for the message of a
+// failed check: when each video began, and when each step began on the clock of the run and how
+// long that clock had stood still by then.
+const VIDEO_TIMES = `
+import json
+import sys
+import zipfile
+with zipfile.ZipFile(sys.argv[1]) as report:
+    run = json.loads(report.read("run.json"))
+    flow = [json.loads(line) for line in report.read("flow.jsonl").splitlines() if line.strip()]
+steps = [[line["ref"].get("node"), line["start_offset_us"], line.get("unmeasured_us")] for line in flow]
+print(json.dumps({"videos": run.get("videos"), "steps": steps}))
+`;
+
 // Writes a test case that presses the button of the page twice, opens the page again in a second
 // tab and presses it there once, with a wait after each press, then closes that tab and waits. It
 // keeps the video of the run and its graphs have no layout.
@@ -2893,6 +2907,7 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
   let page: Page;
   let folder: string;
   let report: string;
+  let times: string;
   const server = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/html" }).end(COLOUR_PAGE);
   });
@@ -2925,6 +2940,49 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
       return names[lit] ?? `unknown (${lit})`;
     });
 
+  /**
+   * Where the video stands and the colours of its pictures from 0.4 s before to 0.4 s after, for
+   * the message of a failed check. The video stays where the last picture was read.
+   */
+  const around = (): Promise<string> =>
+    page.locator('[data-test="report-video-player"]').evaluate(async (video: HTMLVideoElement) => {
+      const context = document.createElement("canvas").getContext("2d");
+      if (context === null) return "no canvas to read the pictures";
+      const now = video.currentTime;
+      const seen: string[] = [];
+      for (let step = -20; step <= 20; step += 1) {
+        const time = now + step * 0.02;
+        if (time < 0 || time > video.duration) continue;
+        await new Promise<void>((done) => {
+          video.addEventListener("seeked", () => done(), { once: true });
+          video.currentTime = time;
+        });
+        context.canvas.width = video.videoWidth;
+        context.canvas.height = video.videoHeight;
+        context.drawImage(video, 0, 0);
+        const [red = 0, green = 0, blue = 0] = context.getImageData(
+          Math.floor(video.videoWidth / 2),
+          Math.floor(video.videoHeight / 2),
+          1,
+          1,
+        ).data;
+        const lit = `${red > 128 ? "r" : ""}${green > 128 ? "g" : ""}${blue > 128 ? "b" : ""}`;
+        seen.push(`${time.toFixed(2)}=${lit}`);
+      }
+      return `the video stood at ${now.toFixed(3)} s of ${video.duration.toFixed(3)} s; around it: ${seen.join(" ")}`;
+    });
+
+  /** Waits until the video panel shows a colour; a failure says what the video and the report hold. */
+  async function shows(expected: string): Promise<void> {
+    try {
+      await expect.poll(shown, { timeout: 15_000 }).toBe(expected);
+    } catch (error) {
+      const outside = await page.locator('[data-test="report-video-outside"]').count();
+      const pictures = outside > 0 ? "the panel shows no picture" : await around();
+      throw new Error(`${String(error)}\n${pictures}\nthe report: ${times}`, { cause: error });
+    }
+  }
+
   /** Shows the video of a page at the moment a step of the run began. */
   async function at(pageNumber: number, step: number): Promise<void> {
     await page
@@ -2950,6 +3008,7 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     const written = (await readdir(folder)).find((name) => name.endsWith(".report.alyvix"));
     if (written === undefined) throw new Error("the run wrote no report");
     report = join(folder, written);
+    times = (await run(realPython, ["-I", "-c", VIDEO_TIMES, report])).stdout.trim();
     started = await start({ runtimePython: realPython });
     page = started.page;
     await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
@@ -2973,25 +3032,24 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     // closed_wait, end, and the start of the Exit graph. A step is looked at when it begins, so
     // the page still shows what the steps before it did: a press is 700 ms old by then, and the
     // next one has not come.
-    const colour = { timeout: 15_000 };
     await at(1, 4);
-    await expect.poll(shown, colour).toBe("red");
+    await shows("red");
     await at(1, 6);
-    await expect.poll(shown, colour).toBe("green");
+    await shows("green");
     // The second page has its own video, which has no picture of the time before the page
     // opened or after it closed: the panel says so and does not show the page of another time.
     await at(2, 2);
-    await expect.poll(shown, colour).toBe("before");
+    await shows("before");
     // A run waits for the first picture of a page that just opened, so the video has the page
     // as it was before its first press.
     await at(2, 7);
-    await expect.poll(shown, colour).toBe("white");
+    await shows("white");
     await at(2, 9);
-    await expect.poll(shown, colour).toBe("red");
+    await shows("red");
     await at(2, 11);
-    await expect.poll(shown, colour).toBe("after");
+    await shows("after");
     await at(1, 9);
-    await expect.poll(shown, colour).toBe("green");
+    await shows("green");
   });
 
   test("the report passes the accessibility rules in the light and in the dark theme", async () => {
