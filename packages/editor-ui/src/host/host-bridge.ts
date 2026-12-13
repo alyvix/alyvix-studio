@@ -414,6 +414,8 @@ export interface ServerRun {
   readonly trigger: "schedule" | "manual" | "upload";
   /** Why it failed, in the words of the server; missing when the server says nothing. */
   readonly error?: string;
+  /** False for a run that could not start: the server keeps no report of it. */
+  readonly hasReport: boolean;
 }
 
 /** One page of the runs of a test case, the newest first. */

@@ -639,6 +639,33 @@ async function capturePicture(target: { graph: GraphRef; node: string }): Promis
 }
 
 /**
+ * "Use as the screenshot of this node" in a report: the picture of a step of the run becomes the
+ * definition screenshot of the node, the report closes and the drawing opens on the picture, as
+ * after a capture of the page. The answer is why the editor refused it, in the words of the user;
+ * the report stays open to say it.
+ */
+function pictureFromReport(
+  target: { graph: GraphRef; node: string },
+  captured: CapturedPicture,
+): string {
+  const label = pictureLabel(target.node, target.graph);
+  const result = editor.value.execute(
+    ...pictureCommands(editor.value.model, target.graph, target.node, captured),
+  );
+  if (!result.ok) {
+    // The message of the editor names the schema of the test case: the user gets plain words.
+    console.warn(result.message);
+    return t("report.panels.use.refused", { node: label });
+  }
+  file.closeReport();
+  serverDialog.value = undefined;
+  settingsOpen.value = false;
+  picture.value = { ...target, label };
+  showPicture();
+  return "";
+}
+
+/**
  * "Add vision step" while recording: a vision node with the picture of the page goes after the
  * last recorded node, and its picture opens so the user draws at once. The recording goes on.
  */
@@ -1457,7 +1484,9 @@ onBeforeUnmount(() => {
       :rendering="rendering"
       :clipboard="host.clipboard"
       :session="session"
+      :open="{ model, id: testcaseId, name }"
       @close="file.closeReport()"
+      :give-picture="pictureFromReport"
     />
 
     <footer class="editor__status">

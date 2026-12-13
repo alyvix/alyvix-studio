@@ -108,11 +108,12 @@ Rules that every implementation follows:
   `cancelInstall` ends an install that is going on. A refusal is a `HostError`: `cancelled`,
   `not_saved`, `install_running`, `requirements_invalid`, or `packages_not_installed` with the
   last lines of the installer in `data.output`.
-- **The editor names only locations its host gave it.** A path for `load` or `save` comes from
-  `pickToOpen` or `pickToSave`; the desktop host refuses any other one (`not_allowed`).
+- **The editor names only locations its host gave it.** A path for `load`, `save` or
+  `capture.report` comes from `pickToOpen` or `pickToSave`, or is the report of the last run or of
+  a run of a server that the host wrote; the desktop host refuses any other one (`not_allowed`).
 - **The editor never reads a file.** `RuntimeSession.readPicture` gives a picture as a `data:`
   address, and only for a path that the runtime named to that session (in `record.action` or in
-  the answer of `screenshot.read`, `capture.screenshot` or `report.picture`); the desktop host
+  the answer of `screenshot.read`, `capture.screenshot`, `capture.report` or `report.picture`); the desktop host
   refuses any other one (`not_allowed`). The pictures of `vision.suggest` and `vision.test` follow
   the same rule. `RuntimeSession.videoAddress` gives a video of the report that the session
   loaded last, named as in the report (`video.webm`), as an address the page can play; the

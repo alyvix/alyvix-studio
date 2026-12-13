@@ -1817,6 +1817,8 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     duration_us: 12_345_678,
     state: run.exit === "ok" ? 0 : 2,
     error_code: run.error_message === null ? null : "not_started",
+    // A run that could not start never met a runtime, as on the real server.
+    runtime_version: run.error_message === null ? "0.1.0" : null,
     arguments: {},
   });
 
@@ -2518,6 +2520,9 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     expect(failed).toContain("Failed");
     expect(failed).toContain("No place of the tenant has the location rome.");
     expect(failed).toMatch(/Started by its schedule, 12[.,]3 s/);
+    // A run that could not start has no report: the row says so instead of offering to open it.
+    expect(failed).toContain("No report: this run could not start.");
+    expect(await runRows().nth(2).locator('[data-test="server-run-report"]').count()).toBe(0);
     expect(await runsDialogRules()).toEqual([]);
 
     // The older ones, on request; the run of another test case is not among them.
@@ -2597,13 +2602,12 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     });
     await stateIs("not_started");
     expect(await runState().textContent()).toContain(
-      "The run did not start: No place can take the run: the runner of rome is offline.",
+      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline.",
     );
-    // Its run has no report: the sentence says so, and where the error is.
-    await page.click('[data-test="server-run-open"]');
-    await runRefusal()
-      .filter({ hasText: "there is no report file to open. The error of the run says why" })
-      .waitFor();
+    // Its run has no report: nothing offers to open it, here or in the list.
+    await expect.poll(() => runRows().first().getAttribute("data-run-id")).toBe(failed.id);
+    expect(await page.locator('[data-test="server-run-open"]').count()).toBe(0);
+    expect(await runRows().first().textContent()).toContain("No report: this run could not start.");
     expect(await runsDialogRules()).toEqual([]);
 
     // A run that ended but was not stored.
@@ -2657,6 +2661,103 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     runRequests.set(lastRequest(), { state: "finished", run_id: null, reason: null });
     await stateIs("finished");
   });
+
+  test("verify runs once as run once does, and opens its stored run with the vision nodes in front, where a picture becomes the screenshot of a node", async () => {
+    const portal = named("portal_login");
+    // A run that does not start says why, in the words of run once, and nothing opens.
+    locations = ["local"];
+    await page.click('[data-test="server-verify"]');
+    await stateIs("queued");
+    runRequests.set(lastRequest(), {
+      state: "not_started",
+      run_id: null,
+      reason: "No place can take the run: the runner of rome is offline.",
+    });
+    await stateIs("not_started");
+    expect(await runState().textContent()).toContain(
+      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline.",
+    );
+    expect(await page.locator('[data-test="report-view"]').count()).toBe(0);
+    expect(await page.locator('[data-test="server-run-open"]').count()).toBe(0);
+    expect(await runsDialogRules()).toEqual([]);
+
+    // A run that the server stored without saying which one: the list has it.
+    await page.click('[data-test="server-verify"]');
+    await stateIs("queued");
+    runRequests.set(lastRequest(), { state: "finished", run_id: null, reason: null });
+    await runRefusal().filter({ hasText: "open it from the list below" }).waitFor();
+
+    // Changes that are not on the server: the same question, about a verification.
+    await page.click('[data-test="server-runs-close"]');
+    await addGoTo(page);
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="file-server-runs"]');
+    await page.click('[data-test="server-verify"]');
+    expect(await page.textContent('[data-test="server-run-save-and-run"]')).toContain(
+      "Save to the server and verify",
+    );
+    expect(await page.textContent('[data-test="server-run-as-is"]')).toContain(
+      "Verify the revision of the server",
+    );
+    expect(await runsDialogRules()).toEqual([]);
+    await page.click('[data-test="server-run-save-and-run"]');
+    await stateIs("queued");
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    // Stored: the run opens by itself, with the list of its vision nodes in front.
+    const stored = addRun(portal, { trigger: "manual", report: colourFile });
+    runRequests.set(lastRequest(), { state: "finished", run_id: stored.id, reason: null });
+    await page.waitForSelector('[data-test="report-view"]', { timeout: 15_000 });
+    expect(await page.getAttribute('[data-test="report-tab-vision"]', "aria-selected")).toBe(
+      "true",
+    );
+    await page.waitForSelector('[data-test="report-vision-none"]');
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector(runsDialog);
+
+    // A test case with vision nodes, on the server: its verified run lists them, and the picture
+    // of a step becomes the screenshot of its node in the copy open in the editor.
+    const folder = await mkdtemp(join(tmpdir(), "studio-server-vision-"));
+    let vision: Buffer;
+    let report: Buffer;
+    const site = await visionCases(folder);
+    try {
+      report = await readFile(await visionReport(join(folder, "vision.alyvix")));
+      vision = await readFile(join(folder, "vision.alyvix"));
+    } finally {
+      site.closeAllConnections();
+      site.close();
+      await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+    }
+    const check = addTestcase("vision_check", vision, "ada@example.com", identityOf(vision));
+    await page.click('[data-test="server-runs-close"]');
+    await openFromServer("vision_check", true);
+    await expect.poll(name).toBe("vision_check");
+    await page.click('[data-test="file-server-runs"]');
+    await page.click('[data-test="server-verify"]');
+    // The nodes of the file had no place yet: Studio placed them, a change the server lacks.
+    await page.click('[data-test="server-run-as-is"]');
+    await stateIs("queued");
+    const verified = addRun(check, { trigger: "manual", report });
+    runRequests.set(lastRequest(), { state: "finished", run_id: verified.id, reason: null });
+    const found = page.locator('[data-test="report-vision-step"][data-node="find"]');
+    await found.waitFor({ timeout: 15_000 });
+    expect(await found.getAttribute("data-outcome")).toBe("found");
+    await found.locator('[data-test="report-vision-node"]').click();
+    await expect.poll(() => found.getAttribute("aria-current")).toBe("step");
+    await page.click('[data-test="report-tab-step"]');
+    await page.click('[data-test="report-use-picture"]');
+    await page.waitForSelector('[data-test="vision-surface"]', { timeout: 30_000 });
+    await page.waitForSelector('[data-test="component-mark"]');
+    expect(await page.locator('[data-test="report-view"]').count()).toBe(0);
+    await expect.poll(runReportFiles).toEqual([]);
+
+    // The next tests are about portal_login again.
+    await answerDialogs(started.application, { discard: true });
+    await openFromServer("portal_login", true);
+    await expect.poll(name).toBe("portal_login");
+    await page.click('[data-test="file-server-runs"]');
+    await page.waitForSelector(runsDialog);
+  }, 240_000);
 
   test("each refusal of run once and of the runs says what is wrong and what to do", async () => {
     locations = [];
@@ -3390,6 +3491,125 @@ async function colourReport(site: string, folder: string): Promise<string> {
   return join(folder, written);
 }
 
+// Writes into a folder the page `page.html`, with two pictures, and three test cases that look
+// for them: `vision.alyvix` has the vision object "find", whose main image and sub image are on
+// the page, then "absent", whose template is on no page; `gone.alyvix` is the same test case,
+// with the same identity, without "find"; `media.alyvix` is another test case that also has a
+// node that can change the color scheme, so its report cannot tell it. Each run keeps a picture
+// of each node, after it succeeds or fails.
+const VISION_CASE = `
+import base64
+import struct
+import sys
+import zlib
+from pathlib import Path
+from alyvix import testcase
+site, folder = sys.argv[1], Path(sys.argv[2])
+
+def png(width, height, pixel):
+    rows = b"".join(
+        b"\\x00" + b"".join(bytes(pixel(x, y)) for x in range(width)) for y in range(height)
+    )
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+templates = {
+    "logo.png": png(32, 32, lambda x, y: (x * 8, y * 8, (x + y) * 4)),
+    "mark.png": png(24, 24, lambda x, y: (220, x * 10, 250 - y * 10)),
+    "absent.png": png(32, 32, lambda x, y: (255 - y * 8, 128, x * 8)),
+}
+def shown(name, left, top):
+    data = base64.b64encode(templates[name]).decode()
+    return f'<img alt="" src="data:image/png;base64,{data}" style="position:absolute;left:{left}px;top:{top}px">'
+(folder / "page.html").write_text(
+    "<!doctype html><title>Vision</title><style>body { margin: 0; background: #fff; }</style>"
+    + shown("logo.png", 100, 80) + shown("mark.png", 300, 90)
+)
+
+def image(component, template, x, y, size, threshold, **more):
+    rect = {"x": x, "y": y, "width": size, "height": size}
+    return {"id": component, "type": "image", "rect": rect,
+            "image": {"template": template, "threshold": threshold, "colors": True}, **more}
+around = {"rect": {"x": 280, "y": 70, "width": 64, "height": 64},
+          "unlimited": {"left": False, "up": False, "right": False, "down": False}}
+find = {"id": "find", "type": "vision.object", "title": "Order logo", "config": {"components": [
+    image("logo", "logo.png", 100, 80, 32, 0.9, name="Logo"),
+    # A smooth gradient: with a lower threshold a place next to it comes first, and hides it.
+    image("mark", "mark.png", 300, 90, 24, 0.95, region=around),
+]}}
+absent = {"id": "absent", "type": "vision.object", "title": "Missing badge", "timeout_ms": 1500,
+          "config": {"components": [image("badge", "absent.png", 100, 80, 32, 0.9)]}}
+media = {"id": "media", "type": "web.emulate_media", "inputs": {"color_scheme": {"value": "light"}}}
+
+def logic(steps):
+    nodes = [{"id": "start", "type": "flow.start"}, {"id": "open", "type": "web.goto", "inputs": {"url": {"value": site}}}, *steps]
+    edges = [{"kind": "exec", "from": [a["id"], "then"], "to": [b["id"], "in"]} for a, b in zip(nodes, nodes[1:])]
+    def only_start(name):
+        return {"nodes": [{"id": name, "type": "flow.start"}], "edges": []}
+    return {
+        "format": 1,
+        "settings": {
+            "browser": {"engine": "chromium", "viewport": {"width": 640, "height": 400},
+                        "device_scale_factor": 1, "locale": "en-US"},
+            "screenshots": {"on_success": True, "on_failure": True, "definition": False},
+            "artifacts": {"video": "off", "network_log": "off", "diagnostic_trace": "off"},
+            "measures": {"default_detail": "basic", "timing_source": "browser", "declared_from_code": True},
+        },
+        "parameters": [],
+        "variables": [],
+        "graphs": {"main": {"nodes": nodes, "edges": edges}, "fail": only_start("f1"), "exit": only_start("e1")},
+        "functions": {},
+    }
+
+def write(steps, name, made=None):
+    made = made or testcase.new({})
+    made.logic = logic(steps)
+    for template, data in templates.items():
+        made.archive.insert("assets/templates/" + template, data)
+    testcase.save(made, folder / name)
+
+write([find, absent], "vision.alyvix")
+write([absent], "gone.alyvix", testcase.load(folder / "vision.alyvix"))
+write([media, find, absent], "media.alyvix")
+`;
+
+/** Runs a test case file with the runtime, which writes its report into a folder of its own. */
+async function visionReport(file: string): Promise<string> {
+  const folder = `${file}-run`;
+  // The run fails at the node that finds nothing: its report is what counts.
+  const ended = await promisify(execFile)(realPython, [
+    "-I",
+    "-m",
+    "alyvix",
+    "run",
+    "--output-dir",
+    folder,
+    file,
+  ]).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  const written = (await readdir(folder).catch(() => [])).find((name) =>
+    name.endsWith(".report.alyvix"),
+  );
+  if (written === undefined) throw new Error("the run wrote no report", { cause: ended });
+  return join(folder, written);
+}
+
+/** Serves the page of VISION_CASE, which the script writes into `folder`, and writes the cases. */
+async function visionCases(folder: string): Promise<Server> {
+  const site = createServer((_request, response) => {
+    void readFile(join(folder, "page.html")).then((page) =>
+      response.writeHead(200, { "content-type": "text/html" }).end(page),
+    );
+  });
+  const address = await listen(site);
+  await promisify(execFile)(realPython, ["-I", "-c", VISION_CASE, address, folder]);
+  return site;
+}
+
 describe.skipIf(realPython === "")("the video of a report, with a runtime", () => {
   let started: Started;
   let page: Page;
@@ -3536,7 +3756,7 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     for (const theme of ["light", "dark"]) {
       await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
       await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
-      for (const tab of ["step", "values", "log", "video", "network", "transactions"]) {
+      for (const tab of ["step", "values", "log", "video", "network", "transactions", "vision"]) {
         await page.click(`[data-test="report-tab-${tab}"]`);
         const found = await page.evaluate(async () => {
           const result = await (window as unknown as { axe: typeof axe }).axe.run(
@@ -3584,6 +3804,225 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     // The Exit graph was never on screen: it gets its layout now, from far away.
     await page.click('[data-test="graph-exit"]');
     await page.waitForSelector(canvasNode("e1"));
+  });
+});
+
+describe.skipIf(realPython === "")("the vision nodes of a report, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let site: Server;
+  let report: string;
+
+  const name = (): Promise<string | null> => page.textContent('[data-test="testcase-name"]');
+  const row = (node: string): Locator =>
+    page.locator(`[data-test="report-vision-step"][data-node="${node}"]`);
+
+  async function openFile(path: string): Promise<void> {
+    await answerDialogs(started.application, { open: path, discard: true });
+    await page.click('[data-test="file-open"]');
+  }
+
+  /** Opens a test case of VISION_CASE in the editor, then a report over it. */
+  async function openOver(testcase: string, path: string): Promise<void> {
+    await openFile(join(folder, `${testcase}.alyvix`));
+    await expect.poll(name).toBe(testcase);
+    await openFile(path);
+    await page.waitForSelector('[data-test="report-view"]');
+  }
+
+  /** Shows the step of a node from the list "Vision", in the panel of the step. */
+  async function stepOf(node: string): Promise<void> {
+    await page.click('[data-test="report-tab-vision"]');
+    await row(node).locator('[data-test="report-vision-node"]').click();
+    await expect.poll(() => row(node).getAttribute("aria-current")).toBe("step");
+    await page.click('[data-test="report-tab-step"]');
+  }
+
+  /** The broken accessibility rules of a part of the window, in the light and in the dark theme. */
+  async function rulesOf(selector: string): Promise<string[]> {
+    await page.evaluate(axe.source);
+    const broken: string[] = [];
+    for (const theme of ["dark", "light"]) {
+      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
+      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
+      // A field changes its colors with a transition: the rules look at the colors it ends with.
+      // Only the transitions: a spinner turns forever.
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((each) => each instanceof CSSTransition)
+            .map((each) => each.finished.catch(() => undefined)),
+        ),
+      );
+      const found = await page.evaluate(async (part) => {
+        const result = await (window as unknown as { axe: typeof axe }).axe.run(
+          { include: [[part]] },
+          { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
+        );
+        return result.violations.flatMap((rule) =>
+          rule.nodes.map(
+            (node) => `${rule.id}: ${node.target.join(" ")} (${node.any[0]?.message ?? ""})`,
+          ),
+        );
+      }, selector);
+      // The white on the green of the product is the color of every main button.
+      broken.push(
+        ...found
+          .filter((rule) => !rule.includes("foreground color: #ffffff, background color: #0a9d81"))
+          .map((rule) => `${theme} theme, ${selector}: ${rule}`),
+      );
+    }
+    return broken;
+  }
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), "studio-vision-report-"));
+    site = await visionCases(folder);
+    report = await visionReport(join(folder, "vision.alyvix"));
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+  }, 120_000);
+  afterAll(async () => {
+    await started.stop();
+    site.closeAllConnections();
+    site.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("the list Vision has each vision node of the run, found or not by its outcome, with its best scores, thresholds and time", async () => {
+    await openOver("vision", report);
+    await page.click('[data-test="report-tab-vision"]');
+    const steps = page.locator('[data-test="report-vision-step"]');
+    expect(await steps.evaluateAll((rows) => rows.map((each) => each.dataset["node"]))).toEqual([
+      "find",
+      "absent",
+    ]);
+    expect(await row("find").getAttribute("data-outcome")).toBe("found");
+    expect(await row("absent").getAttribute("data-outcome")).toBe("not_found");
+    expect(await row("find").locator('[data-test="report-vision-node"]').textContent()).toContain(
+      "Order logo",
+    );
+    // The object has two image components: a line for each, with the score that the runtime
+    // wrote and the threshold of the component.
+    const scores = row("find").locator('[data-test="report-vision-score"]');
+    const lines = (await scores.allTextContents()).map((line) => line.replace(/\s+/g, " ").trim());
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^Logo \(main\): (0\.9\d*|1), threshold 0\.9$/);
+    expect(lines[1]).toMatch(/^mark: (0\.9[5-9]\d*|1), threshold 0\.95$/);
+    const missing = (await row("absent").locator('[data-test="report-vision-score"]').textContent())
+      ?.replace(/\s+/g, " ")
+      .trim();
+    expect(missing).toMatch(/^badge \(main\): 0\.\d+, threshold 0\.9$/);
+    expect(
+      await row("absent").locator('[data-test="report-vision-outcome"]').textContent(),
+    ).toMatch(/Not found\s*The object was not on the page within 1\.\d seconds\./);
+    expect(await row("absent").locator('[data-test="report-vision-time"]').textContent()).toMatch(
+      /^\d[\d,.]* ms$/,
+    );
+
+    // A row leads to its step, as the other lists do.
+    await row("find").locator('[data-test="report-vision-node"]').click();
+    await expect.poll(() => row("find").getAttribute("aria-current")).toBe("step");
+    expect(await row("absent").getAttribute("aria-current")).toBeNull();
+    expect(await rulesOf('[data-test="report-view"]')).toEqual([]);
+  });
+
+  test("a picture of a step whose report tells how it was taken becomes the screenshot of the node, and its drawing opens", async () => {
+    await stepOf("find");
+    expect(await page.textContent('[data-test="report-use-picture-help"]')).toContain(
+      "“vision”, the test case open in the editor",
+    );
+    expect(await rulesOf('[data-test="report-view"]')).toEqual([]);
+    await page.click('[data-test="report-use-picture"]');
+    await page.waitForSelector(
+      '[data-test="vision-surface"], [data-test="report-use-picture-refusal"]',
+      { timeout: 30_000 },
+    );
+    expect(
+      await page.locator('[data-test="report-use-picture-refusal"]').allTextContents(),
+    ).toEqual([]);
+    expect(await page.locator('[data-test="report-view"]').count()).toBe(0);
+    expect(await page.getAttribute('[data-test="picture-tab"]', "aria-selected")).toBe("true");
+    // The components keep their boxes, on the picture of the run.
+    await page.waitForSelector('[data-test="component-logo"]');
+    await page.waitForSelector('[data-test="component-mark"]');
+    expect(await page.locator('[data-test="component-not-whole"]').count()).toBe(0);
+    await page.waitForSelector('[data-test="unsaved"]');
+  });
+
+  test("a step of a node that the open test case no longer has, or of another test case, says so and what to do", async () => {
+    await openOver("gone", report);
+    await stepOf("find");
+    expect(await page.locator('[data-test="report-use-picture"]').count()).toBe(0);
+    expect(await page.textContent('[data-test="report-use-picture-note"]')).toContain(
+      "“gone”, the test case open in the editor, has no vision node “Order logo” any more",
+    );
+    expect(await rulesOf('[data-test="report-view"]')).toEqual([]);
+
+    await page.click('[data-test="report-close"]');
+    await openOver("media", report);
+    await stepOf("find");
+    expect(await page.textContent('[data-test="report-use-picture-note"]')).toContain(
+      "This run is of “vision”, but the test case open in the editor is “media”",
+    );
+    await page.click('[data-test="report-close"]');
+  });
+
+  test("the last run of a test case whose nodes can change the page asks for exactly what its report does not tell", async () => {
+    await expect.poll(name).toBe("media");
+    await page.click('[data-test="run-start"]');
+    await page.locator('[data-test="run-headed"] label').click();
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 60_000,
+    });
+    await page.click('[data-test="run-replay"]');
+    await page.waitForSelector('[data-test="report-view"]');
+    await stepOf("find");
+    await page.click('[data-test="report-use-picture"]');
+    const question = '[data-test="capture-question"]';
+    await page.waitForSelector(question);
+    // The viewport and the scale gave the size of the picture: only the color scheme and the
+    // locale are asked, with the settings of the test case as the proposal.
+    expect(await page.locator('[data-test="capture-viewport"]').count()).toBe(0);
+    expect(await page.locator('[data-test="capture-scale"]').count()).toBe(0);
+    expect(await page.locator('[data-test="capture-engine"]').count()).toBe(0);
+    const scheme = 'select[data-test="capture-scheme"], [data-test="capture-scheme"] select';
+    const locale = 'input[data-test="capture-locale"], [data-test="capture-locale"] input';
+    expect(await page.inputValue(scheme)).toBe("light");
+    expect(await page.inputValue(locale)).toBe("en-US");
+    expect(await rulesOf(question)).toEqual([]);
+
+    await page.fill(locale, "English");
+    await page.click('[data-test="capture-confirm"]');
+    expect(await page.textContent('[data-test="capture-wrong"]')).toContain(
+      "The locale must be a language tag",
+    );
+    await page.fill(locale, "it-IT");
+    await page.selectOption(scheme, "dark");
+    await page.click('[data-test="capture-confirm"]');
+    await page.waitForSelector('[data-test="vision-surface"]', { timeout: 30_000 });
+    await page.waitForSelector('[data-test="component-mark"]');
+
+    // The file keeps the picture with what the user gave.
+    await page.click('[data-test="file-save"]');
+    await expect.poll(() => page.locator('[data-test="unsaved"]').count()).toBe(0);
+    const index = JSON.parse(
+      zipEntry(
+        await readFile(join(folder, "media.alyvix")),
+        "assets/screenshots/index.json",
+      )?.toString() ?? "{}",
+    ) as { screenshots?: { context: object }[] };
+    expect(index.screenshots?.[0]?.context).toMatchObject({
+      viewport: { width: 640, height: 400 },
+      device_scale_factor: 1,
+      browser_engine: "chromium",
+      color_scheme: "dark",
+      locale: "it-IT",
+    });
   });
 });
 

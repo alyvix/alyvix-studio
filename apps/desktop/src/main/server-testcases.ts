@@ -192,6 +192,7 @@ const RUN_PAGE = new Validator(
             exit: { enum: ["ok", "warning", "critical", "failed"] },
             trigger: { enum: ["schedule", "manual", "upload"] },
             error_message: nullable({ type: "string" }),
+            runtime_version: nullable({ type: "string" }),
           },
           required: ["id", "started_at", "duration_us", "exit", "trigger"],
         },
@@ -265,6 +266,8 @@ interface Run {
   readonly exit: ServerRun["exit"];
   readonly trigger: ServerRun["trigger"];
   readonly error_message?: string | null;
+  /** `null` for a run that could not start, of which the server keeps no report. */
+  readonly runtime_version?: string | null;
 }
 
 interface RequestStatus {
@@ -394,7 +397,17 @@ const executionOf = (schedule: Schedule): ServerExecution => ({
 function runOf(run: Run): ServerRun {
   const { id, started_at: startedAt, duration_us: durationUs, exit, trigger } = run;
   const error = run.error_message ?? "";
-  return { id, startedAt, durationUs, exit, trigger, ...(error === "" ? {} : { error }) };
+  // A server that does not say is asked for the report, which then says whether there is one.
+  const hasReport = run.runtime_version !== null;
+  return {
+    id,
+    startedAt,
+    durationUs,
+    exit,
+    trigger,
+    hasReport,
+    ...(error === "" ? {} : { error }),
+  };
 }
 
 function requestOf({ state, run_id: runId, reason }: RequestStatus): ServerRunRequest {

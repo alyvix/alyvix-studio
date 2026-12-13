@@ -380,7 +380,7 @@ export const specSchemas: readonly Schema[] = [
           error_message: { type: "string" },
           attributes: {
             description:
-              "Small typed extras: URL, locator text, match score, metrics of a detail level.",
+              "Small typed extras: URL, locator text, metrics of a detail level. A vision search writes the best match score of its last look, from 0 to 1 and also when nothing was found: score and threshold for vision.find_image, score_<component id> for each image component of vision.object that was searched.",
             type: "object",
             additionalProperties: { type: ["string", "number", "boolean", "null"] },
           },

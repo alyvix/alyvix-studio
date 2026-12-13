@@ -115,6 +115,7 @@ the built application (`apps/desktop/e2e`).
 | A run gets only files the user chose in a dialog of the main process; the window names them by an id and never learns their paths                                                                                     | `runFiles`, `runtime.pick_run_file`, `runtime.start_run` in `host.ts`                                                            |
 | `save` and `screenshot.read` carry only the parameters of the protocol (for each screenshot of `save`: `id`, or `id`, `path`, `context`, `control_rect`)                                                              | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                                                                      |
 | `capture.screenshot` carries no parameter; `vision.suggest` and `vision.test` carry only the parameters of the protocol (`image_path`, `scaling_factor`; `config`, `image_path`, `definition_path`, `scaling_factor`) | `WINDOW_COMMAND_VALIDATORS`, `runtime.request` in `host.ts`                                                                      |
+| `capture.report` carries only `path`, `span_id` and `role` (`on_success` or `on_failure`); its `path` is a report that the window opened from a dialog, the report of its last run or the report of a run of a server | `WINDOW_COMMAND_VALIDATORS`, `FILE_COMMANDS`, `chosenFiles`, `runtime.request` in `host.ts`                                      |
 | The vision commands name only pictures that the runtime named to the session of that window (`image_path`, `definition_path`)                                                                                         | `PICTURE_PARAMS`, `pictures`, `runtime.request` in `host.ts`                                                                     |
 | The window gets the bytes of a picture only when the runtime named its path to the session of that window, only a PNG file and at most 32 MiB                                                                         | `pictures`, `runtime.read_picture` in `host.ts`, `pictures.ts`                                                                   |
 | A picture reaches the page as a `data:` address, so the content security policy stays as it is                                                                                                                        | `pictureAddress` in `pictures.ts`, `img-src` in `pages.ts`                                                                       |
@@ -377,6 +378,62 @@ runtime reads the HAR file of the report and answers rows._
   not open yet or was already closed, and not a picture of another moment.
 - **The network table** shows the start of each request on the clock of the machine, from the
   start of the run, and does not follow the replay.
+- **The list Vision** (`VisionList.vue`, `visionStepsOf` in `report/vision-report.ts`) has each
+  vision node that looks for something (`vision.object`, `vision.find_image`,
+  `vision.find_rectangles`, `vision.read_text`) and that the run reached, in the order the nodes
+  began; a node that ran again is there each time. Found or not comes from how the span ended:
+  `ok`, `warning` and `critical` are found, `vision_not_found` is not found, anything else failed.
+  It never comes from the score, which the runtime takes before it compares the colors. Next to
+  it: the best score of each template in the look that counted (`score` of `vision.find_image`,
+  `score_<component>` of each image component of `vision.object`), the threshold of the test case
+  that ran, and the time of the node. A row leads to its step. A run without such nodes, or a
+  report of a runtime that did not write scores yet, says so in a sentence.
+
+### A picture of a run as the screenshot of a node
+
+On the step of a `vision.object` that has a picture of the page (`on_success` or `on_failure`),
+**Use as the screenshot of this node** makes that picture the definition screenshot of the node in
+the test case open in the editor under the report. It works for a report opened from a file, the
+report of the last run and the report of a run of a server: the main process allows the path of
+each of them for `capture.report`.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant V as ReportView.vue (window)
+    participant Q as CaptureQuestion.vue
+    participant H as host.ts (main process)
+    participant X as Runtime process
+    participant A as EditorApp.vue
+    participant E as TestcaseEditor
+    U->>V: Use as the screenshot of this node
+    Note over V: pictureTargetOf: the open test case has a vision.object with this id,<br/>else a sentence (another test case, or the node is gone) and no button
+    V->>H: invoke("runtime.request", { method: "capture.report", params: { path, span_id, role } })
+    Note over H: path must be allowed for the window (not_allowed), the schema is closed
+    H->>X: capture.report
+    X-->>H: { path, width, height, context, missing }
+    Note over H: adds path to the pictures of the session
+    H-->>V: the same answer
+    opt missing is not empty
+        V->>Q: the members that are missing, proposed from the browser settings of the open test case
+        Q->>U: How was this picture taken?
+        U->>Q: the values, Use the picture
+        Note over Q: completedPicture checks them: a language tag,<br/>a viewport that at the scale gives the size of the picture
+        Q-->>V: the picture with a whole capture context
+    end
+    V->>A: givePicture({ graph, node }, picture)
+    A->>E: add_screenshot, update_node { screenshot_id }, remove_screenshot of an unused old one
+    alt the editor takes the commands
+        Note over A: the report closes and the drawing opens on the picture
+    else the test case would not be valid
+        A-->>V: a plain sentence: nothing changed, take the picture from the page instead
+    end
+```
+
+_The runtime tells only what the report proves: the viewport and the scale when they give the
+size of the picture, the locale and the color scheme when no node of the test case can change
+them. The user gives the rest, starting from the settings of the open test case; Studio never
+fills a member in silently. The picture with marks drawn on it (`annotation`) is not offered._
 
 ## Debugging
 
@@ -1057,7 +1114,8 @@ releases it._
 ### The runs of a test case of a server
 
 **Runs on the server** (next to the name of the server, for a test case of a server) opens
-`ServerRunsDialog`: the runs of the test case, the newest first, and **Run once**.
+`ServerRunsDialog`: the runs of the test case, the newest first, **Run once** and **Verify on the
+server**.
 
 ```mermaid
 sequenceDiagram
@@ -1092,12 +1150,13 @@ file is removed and the editor loads its test case again._
 sequenceDiagram
     participant U as User
     participant D as ServerRunsDialog (window)
+    participant F as testcase-file.ts (window)
     participant M as ServerCopies (main process)
     participant S as Alyvix Server
-    U->>D: Run once on the server
+    U->>D: Run once on the server, or Verify on the server
     opt the test case has changes that are not on the server
-        D->>U: Save to the server and run, Run the revision of the server, or Cancel
-        U->>D: Save to the server and run
+        D->>U: Save to the server and run (or verify), the revision of the server, or Cancel
+        U->>D: Save to the server and run (or verify)
         D->>M: servers.save_testcase { onTop: false } (the usual save)
     end
     D->>M: servers.locations
@@ -1119,17 +1178,28 @@ sequenceDiagram
         M-->>D: ServerRunRequest, shown in words
     end
     D->>M: servers.runs { offset: 0 } (the list again)
-    U->>D: Open the run (when there is a run id)
+    alt Verify, and the run is stored (finished with a run id)
+        D->>F: openServerRun(runId, "vision")
+        Note over F: the report player opens over the editor, with the list Vision in front
+    else Run once, and the run is stored (finished with a run id)
+        U->>D: Open the run
+    else a run that did not start or was not stored
+        D->>U: why, and that there is no report to open
+    end
 ```
 
-_Run once. The server runs its head revision; changes that are only in Studio are not part of the
-run unless the user saves them first. A save that ends in a conflict closes the dialog and shows
-the usual question._
+_Run once and Verify. The server runs its head revision; changes that are only in Studio are not
+part of the run unless the user saves them first. A save that ends in a conflict closes the dialog
+and shows the usual question. Verify is the same request: only the end differs, as its stored run
+opens by itself with the vision nodes in front. A run that did not start or was not stored is said
+in the same words as for Run once; a run stored without a run id in the answer is found in the
+list._
 
 - **The list.** Pages of 50 with `limit` and `offset`; **Show older runs** reads the next page.
   Each row shows when the run started (in the time of the user's computer), how it ended, who
   started it (its schedule, Run once, or an upload of a run made elsewhere), how long it took, and
-  its error.
+  its error. A run that could not start (the server gives it no `runtime_version`) has no report:
+  its row says so instead of offering **Open**.
 - **The report file.** A random folder in `server-copies` of the user data folder; it is removed
   when the report closes, when another run opens, when the window closes or opens another test
   case, and at the next start. Studio checks `Content-Length` first and stops reading past 64 MiB
@@ -1184,16 +1254,16 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                                                                                                                                                                                                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                                                                                                                                       |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                                                                                                                                        |
-| `runtime`      | Sessions, commands, events, runs and debug runs with typed or kept secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE, the install of the Python packages                                                                                           |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                                                                                                                                          |
-| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                                                                                                                      |
-| `recovery`     | The recovery copies of this section                                                                                                                                                                                                                                                                            |
-| `secrets`      | The vault: store, ask, remove the secrets of the parameters of a test case; its state, the passphrase, its deletion                                                                                                                                                                                            |
-| `servers`      | The profiles, sign-in with a token or at the identity provider, sign-out, the trust of a certificate; the test cases of a server: list, open with the editing lease or read-only, create, save, rename, the graph of a newer revision, runs on or off; its runs, the report of a run, Run once and its request |
+| Part           | State                                                                                                                                                                                                                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                                                                                                                                                         |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                                                                                                                                                          |
+| `runtime`      | Sessions, commands, events, runs and debug runs with typed or kept secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE, the install of the Python packages                                                                                                             |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                                                                                                                                                            |
+| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                                                                                                                                        |
+| `recovery`     | The recovery copies of this section                                                                                                                                                                                                                                                                                              |
+| `secrets`      | The vault: store, ask, remove the secrets of the parameters of a test case; its state, the passphrase, its deletion                                                                                                                                                                                                              |
+| `servers`      | The profiles, sign-in with a token or at the identity provider, sign-out, the trust of a certificate; the test cases of a server: list, open with the editing lease or read-only, create, save, rename, the graph of a newer revision, runs on or off; its runs, the report of a run, Run once (also for Verify) and its request |
 
 ## Running it
 

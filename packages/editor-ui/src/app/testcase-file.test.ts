@@ -609,6 +609,9 @@ describe("useTestcaseFile", () => {
       params: { path: "C:\\copies\\r1\\run.report.alyvix" },
     });
     expect(file.report.value?.content.run.hostname).toBe("monitor01");
+    // The file is read again for a picture of a step; the step panel is in front.
+    expect(file.report.value?.path).toBe("C:\\copies\\r1\\run.report.alyvix");
+    expect(file.report.value?.panel).toBeUndefined();
     file.closeReport();
     expect(file.report.value).toBeUndefined();
     expect(calls).toEqual(["open r1", "close"]);

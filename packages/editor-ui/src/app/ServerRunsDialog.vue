@@ -10,8 +10,9 @@ import { useHost } from "./host.js";
 import type { TestcaseFile } from "./testcase-file.js";
 
 // "Runs on the server": the runs that the server of the open test case stored, the newest first,
-// each one opened in the report player; and "Run once", which asks the server to run its revision
-// now and follows the request until the run is stored.
+// each one opened in the report player; "Run once", which asks the server to run its revision now
+// and follows the request until the run is stored; and "Verify", a run once whose run opens by
+// itself in the report player, with the list of its vision nodes in front.
 
 const props = defineProps<{ file: TestcaseFile }>();
 const emit = defineEmits<{ close: [] }>();
@@ -34,6 +35,8 @@ const listRefusal = ref("");
  */
 type Phase = "idle" | "unsaved" | "choosing" | "asking" | "following";
 const phase = ref<Phase>("idle");
+/** "Run once" or "Verify": a verification opens its run once it is stored. */
+const verify = ref(false);
 const locations = shallowRef<readonly string[]>([]);
 const location = ref("");
 const request = shallowRef<ServerRunRequest>();
@@ -59,14 +62,17 @@ async function readRuns(offset: number): Promise<void> {
   }
 }
 
-/** Opens a run in the report player; a refusal is shown next to the list or to "Run once". */
+/**
+ * Opens a run in the report player, a verified one with its vision nodes in front; a refusal is
+ * shown next to the list or to "Run once".
+ */
 async function openRun(runId: string, from: "list" | "once"): Promise<void> {
   if (opening.value) return;
   const shown = from === "list" ? listRefusal : onceRefusal;
   opening.value = true;
   shown.value = "";
   try {
-    await props.file.openServerRun(runId);
+    await props.file.openServerRun(runId, from === "once" && verify.value ? "vision" : undefined);
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
     shown.value = t("server.runs.not_opened", { reason: error.message });
@@ -119,7 +125,8 @@ async function act(step: () => Promise<void>): Promise<void> {
   }
 }
 
-function runOnce(): Promise<void> {
+function runOnce(verifying: boolean): Promise<void> {
+  verify.value = verifying;
   request.value = undefined;
   onceRefusal.value = "";
   if (props.file.modified.value) {
@@ -183,6 +190,9 @@ async function follow(id: string): Promise<void> {
     phase.value = "idle";
     // The run is in the list now, or the list shows that it is not.
     await readRuns(0);
+    if (!verify.value || now.state !== "finished" || left) return;
+    if (now.runId === undefined) onceRefusal.value = t("server.runs.verify_no_run");
+    else await openRun(now.runId, "once");
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
     if (left) return;
@@ -258,10 +268,10 @@ onBeforeUnmount(() => {
             data-test="server-run-save-and-run"
             @click="saveAndRun"
           >
-            {{ t("server.runs.save_and_run") }}
+            {{ verify ? t("server.runs.save_and_verify") : t("server.runs.save_and_run") }}
           </cv-button>
           <cv-button kind="secondary" size="sm" data-test="server-run-as-is" @click="askWhere">
-            {{ t("server.runs.run_as_is") }}
+            {{ verify ? t("server.runs.verify_as_is") : t("server.runs.run_as_is") }}
           </cv-button>
           <cv-button
             kind="secondary"
@@ -292,7 +302,7 @@ onBeforeUnmount(() => {
             data-test="server-run-start"
             @click="act(() => start(location))"
           >
-            {{ t("server.runs.run_here") }}
+            {{ verify ? t("server.runs.verify_here") : t("server.runs.run_here") }}
           </cv-button>
           <cv-button
             kind="secondary"
@@ -310,11 +320,21 @@ onBeforeUnmount(() => {
           size="sm"
           data-test="server-run-once"
           :disabled="phase !== 'idle'"
-          @click="runOnce"
+          @click="runOnce(false)"
         >
           {{ t("server.runs.run_once") }}
         </cv-button>
         <span class="bx--form__helper-text">{{ t("server.runs.run_once_help") }}</span>
+        <cv-button
+          kind="secondary"
+          size="sm"
+          data-test="server-verify"
+          :disabled="phase !== 'idle'"
+          @click="runOnce(true)"
+        >
+          {{ t("server.runs.verify") }}
+        </cv-button>
+        <span class="bx--form__helper-text">{{ t("server.runs.verify_help") }}</span>
       </div>
       <p
         role="status"
@@ -329,7 +349,7 @@ onBeforeUnmount(() => {
         </template>
       </p>
       <cv-button
-        v-if="request?.runId !== undefined && phase === 'idle'"
+        v-if="request?.state === 'finished' && request.runId !== undefined && phase === 'idle'"
         kind="secondary"
         size="sm"
         data-test="server-run-open"
@@ -389,8 +409,16 @@ onBeforeUnmount(() => {
             </span>
             <span class="bx--form__helper-text">{{ aboutText(run) }}</span>
             <span v-if="run.error !== undefined" data-test="server-run-error">{{ run.error }}</span>
+            <span
+              v-if="!run.hasReport"
+              class="bx--form__helper-text"
+              data-test="server-run-no-report"
+            >
+              {{ t("server.runs.no_report") }}
+            </span>
           </div>
           <cv-button
+            v-if="run.hasReport"
             kind="secondary"
             size="sm"
             data-test="server-run-report"
@@ -474,11 +502,16 @@ onBeforeUnmount(() => {
   gap: var(--cds-spacing-03);
 }
 
+/* Each button with what it does next to it. */
 .server-dialog__run-once {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--cds-spacing-05);
+  gap: var(--cds-spacing-03) var(--cds-spacing-05);
+}
+
+.server-dialog__run-once > .bx--btn {
+  justify-self: stretch;
 }
 
 .server-dialog__list {

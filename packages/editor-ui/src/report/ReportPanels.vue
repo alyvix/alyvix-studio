@@ -3,8 +3,8 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import type { ReportContent, ReportLog, ReportValue } from "@alyvix/graph-model";
-import { logUntil, valuesAt, type Replay, type ReplayStep } from "@alyvix/report-player";
+import type { Node, ReportContent, ReportLog, ReportValue } from "@alyvix/graph-model";
+import { logUntil, valuesAt, type NodeRef, type Replay } from "@alyvix/report-player";
 import { useTranslation } from "i18next-vue";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import type { RuntimeSession } from "../host/index.js";
@@ -13,24 +13,34 @@ import { useReportPictures } from "./report-media.js";
 import StepDetails from "./StepDetails.vue";
 import TransactionList from "./TransactionList.vue";
 import VideoPanel from "./VideoPanel.vue";
+import type { PictureUse, RunPictureRole } from "./vision-report.js";
+import VisionList from "./VisionList.vue";
 
 // The panels under the graph of a report: what the run knew at the moment of the replay (the
 // step with its pictures and its measure, the values, the log), the video and the network log of
-// the run, and the list of its measures. They follow the replay and have no clock of their own.
+// the run, the list of its measures and the one of its vision nodes. They follow the replay and
+// have no clock of their own.
+
+type PanelTab = "step" | "values" | "log" | "video" | "network" | "transactions" | "vision";
 
 const props = defineProps<{
   report: ReportContent;
   replay: Replay;
-  /** The name of the node of a step, as the graph shows it. */
-  name: (step: ReplayStep) => string;
+  /** The name of a node, as the graph shows it. */
+  name: (step: NodeRef) => string;
   /** The definition screenshot of the node of a step, by its id. */
-  definition: (step: ReplayStep) => string | undefined;
+  definition: (step: NodeRef) => string | undefined;
+  /** A node of the test case that ran. */
+  nodeOf: (step: NodeRef) => Node | undefined;
   /** The runtime that loaded the report; undefined while it does not run. */
   session: RuntimeSession | undefined;
+  /** The tab in front when the panels open. */
+  first?: PanelTab | undefined;
+  /** What the picture of the current step can become; undefined: nothing. */
+  pictureUse: PictureUse | undefined;
 }>();
+const emit = defineEmits<{ "use-picture": [role: RunPictureRole] }>();
 const { t } = useTranslation();
-
-type PanelTab = "step" | "values" | "log" | "video" | "network" | "transactions";
 
 const tabs: readonly { id: PanelTab; label: string }[] = [
   { id: "step", label: t("report.panels.tabs.step") },
@@ -39,10 +49,11 @@ const tabs: readonly { id: PanelTab; label: string }[] = [
   { id: "video", label: t("report.panels.tabs.video") },
   { id: "network", label: t("report.panels.tabs.network") },
   { id: "transactions", label: t("report.panels.tabs.transactions") },
+  { id: "vision", label: t("report.panels.tabs.vision") },
 ];
-const tab = ref<PanelTab>("step");
+const tab = ref<PanelTab>(props.first ?? "step");
 /** The tabs shown once: the video and the network log are read when their tab is first opened. */
-const opened = ref(new Set<PanelTab>(["step"]));
+const opened = ref(new Set<PanelTab>([tab.value]));
 watch(tab, (shown) => opened.value.add(shown));
 
 const pictures = useReportPictures(() => props.session);
@@ -114,6 +125,8 @@ watch(
         :definition="step === undefined ? undefined : definition(step)"
         :pictures="pictures"
         :runtime="session !== undefined"
+        :use="pictureUse"
+        @use-picture="(role) => emit('use-picture', role)"
       />
     </div>
     <div
@@ -189,6 +202,9 @@ watch(
     </div>
     <div v-show="tab === 'transactions'" class="report-panels__part" role="tabpanel">
       <TransactionList :report="report" :replay="replay" />
+    </div>
+    <div v-show="tab === 'vision'" class="report-panels__part" role="tabpanel">
+      <VisionList :report="report" :replay="replay" :name="name" :node-of="nodeOf" />
     </div>
   </section>
 </template>

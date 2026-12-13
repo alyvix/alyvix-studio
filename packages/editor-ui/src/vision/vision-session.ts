@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// What the vision commands of a runtime session answer (`capture.screenshot`, `vision.suggest`,
-// `vision.test`), checked before the window uses it, and the commands that make a new picture the
-// definition screenshot of a vision node. No user interface.
+// What the vision commands of a runtime session answer (`capture.screenshot`, `capture.report`,
+// `vision.suggest`, `vision.test`), checked before the window uses it, and the commands that make
+// a new picture the definition screenshot of a vision node. No user interface.
 
 import {
   newScreenshotId,
@@ -56,6 +56,51 @@ export function capturedOf(answer: JsonObject): CapturedPicture | undefined {
   }
   // `add_screenshot` checks the context against the schema of the index.
   return { path, width, height, context: context as unknown as CapturedPicture["context"] };
+}
+
+/** The members of a capture context that a report may not tell. */
+export const MISSING_MEMBERS = [
+  "viewport",
+  "device_scale_factor",
+  "browser_engine",
+  "color_scheme",
+  "locale",
+] as const;
+export type MissingMember = (typeof MISSING_MEMBERS)[number];
+
+/**
+ * A picture of a step of a report that `capture.report` wrote into the session folder: its
+ * context lacks the members of `missing`, which the user gives before it becomes a screenshot.
+ */
+export interface ReportPicture {
+  readonly path: string;
+  readonly width: number;
+  readonly height: number;
+  readonly context: Partial<CapturedPicture["context"]>;
+  readonly missing: readonly MissingMember[];
+}
+
+/** The picture of an answer to `capture.report`; undefined for an answer of another shape. */
+export function reportPictureOf(answer: JsonObject): ReportPicture | undefined {
+  const { path, width, height, context, missing } = answer;
+  if (
+    typeof path !== "string" ||
+    !isSize(width) ||
+    !isSize(height) ||
+    !isObject(context) ||
+    !Array.isArray(missing) ||
+    !missing.every((name) => MISSING_MEMBERS.some((member) => member === name))
+  ) {
+    return undefined;
+  }
+  return {
+    path,
+    width,
+    height,
+    // The runtime checks the context of a new screenshot against the schema of the index.
+    context: context as ReportPicture["context"],
+    missing: missing as MissingMember[],
+  };
 }
 
 /** The boxes of an answer to `vision.suggest`; undefined for an answer of another shape. */

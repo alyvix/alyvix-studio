@@ -702,6 +702,7 @@ function storedRun(
     error_code: null,
     error_message: null,
     arguments: {},
+    runtime_version: "0.1.0",
     ...extra,
   };
 }
@@ -713,10 +714,12 @@ test("the runs of the open test case are read page after page, the newest first,
   server.runs.push(
     storedRun(login.id, 30, { trigger: "manual" }),
     storedRun(search.id, 29),
+    // A run that could not start: the server has no report of it.
     storedRun(login.id, 20, {
       exit: "failed",
-      trigger: "upload",
-      error_message: "The page did not load.",
+      error_code: "not_started",
+      error_message: "No runner could take the run.",
+      runtime_version: null,
     }),
     storedRun(login.id, 10),
   );
@@ -733,14 +736,16 @@ test("the runs of the open test case are read page after page, the newest first,
         durationUs: 2_500_000,
         exit: "ok",
         trigger: "manual",
+        hasReport: true,
       },
       {
         id: server.runs[2]?.["id"],
         startedAt: "2026-12-13T10:20:00Z",
         durationUs: 2_500_000,
         exit: "failed",
-        trigger: "upload",
-        error: "The page did not load.",
+        trigger: "schedule",
+        error: "No runner could take the run.",
+        hasReport: false,
       },
     ],
     nextOffset: 2,

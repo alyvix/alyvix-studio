@@ -10,6 +10,7 @@ import {
   capturedOf,
   notWhole,
   pictureCommands,
+  reportPictureOf,
   testOutcomeOf,
   type CapturedPicture,
 } from "./vision-session.js";
@@ -36,6 +37,15 @@ test("the answer of capture.screenshot is used only when it has the shape of the
   expect(capturedOf({ ...captured, width: 0, context: { ...context } })).toBeUndefined();
   expect(capturedOf({ path: captured.path, width: 800, height: 500 })).toBeUndefined();
   expect(capturedOf({ path: 7, width: 800, height: 500, context: {} })).toBeUndefined();
+});
+
+test("the answer of capture.report names only members of a capture context as missing", () => {
+  const told = { operating_system: "linux", font_rendering: "freetype" };
+  const answer = { ...captured, context: { ...told }, missing: ["color_scheme", "locale"] };
+  expect(reportPictureOf(answer)).toEqual({ ...captured, context: told, missing: answer.missing });
+  expect(reportPictureOf({ ...answer, missing: ["operating_system"] })).toBeUndefined();
+  expect(reportPictureOf({ ...answer, missing: "locale" })).toBeUndefined();
+  expect(reportPictureOf({ ...captured, context: { ...context } })).toBeUndefined();
 });
 
 test("the boxes of vision.suggest are whole pixels, or none are used", () => {

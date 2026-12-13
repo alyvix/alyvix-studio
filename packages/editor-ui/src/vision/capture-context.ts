@@ -32,7 +32,7 @@ type Browser = Testcase["settings"]["browser"];
 type Picture = Pick<DefinitionScreenshot, "width" | "height" | "context">;
 
 /** Rounds as Python does, which gives the size of a page picture at run time: a half goes to even. */
-function roundHalfEven(value: number): number {
+export function roundHalfEven(value: number): number {
   const down = Math.floor(value);
   if (value - down !== 0.5) return Math.round(value);
   return down % 2 === 0 ? down : down + 1;

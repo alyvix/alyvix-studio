@@ -10,10 +10,12 @@ import { computed, ref } from "vue";
 import { displayStatus } from "../app/run-record.js";
 import { statusLabel } from "../canvas/run-status.js";
 import type { ReportPictureKey, ReportPictures } from "./report-media.js";
+import type { PictureUse, RunPictureRole } from "./vision-report.js";
 
 // The step where the replay is: its pictures (the definition, the run, the annotation, and the
 // definition and the run on top of each other with a slider), and its measure with its limits
-// and details.
+// and details. On a step of a vision object, a picture of the run can become the screenshot of
+// the node in the test case open in the editor.
 
 const props = defineProps<{
   report: ReportContent;
@@ -26,7 +28,10 @@ const props = defineProps<{
   pictures: ReportPictures;
   /** False while the runtime does not run: the pictures cannot be read. */
   runtime: boolean;
+  /** What a picture of the run of this step can become; undefined: nothing. */
+  use: PictureUse | undefined;
 }>();
+const emit = defineEmits<{ "use-picture": [role: RunPictureRole] }>();
 const { t } = useTranslation();
 
 type PictureKind = "definition" | "on_success" | "on_failure" | "annotation";
@@ -84,6 +89,17 @@ const compared = computed(() =>
       }
     : undefined,
 );
+
+/** The picture of the run that becomes the screenshot: the one shown, else the one compared. */
+const usedRole = computed((): RunPictureRole | undefined => {
+  if (shown.value === "on_success" || shown.value === "on_failure") return shown.value;
+  if (available.value.has("on_failure")) return "on_failure";
+  return available.value.has("on_success") ? "on_success" : undefined;
+});
+
+function usePicture(): void {
+  if (usedRole.value !== undefined) emit("use-picture", usedRole.value);
+}
 
 const kindLabels: Record<Choice, string> = {
   compare: t("report.panels.kinds.compare"),
@@ -197,8 +213,48 @@ const ofMicroseconds = (value: number | undefined): string =>
           <p v-else class="step-details__note">{{ t("report.panels.reading") }}</p>
         </div>
       </div>
-      <div class="step-details__measure" data-test="report-measure">
+      <!-- It scrolls when the step tells much: the keyboard reaches it too. -->
+      <div
+        class="step-details__measure"
+        data-test="report-measure"
+        role="region"
+        tabindex="0"
+        :aria-label="name"
+      >
         <h3 class="step-details__name">{{ name }}</h3>
+        <div v-if="use !== undefined && usedRole !== undefined" class="step-details__use">
+          <template v-if="use.target === 'node'">
+            <cv-button
+              kind="secondary"
+              size="sm"
+              data-test="report-use-picture"
+              :disabled="use.busy || !runtime"
+              @click="usePicture"
+            >
+              {{ use.busy ? t("report.panels.use.busy") : t("report.panels.use.button") }}
+            </cv-button>
+            <p class="step-details__help" data-test="report-use-picture-help">
+              {{
+                t("report.panels.use.help", { picture: kindLabels[usedRole], testcase: use.open })
+              }}
+            </p>
+          </template>
+          <p v-else class="step-details__help" data-test="report-use-picture-note">
+            {{
+              use.target === "gone"
+                ? t("report.panels.use.gone", { node: use.node, testcase: use.open })
+                : t("report.panels.use.other", { ran: use.ran, testcase: use.open })
+            }}
+          </p>
+          <p
+            v-if="use.refusal !== ''"
+            role="alert"
+            class="step-details__refusal"
+            data-test="report-use-picture-refusal"
+          >
+            {{ use.refusal }}
+          </p>
+        </div>
         <p v-if="span === undefined" class="step-details__note">
           {{ t("report.panels.not_measured", { name }) }}
         </p>
@@ -305,6 +361,11 @@ const ofMicroseconds = (value: number | undefined): string =>
   outline-offset: 1px;
 }
 
+.step-details__measure:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
 /* A picture takes the height of the panel, as far as the width lets it. */
 .step-details__frame {
   display: flex;
@@ -366,6 +427,24 @@ const ofMicroseconds = (value: number | undefined): string =>
   margin: 0 0 var(--cds-spacing-03);
   font-size: 1rem;
   font-weight: 600;
+}
+
+.step-details__use {
+  display: grid;
+  justify-items: start;
+  gap: var(--cds-spacing-02);
+  margin-bottom: var(--cds-spacing-04);
+}
+
+.step-details__help {
+  margin: 0;
+  color: var(--cds-text-02);
+  font-size: 0.75rem;
+}
+
+.step-details__refusal {
+  margin: 0;
+  color: var(--cds-text-error);
 }
 
 .step-details__heading {

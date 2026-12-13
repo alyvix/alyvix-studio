@@ -3,8 +3,14 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { TestcaseEditor, type EventGraphId, type GraphRef } from "@alyvix/graph-model";
-import { useReplay, type ReplayStep } from "@alyvix/report-player";
+import {
+  TestcaseEditor,
+  type EventGraphId,
+  type GraphRef,
+  type Node,
+  type TestcaseModel,
+} from "@alyvix/graph-model";
+import { useReplay, type NodeRef, type ReplayStep } from "@alyvix/report-player";
 import { useTranslation } from "i18next-vue";
 import {
   computed,
@@ -13,6 +19,7 @@ import {
   onMounted,
   provide,
   ref,
+  shallowRef,
   useTemplateRef,
   watch,
 } from "vue";
@@ -24,15 +31,30 @@ import { statusLabel, withGroups, type NodeRunStatus } from "../canvas/run-statu
 import { RUN_NOTES, RUN_STATUSES, type CanvasRendering } from "../canvas/view.js";
 import { DEFAULT_PANEL_SIZES } from "../app/panel-size.js";
 import PanelBorder from "../app/PanelBorder.vue";
-import type { ClipboardAccess, RuntimeSession } from "../host/index.js";
+import { HostError, type ClipboardAccess, type RuntimeSession } from "../host/index.js";
+import { VISION_OBJECT } from "../vision/components.js";
+import {
+  reportPictureOf,
+  type CapturedPicture,
+  type ReportPicture,
+} from "../vision/vision-session.js";
+import CaptureQuestion from "./CaptureQuestion.vue";
 import PlayerBar from "./PlayerBar.vue";
 import type { OpenedReport } from "./report.js";
 import ReportPanels from "./ReportPanels.vue";
+import {
+  pictureTargetOf,
+  proposedContext,
+  type PictureUse,
+  type RunPictureRole,
+} from "./vision-report.js";
 
 // The report of a run: the test case as it was when it ran, on a canvas that takes no changes,
 // and the replay of the run on it. A marker travels along the edge into the next node, a node is
 // marked while it runs and then keeps the state it ended with. The view opens at the end of the
 // run, so the result is there at once: the node that failed with its reason, in the middle.
+// A picture of a step of a vision object can become the screenshot of that node in the test case
+// open in the editor under the report.
 
 const props = defineProps<{
   /** The report to show. The view is made for one report: another report is another view. */
@@ -41,6 +63,13 @@ const props = defineProps<{
   clipboard: ClipboardAccess;
   /** The runtime that loaded the report: the panels ask it for the pictures and the media. */
   session: RuntimeSession | undefined;
+  /** The test case open in the editor under the report, with its identity and its name. */
+  open: { readonly model: TestcaseModel; readonly id: string | undefined; readonly name: string };
+  /**
+   * Gives a picture of the run, with a whole capture context, to a vision object of the open test
+   * case. The answer is why the editor did not take it, or "" when it did.
+   */
+  givePicture: (target: { graph: GraphRef; node: string }, picture: CapturedPicture) => string;
 }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useTranslation();
@@ -116,16 +145,96 @@ provide(
   }),
 );
 
-function nameOf(step: ReplayStep): string {
+function nameOf(step: NodeRef): string {
   const target = refOf(step.graph);
   const view = target === undefined ? undefined : model.graph(target);
   const node = view?.node(step.node);
   return view === undefined || node === undefined ? step.node : titleOf(view, node);
 }
 
-function definitionOf(step: ReplayStep): string | undefined {
+function nodeOf(step: NodeRef): Node | undefined {
   const target = refOf(step.graph);
-  return target === undefined ? undefined : model.graph(target)?.node(step.node)?.screenshot_id;
+  return target === undefined ? undefined : model.graph(target)?.node(step.node);
+}
+
+function definitionOf(step: NodeRef): string | undefined {
+  return nodeOf(step)?.screenshot_id;
+}
+
+/** The picture of a step that is being taken, and why the last one was not. */
+const taking = ref(false);
+const pictureRefusal = ref("");
+/** A picture whose capture context the user completes, with the node it goes to. */
+const asking = shallowRef<{ picture: ReportPicture; graph: GraphRef; node: string }>();
+
+/** What the picture of the step on screen can become: only a vision object takes one. */
+const pictureUse = computed((): PictureUse | undefined => {
+  const step = current.value;
+  const shots = step?.span?.screenshots;
+  if (step === undefined || nodeOf(step)?.type !== VISION_OBJECT) return undefined;
+  if (shots?.on_success === undefined && shots?.on_failure === undefined) return undefined;
+  const { model: open, id, name } = props.open;
+  return {
+    target: pictureTargetOf(step, props.report.testcaseId, open, id).kind,
+    ran: run.testcase_name,
+    open: name,
+    node: nameOf(step),
+    busy: taking.value,
+    refusal: pictureRefusal.value,
+  };
+});
+// A refusal belongs to the step it was said for.
+watch(current, () => (pictureRefusal.value = ""));
+
+/**
+ * Takes the picture of the step on screen into the session, then gives it to the editor; when the
+ * report does not tell all of its capture context, the user is asked first.
+ */
+async function usePicture(role: RunPictureRole): Promise<void> {
+  const step = current.value;
+  const span = step?.span;
+  const runtime = props.session;
+  if (step === undefined || span === undefined || runtime === undefined || taking.value) return;
+  const target = pictureTargetOf(step, props.report.testcaseId, props.open.model, props.open.id);
+  if (target.kind !== "node") return;
+  taking.value = true;
+  pictureRefusal.value = "";
+  try {
+    const answer = await runtime.request("capture.report", {
+      path: props.report.path,
+      span_id: span.span_id,
+      role,
+    });
+    const picture = reportPictureOf(answer);
+    if (picture === undefined) {
+      pictureRefusal.value = t("report.panels.use.failed", { reason: t("vision.unreadable") });
+    } else if (picture.missing.length > 0) {
+      asking.value = { picture, graph: target.graph, node: step.node };
+    } else {
+      // Without missing members the report told the whole capture context.
+      const { path, width, height, context } = picture;
+      pictureRefusal.value = props.givePicture(
+        { graph: target.graph, node: step.node },
+        { path, width, height, context: context as CapturedPicture["context"] },
+      );
+    }
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    pictureRefusal.value = t("report.panels.use.failed", { reason: error.message });
+  } finally {
+    taking.value = false;
+  }
+}
+
+/** The user completed the capture context: the picture goes to the editor. */
+function answered(picture: CapturedPicture): void {
+  const question = asking.value;
+  asking.value = undefined;
+  if (question !== undefined)
+    pictureRefusal.value = props.givePicture(
+      { graph: question.graph, node: question.node },
+      picture,
+    );
 }
 
 /** The height of the panels under the graph, at first as under the editor; 0: hidden. */
@@ -318,9 +427,21 @@ const started = computed(() =>
       :replay="replay"
       :name="nameOf"
       :definition="definitionOf"
+      :node-of="nodeOf"
       :session="session"
+      :first="report.panel"
+      :picture-use="pictureUse"
+      @use-picture="usePicture"
     />
     <PlayerBar :replay="replay" :name="nameOf" />
+    <CaptureQuestion
+      v-if="asking !== undefined"
+      :picture="asking.picture"
+      :proposed="proposedContext(asking.picture, open.model.testcase.settings.browser)"
+      :node="nameOf({ graph: asking.graph.id, node: asking.node })"
+      @use="answered"
+      @cancel="asking = undefined"
+    />
   </section>
 </template>
 

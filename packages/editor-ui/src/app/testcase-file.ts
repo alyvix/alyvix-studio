@@ -227,7 +227,12 @@ export type Opened =
 /** Asks the runtime to open a file. Throws a HostError, or a DocumentError for documents that are not valid. */
 export async function loadFile(session: RuntimeSession, path: string): Promise<Opened> {
   const answer = await session.request("load", { path });
-  if (answer["kind"] === "report") return { kind: "report", report: reportOf(answer) };
+  if (answer["kind"] === "report") {
+    return {
+      kind: "report",
+      report: { ...reportOf(answer), path, testcaseId: testcaseIdOf(answer) },
+    };
+  }
   return {
     kind: "testcase",
     model: TestcaseModel.load(answer["testcase"], answer["layout"]).withScreenshots(
@@ -293,9 +298,10 @@ export interface TestcaseFile {
   openReport(path: string): Promise<void>;
   /**
    * Opens a run of the server of the open test case in the report player: the host downloads it as
-   * a report file. Rejects with the HostError of the host, for the dialog to show.
+   * a report file. `panel` is the tab of the panels in front. Rejects with the HostError of the
+   * host, for the dialog to show.
    */
-  openServerRun(runId: string): Promise<void>;
+  openServerRun(runId: string, panel?: OpenedReport["panel"]): Promise<void>;
   /** Closes the report; the file of a run of a server goes with it. */
   closeReport(): void;
   save(): Promise<void>;
@@ -593,7 +599,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   /** The report on screen is a run of a server, whose file the host keeps until it closes. */
   let serverReport = false;
 
-  const openServerRun = async (runId: string): Promise<void> => {
+  const openServerRun = async (runId: string, panel?: OpenedReport["panel"]): Promise<void> => {
     await guarded(async () => {
       const runtime = session;
       if (runtime === undefined) return false;
@@ -613,7 +619,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         await host.servers.closeRun().catch(() => undefined);
         throw new HostError("not_valid", t("server.runs.not_a_report"));
       }
-      report.value = opened.report;
+      report.value = { ...opened.report, panel };
       serverReport = true;
       return true;
     });

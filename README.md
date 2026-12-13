@@ -722,6 +722,7 @@ flowchart LR
     RV -->|"the replay and the content"| PN
     PN -->|"the moment of the replay"| MO
     PN -->|"report.picture, report.network, the address of a video"| RUNTIME
+    RV -->|"capture.report: a picture of a step for the open test case"| RUNTIME
 ```
 
 _From a report file to the replay on the graph. The runtime reads the file; its answer to `load`
@@ -766,8 +767,22 @@ the video and the network log stay in the report file, and the runtime gives the
   moved to the picture of the moment (`machineTime`: the report says when the video began and
   for how long the clock of the run stood still). **Network** (`NetworkTable`): the requests of the network
   log with a filter and a waterfall. **Transactions** (`TransactionList`): the measures of the
-  run side by side; a click takes the replay to one. How the pictures, the video and the network
-  log reach the window is in [docs/desktop.md](docs/desktop.md), "The panels of a report".
+  run side by side; a click takes the replay to one. **Vision** (`VisionList`,
+  `report/vision-report.ts`): each vision node that looks for something and that the run
+  reached, in its order, found or not by how its span ended (never by the score, which the
+  runtime takes before it compares the colors), with the best score of each template next to its
+  threshold (one line for each image component of a vision object) and its time; a click takes
+  the replay to one. How the pictures, the video and the network log reach the window is in
+  [docs/desktop.md](docs/desktop.md), "The panels of a report".
+- **A picture of the run as the screenshot of a node.** On the step of a vision object with a
+  picture of the page, **Use as the screenshot of this node** asks the runtime for that picture
+  (`capture.report`) and makes it the picture of the node with the same id in the test case open
+  under the report; the report closes and the drawing opens on it, the components with their
+  boxes. When the report does not tell all of how the picture was taken (`missing`),
+  `CaptureQuestion` asks for exactly those members, proposed from the browser settings of the
+  open test case, and checks them. When the open test case is another one, or has no such node
+  any more, the step says so and what to do instead of a button. The flow is in
+  [docs/desktop.md](docs/desktop.md), "A picture of a run as the screenshot of a node".
 
 ### Debugging a test case
 
@@ -1075,6 +1090,9 @@ it as it places a recorded action._
     `screenshot_id`). Nodes can share one picture. The old picture stays in the Screenshots
     tab.
 
+  A picture of a run comes from the report player: "Use as the screenshot of this node" on a
+  step of the node (see "The report of a run").
+
   A picture that was taken is one undo step: `add_screenshot`, `update_node` with the new
   `screenshot_id`, and `remove_screenshot` when no other node uses the old picture. The
   components keep their boxes; a box that is not whole on the new picture is marked "Not
@@ -1308,7 +1326,11 @@ report closes. **Run once on the server** asks the server to run its revision no
 tenant has more than one place, Studio asks where; when the test case has changes that are not
 on the server yet, Studio says so and offers **Save to the server and run** or **Run the revision
 of the server**. The dialog then says where the run is (waiting, running, stored, or why it did
-not start or was not stored) and offers **Open the run** at the end.
+not start or was not stored) and offers **Open the run** at the end of a stored run. A run that
+could not start has no report: the dialog and its row in the list say so instead of offering to
+open it. **Verify on the server**
+runs it once in the same way, with the same questions (**Save to the server and verify**); when
+the run is stored, it opens by itself in the report player with the list Vision in front.
 
 ```mermaid
 sequenceDiagram
@@ -1330,12 +1352,12 @@ sequenceDiagram
         M->>S: GET run-requests/{id}
         S-->>M: queued, running, then finished with the run id
     end
-    U->>W: Open the run
+    U->>W: Open the run (Verify does it by itself)
     W->>M: servers.open_run (the run id)
     M->>S: GET runs/{run id}/report
     S-->>M: the report file (at most 64 MiB)
     M-->>W: a temporary file that the runtime may load
-    W->>U: the report player
+    W->>U: the report player (Verify: with the list Vision in front)
 ```
 
 _Run once in a tenant with two places, then the report of that run. The window never talks to the

@@ -64,8 +64,8 @@ interface OwnedSession {
   readonly owner: WebContents;
   /**
    * The pictures that the runtime named to this session, in a `record.action` event or in the
-   * answer to `screenshot.read` or `capture.screenshot`: the only files whose bytes the window may
-   * get, and the only ones it may name to the vision commands.
+   * answer to a command of `PICTURE_COMMANDS`: the only files whose bytes the window may get, and
+   * the only ones it may name to the vision commands.
    */
   readonly pictures: Set<string>;
   /** The addresses where the window plays videos of reports: they end with the session. */
@@ -89,13 +89,18 @@ interface OwnedSession {
 const sessions = new Map<string, OwnedSession>();
 
 /** Session commands that read or write the file named by their `path`. */
-const FILE_COMMANDS = new Set(["load", "save"]);
+const FILE_COMMANDS = new Set(["load", "save", "capture.report"]);
 
 /** Session commands that start a run: only `runtime.start_run` sends them. */
 const RUN_COMMANDS = new Set(["run", "debug"]);
 
 /** Session commands that write a picture and name it in the `path` of their answer. */
-const PICTURE_COMMANDS = new Set(["screenshot.read", "capture.screenshot", "report.picture"]);
+const PICTURE_COMMANDS = new Set([
+  "screenshot.read",
+  "capture.screenshot",
+  "capture.report",
+  "report.picture",
+]);
 
 /** The parameters of the vision commands that name a picture for the runtime to read. */
 const PICTURE_PARAMS = ["image_path", "definition_path"] as const;
@@ -154,8 +159,10 @@ const DEBUG_PARAMS = new Validator(
 
 /**
  * The commands whose parameters a window sends in exactly the form of the protocol, checked
- * against these schemas; the runtime checks the content of the documents. `save` also names a
- * file of a dialog (`FILE_COMMANDS`). The runtime reads the `path` of a new screenshot only when
+ * against these schemas; the runtime checks the content of the documents. `save` and
+ * `capture.report` also name a file of a dialog (`FILE_COMMANDS`): a report that the window
+ * opened, the report of its last run, or the report of a run of a server that this process
+ * downloaded. The runtime reads the `path` of a new screenshot only when
  * it is a file of its own session folder; the vision commands name only pictures that the
  * runtime named to the session (`PICTURE_PARAMS`).
  */
@@ -250,6 +257,16 @@ const WINDOW_COMMAND_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
       additionalProperties: false,
     },
     "capture.screenshot": noParameters,
+    "capture.report": {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        span_id: { type: "integer", minimum: 1 },
+        role: { enum: ["on_success", "on_failure"] },
+      },
+      required: ["path", "span_id", "role"],
+      additionalProperties: false,
+    },
     "report.picture": {
       oneOf: [
         {
