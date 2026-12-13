@@ -256,6 +256,9 @@ function show(keep: boolean): void {
     drawing.value++;
     flow.value = undefined;
     focused = undefined;
+    // The zoom of the drawing before says nothing about this one: the far view of this drawing
+    // follows its own zoom.
+    zoom.value = remembered?.zoom ?? 1;
   }
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
   edges.value =
@@ -272,8 +275,10 @@ function show(keep: boolean): void {
   if (!keep) emit("selected", []);
 }
 
+// One source for each value: the graph that is on screen is not drawn again when the window
+// names it once more, for example to show one of its nodes.
 watch(
-  () => [props.editor, props.graph.kind, props.graph.id] as const,
+  [() => props.editor, () => props.graph.kind, () => props.graph.id] as const,
   ([editor], _before, onCleanup) => {
     show(false);
     onCleanup(editor.onChange(() => show(true)));
@@ -286,9 +291,14 @@ watch(statuses, (states) => (edges.value = withAnimation(edges.value, states)));
 
 /**
  * Runs commands as one step; the ids of what they created. `layoutOnly`: the step changes only
- * how the graph is drawn, which a replay allows.
+ * how the graph is drawn, which a replay allows. `byItself`: the canvas does it without the
+ * user, so it is no step to undo and no change to save.
  */
-function run(commands: readonly Command[], layoutOnly = false): readonly string[] {
+function run(
+  commands: readonly Command[],
+  layoutOnly = false,
+  byItself = false,
+): readonly string[] {
   if (commands.length === 0) return [];
   // The test case does not change while it runs.
   const result =
@@ -297,7 +307,9 @@ function run(commands: readonly Command[], layoutOnly = false): readonly string[
           ok: false as const,
           message: props.replay ? t("report.no_changes") : t("run.no_changes"),
         }
-      : props.editor.execute(...commands);
+      : byItself
+        ? props.editor.adjust(...commands)
+        : props.editor.execute(...commands);
   if (result.ok) return result.created;
   // The canvas shows the test case as it is again: a dragged node goes back to its place.
   show(true);
@@ -804,7 +816,9 @@ async function layOut(boxes: readonly CanvasBox[], corner?: XYPosition): Promise
     const was = before.get(id);
     return was === undefined || was.x !== position.x || was.y !== position.y;
   });
-  if (moved.length > 0) run([moveCommand(graph, moved)], corner !== undefined);
+  // With a corner, the canvas is giving places to nodes that had none.
+  if (moved.length > 0)
+    run([moveCommand(graph, moved)], corner !== undefined, corner !== undefined);
 }
 
 /** Tidy up: the selected boxes when there are several, else the whole graph. */
@@ -844,11 +858,10 @@ function placeNew(): void {
 }
 
 /**
- * The canvas of a replay was fitted to nodes that lay on each other: once they have their places
- * it shows the node it was asked for, or else the whole graph.
+ * The canvas was fitted to nodes that lay on each other: once they have their places it shows
+ * the node it was asked for, or else the whole graph.
  */
 async function viewPlaced(): Promise<void> {
-  if (!props.replay) return;
   // The library takes the new places first.
   await nextTick();
   if (focused === undefined) zoomTo(false);

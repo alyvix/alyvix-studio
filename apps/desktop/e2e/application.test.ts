@@ -1799,8 +1799,22 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
         );
     await expect.poll(overlaps).toBe(0);
 
+    // The canvas shows the whole graph, which is long enough for the far view. Another graph
+    // opened from there shows its nodes: the first time, when they get their places, and the
+    // second time, when they have them. This graph shows its own when it comes back.
+    for (let time = 0; time < 2; time++) {
+      await page.waitForSelector(".graph-canvas--far");
+      await page.click('[data-test="graph-fail"]');
+      await page.waitForSelector(".vue-flow__node");
+      expect(await page.locator(".graph-canvas--far").count()).toBe(0);
+      await page.click('[data-test="graph-main"]');
+      await page.waitForSelector(canvasNode("n1"));
+    }
+
+    // The node of a note comes to the middle at a working zoom, in the drawing that is there.
     await note.click();
     await page.waitForSelector(`${canvasNode("n3")}.selected`);
+    expect(await page.locator(".graph-canvas--far").count()).toBe(0);
     // A note about the whole script leads nowhere.
     expect(await page.locator(notes, { hasText: "Line 8" }).isDisabled()).toBe(true);
 
@@ -2991,8 +3005,8 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     await expect.poll(name).toBe("vision_check");
     await page.click('[data-test="file-server-runs"]');
     await page.click('[data-test="server-verify"]');
-    // The nodes of the file had no place yet: Studio placed them, a change the server lacks.
-    await page.click('[data-test="server-run-as-is"]');
+    // The nodes of the file had no place yet: Studio placed them, which is no change of the
+    // user, so the run starts without a question.
     await stateIs("queued");
     const verified = addRun(check, { trigger: "manual", report });
     runRequests.set(lastRequest(), { state: "finished", run_id: verified.id, reason: null });
@@ -3602,6 +3616,8 @@ describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () =
     expect(await finished()).toBe("Passed");
     expect(await nodeStatus("n3")).toBe("ok");
     expect(await page.getAttribute(group, "aria-pressed")).toBe("true");
+    // The canvas followed the run to the node it waited at last: the whole graph again.
+    await page.click('[data-test="zoom-to-fit"]');
     await page.click(group);
   });
 

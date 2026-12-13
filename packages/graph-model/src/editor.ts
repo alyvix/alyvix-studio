@@ -66,6 +66,34 @@ export class TestcaseEditor {
 
   /** Applies the commands in order, as one step. A refused command leaves everything as it was. */
   execute(...commands: readonly Command[]): EditResult {
+    const result = this.applied(commands);
+    if (result.ok && result.model !== this.current) {
+      this.earlier.push(this.current);
+      if (this.earlier.length > MAX_UNDO_STEPS) this.earlier.shift();
+      this.undone.length = 0;
+      this.show(result.model);
+    }
+    return result.ok ? { ok: true, created: result.created } : result;
+  }
+
+  /**
+   * Applies the commands as no step of the undo list: the places of nodes that a file gave
+   * none, which the user did not ask for. A test case that counted as saved still does.
+   */
+  adjust(...commands: readonly Command[]): EditResult {
+    const result = this.applied(commands);
+    if (!result.ok) return result;
+    if (this.saved === this.current) this.saved = result.model;
+    if (result.model !== this.current) this.show(result.model);
+    return { ok: true, created: result.created };
+  }
+
+  /** What the commands make of the test case, in order; the refusal of the first refused one. */
+  private applied(
+    commands: readonly Command[],
+  ):
+    | { readonly ok: true; readonly model: TestcaseModel; readonly created: string[] }
+    | (EditResult & { readonly ok: false }) {
     let model = this.current;
     const created: string[] = [];
     for (const command of commands) {
@@ -74,13 +102,7 @@ export class TestcaseEditor {
       model = outcome.model;
       created.push(...outcome.created);
     }
-    if (model !== this.current) {
-      this.earlier.push(this.current);
-      if (this.earlier.length > MAX_UNDO_STEPS) this.earlier.shift();
-      this.undone.length = 0;
-      this.show(model);
-    }
-    return { ok: true, created };
+    return { ok: true, model, created };
   }
 
   /**

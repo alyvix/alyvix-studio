@@ -177,6 +177,9 @@ commands, and what the canvas draws is always made from the model again._
 - **A step is all or nothing.** `TestcaseEditor.execute` takes one command or several; they
   become one step of the undo list, and when one of them is refused nothing changes. A refusal
   is a code and a sentence that can be shown to the user.
+- **What the user did not do is no step.** `TestcaseEditor.adjust` applies commands without a
+  step of the undo list, and a test case that was saved stays saved. The canvas uses it for the
+  places it gives to nodes that a file gave none.
 - **Undo is a walk through models, not a list of opposite commands.** A command never changes
   the documents it starts from: it gives back new ones that share every part that did not
   change. The editor keeps the last 200 models; undo and redo move between them.
@@ -465,7 +468,10 @@ why; so does a refused command.
 
 A canvas opens at the place and zoom that `layout.json` remembers for its graph, or else on the
 whole graph. Saving writes the place and zoom of each canvas into `layout.json`; moving the canvas
-is not a step of the undo list and does not mark the test case as changed.
+is not a step of the undo list and does not mark the test case as changed. The same holds for
+nodes that a file gave no place (a converted script, a file written by hand): the canvas lays
+them out and shows the whole graph; there is nothing to undo, and a file that was just opened
+still counts as saved.
 
 **Large graphs.** Four advanced settings of the user decide how much is in the page (see
 [docs/settings.md](docs/settings.md)); the defaults keep a graph of 2 000 nodes usable on a

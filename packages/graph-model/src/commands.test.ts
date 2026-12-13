@@ -833,3 +833,26 @@ test("a node is resized and moved in one step; its direction stays", () => {
   editor.undo();
   expect(graphOf(editor).layout?.nodes["n3"]).toEqual({ x: 0, y: 280, orientation: "horizontal" });
 });
+
+test("an adjustment is no undo step, and a saved test case stays saved", () => {
+  const editor = new TestcaseEditor(TestcaseModel.blank());
+  const start = editor.model.graph(main)?.nodes[0]?.id ?? "";
+  const moved = {
+    type: "move_nodes",
+    graph: main,
+    positions: { [start]: { x: 40, y: 60 } },
+  } as const;
+
+  expect(editor.adjust(moved)).toEqual({ ok: true, created: [] });
+  expect(editor.model.graph(main)?.layout?.nodes[start]).toMatchObject({ x: 40, y: 60 });
+  expect(editor.canUndo).toBe(false);
+  expect(editor.isModified).toBe(false);
+
+  // After a change of the user the test case is not saved, and an adjustment leaves it so.
+  editor.execute({ type: "add_variable", variable: { name: "count", type: "integer" } });
+  editor.adjust({ ...moved, positions: { [start]: { x: 0, y: 0 } } });
+  expect(editor.isModified).toBe(true);
+  expect(editor.adjust({ ...moved, positions: { missing: { x: 0, y: 0 } } })).toMatchObject({
+    ok: false,
+  });
+});
