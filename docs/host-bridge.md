@@ -74,6 +74,16 @@ Rules that every implementation follows:
 - **The compare reads only.** `newerGraph` gives the testcase and the layout of the newer revision
   that the last `head_changed` named (`no_newer_revision` without one); the editor draws them on
   a canvas that takes no change.
+- **The runs of the open test case.** `runs(offset)` gives a page of its runs, the newest first,
+  with `nextOffset` when there are more. `openRun(runId)` downloads the report of a run into a
+  file that the host chose and gives its path, which the runtime loads like a report file;
+  `closeRun` removes that file (the host also removes it when the window closes).
+  `locations()` gives the places of the tenant, `runOnce(location?)` asks the server to run its
+  head revision once and gives the id of the request, and `runRequest(id)` says where that
+  request is: `queued`, `running`, `finished`, `not_started` or `not_stored`, with `runId` and
+  `reason` when the server gives them. Refusals besides `signed_out` and `forbidden`: `not_found`
+  (the run is gone), `report_missing`, `report_too_large`, `report_timeout`, `request_unknown`,
+  `testcase_unavailable`, `location_unknown`, `queue_full`, with the sentence of the server.
 - **The host decides where a run writes.** `RuntimeSession.start` is the only way to start a run:
   `request` refuses `run` and `debug`, and `start` takes only the parameters of a run that are
   the window's own (`testcase_name`, `trigger`, `arguments`, `headed`, `until`,

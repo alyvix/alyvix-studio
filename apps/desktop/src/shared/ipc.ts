@@ -17,6 +17,8 @@ import {
   type ServerExecution,
   type ServerProfile,
   type ServerProfileFields,
+  type ServerRunPage,
+  type ServerRunRequest,
   type ServerTestcase,
   type SessionCloseReason,
   type TestCaseLocation,
@@ -127,6 +129,15 @@ export interface HostRequests {
   "servers.save_testcase": { payload: { onTop: boolean }; value: ServerCopy };
   "servers.newer_graph": { payload: Record<string, never>; value: RevisionGraph };
   "servers.set_execution": { payload: ServerExecution; value: ExecutionSaved };
+  // The runs of the open test case of the window on its server.
+  "servers.runs": { payload: { offset: number }; value: ServerRunPage };
+  /** The report file of a run, which the runtime of the window may load as a file of a dialog. */
+  "servers.open_run": { payload: { runId: string }; value: string };
+  "servers.close_run": { payload: Record<string, never>; value: null };
+  "servers.locations": { payload: Record<string, never>; value: string[] };
+  /** The id of the request of the run. */
+  "servers.run_once": { payload: { location?: string }; value: string };
+  "servers.run_request": { payload: { requestId: string }; value: ServerRunRequest };
   "servers.close_testcase": { payload: Record<string, never>; value: null };
 }
 
@@ -199,6 +210,12 @@ const TESTCASE_NAME_SCHEMA = {
   pattern: "^[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+$",
   maxLength: 100,
 } as const;
+
+/** The label of a place of a server where test cases run, as the server takes it. */
+export const LOCATION_PATTERN = "^[A-Za-z0-9._-]{1,64}$";
+
+/** The largest `offset` of a list of a server. */
+const MAX_OFFSET = 4_294_967_295;
 
 /** The longest interval between two runs on a server that Studio offers: one year. */
 const MAX_INTERVAL_MINUTES = 366 * 24 * 60;
@@ -445,6 +462,31 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
       intervalMinutes: { type: "integer", minimum: 1, maximum: MAX_INTERVAL_MINUTES },
     },
     required: ["enabled", "intervalMinutes"],
+    additionalProperties: false,
+  },
+  "servers.runs": {
+    type: "object",
+    properties: { offset: { type: "integer", minimum: 0, maximum: MAX_OFFSET } },
+    required: ["offset"],
+    additionalProperties: false,
+  },
+  "servers.open_run": {
+    type: "object",
+    properties: { runId: { type: "string", format: "uuid" } },
+    required: ["runId"],
+    additionalProperties: false,
+  },
+  "servers.close_run": noProperties,
+  "servers.locations": noProperties,
+  "servers.run_once": {
+    type: "object",
+    properties: { location: { type: "string", pattern: LOCATION_PATTERN } },
+    additionalProperties: false,
+  },
+  "servers.run_request": {
+    type: "object",
+    properties: { requestId: { type: "string", format: "uuid" } },
+    required: ["requestId"],
     additionalProperties: false,
   },
   "servers.close_testcase": noProperties,

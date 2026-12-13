@@ -403,6 +403,35 @@ export interface ExecutionSaved {
   readonly warnings: readonly string[];
 }
 
+/** A run that a server stored, as its list shows it. */
+export interface ServerRun {
+  readonly id: string;
+  /** ISO 8601. */
+  readonly startedAt: string;
+  readonly durationUs: number;
+  readonly exit: "ok" | "warning" | "critical" | "failed";
+  /** What started it: a schedule, "run once", or a report uploaded from elsewhere. */
+  readonly trigger: "schedule" | "manual" | "upload";
+  /** Why it failed, in the words of the server; missing when the server says nothing. */
+  readonly error?: string;
+}
+
+/** One page of the runs of a test case, the newest first. */
+export interface ServerRunPage {
+  readonly runs: readonly ServerRun[];
+  /** Where the next page starts; missing on the last page. */
+  readonly nextOffset?: number;
+}
+
+/** Where a run that `runOnce` asked for is. */
+export interface ServerRunRequest {
+  readonly state: "queued" | "running" | "finished" | "not_started" | "not_stored";
+  /** The stored run: for `finished`, and for `not_started` the failed run that says why. */
+  readonly runId?: string;
+  /** Why it did not start or was not stored, in the words of the server. */
+  readonly reason?: string;
+}
+
 export interface ServerAccess {
   profiles(): Promise<readonly ServerProfile[]>;
 
@@ -482,6 +511,31 @@ export interface ServerAccess {
 
   /** Turns the runs of the open test case on the server on or off. */
   setExecution(execution: ServerExecution): Promise<ExecutionSaved>;
+
+  /** One page of the runs of the open test case on its server, from `offset`. */
+  runs(offset: number): Promise<ServerRunPage>;
+
+  /**
+   * Downloads a run of the server of the open test case as one report file, which the runtime
+   * loads as a report of this computer. The host keeps the file until `closeRun`, until another
+   * run is opened, or until the editor closes. `report_missing`: the run has no report.
+   */
+  openRun(runId: string): Promise<string>;
+
+  /** Removes the report file of the last `openRun`. */
+  closeRun(): Promise<void>;
+
+  /** The places where the tenant of the open test case can run it, by their labels. */
+  locations(): Promise<readonly string[]>;
+
+  /**
+   * Asks the server to run the revision it has of the open test case once, at `location` or at
+   * any place. Resolves with the id of the request, for `runRequest`.
+   */
+  runOnce(location?: string): Promise<string>;
+
+  /** Where a run of `runOnce` is. `request_unknown`: the server forgot the request. */
+  runRequest(requestId: string): Promise<ServerRunRequest>;
 
   /** Ends the editing lease of the open test case of the server, and forgets its copy. */
   closeTestcase(): Promise<void>;

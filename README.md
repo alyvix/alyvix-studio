@@ -1300,6 +1300,48 @@ the main process adds the token, and the revision check of the server, not the l
 keeps two saves from losing each other's work. The details, also of the three choices for a name,
 are in [docs/desktop.md](docs/desktop.md) ("The test cases of a server")._
 
+**Runs on the server**, next to the name of the server, lists the runs of the test case that the
+server stored, the newest first: when each started, how it ended, who started it (its schedule,
+Run once, or an upload) and how long it took. **Open** shows a run in the report player, as if
+its report file had been opened from disk; Studio downloads the file and removes it when the
+report closes. **Run once on the server** asks the server to run its revision now. When the
+tenant has more than one place, Studio asks where; when the test case has changes that are not
+on the server yet, Studio says so and offers **Save to the server and run** or **Run the revision
+of the server**. The dialog then says where the run is (waiting, running, stored, or why it did
+not start or was not stored) and offers **Open the run** at the end.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant W as Window (ServerRunsDialog)
+    participant M as Main process (ServerCopies)
+    participant S as Alyvix Server
+    U->>W: Run once on the server
+    W->>M: servers.locations
+    M->>S: GET locations
+    S-->>M: two places
+    W->>U: where should it run?
+    U->>W: rome, Run here
+    W->>M: servers.run_once (rome)
+    M->>S: POST testcases/{id}/run-now { location: rome }
+    S-->>M: 202: the id of the request
+    loop every 3 seconds while it waits or runs
+        W->>M: servers.run_request (its id)
+        M->>S: GET run-requests/{id}
+        S-->>M: queued, running, then finished with the run id
+    end
+    U->>W: Open the run
+    W->>M: servers.open_run (the run id)
+    M->>S: GET runs/{run id}/report
+    S-->>M: the report file (at most 64 MiB)
+    M-->>W: a temporary file that the runtime may load
+    W->>U: the report player
+```
+
+_Run once in a tenant with two places, then the report of that run. The window never talks to the
+server; closing the dialog stops the questions, not the run. The details are in
+[docs/desktop.md](docs/desktop.md) ("The runs of a test case of a server")._
+
 ## Getting started
 
 ### Requirements
@@ -1343,18 +1385,18 @@ npm start
 
 builds the desktop application and starts it. The window opens on a new test case:
 
-| Area       | Content                                                                                                                                                                                                          |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Top bar    | New, Open, Save, Save as, Open from server, Save to server; the name, the server and the save state; Undo, Redo; Run and Debug, or Pause or the steps, and Stop; Settings. A narrow window shows it on two lines |
-| Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above); Screenshots: the pictures of the test case                                                        |
-| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function and each code file the user opened                                                                            |
-| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                                                                                                                          |
-| Properties | The properties of the selected node (see "The properties panel" above)                                                                                                                                           |
-| Problems   | What the runtime found in the test case, and the warnings of the pictures of vision nodes; a problem that names a node leads to it                                                                               |
-| Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it                                                                                                             |
-| Measures   | The measures of the run: value, warning and critical limits, state                                                                                                                                               |
-| Variables  | While a run waits: its variables (they can be changed), the parameters sent, the values of the pins of the node                                                                                                  |
-| Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                                                                                                               |
+| Area       | Content                                                                                                                                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top bar    | New, Open, Save, Save as, Open from server, Save to server; the name, the server with Runs on the server, and the save state; Undo, Redo; Run and Debug, or Pause or the steps, and Stop; Settings. A narrow window shows it on two lines |
+| Left panel | Nodes: the palette of node types; Outline: graphs, functions, variables, parameters (see "The outline" above); Screenshots: the pictures of the test case                                                                                 |
+| Tabs       | The three graphs of a test case: Main, Fail, Exit; then a tab that can be closed for each function and each code file the user opened                                                                                                     |
+| Canvas     | The graph of the chosen tab (see "The canvas" above for what the mouse and the keys do)                                                                                                                                                   |
+| Properties | The properties of the selected node (see "The properties panel" above)                                                                                                                                                                    |
+| Problems   | What the runtime found in the test case, and the warnings of the pictures of vision nodes; a problem that names a node leads to it                                                                                                        |
+| Run        | The run going on or the last one: its state, steps with durations, log; a step of a node leads to it                                                                                                                                      |
+| Measures   | The measures of the run: value, warning and critical limits, state                                                                                                                                                                        |
+| Variables  | While a run waits: its variables (they can be changed), the parameters sent, the values of the pins of the node                                                                                                                           |
+| Status bar | The version of the runtime, or where to set it; why a file or a change was refused                                                                                                                                                        |
 
 Nodes are added from the palette or from the search menu of the canvas (right click or Tab). A new
 group is called Group and a new function Function, until the user gives them a name in the
@@ -1399,7 +1441,7 @@ packages/editor-ui/         the editor
                             case and their install (PackagesField, PackagesInstall, packages.ts), the
                             server profiles and the vault in the settings (ServerSettings, VaultSettings),
                             the test cases of a server (ServerOpenDialog, ServerSaveDialog,
-                            ServerConflictNotice) and the compare with a newer revision (ServerCompare,
+                            ServerConflictNotice, ServerRunsDialog) and the compare with a newer revision (ServerCompare,
                             CompareCanvas, revision-compare.ts)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
@@ -1434,7 +1476,7 @@ apps/desktop/               the desktop application (Electron)
                             the IDE and watched for changes (workspace.ts), the install of the Python
                             packages of a test case (packages.ts), the vault (vault.ts), the server
                             profiles (servers.ts), the sign-in to a server (sign-in.ts) and the
-                            test cases of a server with their leases (server-testcases.ts)
+                            test cases of a server with their leases, runs and reports (server-testcases.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process

@@ -5,8 +5,10 @@
 // works on a copy of the file of a revision, in a folder of the main process, which its runtime
 // loads and saves; this module sends the copy back as a new revision, on top of the revision it
 // is based on (`If-Match`). While a copy is open for edit, its editing lease is renewed. The
-// requests go through `ServerProfiles.callTenant`, which adds the token: a window names only a
-// profile and a test case, from a closed list of operations.
+// window also lists the runs of its test case on the server, opens one as a report file that this
+// module downloads, and asks the server to run the test case once. The requests go through
+// `ServerProfiles.callTenant`, which adds the token: a window names only a profile, a test case
+// and a run, from a closed list of operations.
 
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
@@ -19,8 +21,12 @@ import {
   type ServerCopy,
   type ServerExecution,
   type ServerRevision,
+  type ServerRun,
+  type ServerRunPage,
+  type ServerRunRequest,
   type ServerTestcase,
 } from "@alyvix/editor-ui/host";
+import { LOCATION_PATTERN } from "../shared/ipc.js";
 import { jsonOf } from "./sign-in.js";
 
 /** Calls a route of the tenant of one profile: `path` is below `/alpha/v1/{tenant}/`. */
@@ -40,9 +46,16 @@ const ARCHIVE_TIMEOUT_MS = 5 * 60 * 1000;
 export const LEASE_RENEWAL_MS = 60 * 1000;
 
 const ARCHIVE_TYPE = "application/vnd.alyvix.testcase+zip";
+const REPORT_TYPE = "application/vnd.alyvix.report+zip";
 
 /** The largest page of a list of the server. */
 const PAGE = 500;
+
+/** The runs that the window shows at a time: the newest first, the older ones on request. */
+const RUNS_PAGE = 50;
+
+/** The longest wait for the state of a "run once": the window asks again a few seconds later. */
+const REQUEST_STATE_TIMEOUT_MS = 10_000;
 
 /** No tenant has more pages: a server that never ends its list is stopped there. */
 const MAX_PAGES = 200;
@@ -164,6 +177,61 @@ const SCHEDULE_SAVED = new Validator(
 
 const REVISION_ANSWER = new Validator(REVISION, "2020-12");
 
+const RUN_PAGE = new Validator(
+  {
+    type: "object",
+    properties: {
+      runs: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            id: uuid,
+            started_at: { type: "string", format: "date-time" },
+            duration_us: { type: "integer", minimum: 0 },
+            exit: { enum: ["ok", "warning", "critical", "failed"] },
+            trigger: { enum: ["schedule", "manual", "upload"] },
+            error_message: nullable({ type: "string" }),
+          },
+          required: ["id", "started_at", "duration_us", "exit", "trigger"],
+        },
+      },
+      next_offset: nextOffset,
+    },
+    required: ["runs"],
+  },
+  "2020-12",
+);
+
+const LOCATIONS = new Validator(
+  {
+    type: "object",
+    properties: {
+      locations: { type: "array", items: { type: "string", pattern: LOCATION_PATTERN } },
+    },
+    required: ["locations"],
+  },
+  "2020-12",
+);
+
+const RUN_REQUESTED = new Validator(
+  { type: "object", properties: { request_id: uuid }, required: ["request_id"] },
+  "2020-12",
+);
+
+const REQUEST_STATUS = new Validator(
+  {
+    type: "object",
+    properties: {
+      state: { enum: ["queued", "running", "finished", "not_started", "not_stored"] },
+      run_id: nullable(uuid),
+      reason: nullable({ type: "string", maxLength: 2000 }),
+    },
+    required: ["state"],
+  },
+  "2020-12",
+);
+
 const ERROR_BODY = new Validator(
   {
     type: "object",
@@ -188,6 +256,21 @@ interface TestcaseInfo {
   readonly name: string;
   readonly head: Revision | null;
   readonly lease: { readonly holder: string } | null;
+}
+
+interface Run {
+  readonly id: string;
+  readonly started_at: string;
+  readonly duration_us: number;
+  readonly exit: ServerRun["exit"];
+  readonly trigger: ServerRun["trigger"];
+  readonly error_message?: string | null;
+}
+
+interface RequestStatus {
+  readonly state: ServerRunRequest["state"];
+  readonly run_id?: string | null;
+  readonly reason?: string | null;
 }
 
 interface Schedule {
@@ -215,9 +298,32 @@ function notUnderstood(): HostError {
   );
 }
 
+function reportTooLarge(): HostError {
+  return new HostError(
+    "report_too_large",
+    "This run holds more than a report file may hold (64 MiB), so Studio cannot open it. Its result, duration and error are in the list of the runs.",
+  );
+}
+
+/**
+ * What Studio says itself about some refusals of a request, by the code of the error; the others
+ * have the sentence of `refusal`, or the message of the server.
+ */
+type OwnSentences = Readonly<Record<string, string>>;
+
+const RUN_SENTENCES: OwnSentences = {
+  not_found:
+    "The server does not have this run any more: the server keeps runs for a limited time. Read the list of the runs again.",
+  report_too_large: reportTooLarge().message,
+};
+
 /** What went wrong with an answer that is not a success, in a sentence for the user. */
-async function refusal(answer: Response): Promise<HostError> {
+async function refusal(answer: Response, own: OwnSentences = {}): Promise<HostError> {
   const body = await jsonOf(answer);
+  const error =
+    body !== undefined && ERROR_BODY.validate(body).valid
+      ? (body as { code: string; message: string })
+      : undefined;
   if (answer.status === 401) {
     return new HostError(
       "signed_out",
@@ -227,20 +333,22 @@ async function refusal(answer: Response): Promise<HostError> {
   if (answer.status === 403) {
     return new HostError(
       "forbidden",
-      "Your role on this server does not allow this, or the tenant is not one of yours. Reading test cases needs the role viewer on the tenant; saving them and changing their runs needs the role editor. Ask the administrator of the server.",
+      "Your role on this server does not allow this, or the tenant is not one of yours. Reading test cases and their runs needs the role viewer on the tenant; saving them, running them once and changing their runs needs the role editor. Ask the administrator of the server.",
     );
   }
-  if (answer.status === 404) {
+  const code = error?.code ?? (answer.status === 404 ? "not_found" : undefined);
+  const sentence = code === undefined ? undefined : own[code];
+  if (code !== undefined && sentence !== undefined) return new HostError(code, sentence);
+  if (code === "not_found") {
     return new HostError(
       "not_found",
       "The server does not have this test case any more: it may have been deleted. Open the list of the server again.",
     );
   }
   if (answer.status === 413) return tooLarge();
-  // The server writes the message of its error for the user.
-  if (answer.status < 500 && body !== undefined && ERROR_BODY.validate(body).valid) {
-    const { code, message } = body as { code: string; message: string };
-    return new HostError(code, message);
+  // The server writes the message of its error for the user; a 503 says when to try again.
+  if (error !== undefined && (answer.status < 500 || answer.status === 503)) {
+    return new HostError(error.code, error.message);
   }
   return new HostError(
     "server_failed",
@@ -282,6 +390,20 @@ const executionOf = (schedule: Schedule): ServerExecution => ({
   enabled: schedule.enabled,
   intervalMinutes: schedule.interval_minutes,
 });
+
+function runOf(run: Run): ServerRun {
+  const { id, started_at: startedAt, duration_us: durationUs, exit, trigger } = run;
+  const error = run.error_message ?? "";
+  return { id, startedAt, durationUs, exit, trigger, ...(error === "" ? {} : { error }) };
+}
+
+function requestOf({ state, run_id: runId, reason }: RequestStatus): ServerRunRequest {
+  return {
+    state,
+    ...(typeof runId === "string" ? { runId } : {}),
+    ...(typeof reason === "string" && reason !== "" ? { reason } : {}),
+  };
+}
 
 /** Every item of a list of the server, page after page. */
 async function allPages<Item>(
@@ -360,6 +482,14 @@ async function download(
     ARCHIVE_TIMEOUT_MS,
   );
   if (!answer.ok) throw await refusal(answer);
+  await writeBody(answer, file, tooLarge);
+}
+
+/**
+ * Writes the body of an answer into `file`, as it comes: a body larger than a test case file is
+ * refused with `tooLarge` before it is whole on the disk.
+ */
+async function writeBody(answer: Response, file: string, tooLarge: () => HostError): Promise<void> {
   if (Number(answer.headers.get("content-length") ?? 0) > MAX_ARCHIVE_BYTES) {
     await answer.body?.cancel();
     throw tooLarge();
@@ -545,6 +675,8 @@ export class ServerCopies {
   readonly #copies = new Map<object, Copy>();
   /** The files that `newCopy` gave to each window, for its next `create`. */
   readonly #drafts = new Map<object, Set<string>>();
+  /** The report file of the run that each window opened last, until its report closes. */
+  readonly #reports = new Map<object, string>();
 
   /**
    * `call` calls the tenant of a profile with its token; `holder` is the name that other users
@@ -745,19 +877,107 @@ export class ServerCopies {
     return saved;
   }
 
-  /** Ends the lease of the test case of a window, and removes its copies. */
+  /** One page of the runs of the test case of a window, the newest first. */
+  async runs(owner: object, offset: number): Promise<ServerRunPage> {
+    const copy = this.#current(owner);
+    const answer = await this.#call(copy.profile)(
+      `runs?testcase_id=${copy.testcase.id}&limit=${RUNS_PAGE}&offset=${offset}`,
+    );
+    const page = (await answerOf(answer, RUN_PAGE)) as {
+      runs: Run[];
+      next_offset?: number | null;
+    };
+    const next = page.next_offset ?? undefined;
+    return { runs: page.runs.map(runOf), ...(next === undefined ? {} : { nextOffset: next }) };
+  }
+
+  /**
+   * Downloads a run of the server of the window's test case as one report file, in a folder of its
+   * own, and gives its path; the file of the run opened before goes. The name that the server gives
+   * the file is not used: the path is Studio's.
+   */
+  async openRun(owner: object, runId: string): Promise<string> {
+    const copy = this.#current(owner);
+    const answer = await this.#call(copy.profile)(
+      `runs/${runId}/report`,
+      { headers: { accept: REPORT_TYPE } },
+      ARCHIVE_TIMEOUT_MS,
+    );
+    if (!answer.ok) throw await refusal(answer, RUN_SENTENCES);
+    // Only a report: the runtime would take a test case file for the test case of the window.
+    const media = answer.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (media !== REPORT_TYPE) {
+      await answer.body?.cancel();
+      throw notUnderstood();
+    }
+    const path = join(this.#folder, randomUUID(), "run.report.alyvix");
+    try {
+      await writeBody(answer, path, reportTooLarge);
+    } catch (error) {
+      await rm(dirname(path), { recursive: true, force: true });
+      throw error;
+    }
+    await this.closeRun(owner);
+    this.#reports.set(owner, path);
+    return path;
+  }
+
+  /** Removes the report file of the run that a window opened last. */
+  async closeRun(owner: object): Promise<void> {
+    const path = this.#reports.get(owner);
+    this.#reports.delete(owner);
+    if (path !== undefined) await rm(dirname(path), { recursive: true, force: true });
+  }
+
+  /** The labels of the places where the tenant of the window's test case runs test cases. */
+  async locations(owner: object): Promise<string[]> {
+    const copy = this.#current(owner);
+    const answer = await this.#call(copy.profile)("locations");
+    return ((await answerOf(answer, LOCATIONS)) as { locations: string[] }).locations;
+  }
+
+  /**
+   * Asks the server to run the head revision of the window's test case once, at `location` or at
+   * any place; gives the id of the request.
+   */
+  async runOnce(owner: object, location: string | undefined): Promise<string> {
+    const copy = this.#current(owner);
+    const answer = await this.#call(copy.profile)(`testcases/${copy.testcase.id}/run-now`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      // The body is required: `{}` runs at any place.
+      body: JSON.stringify(location === undefined ? {} : { location }),
+    });
+    return ((await answerOf(answer, RUN_REQUESTED)) as { request_id: string }).request_id;
+  }
+
+  /** Where a run that a window asked for with `runOnce` is. */
+  async runRequest(owner: object, requestId: string): Promise<ServerRunRequest> {
+    const copy = this.#current(owner);
+    const answer = await this.#call(copy.profile)(
+      `run-requests/${requestId}`,
+      { headers: { accept: "application/json" } },
+      REQUEST_STATE_TIMEOUT_MS,
+    );
+    return requestOf((await answerOf(answer, REQUEST_STATUS)) as RequestStatus);
+  }
+
+  /** Ends the lease of the test case of a window, and removes its copies and its run report. */
   async close(owner: object): Promise<void> {
     const copy = this.#copies.get(owner);
     this.#copies.delete(owner);
     const drafts = [...(this.#drafts.get(owner) ?? [])];
     this.#drafts.delete(owner);
-    await Promise.all(drafts.map((path) => rm(dirname(path), { recursive: true, force: true })));
+    await Promise.all([
+      ...drafts.map((path) => rm(dirname(path), { recursive: true, force: true })),
+      this.closeRun(owner),
+    ]);
     if (copy !== undefined) await this.#end(copy, false);
   }
 
-  /** Whether a window has a test case of a server open, or a file prepared for one. */
+  /** Whether a window has a test case of a server open, a file prepared for one, or a run report. */
   get inUse(): boolean {
-    return this.#copies.size > 0 || this.#drafts.size > 0;
+    return this.#copies.size > 0 || this.#drafts.size > 0 || this.#reports.size > 0;
   }
 
   /**
@@ -765,7 +985,11 @@ export class ServerCopies {
    * servers are waited for `timeoutMs` at most: a lease that is not given back ends by itself.
    */
   async closeAll(timeoutMs: number): Promise<void> {
-    const owners = new Set([...this.#copies.keys(), ...this.#drafts.keys()]);
+    const owners = new Set([
+      ...this.#copies.keys(),
+      ...this.#drafts.keys(),
+      ...this.#reports.keys(),
+    ]);
     let timer: NodeJS.Timeout | undefined;
     try {
       await Promise.race([

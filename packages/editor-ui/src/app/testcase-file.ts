@@ -291,6 +291,13 @@ export interface TestcaseFile {
   open(): Promise<void>;
   /** Opens the report file that the last run of this window wrote. */
   openReport(path: string): Promise<void>;
+  /**
+   * Opens a run of the server of the open test case in the report player: the host downloads it as
+   * a report file. Rejects with the HostError of the host, for the dialog to show.
+   */
+  openServerRun(runId: string): Promise<void>;
+  /** Closes the report; the file of a run of a server goes with it. */
+  closeReport(): void;
   save(): Promise<void>;
   saveAs(): Promise<void>;
   /**
@@ -582,6 +589,43 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       const opened = await loadFile(session, path);
       if (opened.kind === "report") report.value = opened.report;
     }, openFailed);
+
+  /** The report on screen is a run of a server, whose file the host keeps until it closes. */
+  let serverReport = false;
+
+  const openServerRun = async (runId: string): Promise<void> => {
+    await guarded(async () => {
+      const runtime = session;
+      if (runtime === undefined) return false;
+      const path = await host.servers.openRun(runId);
+      let opened: Opened;
+      try {
+        opened = await loadFile(runtime, path);
+      } catch (error) {
+        // The runtime keeps a file that the editor refused: it gets the open one back.
+        if (error instanceof DocumentError) await reloadInRuntime(runtime);
+        await host.servers.closeRun().catch(() => undefined);
+        throw error;
+      }
+      if (opened.kind !== "report") {
+        // The runtime took the file for its test case: it gets the one of the window back.
+        await reloadInRuntime(runtime);
+        await host.servers.closeRun().catch(() => undefined);
+        throw new HostError("not_valid", t("server.runs.not_a_report"));
+      }
+      report.value = opened.report;
+      serverReport = true;
+      return true;
+    });
+  };
+
+  function closeReport(): void {
+    report.value = undefined;
+    if (!serverReport) return;
+    serverReport = false;
+    // A file that stays goes when the window closes or Studio ends.
+    host.servers.closeRun().catch(() => undefined);
+  }
 
   const open = (): Promise<void> =>
     exclusive(async () => {
@@ -960,6 +1004,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     newTestcase,
     open,
     openReport,
+    openServerRun,
+    closeReport,
     save,
     saveAs,
     openFromServer,

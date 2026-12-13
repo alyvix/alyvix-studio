@@ -797,6 +797,28 @@ export function registerHostHandlers(
     copies.setExecution(sender, execution),
   );
 
+  handle(appOrigin, "servers.runs", ({ offset }, sender) => copies.runs(sender, offset));
+
+  handle(appOrigin, "servers.open_run", async ({ runId }, sender) => {
+    const path = await copies.openRun(followed(sender), runId);
+    // The runtime of the window loads the report, as a file of a dialog.
+    fileLocation(path, sender);
+    return path;
+  });
+
+  handle(appOrigin, "servers.close_run", async (_payload, sender) => {
+    await copies.closeRun(sender);
+    return null;
+  });
+
+  handle(appOrigin, "servers.locations", (_payload, sender) => copies.locations(sender));
+
+  handle(appOrigin, "servers.run_once", ({ location }, sender) => copies.runOnce(sender, location));
+
+  handle(appOrigin, "servers.run_request", ({ requestId }, sender) =>
+    copies.runRequest(sender, requestId),
+  );
+
   handle(appOrigin, "servers.close_testcase", async (_payload, sender) => {
     await copies.close(sender);
     return null;

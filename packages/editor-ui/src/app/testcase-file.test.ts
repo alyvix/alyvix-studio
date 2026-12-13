@@ -565,6 +565,72 @@ describe("useTestcaseFile", () => {
     expect(file.modified.value).toBe(false);
   });
 
+  test("a run of a server opens as a report, its file goes when the report closes, and a test case in its place is refused", async () => {
+    const file = await opened();
+    const calls: string[] = [];
+    Object.assign(runtime.host, {
+      servers: {
+        openRun: (runId: string) => {
+          calls.push(`open ${runId}`);
+          return Promise.resolve("C:\\copies\\r1\\run.report.alyvix");
+        },
+        closeRun: () => {
+          calls.push("close");
+          return Promise.resolve();
+        },
+      },
+    });
+    const report = {
+      run: {
+        testcase_name: "portal_login",
+        hostname: "monitor01",
+        runtime_version: "0.1.0",
+        platform: "linux",
+        trigger: "schedule",
+        arguments: {},
+        started_at: "2026-12-12T10:00:00.000Z",
+        utc_offset_minutes: 0,
+        duration_us: 1000,
+        exit: "ok",
+        state: 0,
+      },
+      spans: [],
+      flow: [],
+      values: [],
+      log: [],
+      artifacts: [],
+      pictures: false,
+    };
+    runtime.answers["load"] = () => ({ ...portalLogin(), kind: "report", report });
+    runtime.sent.length = 0;
+    await file.openServerRun("r1");
+    expect(runtime.sent[0]).toEqual({
+      method: "load",
+      params: { path: "C:\\copies\\r1\\run.report.alyvix" },
+    });
+    expect(file.report.value?.content.run.hostname).toBe("monitor01");
+    file.closeReport();
+    expect(file.report.value).toBeUndefined();
+    expect(calls).toEqual(["open r1", "close"]);
+
+    // A report of this computer has no file of a server to remove.
+    await file.openReport("C:\\reports\\1\\run.report.alyvix");
+    file.closeReport();
+    expect(calls).toHaveLength(2);
+
+    // A test case where a report should be: the runtime gets the file of the window back.
+    runtime.answers["load"] = () => portalLogin();
+    runtime.sent.length = 0;
+    await expect(file.openServerRun("r2")).rejects.toMatchObject({ code: "not_valid" });
+    expect(runtime.sent.map(({ params }) => params["path"])).toEqual([
+      "C:\\copies\\r1\\run.report.alyvix",
+      "C:\\cases\\portal_login.alyvix",
+    ]);
+    expect(file.report.value).toBeUndefined();
+    expect(calls).toEqual(["open r1", "close", "open r2", "close"]);
+    expect(file.name.value).toBe("portal_login");
+  });
+
   test("a report, a file the runtime refuses and a test case that is not valid leave the open one", async () => {
     const file = await opened();
     const before = file.editor.value;

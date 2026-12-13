@@ -63,6 +63,13 @@ test("the payloads the window sends are accepted", () => {
   expect(accepts("servers.newer_graph", {})).toBe(true);
   expect(accepts("servers.set_execution", { enabled: true, intervalMinutes: 5 })).toBe(true);
   expect(accepts("servers.close_testcase", {})).toBe(true);
+  expect(accepts("servers.runs", { offset: 50 })).toBe(true);
+  expect(accepts("servers.open_run", { runId: session })).toBe(true);
+  expect(accepts("servers.close_run", {})).toBe(true);
+  expect(accepts("servers.locations", {})).toBe(true);
+  expect(accepts("servers.run_once", {})).toBe(true);
+  expect(accepts("servers.run_once", { location: "rome-2.dc_1" })).toBe(true);
+  expect(accepts("servers.run_request", { requestId: session })).toBe(true);
   expect(
     accepts("runtime.start_run", {
       session,
@@ -207,6 +214,14 @@ test.each<[string, HostChannel, unknown]>([
     { profile: "p", testcaseId: session, headId: session, path: "C:/x", name: "a/b" },
   ],
   ["a graph of a revision that the window names", "servers.newer_graph", { revision: session }],
+  ["runs of another test case", "servers.runs", { offset: 0, testcaseId: session }],
+  ["runs from a place before the first", "servers.runs", { offset: -1 }],
+  ["a run that is a path", "servers.open_run", { runId: "../report" }],
+  ["a run report that the window names", "servers.close_run", { path: "C:/x" }],
+  ["a run at a place with a slash", "servers.run_once", { location: "rome/1" }],
+  ["a run at a place with no name", "servers.run_once", { location: "" }],
+  ["a run of a test case that the window names", "servers.run_once", { testcaseId: session }],
+  ["a request that is a path", "servers.run_request", { requestId: "../x" }],
   [
     "runs on a server every zero minutes",
     "servers.set_execution",

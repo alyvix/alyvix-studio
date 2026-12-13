@@ -1054,6 +1054,95 @@ releases it._
   revision for the compare is at most 32 MiB and has five minutes; any other JSON answer is at most
   1 MiB and has 30 seconds. A list stops after 200 pages of 500.
 
+### The runs of a test case of a server
+
+**Runs on the server** (next to the name of the server, for a test case of a server) opens
+`ServerRunsDialog`: the runs of the test case, the newest first, and **Run once**.
+
+```mermaid
+sequenceDiagram
+    participant D as ServerRunsDialog (window)
+    participant F as testcase-file.ts (window)
+    participant M as ServerCopies (main process)
+    participant S as Alyvix Server
+    participant R as Runtime session
+    D->>M: servers.runs { offset: 0 }
+    M->>S: GET runs?testcase_id={id}&limit=50&offset=0
+    S-->>M: the runs, next_offset when there are more
+    M-->>D: ServerRunPage: the rows, nextOffset
+    D->>F: openServerRun(runId)
+    F->>M: servers.open_run { runId }
+    M->>S: GET runs/{run id}/report, Accept: application/vnd.alyvix.report+zip
+    S-->>M: the report file, streamed (at most 64 MiB)
+    M->>M: write server-copies/{random}/run.report.alyvix, allow it for load
+    M-->>F: the path of that file
+    F->>R: load { path }
+    R-->>F: the report, read into memory
+    Note over F: the report player opens over the editor
+    F->>M: servers.close_run (Close the report)
+    M->>M: remove the folder of the file
+```
+
+_Opening a run. The name in `Content-Disposition` is not used: the main process names the file.
+The runtime reads the whole report when it loads it, so the file can go as soon as the report
+closes. When the answer is not a report file, or the runtime does not load it as a report, the
+file is removed and the editor loads its test case again._
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant D as ServerRunsDialog (window)
+    participant M as ServerCopies (main process)
+    participant S as Alyvix Server
+    U->>D: Run once on the server
+    opt the test case has changes that are not on the server
+        D->>U: Save to the server and run, Run the revision of the server, or Cancel
+        U->>D: Save to the server and run
+        D->>M: servers.save_testcase { onTop: false } (the usual save)
+    end
+    D->>M: servers.locations
+    M->>S: GET locations
+    S-->>M: the labels of the places of the tenant
+    M-->>D: the labels
+    opt more than one place
+        D->>U: where should it run?
+        U->>D: a label, Run here
+    end
+    D->>M: servers.run_once { location? }
+    M->>S: POST testcases/{id}/run-now, body {} or { location }
+    S-->>M: 202 { request_id }
+    M-->>D: the request id
+    loop every 3 seconds while queued or running, and the dialog is open
+        D->>M: servers.run_request { requestId }
+        M->>S: GET run-requests/{request id}
+        S-->>M: { state, run_id, reason }
+        M-->>D: ServerRunRequest, shown in words
+    end
+    D->>M: servers.runs { offset: 0 } (the list again)
+    U->>D: Open the run (when there is a run id)
+```
+
+_Run once. The server runs its head revision; changes that are only in Studio are not part of the
+run unless the user saves them first. A save that ends in a conflict closes the dialog and shows
+the usual question._
+
+- **The list.** Pages of 50 with `limit` and `offset`; **Show older runs** reads the next page.
+  Each row shows when the run started (in the time of the user's computer), how it ended, who
+  started it (its schedule, Run once, or an upload of a run made elsewhere), how long it took, and
+  its error.
+- **The report file.** A random folder in `server-copies` of the user data folder; it is removed
+  when the report closes, when another run opens, when the window closes or opens another test
+  case, and at the next start. Studio checks `Content-Length` first and stops reading past 64 MiB
+  (`report_too_large`).
+- **Following a request.** Every request has 10 seconds. When the server cannot be reached or
+  fails, the dialog says that the state is unknown and asks again; the request goes on on the
+  server. Closing the dialog stops the questions, not the run.
+- **Refusals.** Each has its own sentence: 401 sign in again, 403 the role (reading runs needs
+  viewer, Run once needs editor), `not_found` (the run is gone), `report_missing`,
+  `report_too_large`, `report_timeout`, `request_unknown` (the server forgot the request; the list
+  shows whether the run was stored), `testcase_unavailable`, `location_unknown`, `queue_full`.
+  The sentences of the server are shown as they are.
+
 ## The runtime process
 
 `RuntimeProcess` (`main/runtime/process.ts`) owns one runtime process and speaks the session
@@ -1095,16 +1184,16 @@ gets._
 
 ## What of HostBridge works today
 
-| Part           | State                                                                                                                                                                                                                                                 |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                                                                              |
-| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                                                                               |
-| `runtime`      | Sessions, commands, events, runs and debug runs with typed or kept secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE, the install of the Python packages                                  |
-| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                                                                                 |
-| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                                                             |
-| `recovery`     | The recovery copies of this section                                                                                                                                                                                                                   |
-| `secrets`      | The vault: store, ask, remove the secrets of the parameters of a test case; its state, the passphrase, its deletion                                                                                                                                   |
-| `servers`      | The profiles, sign-in with a token or at the identity provider, sign-out, the trust of a certificate; the test cases of a server: list, open with the editing lease or read-only, create, save, rename, the graph of a newer revision, runs on or off |
+| Part           | State                                                                                                                                                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities` | Local files, a local runtime and the IDE of the settings                                                                                                                                                                                                                                                       |
+| `testCases`    | Open and save dialogs, file names, the question before changes are lost                                                                                                                                                                                                                                        |
+| `runtime`      | Sessions, commands, events, runs and debug runs with typed or kept secrets and chosen files, recordings, the inspector, the pictures that the runtime wrote, the code in the IDE, the install of the Python packages                                                                                           |
+| `settings`     | Read, write, changes: the settings file of [settings.md](settings.md)                                                                                                                                                                                                                                          |
+| `clipboard`    | Plain text of the clipboard of the system                                                                                                                                                                                                                                                                      |
+| `recovery`     | The recovery copies of this section                                                                                                                                                                                                                                                                            |
+| `secrets`      | The vault: store, ask, remove the secrets of the parameters of a test case; its state, the passphrase, its deletion                                                                                                                                                                                            |
+| `servers`      | The profiles, sign-in with a token or at the identity provider, sign-out, the trust of a certificate; the test cases of a server: list, open with the editing lease or read-only, create, save, rename, the graph of a newer revision, runs on or off; its runs, the report of a run, Run once and its request |
 
 ## Running it
 

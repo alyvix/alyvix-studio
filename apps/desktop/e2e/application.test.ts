@@ -13,11 +13,16 @@ import { createServer as createHttpsServer } from "node:https";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { inflateRawSync } from "node:zlib";
 import axe from "axe-core";
-import { _electron as electron, type ElectronApplication, type Page } from "playwright";
+import {
+  _electron as electron,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import type { DesktopApi } from "../src/shared/ipc.js";
@@ -1754,6 +1759,66 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
    * user whose role does not allow it; undefined for the list.
    */
   let listRefusal: 401 | 403 | undefined;
+  /** A refusal of the server: status, code and message; status 0 drops the connection. */
+  type Refusal = readonly [number, string, string];
+  interface StoredRun {
+    readonly id: string;
+    readonly testcase_id: string;
+    readonly started_at: string;
+    readonly exit: "ok" | "warning" | "critical" | "failed";
+    readonly trigger: "schedule" | "manual" | "upload";
+    readonly error_message: string | null;
+    /** The report file; without one the server says that the run has none. */
+    readonly report?: Buffer;
+    /** How the server refuses the report file of the run. */
+    readonly refusal?: Refusal;
+  }
+  /** The runs of the tenant, the newest first. */
+  const runs: StoredRun[] = [];
+  /** The requests of "run now", by their id, with the state the server says. */
+  const runRequests = new Map<string, object>();
+  /** The bodies of the requests of "run now". */
+  const runNowBodies: unknown[] = [];
+  let locations: string[] = [];
+  /** How the server refuses a route of the runs: `runs`, `locations` or `run-now`. */
+  const runRefusals = new Map<string, Refusal>();
+  /** The report file of a real run, with a video of each of its two pages. */
+  let colourFile = Buffer.from("");
+
+  /** A run of a test case, as the server stores it, the newest of the tenant. */
+  function addRun(testcase: Testcase, fields: Partial<StoredRun> = {}): StoredRun {
+    const run: StoredRun = {
+      id: randomUUID(),
+      testcase_id: testcase.id,
+      started_at: new Date(Date.now() - 3_600_000 + runs.length * 60_000).toISOString(),
+      exit: "ok",
+      trigger: "schedule",
+      error_message: null,
+      ...fields,
+    };
+    runs.unshift(run);
+    return run;
+  }
+  const runInfo = (run: StoredRun): object => ({
+    id: run.id,
+    testcase_id: run.testcase_id,
+    started_at: run.started_at,
+    exit: run.exit,
+    trigger: run.trigger,
+    error_message: run.error_message,
+    revision_id: randomUUID(),
+    schedule_id: run.trigger === "schedule" ? 1 : null,
+    server_id: "server-1",
+    hostname: "monitor01",
+    runner_id: null,
+    location: null,
+    runner_identity: null,
+    utc_offset_minutes: 60,
+    duration_us: 12_345_678,
+    state: run.exit === "ok" ? 0 : 2,
+    error_code: run.error_message === null ? null : "not_started",
+    arguments: {},
+  });
 
   const head = (testcase: Testcase): Revision | undefined => testcase.revisions.at(-1);
   const revisionInfo = ({ bytes, ...info }: Revision): object => ({
@@ -1846,7 +1911,70 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
         if (method !== "GET") changes.push(`${method} ${url.pathname.slice(15)}`);
         else reads.push(url.pathname.slice(15));
         const testcase = testcases.find((each) => each.id === id);
-        if (collection === "schedules") {
+        const refusal = runRefusals.get(
+          part === "run-now" ? "run-now" : id === undefined ? (collection ?? "") : "",
+        );
+        if (refusal !== undefined) {
+          const [status, code, message] = refusal;
+          if (status === 0) request.socket.destroy();
+          else refuse(status, code, message);
+          return;
+        }
+        if (collection === "runs" && id === undefined) {
+          const limit = Number(url.searchParams.get("limit") ?? 100);
+          const offset = Number(url.searchParams.get("offset") ?? 0);
+          const listed = runs.filter(
+            (run) => run.testcase_id === url.searchParams.get("testcase_id"),
+          );
+          json(200, {
+            runs: listed.slice(offset, offset + limit).map(runInfo),
+            next_offset: offset + limit < listed.length ? offset + limit : null,
+          });
+        } else if (collection === "runs" && part === "report") {
+          const run = runs.find((each) => each.id === id);
+          if (run === undefined) {
+            refuse(404, "not_found", "Nothing was found at this address for the tenant.");
+          } else if (run.refusal !== undefined) {
+            refuse(...run.refusal);
+          } else if (run.report === undefined) {
+            refuse(
+              409,
+              "report_missing",
+              "This run ended before the runtime wrote a report, so there is no report file to open. The error of the run says why it ended.",
+            );
+          } else {
+            response
+              .writeHead(200, {
+                "content-type": "application/vnd.alyvix.report+zip",
+                "content-disposition":
+                  'attachment; filename="colours_20261213T100000+0100.report.alyvix"',
+              })
+              .end(run.report);
+          }
+        } else if (collection === "locations") {
+          json(200, { locations });
+        } else if (collection === "run-requests") {
+          const status = runRequests.get(id ?? "");
+          if (status === undefined) {
+            refuse(
+              404,
+              "request_unknown",
+              "The server does not know this request: it forgets a request one hour after its run ended, and when it restarts. Look for the run in the list of the runs of the test case.",
+            );
+          } else {
+            json(200, status);
+          }
+        } else if (testcase !== undefined && part === "run-now" && method === "POST") {
+          const asked = JSON.parse(body.toString("utf8")) as { location?: string };
+          runNowBodies.push(asked);
+          if (asked.location !== undefined && !locations.includes(asked.location)) {
+            refuse(422, "location_unknown", "The tenant has no place at this location.");
+            return;
+          }
+          const requestId = randomUUID();
+          runRequests.set(requestId, { state: "queued", run_id: null, reason: null });
+          json(202, { request_id: requestId });
+        } else if (collection === "schedules") {
           if (method === "GET") {
             json(200, { schedules, next_offset: null });
             return;
@@ -2307,6 +2435,345 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
       listRefusal = undefined;
     }
   });
+
+  const runsDialog = '[data-test="server-runs"]';
+  const runRows = (): Locator => page.locator('[data-test="server-run"]');
+  const runState = (): Locator => page.locator('[data-test="server-run-state"]');
+  const runRefusal = (): Locator => page.locator('[data-test="server-run-refusal"]');
+  /** Waits for the state of the last run once: the dialog asks the server every few seconds. */
+  const stateIs = (state: string): Promise<void> =>
+    expect.poll(() => runState().getAttribute("data-state"), { timeout: 15_000 }).toBe(state);
+
+  /** The report files of runs that Studio keeps in its user data folder. */
+  async function runReportFiles(): Promise<string[]> {
+    const folder = join(dirname(started.settingsFile), "server-copies");
+    const all = await readdir(folder, { recursive: true }).catch(() => []);
+    return all.filter((name) => name.endsWith(".report.alyvix"));
+  }
+
+  /** The broken accessibility rules of the dialog of the runs, in the light and in the dark theme. */
+  async function runsDialogRules(): Promise<string[]> {
+    await page.evaluate(axe.source);
+    const broken: string[] = [];
+    for (const theme of ["dark", "light"]) {
+      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
+      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
+      const found = await page.evaluate(async () => {
+        const result = await (window as unknown as { axe: typeof axe }).axe.run(
+          { include: [['[data-test="server-runs"]']] },
+          { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
+        );
+        return result.violations.flatMap((rule) =>
+          rule.nodes.map(
+            (node) => `${rule.id}: ${node.target.join(" ")} (${node.any[0]?.message ?? ""})`,
+          ),
+        );
+      });
+      // The white on the green of the product is the color of every main button.
+      broken.push(
+        ...found
+          .filter((rule) => !rule.includes("foreground color: #ffffff, background color: #0a9d81"))
+          .map((rule) => `${theme} theme: ${rule}`),
+      );
+    }
+    return broken;
+  }
+
+  /** The id of the last request of "run now", once the server has it. */
+  const lastRequest = (): string => [...runRequests.keys()].at(-1) ?? "";
+
+  test("the runs of a test case on its server come page by page, the newest first; one opens in the report player with the video of each page, and its file goes when the report closes", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "studio-server-run-"));
+    const site = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/html" }).end(COLOUR_PAGE);
+    });
+    try {
+      colourFile = await readFile(await colourReport(await listen(site), folder));
+    } finally {
+      site.closeAllConnections();
+      site.close();
+      await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+    }
+    const portal = named("portal_login");
+    for (let count = 0; count < 57; count += 1) addRun(portal);
+    addRun(named("checkout"));
+    addRun(portal, {
+      exit: "failed",
+      error_message: "No place of the tenant has the location rome.",
+    });
+    addRun(portal, { trigger: "upload", exit: "warning" });
+    const newest = addRun(portal, { trigger: "manual", report: colourFile });
+
+    await openFromServer("portal_login", true);
+    await expect.poll(name).toBe("portal_login");
+    reads.length = 0;
+    await page.click('[data-test="file-server-runs"]');
+    await expect.poll(() => runRows().count()).toBe(50);
+    expect(reads).toEqual(["runs"]);
+    expect(await runRows().first().getAttribute("data-run-id")).toBe(newest.id);
+    expect(await runRows().nth(0).textContent()).toContain("Started with Run once");
+    expect(await runRows().nth(1).textContent()).toContain("Warning");
+    expect(await runRows().nth(1).textContent()).toContain("Run elsewhere and uploaded");
+    const failed = await runRows().nth(2).textContent();
+    expect(failed).toContain("Failed");
+    expect(failed).toContain("No place of the tenant has the location rome.");
+    expect(failed).toMatch(/Started by its schedule, 12[.,]3 s/);
+    expect(await runsDialogRules()).toEqual([]);
+
+    // The older ones, on request; the run of another test case is not among them.
+    await page.click('[data-test="server-runs-more"]');
+    await expect.poll(() => runRows().count()).toBe(60);
+    expect(await page.locator('[data-test="server-runs-more"]').count()).toBe(0);
+
+    // The report file of the run, downloaded by the main process, opens in the report player.
+    await runRows().first().locator('[data-test="server-run-report"]').click();
+    await page.waitForSelector('[data-test="report-view"]');
+    expect(await runReportFiles()).toHaveLength(1);
+    await page.click('[data-test="report-tab-video"]');
+    const pages = page.locator('[data-test="report-video"] [role="radio"]');
+    await expect.poll(() => pages.allTextContents()).toEqual(["Page 1", "Page 2"]);
+    for (const shown of ["Page 1", "Page 2"]) {
+      await pages.filter({ hasText: shown }).click();
+      await expect
+        .poll(() =>
+          page
+            .locator('[data-test="report-video-player"]')
+            .evaluate((video: HTMLVideoElement) => video.readyState),
+        )
+        .toBeGreaterThanOrEqual(1);
+    }
+    // The token never reaches the window, and the file goes with the report.
+    expect((await page.content()).includes(TOKEN)).toBe(false);
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector(runsDialog);
+    await expect.poll(runReportFiles).toEqual([]);
+  }, 240_000);
+
+  test("run once: the place is chosen, the request goes from the queue to the stored run, which opens; one that does not start says why", async () => {
+    const portal = named("portal_login");
+    locations = ["local", "rome"];
+    await page.click('[data-test="server-run-once"]');
+    await page.waitForSelector('[data-test="server-run-location"]');
+    expect(await runsDialogRules()).toEqual([]);
+    await page.selectOption(
+      'select[data-test="server-run-location"], [data-test="server-run-location"] select',
+      "rome",
+    );
+    await page.click('[data-test="server-run-start"]');
+    await stateIs("queued");
+    expect(await runState().textContent()).toContain("Waiting in the queue of the server");
+    expect(runNowBodies.at(-1)).toEqual({ location: "rome" });
+    expect(changes.at(-1)).toBe(`POST testcases/${portal.id}/run-now`);
+
+    const requestId = lastRequest();
+    runRequests.set(requestId, { state: "running", run_id: null, reason: null });
+    await stateIs("running");
+    expect(await runState().textContent()).toContain("Running on the server");
+
+    const stored = addRun(portal, { trigger: "manual", report: colourFile });
+    runRequests.set(requestId, { state: "finished", run_id: stored.id, reason: null });
+    await stateIs("finished");
+    expect(await runState().textContent()).toContain("The run finished");
+    // The list is read again: the new run is the first one.
+    await expect.poll(() => runRows().first().getAttribute("data-run-id")).toBe(stored.id);
+    await page.click('[data-test="server-run-open"]');
+    await page.waitForSelector('[data-test="report-view"]');
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector(runsDialog);
+
+    // One place or none: no question. The run does not start, and the server says why.
+    locations = ["local"];
+    await page.click('[data-test="server-run-once"]');
+    await stateIs("queued");
+    expect(runNowBodies.at(-1)).toEqual({});
+    const failed = addRun(portal, {
+      exit: "failed",
+      error_message: "No place can take the run: the runner of rome is offline.",
+    });
+    runRequests.set(lastRequest(), {
+      state: "not_started",
+      run_id: failed.id,
+      reason: "No place can take the run: the runner of rome is offline.",
+    });
+    await stateIs("not_started");
+    expect(await runState().textContent()).toContain(
+      "The run did not start: No place can take the run: the runner of rome is offline.",
+    );
+    // Its run has no report: the sentence says so, and where the error is.
+    await page.click('[data-test="server-run-open"]');
+    await runRefusal()
+      .filter({ hasText: "there is no report file to open. The error of the run says why" })
+      .waitFor();
+    expect(await runsDialogRules()).toEqual([]);
+
+    // A run that ended but was not stored.
+    await page.click('[data-test="server-run-once"]');
+    await stateIs("queued");
+    runRequests.set(lastRequest(), {
+      state: "not_stored",
+      run_id: null,
+      reason: "The database did not take the run.",
+    });
+    await stateIs("not_stored");
+    expect(await runState().textContent()).toContain(
+      "the server could not store it: The database did not take the run.",
+    );
+    expect(await page.locator('[data-test="server-run-open"]').count()).toBe(0);
+  });
+
+  test("with changes that are not on the server, run once says so: run the revision of the server, or save to the server and run", async () => {
+    const portal = named("portal_login");
+    await page.click('[data-test="server-runs-close"]');
+    await addGoTo(page);
+    await page.waitForSelector('[data-test="unsaved"]');
+    await page.click('[data-test="file-server-runs"]');
+    await page.click('[data-test="server-run-once"]');
+    const unsaved = '[data-test="server-run-unsaved"]';
+    expect(await page.textContent(unsaved)).toContain("not on the server yet");
+    expect(await runsDialogRules()).toEqual([]);
+    const revisions = portal.revisions.length;
+
+    // The revision of the server, without the changes.
+    const asked = runNowBodies.length;
+    await page.click('[data-test="server-run-as-is"]');
+    await stateIs("queued");
+    expect(runNowBodies).toHaveLength(asked + 1);
+    expect(portal.revisions).toHaveLength(revisions);
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(1);
+    runRequests.set(lastRequest(), { state: "finished", run_id: null, reason: null });
+    await stateIs("finished");
+
+    // Saved first: the run is of the revision with the changes.
+    await page.click('[data-test="server-run-once"]');
+    await page.click('[data-test="server-run-save-and-run"]');
+    await stateIs("queued");
+    expect(portal.revisions).toHaveLength(revisions + 1);
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    // The lease is renewed meanwhile, now and then.
+    expect(changes.filter((change) => !change.endsWith("/lease")).slice(-2)).toEqual([
+      `PUT testcases/${portal.id}/head`,
+      `POST testcases/${portal.id}/run-now`,
+    ]);
+    runRequests.set(lastRequest(), { state: "finished", run_id: null, reason: null });
+    await stateIs("finished");
+  });
+
+  test("each refusal of run once and of the runs says what is wrong and what to do", async () => {
+    locations = [];
+    /** Asks for a run once and waits for the sentence of its refusal. */
+    async function refusedRun(hasText: string): Promise<void> {
+      await page.click('[data-test="server-run-once"]');
+      await runRefusal().filter({ hasText }).waitFor();
+    }
+    const refusals: [string, Refusal, string][] = [
+      [
+        "run-now",
+        [
+          409,
+          "testcase_unavailable",
+          "The test case is deleted or has no revision, so it cannot run. Save it to the server first.",
+        ],
+        "Save it to the server first",
+      ],
+      [
+        "run-now",
+        [503, "queue_full", "Too many runs wait already. Try again in a few minutes."],
+        "Try again in a few minutes",
+      ],
+      [
+        "run-now",
+        [
+          422,
+          "location_unknown",
+          'The tenant has no place at the location "rome". Choose one of: local.',
+        ],
+        "Choose one of: local",
+      ],
+      ["run-now", [401, "unauthorized", "Sign in again."], "Sign in again in Settings, Servers"],
+      [
+        "locations",
+        [403, "forbidden", "Ask the administrator of the server."],
+        "running them once and changing their runs needs the role editor",
+      ],
+      ["locations", [0, "", ""], "Studio could not reach"],
+    ];
+    // A role that does not allow it is not a dead end: the sentence says what to ask for.
+    for (const [route, refusal, said] of refusals) {
+      runRefusals.set(route, refusal);
+      await refusedRun(said);
+      runRefusals.clear();
+    }
+
+    // The server forgot the request: the list shows whether the run was stored.
+    await page.click('[data-test="server-run-once"]');
+    await stateIs("queued");
+    reads.length = 0;
+    runRequests.delete(lastRequest());
+    await runRefusal().filter({ hasText: "The server does not know this request" }).waitFor();
+    expect(await runRefusal().textContent()).toContain("Look for the run in the list");
+    await expect.poll(() => reads.includes("runs")).toBe(true);
+
+    // The report of a run: too large, too slow, or gone.
+    const portal = named("portal_login");
+    const listRefusalText = page.locator('[data-test="server-runs-refusal"]');
+    const reportRefusals: [Refusal, string][] = [
+      [[409, "report_too_large", "Its parts can be read one by one."], "Studio cannot open it"],
+      [
+        [
+          503,
+          "report_timeout",
+          "The server could not write the report file in time. Try again in a few minutes.",
+        ],
+        "Try again in a few minutes",
+      ],
+      [
+        [404, "not_found", "Nothing was found at this address for the tenant."],
+        "Read the list of the runs again",
+      ],
+    ];
+    for (const [refusal, said] of reportRefusals) {
+      const run = addRun(portal, { refusal });
+      await page.click('[data-test="server-runs-refresh"]');
+      await expect.poll(() => runRows().first().getAttribute("data-run-id")).toBe(run.id);
+      await runRows().first().locator('[data-test="server-run-report"]').click();
+      await listRefusalText.filter({ hasText: said }).waitFor();
+    }
+    expect(await runReportFiles()).toEqual([]);
+
+    // The list itself: an error of the server, and no connection.
+    runRefusals.set("runs", [500, "internal_error", "Give the request id to support."]);
+    await page.click('[data-test="server-runs-refresh"]');
+    await listRefusalText.filter({ hasText: "The server answered with the error 500" }).waitFor();
+    runRefusals.set("runs", [0, "", ""]);
+    await page.click('[data-test="server-runs-refresh"]');
+    await listRefusalText.filter({ hasText: "Studio could not reach" }).waitFor();
+    // The refusal is in view, though the button that asked is under a long list.
+    await expect
+      .poll(() =>
+        listRefusalText.evaluate((alert) => {
+          const frame = alert.closest('[data-test="server-runs"]')?.getBoundingClientRect();
+          const own = alert.getBoundingClientRect();
+          return frame !== undefined && own.top >= frame.top && own.bottom <= frame.bottom;
+        }),
+      )
+      .toBe(true);
+    runRefusals.clear();
+    await page.click('[data-test="server-runs-refresh"]');
+    await expect.poll(() => runRows().count()).toBeGreaterThan(0);
+    expect(await listRefusalText.count()).toBe(0);
+
+    // The window cannot name a test case, a path or another place than a label.
+    const replies = await page.evaluate(async () => [
+      await window.alyvixDesktop.invoke("servers.run_once", { location: "../x" }),
+      await window.alyvixDesktop.invoke("servers.open_run", { runId: "../report" }),
+    ]);
+    expect(replies).toMatchObject([
+      { ok: false, error: { code: "invalid_request" } },
+      { ok: false, error: { code: "invalid_request" } },
+    ]);
+    await page.click('[data-test="server-runs-close"]');
+    await page.waitForSelector(runsDialog, { state: "detached" });
+  }, 180_000);
 });
 
 // The login page of the test case portal_login, served on this computer: a test never uses a site
@@ -2902,6 +3369,27 @@ logic = {
 testcase.save(testcase.new(logic), Path(sys.argv[2]))
 `;
 
+/**
+ * Runs the test case of COLOUR_CASE against the page at `site` with the runtime, in `folder`, and
+ * gives the report that the run wrote: it has a video of each of its two pages.
+ */
+async function colourReport(site: string, folder: string): Promise<string> {
+  const run = promisify(execFile);
+  await run(realPython, ["-I", "-c", COLOUR_CASE, site, join(folder, "colours.alyvix")]);
+  await run(realPython, [
+    "-I",
+    "-m",
+    "alyvix",
+    "run",
+    "--output-dir",
+    folder,
+    join(folder, "colours.alyvix"),
+  ]);
+  const written = (await readdir(folder)).find((name) => name.endsWith(".report.alyvix"));
+  if (written === undefined) throw new Error("the run wrote no report");
+  return join(folder, written);
+}
+
 describe.skipIf(realPython === "")("the video of a report, with a runtime", () => {
   let started: Started;
   let page: Page;
@@ -2994,21 +3482,10 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
   beforeAll(async () => {
     const site = await listen(server);
     folder = await mkdtemp(join(tmpdir(), "studio-video-"));
-    const run = promisify(execFile);
-    await run(realPython, ["-I", "-c", COLOUR_CASE, site, join(folder, "colours.alyvix")]);
-    await run(realPython, [
-      "-I",
-      "-m",
-      "alyvix",
-      "run",
-      "--output-dir",
-      folder,
-      join(folder, "colours.alyvix"),
-    ]);
-    const written = (await readdir(folder)).find((name) => name.endsWith(".report.alyvix"));
-    if (written === undefined) throw new Error("the run wrote no report");
-    report = join(folder, written);
-    times = (await run(realPython, ["-I", "-c", VIDEO_TIMES, report])).stdout.trim();
+    report = await colourReport(site, folder);
+    times = (
+      await promisify(execFile)(realPython, ["-I", "-c", VIDEO_TIMES, report])
+    ).stdout.trim();
     started = await start({ runtimePython: realPython });
     page = started.page;
     await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });

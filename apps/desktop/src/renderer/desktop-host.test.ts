@@ -147,6 +147,13 @@ test("the test cases of a server are asked by profile and id, from a closed list
   await host.servers.saveTestcase(false);
   await host.servers.newerGraph();
   await host.servers.setExecution({ enabled: true, intervalMinutes: 5 });
+  await host.servers.runs(50);
+  await host.servers.openRun(id);
+  await host.servers.closeRun();
+  await host.servers.locations();
+  await host.servers.runOnce();
+  await host.servers.runOnce("rome");
+  await host.servers.runRequest(id);
   await host.servers.closeTestcase();
   const revision = {
     profile: "prod",
@@ -167,6 +174,13 @@ test("the test cases of a server are asked by profile and id, from a closed list
     ["servers.save_testcase", { onTop: false }],
     ["servers.newer_graph", {}],
     ["servers.set_execution", { enabled: true, intervalMinutes: 5 }],
+    ["servers.runs", { offset: 50 }],
+    ["servers.open_run", { runId: id }],
+    ["servers.close_run", {}],
+    ["servers.locations", {}],
+    ["servers.run_once", {}],
+    ["servers.run_once", { location: "rome" }],
+    ["servers.run_request", { requestId: id }],
     ["servers.close_testcase", {}],
   ]);
 });

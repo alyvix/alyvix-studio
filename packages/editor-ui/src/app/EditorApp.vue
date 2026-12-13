@@ -67,6 +67,7 @@ import { openRuntime } from "./runtime.js";
 import ServerCompare from "./ServerCompare.vue";
 import ServerConflictNotice from "./ServerConflictNotice.vue";
 import ServerOpenDialog from "./ServerOpenDialog.vue";
+import ServerRunsDialog from "./ServerRunsDialog.vue";
 import ServerSaveDialog from "./ServerSaveDialog.vue";
 import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf, type ShortcutAction } from "./shortcuts.js";
@@ -135,8 +136,8 @@ const {
   server,
   conflict,
 } = file;
-/** The dialog of a server that is open: "Open from server" or "Save to server". */
-const serverDialog = ref<"open" | "save">();
+/** The dialog of a server that is open: "Open from server", "Save to server" or its runs. */
+const serverDialog = ref<"open" | "save" | "runs">();
 /** The newer revision of a conflict is shown next to the user's version. */
 const comparing = ref(false);
 watch(conflict, () => (comparing.value = false));
@@ -1070,6 +1071,16 @@ onBeforeUnmount(() => {
       <span v-if="server !== undefined" class="editor__note" data-test="server-status">
         {{ $t("server.on_server", { profile: server.profile }) }}
       </span>
+      <cv-button
+        v-if="server !== undefined && hasRuntime"
+        kind="ghost"
+        size="sm"
+        data-test="file-server-runs"
+        :disabled="busy || running || recording"
+        @click="serverDialog = 'runs'"
+      >
+        {{ $t("server.runs.title") }}
+      </cv-button>
       <span v-if="server?.editing === false" class="editor__note" data-test="server-read-only">
         {{
           server.testcase.editedBy === undefined
@@ -1404,6 +1415,11 @@ onBeforeUnmount(() => {
       :file="file"
       @close="serverDialog = undefined"
     />
+    <ServerRunsDialog
+      v-if="serverDialog === 'runs' && server !== undefined"
+      :file="file"
+      @close="serverDialog = undefined"
+    />
     <ServerConflictNotice
       v-if="conflict !== undefined && !comparing"
       :conflict="conflict"
@@ -1441,7 +1457,7 @@ onBeforeUnmount(() => {
       :rendering="rendering"
       :clipboard="host.clipboard"
       :session="session"
-      @close="report = undefined"
+      @close="file.closeReport()"
     />
 
     <footer class="editor__status">

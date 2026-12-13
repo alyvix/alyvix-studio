@@ -201,6 +201,14 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       newerGraph: () => ask("servers.newer_graph", {}),
       setExecution: ({ enabled, intervalMinutes }) =>
         ask("servers.set_execution", { enabled, intervalMinutes }),
+      runs: (offset) => ask("servers.runs", { offset }),
+      openRun: (runId) => ask("servers.open_run", { runId }),
+      closeRun: async () => {
+        await ask("servers.close_run", {});
+      },
+      locations: () => ask("servers.locations", {}),
+      runOnce: (location) => ask("servers.run_once", location === undefined ? {} : { location }),
+      runRequest: (requestId) => ask("servers.run_request", { requestId }),
       closeTestcase: async () => {
         await ask("servers.close_testcase", {});
       },

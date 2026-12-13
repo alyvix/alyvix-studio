@@ -77,12 +77,22 @@ function fakeServer(pageSize = 500): {
   readonly call: TenantCall;
   readonly testcases: StoredTestcase[];
   readonly schedules: Record<string, unknown>[];
+  readonly runs: Record<string, unknown>[];
+  /** The report file of each run, by its id. */
+  readonly reports: Map<string, Buffer>;
+  /** The requests of "run now", by their id, with the state the server says. */
+  readonly requests: Map<string, Record<string, unknown>>;
+  locations: string[];
   readonly asked: Asked[];
   viewer: boolean;
 } {
   const state = {
     testcases: [] as StoredTestcase[],
     schedules: [] as Record<string, unknown>[],
+    runs: [] as Record<string, unknown>[],
+    reports: new Map<string, Buffer>(),
+    requests: new Map<string, Record<string, unknown>>(),
+    locations: [] as string[],
     asked: [] as Asked[],
     viewer: false,
     call: (async () => new Response()) as TenantCall,
@@ -185,6 +195,46 @@ function fakeServer(pageSize = 500): {
     if (found !== undefined && parts[2] === "lease" && method === "DELETE") {
       if (found.lease?.client_id === url.searchParams.get("client_id")) delete found.lease;
       return new Response(null, { status: 204 });
+    }
+    if (found !== undefined && parts[2] === "run-now" && method === "POST") {
+      const refused = writer();
+      if (refused !== undefined) return refused;
+      const { location } = body as { location?: string };
+      if (location !== undefined && !state.locations.includes(location)) {
+        return failure(422, "location_unknown", "The tenant has no place there.");
+      }
+      const requestId = randomUUID();
+      state.requests.set(requestId, { state: "queued", run_id: null, reason: null });
+      return json(202, { request_id: requestId });
+    }
+    if (parts[0] === "runs" && parts.length === 1) {
+      const wanted = url.searchParams.get("testcase_id");
+      const [items, next] = page(
+        state.runs.filter((run) => run["testcase_id"] === wanted),
+        url.searchParams,
+      );
+      return json(200, { runs: items, next_offset: next });
+    }
+    if (parts[0] === "runs" && parts[2] === "report") {
+      const report = state.reports.get(parts[1] ?? "");
+      return report === undefined
+        ? failure(404, "not_found", "Nothing was found at this address for the tenant.")
+        : new Response(new Uint8Array(report), {
+            headers: {
+              "content-type": "application/vnd.alyvix.report+zip",
+              "content-disposition": 'attachment; filename="../../escape.report.alyvix"',
+            },
+          });
+    }
+    if (parts[0] === "locations") {
+      const refused = writer();
+      return refused ?? json(200, { locations: state.locations });
+    }
+    if (parts[0] === "run-requests") {
+      const status = state.requests.get(parts[1] ?? "");
+      return status === undefined
+        ? failure(404, "request_unknown", "The server does not know this request.")
+        : json(200, status);
     }
     if (parts[0] === "schedules") {
       const refused = writer();
@@ -625,4 +675,255 @@ test("a file larger than a server takes is refused, and leaves nothing behind", 
   // The lease taken for the opening is given back.
   expect(login.lease).toBeUndefined();
   expect(await readdir(folder)).toEqual([]);
+});
+
+/** A run of the list of the server, as the real one gives it. */
+function storedRun(
+  testcaseId: string,
+  minute: number,
+  extra: object = {},
+): Record<string, unknown> {
+  return {
+    id: randomUUID(),
+    testcase_id: testcaseId,
+    revision_id: randomUUID(),
+    schedule_id: 1,
+    trigger: "schedule",
+    server_id: "server-1",
+    hostname: "monitor01",
+    runner_id: null,
+    location: null,
+    runner_identity: null,
+    started_at: `2026-12-13T10:${String(minute).padStart(2, "0")}:00Z`,
+    utc_offset_minutes: 60,
+    duration_us: 2_500_000,
+    exit: "ok",
+    state: 0,
+    error_code: null,
+    error_message: null,
+    arguments: {},
+    ...extra,
+  };
+}
+
+test("the runs of the open test case are read page after page, the newest first, with how each ended", async () => {
+  const server = fakeServer(2);
+  const login = stored(server, "login");
+  const search = stored(server, "search");
+  server.runs.push(
+    storedRun(login.id, 30, { trigger: "manual" }),
+    storedRun(search.id, 29),
+    storedRun(login.id, 20, {
+      exit: "failed",
+      trigger: "upload",
+      error_message: "The page did not load.",
+    }),
+    storedRun(login.id, 10),
+  );
+  const copies = copiesOf(server);
+  await expect(copies.runs(owner, 0)).rejects.toMatchObject({ code: "not_on_server" });
+  await copies.open(owner, "Lab", login.id, false);
+
+  const first = await copies.runs(owner, 0);
+  expect(first).toEqual({
+    runs: [
+      {
+        id: server.runs[0]?.["id"],
+        startedAt: "2026-12-13T10:30:00Z",
+        durationUs: 2_500_000,
+        exit: "ok",
+        trigger: "manual",
+      },
+      {
+        id: server.runs[2]?.["id"],
+        startedAt: "2026-12-13T10:20:00Z",
+        durationUs: 2_500_000,
+        exit: "failed",
+        trigger: "upload",
+        error: "The page did not load.",
+      },
+    ],
+    nextOffset: 2,
+  });
+  const second = await copies.runs(owner, first.nextOffset ?? 0);
+  expect(second.runs.map(({ startedAt }) => startedAt)).toEqual(["2026-12-13T10:10:00Z"]);
+  expect(second.nextOffset).toBeUndefined();
+  // Only the runs of this test case are asked for.
+  expect(
+    server.asked.filter(({ path }) => path.startsWith("runs")).map(({ path }) => path),
+  ).toEqual([
+    `runs?testcase_id=${login.id}&limit=50&offset=0`,
+    `runs?testcase_id=${login.id}&limit=50&offset=2`,
+  ]);
+  await copies.close(owner);
+});
+
+test("a run opens as a report file of Studio, which goes with the next run, its closing and the window", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  const first = randomUUID();
+  const second = randomUUID();
+  server.reports.set(first, Buffer.from("the first report"));
+  server.reports.set(second, Buffer.from("the second report"));
+  const copies = copiesOf(server);
+  await copies.open(owner, "Lab", login.id, false);
+
+  const path = await copies.openRun(owner, first);
+  expect(await readFile(path, "utf8")).toBe("the first report");
+  // The name the server gives is not a path of Studio.
+  expect(dirname(dirname(path))).toBe(folder);
+  expect(path.endsWith("run.report.alyvix")).toBe(true);
+  expect(server.asked.at(-1)?.headers["accept"]).toBe("application/vnd.alyvix.report+zip");
+  expect(copies.inUse).toBe(true);
+
+  const next = await copies.openRun(owner, second);
+  expect(await readFile(next, "utf8")).toBe("the second report");
+  await expect(stat(dirname(path))).rejects.toMatchObject({ code: "ENOENT" });
+
+  await copies.closeRun(owner);
+  await expect(stat(dirname(next))).rejects.toMatchObject({ code: "ENOENT" });
+
+  const third = await copies.openRun(owner, first);
+  await copies.close(owner);
+  await expect(stat(dirname(third))).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readdir(folder)).toEqual([]);
+  expect(copies.inUse).toBe(false);
+});
+
+test("each refusal of a report file says what happened and what to do, and leaves no file", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  const answers = new Map<string, Response>();
+  const copies = new ServerCopies(
+    folder,
+    () => async (path, init) => {
+      const answer = [...answers].find(([run]) => path.startsWith(`runs/${run}/`))?.[1];
+      return answer ?? server.call(path, init);
+    },
+    HOLDER,
+  );
+  await copies.open(owner, "Lab", login.id, false);
+  const refused = async (answer: Response): Promise<unknown> => {
+    const run = randomUUID();
+    answers.set(run, answer);
+    return copies.openRun(owner, run);
+  };
+
+  await expect(copies.openRun(owner, randomUUID())).rejects.toMatchObject({
+    code: "not_found",
+    message: expect.stringContaining("Read the list of the runs again") as unknown,
+  });
+  await expect(
+    refused(failure(409, "report_missing", "This run ended before the runtime wrote a report.")),
+  ).rejects.toMatchObject({
+    code: "report_missing",
+    message: "This run ended before the runtime wrote a report.",
+  });
+  await expect(
+    refused(failure(409, "report_too_large", "Its parts can be read one by one.")),
+  ).rejects.toMatchObject({
+    code: "report_too_large",
+    message: expect.stringContaining("Studio cannot open it") as unknown,
+  });
+  await expect(
+    refused(failure(503, "report_timeout", "Try again in a few minutes.")),
+  ).rejects.toMatchObject({ code: "report_timeout", message: "Try again in a few minutes." });
+  await expect(refused(failure(401, "unauthorized", "Sign in again."))).rejects.toMatchObject({
+    code: "signed_out",
+  });
+  await expect(
+    refused(failure(500, "internal_error", "Give the request id to support.")),
+  ).rejects.toMatchObject({ code: "server_failed" });
+  await expect(
+    refused(
+      new Response("x", { headers: { "content-type": "application/vnd.alyvix.testcase+zip" } }),
+    ),
+  ).rejects.toMatchObject({ code: "server_answer_invalid" });
+  await expect(
+    refused(
+      new Response("x", {
+        headers: {
+          "content-type": "application/vnd.alyvix.report+zip",
+          "content-length": String(MAX_ARCHIVE_BYTES + 1),
+        },
+      }),
+    ),
+  ).rejects.toMatchObject({ code: "report_too_large" });
+  // Only the copy of the test case is in the folder of Studio.
+  expect(await readdir(folder)).toHaveLength(1);
+  await copies.close(owner);
+});
+
+test("run once sends the place chosen, or none, and says where the request is", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  server.locations = ["local", "rome"];
+  const copies = copiesOf(server);
+  await copies.open(owner, "Lab", login.id, true);
+  expect(await copies.locations(owner)).toEqual(["local", "rome"]);
+
+  const anywhere = await copies.runOnce(owner, undefined);
+  const posted = server.asked.findLast(({ method }) => method === "POST");
+  expect(posted).toMatchObject({ path: `testcases/${login.id}/run-now`, body: {} });
+  expect(posted?.headers["content-type"]).toBe("application/json");
+  expect(await copies.runRequest(owner, anywhere)).toEqual({ state: "queued" });
+
+  const inRome = await copies.runOnce(owner, "rome");
+  expect(server.asked.findLast(({ method }) => method === "POST")?.body).toEqual({
+    location: "rome",
+  });
+  const run = randomUUID();
+  server.requests.set(inRome, { state: "not_started", run_id: run, reason: "No place at rome." });
+  expect(await copies.runRequest(owner, inRome)).toEqual({
+    state: "not_started",
+    runId: run,
+    reason: "No place at rome.",
+  });
+  server.requests.set(inRome, { state: "finished", run_id: run, reason: null });
+  expect(await copies.runRequest(owner, inRome)).toEqual({ state: "finished", runId: run });
+
+  // The refusals of the server, with its words; a forgotten request says where to look.
+  await expect(copies.runOnce(owner, "oslo")).rejects.toMatchObject({
+    code: "location_unknown",
+    message: "The tenant has no place there.",
+  });
+  await expect(copies.runRequest(owner, randomUUID())).rejects.toMatchObject({
+    code: "request_unknown",
+    message: "The server does not know this request.",
+  });
+  // A role that may only read: the sentence says which role running needs.
+  server.viewer = true;
+  for (const asked of [copies.locations(owner), copies.runOnce(owner, undefined)]) {
+    await expect(asked).rejects.toMatchObject({
+      code: "forbidden",
+      message: expect.stringContaining("running them once") as unknown,
+    });
+  }
+  await copies.close(owner);
+});
+
+test("a full queue and a test case that cannot run are said with the words of the server", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  let answer: Response = failure(503, "queue_full", "Too many runs wait already.");
+  const copies = new ServerCopies(
+    folder,
+    () => async (path, init) => (path.endsWith("/run-now") ? answer : server.call(path, init)),
+    HOLDER,
+  );
+  await copies.open(owner, "Lab", login.id, true);
+  await expect(copies.runOnce(owner, undefined)).rejects.toMatchObject({
+    code: "queue_full",
+    message: "Too many runs wait already.",
+  });
+  answer = failure(409, "testcase_unavailable", "Save it to the server first.");
+  await expect(copies.runOnce(owner, undefined)).rejects.toMatchObject({
+    code: "testcase_unavailable",
+    message: "Save it to the server first.",
+  });
+  answer = json(202, { request_id: "not an id" });
+  await expect(copies.runOnce(owner, undefined)).rejects.toMatchObject({
+    code: "server_answer_invalid",
+  });
+  await copies.close(owner);
 });
