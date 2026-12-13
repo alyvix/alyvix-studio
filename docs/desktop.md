@@ -367,6 +367,9 @@ runtime reads the HAR file of the report and answers rows._
   100 seconds and after a run waited at a breakpoint. The start of a Chromium video is the time
   of its first picture, which Chromium gives exactly. Firefox and WebKit give the times of
   their pictures late, so the runtime works out the start of their videos from the end.
+  A browser takes the first picture of a page some tenths of a second after the page opened.
+  After each node the run waits for it, off the clock and for one second and a half at most,
+  so the video has every page as it was before the first thing the test case did to it.
   A video has no picture of a moment before its page opened or after it closed: for such a
   moment the panel shows a line of text in the place of the video, which says that the page was
   not open yet or was already closed, and not a picture of another moment.

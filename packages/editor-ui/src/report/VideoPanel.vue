@@ -68,8 +68,11 @@ const exact = computed(() => {
 // Apart from `exact`, which changes at every frame of the replay: the note is drawn once.
 const close = computed(() => exact.value === undefined);
 
-// A picture is of its moment within a tenth of a second.
+// The last picture of a video is of the moment its page closed within a tenth of a second.
 const EDGE = 0.1;
+// A picture of a video stays for a twenty-fifth of a second, and the clock of the browser and
+// the one of the run can differ by some hundredths: no more than that is given to the first one.
+const FIRST_EDGE = 0.04;
 /**
  * Whether the moment of the replay is before the first picture of the chosen video or after its
  * last one: the page was not open yet, or was closed. The video has no picture of that moment,
@@ -78,7 +81,7 @@ const EDGE = 0.1;
 const outside = computed(() => {
   const time = exact.value;
   if (time === undefined) return undefined;
-  if (time < -EDGE) return "before";
+  if (time < -FIRST_EDGE) return "before";
   return length.value !== undefined && time > length.value + EDGE ? "after" : undefined;
 });
 

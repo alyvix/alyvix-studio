@@ -2345,9 +2345,10 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     // opened or after it closed: the panel says so and does not show the page of another time.
     await at(2, 2);
     await expect.poll(shown, colour).toBe("before");
-    // The video of a page that stands still can begin with the picture of its first press.
+    // A run waits for the first picture of a page that just opened, so the video has the page
+    // as it was before its first press.
     await at(2, 7);
-    await expect.poll(shown, colour).toMatch(/^(white|before)$/);
+    await expect.poll(shown, colour).toBe("white");
     await at(2, 9);
     await expect.poll(shown, colour).toBe("red");
     await at(2, 11);
