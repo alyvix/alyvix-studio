@@ -355,13 +355,13 @@ runtime reads the HAR file of the report and answers rows._
   panel says so. A run with more pages has a video for each, offered in the order the pages
   opened (`video.webm` is Page 1, `video-2.webm` Page 2). The picture shown is the last one
   taken before the moment of the replay. Measured with a page that writes the time in its
-  picture: with Chromium and WebKit it is up to about a tenth of a second old (WebKit on Windows
-  takes few pictures a second, so some are older), and stays so over a video of 100 seconds and
-  after a run waited at a breakpoint; with Firefox it is from four to seven tenths of a second
-  old, because Firefox gives the first pictures of a page before the runtime can watch them, so
-  the runtime takes a later picture for the start of the video.
-  A video has no picture from before its first one: for an earlier moment the panel shows the
-  first picture, and on a page that stands still that can be the picture of its first action.
+  picture: with Chromium, Firefox and WebKit it is up to about a tenth of a second old (a
+  browser that takes few pictures a second gives some older ones), and stays so over a video of
+  100 seconds and after a run waited at a breakpoint. The runtime works out the start of a video
+  from its end, so the time stamps that a browser gives to its pictures do not matter.
+  A video has no picture of a moment before its page opened or after it closed: for such a
+  moment the panel shows a line of text in the place of the video, which says that the page was
+  not open yet or was already closed, and not a picture of another moment.
 - **The network table** shows the start of each request on the clock of the machine, from the
   start of the run, and does not follow the replay.
 

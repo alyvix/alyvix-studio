@@ -169,6 +169,8 @@
         "failed": "The video cannot be played: {{reason}}",
         "broken": "the file of the video is damaged or in a format Studio cannot play.",
         "follows": "The video follows the replay: use the controls under the graph.",
+        "before": "This page was not open yet at this moment of the run: its video begins later.",
+        "after": "This page was already closed at this moment of the run: its video ended before.",
         "close": "The moment of the video is close to the graph, not exact: this report was written by an older Alyvix runtime, which did not record when the video began. A report of a new run of the test case shows the exact moment."
       },
       "network": {

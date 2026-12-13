@@ -31,11 +31,14 @@ const chosen = ref(videos.value[0]);
 
 type Shown = { readonly address: string } | { readonly failure: string } | undefined;
 const shown = ref<Shown>();
+/** The length of the chosen video in seconds, once it is loaded. */
+const length = ref<number>();
 
 watch(
   [chosen, () => props.session],
   async ([name, session]) => {
     shown.value = undefined;
+    length.value = undefined;
     if (name === undefined || session === undefined) return;
     try {
       const address = await session.videoAddress(name);
@@ -60,24 +63,44 @@ const exact = computed(() => {
   const start = props.report.run.videos?.find((one) => one.file === chosen.value)?.start_us;
   const machine = machineTime(props.report, props.run);
   if (start === undefined || machine === undefined) return undefined;
-  return Math.max(0, machine - start) / 1_000_000;
+  return (machine - start) / 1_000_000;
 });
 // Apart from `exact`, which changes at every frame of the replay: the note is drawn once.
 const close = computed(() => exact.value === undefined);
 
+// A picture is of its moment within a tenth of a second.
+const EDGE = 0.1;
+/**
+ * Whether the moment of the replay is before the first picture of the chosen video or after its
+ * last one: the page was not open yet, or was closed. The video has no picture of that moment,
+ * and its first or last picture would show the page as it was at another time.
+ */
+const outside = computed(() => {
+  const time = exact.value;
+  if (time === undefined) return undefined;
+  if (time < -EDGE) return "before";
+  return length.value !== undefined && time > length.value + EDGE ? "after" : undefined;
+});
+
+function loaded(): void {
+  const duration = video.value?.duration;
+  length.value = duration !== undefined && Number.isFinite(duration) ? duration : undefined;
+  follow();
+}
+
 function follow(): void {
   const element = video.value;
   if (element === null || element.seeking || element.readyState === 0) return;
-  const length = Number.isFinite(element.duration) ? element.duration : Infinity;
+  const end = Number.isFinite(element.duration) ? element.duration : Infinity;
   let time = exact.value;
   if (time === undefined) {
     // An older report: the run is stretched over the whole video, which spreads evenly what
     // the run did off the clock.
     const duration = props.report.run.duration_us;
     const part = duration > 0 ? Math.min(props.run / duration, 1) : 0;
-    time = Number.isFinite(length) ? part * length : props.run / 1_000_000;
+    time = Number.isFinite(end) ? part * end : props.run / 1_000_000;
   }
-  time = Math.min(time, length);
+  time = Math.max(0, Math.min(time, end));
   if (Math.abs(element.currentTime - time) > 0.04) element.currentTime = time;
 }
 watch(() => props.run, follow);
@@ -117,7 +140,19 @@ watch(() => props.run, follow);
         {{ t("report.panels.video.failed", { reason: shown.failure }) }}
       </p>
       <template v-else>
+        <p
+          v-if="outside !== undefined"
+          class="video-panel__outside"
+          role="status"
+          data-test="report-video-outside"
+          :data-outside="outside"
+        >
+          {{
+            outside === "before" ? t("report.panels.video.before") : t("report.panels.video.after")
+          }}
+        </p>
         <video
+          v-show="outside === undefined"
           ref="video"
           class="video-panel__video"
           data-test="report-video-player"
@@ -125,7 +160,7 @@ watch(() => props.run, follow);
           preload="auto"
           :src="shown.address"
           :aria-label="t('report.panels.video.label')"
-          @loadedmetadata="follow"
+          @loadedmetadata="loaded"
           @seeked="follow"
           @error="shown = { failure: t('report.panels.video.broken') }"
         />
@@ -184,5 +219,19 @@ watch(() => props.run, follow);
   align-self: flex-start;
   border: 1px solid var(--cds-ui-03);
   background: var(--cds-ui-03);
+}
+
+/* In the place of the video, for a moment the video has no picture of. */
+.video-panel__outside {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  margin: 0;
+  padding: var(--cds-spacing-05);
+  border: 1px solid var(--cds-ui-03);
+  color: var(--cds-text-02);
+  text-align: center;
 }
 </style>

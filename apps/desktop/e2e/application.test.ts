@@ -13,6 +13,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import axe from "axe-core";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { JsonObject } from "@alyvix/editor-ui/host";
@@ -1816,8 +1817,8 @@ document.querySelector("button").onclick = () => {
 </script>`;
 
 // Writes a test case that presses the button of the page twice, opens the page again in a second
-// tab and presses it there once, with a wait after each press. It keeps the video of the run and
-// its graphs have no layout.
+// tab and presses it there once, with a wait after each press, then closes that tab and waits. It
+// keeps the video of the run and its graphs have no layout.
 const COLOUR_CASE = `
 import sys
 from pathlib import Path
@@ -1834,6 +1835,9 @@ steps = [
     ("tab", "web.new_page", {"url": {"value": site}}),
     ("b1", "web.click", press),
     ("b1_wait", "flow.delay", wait),
+    ("close", "web.close_page", {}),
+    ("closed_wait", "flow.delay", {"duration": {"value": 2500}}),
+    ("end", "flow.delay", wait),
 ]
 nodes = [{"id": "start", "type": "flow.start"}]
 nodes += [{"id": name, "type": kind, "inputs": inputs} for name, kind, inputs in steps]
@@ -1886,8 +1890,16 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     await page.click('[data-test="file-open"]');
   }
 
-  /** The colour in the middle of the picture that the video panel shows. */
-  const shown = (): Promise<string> =>
+  /**
+   * The colour in the middle of the picture that the video panel shows; "before" or "after" when
+   * the panel says that the video has no picture of the moment.
+   */
+  const shown = async (): Promise<string> => {
+    const outside = page.locator('[data-test="report-video-outside"]');
+    if ((await outside.count()) > 0) return (await outside.getAttribute("data-outside")) ?? "";
+    return picture();
+  };
+  const picture = (): Promise<string> =>
     page.locator('[data-test="report-video-player"]').evaluate((video: HTMLVideoElement) => {
       const context = document.createElement("canvas").getContext("2d");
       if (context === null || video.seeking || video.readyState < 2) return "nothing";
@@ -1945,22 +1957,66 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     // A report of this runtime says when its videos began: no note about a video that is only close.
     expect(await page.locator('[data-test="report-video-close"]').count()).toBe(0);
 
-    // The steps of the run: start, open, a1, a1_wait, a2, a2_wait, tab, b1, b1_wait, and the
-    // start of the Exit graph. A step is looked at when it begins, so the page still shows what
-    // the steps before it did: a press is 700 ms old by then, and the next one has not come.
+    // The steps of the run: start, open, a1, a1_wait, a2, a2_wait, tab, b1, b1_wait, close,
+    // closed_wait, end, and the start of the Exit graph. A step is looked at when it begins, so
+    // the page still shows what the steps before it did: a press is 700 ms old by then, and the
+    // next one has not come.
     const colour = { timeout: 15_000 };
     await at(1, 4);
     await expect.poll(shown, colour).toBe("red");
     await at(1, 6);
     await expect.poll(shown, colour).toBe("green");
-    // The second page has its own video. It is not looked at before its press: the video of a
-    // page that stands still begins with the first picture taken after it opened, which can be
-    // the one of the press.
+    // The second page has its own video, which has no picture of the time before the page
+    // opened or after it closed: the panel says so and does not show the page of another time.
+    await at(2, 2);
+    await expect.poll(shown, colour).toBe("before");
+    // The video of a page that stands still can begin with the picture of its first press.
+    await at(2, 7);
+    await expect.poll(shown, colour).toMatch(/^(white|before)$/);
     await at(2, 9);
     await expect.poll(shown, colour).toBe("red");
+    await at(2, 11);
+    await expect.poll(shown, colour).toBe("after");
     await at(1, 9);
     await expect.poll(shown, colour).toBe("green");
+  });
 
+  test("the report passes the accessibility rules in the light and in the dark theme", async () => {
+    await page.evaluate(axe.source);
+    // Every broken rule of every tab, so that one run of the test says all there is to mend.
+    const broken: string[] = [];
+    for (const theme of ["light", "dark"]) {
+      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
+      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
+      for (const tab of ["step", "values", "log", "video", "network", "transactions"]) {
+        await page.click(`[data-test="report-tab-${tab}"]`);
+        const found = await page.evaluate(async () => {
+          const result = await (window as unknown as { axe: typeof axe }).axe.run(
+            '[data-test="report-view"]',
+            {
+              runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+            },
+          );
+          return result.violations.map(
+            (rule) =>
+              `${rule.id}: ${rule.nodes.map((node) => `${node.target.join(" ")} (${node.any[0]?.message ?? ""})`).join(" | ")}`,
+          );
+        });
+        broken.push(...found.map((rule) => `${theme} theme, tab ${tab}: ${rule}`));
+      }
+    }
+    // White text on the green of the product is under the contrast the rules ask (3.4 to 1,
+    // not 4.5): every main button of the product has these colors, they are not of the report.
+    const brand = "foreground color: #ffffff, background color: #0a9d81";
+    const others = broken
+      .map((rule) =>
+        rule
+          .split(" | ")
+          .filter((node) => !node.includes(brand))
+          .join(" | "),
+      )
+      .filter((rule) => rule.includes("("));
+    expect(others).toEqual([]);
     await page.click('[data-test="report-close"]');
     await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
   });
