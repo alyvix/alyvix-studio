@@ -77,22 +77,24 @@ one is not used: that action keeps its default key. An action that Studio does n
 ignored. "Restore the default keys" removes the setting.
 
 On macOS the default keys have Command where the table below has Control: `Meta+Z`, `Meta+C`,
-`Meta+F2` in the file, shown as `Command+Z` in the settings view. Redo is `Shift+Meta+Z` there.
+`Meta+F2` in the file, shown as `Command+Z` in the settings view. Redo is `Shift+Meta+Z` there,
+and the key of the assistant `Shift+Meta+A`.
 
-| Action                                                   | Default key                                |
-| -------------------------------------------------------- | ------------------------------------------ |
-| `undo`, `redo`                                           | `Control+Z`, `Control+Y`                   |
-| `find` (the search for a node in every graph)            | `Control+F`                                |
-| `copy`, `cut`, `paste`                                   | `Control+C`, `Control+X`, `Control+V`      |
-| `add_node` (the search menu), `turn`, `group`            | `Tab`, `O`, `Control+G`                    |
-| `zoom_to_fit`, `zoom_to_selection`                       | `Home`, `F`                                |
-| `align_left`, `align_right`, `align_top`, `align_bottom` | `Shift+A`, `Shift+D`, `Shift+W`, `Shift+S` |
-| `align_centers`, `align_middles`                         | `Shift+C`, `Shift+M`                       |
-| `distribute_horizontally`, `distribute_vertically`       | `Shift+H`, `Shift+V`                       |
-| `tidy_up` (the automatic layout)                         | `Shift+T`                                  |
-| `debug_continue`, `debug_pause`, `debug_stop`            | `F9`, `F6`, `Control+F2`                   |
-| `debug_step_over`, `debug_step_into`, `debug_step_out`   | `F8`, `F7`, `Shift+F8`                     |
-| `debug_toggle_breakpoint` (the line of the code view)    | `Control+F8`                               |
+| Action                                                    | Default key                                |
+| --------------------------------------------------------- | ------------------------------------------ |
+| `undo`, `redo`                                            | `Control+Z`, `Control+Y`                   |
+| `find` (the search for a node in every graph)             | `Control+F`                                |
+| `copy`, `cut`, `paste`                                    | `Control+C`, `Control+X`, `Control+V`      |
+| `add_node` (the search menu), `turn`, `group`             | `Tab`, `O`, `Control+G`                    |
+| `zoom_to_fit`, `zoom_to_selection`                        | `Home`, `F`                                |
+| `align_left`, `align_right`, `align_top`, `align_bottom`  | `Shift+A`, `Shift+D`, `Shift+W`, `Shift+S` |
+| `align_centers`, `align_middles`                          | `Shift+C`, `Shift+M`                       |
+| `distribute_horizontally`, `distribute_vertically`        | `Shift+H`, `Shift+V`                       |
+| `tidy_up` (the automatic layout)                          | `Shift+T`                                  |
+| `debug_continue`, `debug_pause`, `debug_stop`             | `F9`, `F6`, `Control+F2`                   |
+| `debug_step_over`, `debug_step_into`, `debug_step_out`    | `F8`, `F7`, `Shift+F8`                     |
+| `debug_toggle_breakpoint` (the line of the code view)     | `Control+F8`                               |
+| `assistant` (opens and closes the panel of the assistant) | `Control+Shift+A`                          |
 
 The keys of a run that waits are the ones of PyCharm: `F11`, the key of "step into" in other IDEs,
 makes the window full screen in Studio. `debug_toggle_breakpoint` works in the code view, on the
