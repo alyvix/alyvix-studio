@@ -8,6 +8,7 @@ import { useTranslation } from "i18next-vue";
 import { computed, ref, watch } from "vue";
 import { MAX_NAME_LENGTH } from "./fields.js";
 import ValueEditor from "./ValueEditor.vue";
+import SwitchToggle from "../app/SwitchToggle.vue";
 
 // The measure of a node, or of a scope with children (a group or a function). A node has a
 // detail level; a scope says how its duration is worked out and whether its nodes are measured
@@ -53,8 +54,7 @@ const detailLevels = computed(() => [
 <template>
   <section class="properties__section">
     <h3 class="properties__heading">{{ t("properties.measure.title") }}</h3>
-    <cv-toggle
-      value="measure"
+    <SwitchToggle
       small
       data-test="measure-enabled"
       :label="scope ? t('properties.measure.enabled_scope') : t('properties.measure.enabled')"
@@ -107,8 +107,7 @@ const detailLevels = computed(() => [
             {{ t("properties.measure.rollup_sum") }}
           </cv-select-option>
         </cv-select>
-        <cv-toggle
-          value="children"
+        <SwitchToggle
           small
           data-test="measure-children"
           :label="t('properties.measure.children')"
@@ -129,8 +128,7 @@ const detailLevels = computed(() => [
           {{ level.label }}
         </cv-select-option>
       </cv-select>
-      <cv-toggle
-        value="always_reported"
+      <SwitchToggle
         small
         data-test="measure-always-reported"
         :label="t('properties.measure.always_reported')"

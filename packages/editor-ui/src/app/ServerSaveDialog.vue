@@ -13,6 +13,7 @@ import {
 } from "../host/index.js";
 import { useHost } from "./host.js";
 import type { TestcaseFile } from "./testcase-file.js";
+import SwitchToggle from "./SwitchToggle.vue";
 
 // "Save to server": the first save of a test case on a server asks for its name; a test case that
 // is on a server already is saved there as a new revision. Both have the switch "enabled for
@@ -293,8 +294,7 @@ onMounted(async () => {
       {{ t("server.save.runs_hidden") }}
     </p>
     <template v-else>
-      <cv-toggle
-        value="enabled"
+      <SwitchToggle
         data-test="server-save-enabled"
         :label="t('server.save.enabled')"
         :model-value="enabled"

@@ -22,7 +22,6 @@ export const CARBON_COMPONENTS = [
   "CvSelectOption",
   "CvTextArea",
   "CvTextInput",
-  "CvToggle",
 ];
 
 /** Shows the editor in the element that `selector` names. The host is all it knows of the outside. */

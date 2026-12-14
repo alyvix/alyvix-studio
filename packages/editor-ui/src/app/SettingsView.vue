@@ -9,6 +9,7 @@ import { useHost } from "./host.js";
 import ServerSettings from "./ServerSettings.vue";
 import ShortcutSettings from "./ShortcutSettings.vue";
 import VaultSettings from "./VaultSettings.vue";
+import SwitchToggle from "./SwitchToggle.vue";
 
 const props = defineProps<{ settings: JsonObject }>();
 const host = useHost();
@@ -176,8 +177,7 @@ function restoreAdvanced(): void {
     />
 
     <h3>{{ $t("settings.editor.title") }}</h3>
-    <cv-toggle
-      value="minimap"
+    <SwitchToggle
       data-test="minimap-setting"
       :label="$t('settings.editor.minimap')"
       :model-value="settings['editor.minimap'] === true"
@@ -188,16 +188,14 @@ function restoreAdvanced(): void {
     <ShortcutSettings :settings="settings" @save="save" />
 
     <h3>{{ $t("settings.recorder.title") }}</h3>
-    <cv-toggle
-      value="group_by_page"
+    <SwitchToggle
       data-test="recorder-group-by-page"
       :label="$t('settings.recorder.group_by_page')"
       :model-value="settings['recorder.group_by_page'] === true"
       @update:model-value="(on: boolean) => save({ 'recorder.group_by_page': on })"
     />
     <p class="bx--form__helper-text">{{ $t("settings.recorder.group_by_page_help") }}</p>
-    <cv-toggle
-      value="screenshots"
+    <SwitchToggle
       data-test="recorder-screenshots"
       :label="$t('settings.recorder.screenshots')"
       :model-value="settings['recorder.screenshots'] === true"
@@ -210,8 +208,7 @@ function restoreAdvanced(): void {
 
     <h3>{{ $t("settings.advanced.title") }}</h3>
     <p class="bx--form__helper-text">{{ $t("settings.advanced.help") }}</p>
-    <cv-toggle
-      value="far_view"
+    <SwitchToggle
       data-test="far-view"
       :label="$t('settings.advanced.far_view')"
       :model-value="settings['advanced.far_view'] === true"
@@ -228,16 +225,14 @@ function restoreAdvanced(): void {
       :aria-label-for-up-button="$t('settings.advanced.increase')"
       :aria-label-for-down-button="$t('settings.advanced.decrease')"
     />
-    <cv-toggle
-      value="only_visible_nodes"
+    <SwitchToggle
       data-test="only-visible-nodes"
       :label="$t('settings.advanced.only_visible_nodes')"
       :model-value="settings['advanced.only_visible_nodes'] === true"
       @update:model-value="(on: boolean) => save({ 'advanced.only_visible_nodes': on })"
     />
     <p class="bx--form__helper-text">{{ $t("settings.advanced.only_visible_nodes_help") }}</p>
-    <cv-toggle
-      value="far_view_keeps_all_nodes"
+    <SwitchToggle
       data-test="far-view-keeps-all-nodes"
       :label="$t('settings.advanced.far_view_keeps_all_nodes')"
       :model-value="settings['advanced.far_view_keeps_all_nodes'] === true"

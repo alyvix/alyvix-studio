@@ -9,6 +9,7 @@ import { parseText, textOf, type EditorKind, type TextProblem } from "./editors.
 import KeyEditor from "./KeyEditor.vue";
 import LocatorEditor from "./LocatorEditor.vue";
 import ModifiersEditor from "./ModifiersEditor.vue";
+import SwitchToggle from "../app/SwitchToggle.vue";
 
 // The editor of one value, chosen by its kind. It sends a value only when the text the user typed
 // is one; `undefined` means that the user emptied the field.
@@ -106,8 +107,7 @@ function commitText(): void {
     </template>
   </cv-text-area>
   <div v-else-if="kind === 'boolean'" class="value-editor">
-    <cv-toggle
-      value="on"
+    <SwitchToggle
       small
       :label="label"
       :model-value="value === true"

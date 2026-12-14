@@ -218,6 +218,53 @@ async function settingsOnDisk(file: string): Promise<unknown> {
   }
 }
 
+/**
+ * The broken accessibility rules of parts of the window, in the dark and in the light theme. The
+ * theme is changed through the settings file, which then holds only the theme.
+ */
+async function brokenRules(
+  page: Page,
+  settingsFile: string,
+  selectors: readonly string[],
+): Promise<string[]> {
+  await page.evaluate(axe.source);
+  const broken: string[] = [];
+  for (const theme of ["dark", "light"]) {
+    await writeFile(settingsFile, JSON.stringify({ appearance: { theme } }));
+    await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
+    // A field changes its colors with a transition: the rules look at the colors it ends with.
+    // Only the transitions: a spinner turns forever.
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((each) => each instanceof CSSTransition)
+          .map((each) => each.finished.catch(() => undefined)),
+      ),
+    );
+    for (const selector of selectors) {
+      const found = await page.evaluate(async (part) => {
+        const result = await (window as unknown as { axe: typeof axe }).axe.run(
+          { include: [[part]] },
+          { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
+        );
+        return result.violations.flatMap((rule) =>
+          rule.nodes.map(
+            (node) => `${rule.id}: ${node.target.join(" ")} (${node.any[0]?.message ?? ""})`,
+          ),
+        );
+      }, selector);
+      // The white on the green of the product is the color of every main button.
+      broken.push(
+        ...found
+          .filter((rule) => !rule.includes("foreground color: #ffffff, background color: #0a9d81"))
+          .map((rule) => `${theme} theme, ${selector}: ${rule}`),
+      );
+    }
+  }
+  return broken;
+}
+
 describe("the window", () => {
   let started: Started;
   let page: Page;
@@ -834,6 +881,11 @@ describe("the theme and the settings", () => {
       .toBe(`${MAIN_SHOWN}+F`);
   });
 
+  test("the settings view passes the accessibility rules in the light and in the dark theme", async () => {
+    // The last test of the group: the settings file then holds only the theme.
+    expect(await brokenRules(page, started.settingsFile, ['[data-test="settings"]'])).toEqual([]);
+  });
+
   /** Carbon hides the input of a toggle or a radio button behind its label. */
   async function idOf(selector: string): Promise<string> {
     const id = await page.getAttribute(selector, "id");
@@ -1291,43 +1343,12 @@ describe("the panel of the assistant", () => {
     await playAssistant(started.application, [addTwoNodes, [assistantEnd]]);
     await send("Add two nodes.");
     await page.waitForSelector(`[data-test="assistant-review-after"] ${canvasNode("press")}`);
-    await page.evaluate(axe.source);
-    const broken: string[] = [];
-    for (const theme of ["dark", "light"]) {
-      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
-      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
-      // A field changes its colors with a transition: the rules look at the colors it ends with.
-      await page.evaluate(() =>
-        Promise.all(
-          document
-            .getAnimations()
-            .filter((each) => each instanceof CSSTransition)
-            .map((each) => each.finished.catch(() => undefined)),
-        ),
-      );
-      for (const part of ['[data-test="assistant-panel"]', '[data-test="assistant-review"]']) {
-        const found = await page.evaluate(async (selector) => {
-          const result = await (window as unknown as { axe: typeof axe }).axe.run(
-            { include: [[selector]] },
-            { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
-          );
-          return result.violations.flatMap((rule) =>
-            rule.nodes.map(
-              (node) => `${rule.id}: ${node.target.join(" ")} (${node.any[0]?.message ?? ""})`,
-            ),
-          );
-        }, part);
-        // The white on the green of the product is the color of every main button.
-        broken.push(
-          ...found
-            .filter(
-              (rule) => !rule.includes("foreground color: #ffffff, background color: #0a9d81"),
-            )
-            .map((rule) => `${theme} theme, ${part}: ${rule}`),
-        );
-      }
-    }
-    expect(broken).toEqual([]);
+    expect(
+      await brokenRules(page, started.settingsFile, [
+        '[data-test="assistant-panel"]',
+        '[data-test="assistant-review"]',
+      ]),
+    ).toEqual([]);
     await page.click('[data-test="assistant-reject"]');
     await turnEnded();
   });
@@ -2902,6 +2923,9 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     await page
       .locator('[data-test="server-save-refusal"]', { hasText: "Choose another name" })
       .waitFor();
+    expect(await brokenRules(page, started.settingsFile, ['[data-test="server-save"]'])).toEqual(
+      [],
+    );
 
     await page.fill('[data-test="server-save-name"]', "made here");
     const toggle = await page.getAttribute('input[data-test="server-save-enabled"]', "id");
@@ -4694,41 +4718,8 @@ describe.skipIf(realPython === "")("the vision nodes of a report, with a runtime
   }
 
   /** The broken accessibility rules of a part of the window, in the light and in the dark theme. */
-  async function rulesOf(selector: string): Promise<string[]> {
-    await page.evaluate(axe.source);
-    const broken: string[] = [];
-    for (const theme of ["dark", "light"]) {
-      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
-      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
-      // A field changes its colors with a transition: the rules look at the colors it ends with.
-      // Only the transitions: a spinner turns forever.
-      await page.evaluate(() =>
-        Promise.all(
-          document
-            .getAnimations()
-            .filter((each) => each instanceof CSSTransition)
-            .map((each) => each.finished.catch(() => undefined)),
-        ),
-      );
-      const found = await page.evaluate(async (part) => {
-        const result = await (window as unknown as { axe: typeof axe }).axe.run(
-          { include: [[part]] },
-          { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
-        );
-        return result.violations.flatMap((rule) =>
-          rule.nodes.map(
-            (node) => `${rule.id}: ${node.target.join(" ")} (${node.any[0]?.message ?? ""})`,
-          ),
-        );
-      }, selector);
-      // The white on the green of the product is the color of every main button.
-      broken.push(
-        ...found
-          .filter((rule) => !rule.includes("foreground color: #ffffff, background color: #0a9d81"))
-          .map((rule) => `${theme} theme, ${selector}: ${rule}`),
-      );
-    }
-    return broken;
+  function rulesOf(selector: string): Promise<string[]> {
+    return brokenRules(page, started.settingsFile, [selector]);
   }
 
   beforeAll(async () => {
