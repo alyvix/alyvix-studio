@@ -1326,7 +1326,7 @@ sequenceDiagram
     T->>H: review(proposal)
     H-->>T: the answer of the user, accept or reject
     T->>E: execute(the commands), when accepted
-    T->>H: writeCode(the new code files), when accepted
+    T->>H: writeCode(the new code files, the texts they replace), when accepted
     T-->>H: accepted, rejected, testcase_changed or nothing
 ```
 
