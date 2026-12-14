@@ -124,7 +124,7 @@ test("a program that does not exist is reported with a safe message", async () =
 });
 
 test("the runtime is the alyvix package of the interpreter of the setting, else of the variable", () => {
-  const args = ["-m", "alyvix", "session", "--stdio"];
+  const args = ["-P", "-m", "alyvix", "session", "--stdio"];
   const other = join(dirname(process.execPath), "other-python");
   expect(runtimeCommand(process.execPath, { [RUNTIME_PYTHON_VARIABLE]: other })).toEqual({
     file: process.execPath,

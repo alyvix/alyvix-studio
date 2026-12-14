@@ -35,6 +35,13 @@ const DEFAULT_TIMEOUTS: RuntimeTimeouts = { commandMs: 60_000, shutdownMs: 10_00
  */
 export const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
 
+/**
+ * Before `-m` in every command that starts Python: without it Python looks for modules first
+ * in the current folder, so a file named like a module in the folder Studio or the tool server
+ * was started in (a project that somebody else wrote, the downloads) would run in their place.
+ */
+export const SAFE_PATH = "-P";
+
 /** How the runtime of this machine is started: the interpreter of the setting, else the variable's. */
 export function runtimeCommand(setting: string, environment: NodeJS.ProcessEnv): RuntimeCommand {
   const python = setting !== "" ? setting : environment[RUNTIME_PYTHON_VARIABLE];
@@ -44,7 +51,7 @@ export function runtimeCommand(setting: string, environment: NodeJS.ProcessEnv):
       "Studio does not know where the Alyvix runtime is. In the settings, under Runtime, enter the full path of the Python interpreter of an environment where the alyvix package is installed.",
     );
   }
-  return { file: python, args: ["-m", "alyvix", "session", "--stdio"] };
+  return { file: python, args: [SAFE_PATH, "-m", "alyvix", "session", "--stdio"] };
 }
 
 type RuntimeMessage =

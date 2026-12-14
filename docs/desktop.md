@@ -27,10 +27,10 @@ flowchart LR
         IDE["main/ide.ts: workspaceFolder, ideCommand, startIde"]
         PKG["main/packages.ts: installQuestion, PackagesInstall"]
     end
-    INST["Alyvix runtime: python -m alyvix packages install FILE"]
+    INST["Alyvix runtime: python -P -m alyvix packages install FILE"]
     EXT["IDE of the user"]
     WS[("workspaces/&lt;testcase_id&gt;: code/*.py, code/pytest.ini, .vscode/launch.json")]
-    RT["Alyvix runtime: python -m alyvix session --stdio"]
+    RT["Alyvix runtime: python -P -m alyvix session --stdio"]
     FILE[("settings.json")]
     COPIES[("recovery/*.json")]
     PNG[("PNG files that the runtime wrote")]
@@ -272,7 +272,7 @@ sequenceDiagram
     P->>H: ipcRenderer.invoke
     Note over H: checks the sender and the payload
     H->>R: RuntimeProcess.start(runtimeCommand)
-    R->>X: starts python -m alyvix session --stdio
+    R->>X: starts python -P -m alyvix session --stdio
     H-->>D: { ok: true, value: { session } }
     D-->>E: RuntimeSession
     E->>D: session.request("initialize", params)
@@ -700,7 +700,7 @@ sequenceDiagram
     participant Q as installQuestion (dialog of the main process)
     participant P as PackagesInstall (packages.ts)
     participant X as Runtime process (session)
-    participant I as python -m alyvix packages install FILE
+    participant I as python -P -m alyvix packages install FILE
     A->>H: runtime.start_run { method: "run" }
     H->>X: run
     X-->>A: refused: packages_missing (through host.ts)
@@ -1275,7 +1275,8 @@ gets._
 - **Where the runtime is.** The setting `runtime.python` ([settings.md](settings.md)) holds the
   full path of the Python interpreter of an environment where the `alyvix` package is installed;
   when it is empty, the environment variable `ALYVIX_STUDIO_PYTHON` does, for development and
-  tests. Studio starts `<that interpreter> -m alyvix session --stdio`, without a shell. When the
+  tests. Studio starts `<that interpreter> -P -m alyvix session --stdio`, without a shell; `-P`
+  keeps the folder Studio was started in out of the places where Python looks for modules. When the
   setting changes, the editor closes its runtime and starts the new one. The private Python of
   the installer will come with the task that builds it.
 - **Time limits.** A command without an answer for 60 seconds means a runtime that hangs: the

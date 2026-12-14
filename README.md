@@ -957,7 +957,7 @@ file runs; Studio only keeps them with the code._
   (`name==1.2.3`). It is saved, checked and kept in the recovery copy with the test case; a line
   that cannot be used is a problem. "Install packages", or a run that is refused because the
   packages are missing, saves the test case, and the main process asks the user before it starts
-  `python -m alyvix packages install` of the runtime (`apps/desktop/src/main/packages.ts`). After
+  `python -P -m alyvix packages install` of the runtime (`apps/desktop/src/main/packages.ts`). After
   the install the run starts; when the runtime still holds the packages of an older list, Studio
   starts a new runtime and runs again. The steps are in [docs/desktop.md](docs/desktop.md) ("The
   Python packages of the code").
@@ -1848,6 +1848,13 @@ only: the fonts are shipped as files of their own, never linked into the program
 The continuous integration runs the same commands on Windows and Linux, and then the tests of the
 built desktop application (on Linux inside a virtual display). The submodule is checked out at the
 commit this repository pins; the runtime repository is public, so the workflow needs no secret.
+
+## Security
+
+[SECURITY.md](SECURITY.md) says what Studio protects, whom it trusts with what (the window, a
+test case file, a web page, a server, an assistant), what stands against each threat, and which
+limits are known. In short: opening and editing a test case runs none of its code; running it is
+running a program of whoever wrote it.
 
 ## License
 

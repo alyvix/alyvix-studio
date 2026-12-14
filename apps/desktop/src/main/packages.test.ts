@@ -16,7 +16,7 @@ const installer = (script: string) => ({ file: process.execPath, args: ["-e", sc
 test("the command is the Python of the runtime with the file as one argument, without a shell", () => {
   expect(installCommand("C:\\envs\\alyvix\\python.exe", "C:\\My cases\\a & b.alyvix")).toEqual({
     file: "C:\\envs\\alyvix\\python.exe",
-    args: ["-m", "alyvix", "packages", "install", "C:\\My cases\\a & b.alyvix"],
+    args: ["-P", "-m", "alyvix", "packages", "install", "C:\\My cases\\a & b.alyvix"],
   });
 });
 

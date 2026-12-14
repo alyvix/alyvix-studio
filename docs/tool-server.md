@@ -29,7 +29,7 @@ flowchart LR
         ED["graph-model: TestcaseEditor"]
         SHARED["editor-ui/session: loadFile, agreeOnProtocol, runEvent, recordedAction, code pins"]
     end
-    RT["Alyvix runtime: python -m alyvix session --stdio"]
+    RT["Alyvix runtime: python -P -m alyvix session --stdio"]
     FILE[("settings.json")]
     CLIENT -->|"JSON-RPC, one message per line, on standard input"| SRV
     SRV -->|"results on standard output"| CLIENT

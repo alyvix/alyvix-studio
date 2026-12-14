@@ -8,7 +8,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { MessageBoxOptions } from "electron";
 import { HostError } from "@alyvix/editor-ui/host";
-import { endProcessTree, type RuntimeCommand } from "./runtime/process.js";
+import { endProcessTree, SAFE_PATH, type RuntimeCommand } from "./runtime/process.js";
 
 /** The most lines, and characters, of what the installer wrote that the window gets. */
 const OUTPUT_LINES = 40;
@@ -27,7 +27,7 @@ export function listedPackages(requirements: string): string[] {
 
 /** The command that installs the packages of a test case file, with the Python of the runtime. */
 export function installCommand(python: string, file: string): RuntimeCommand {
-  return { file: python, args: ["-m", "alyvix", "packages", "install", file] };
+  return { file: python, args: [SAFE_PATH, "-m", "alyvix", "packages", "install", file] };
 }
 
 /**
