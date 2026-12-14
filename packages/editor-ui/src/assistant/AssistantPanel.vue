@@ -29,6 +29,7 @@ import {
   MAX_TOOL_CALLS,
   type ConversationState,
   type Entry,
+  type Outcome,
 } from "./conversation.js";
 
 // The panel of the assistant: the conversation with the assistant that the user chose, the two
@@ -119,6 +120,13 @@ watch(
 );
 
 const input = useTemplateRef("input");
+const log = useTemplateRef("log");
+
+// The newest entry is the one to see, as in any chat.
+watch(state, async () => {
+  await nextTick();
+  if (log.value !== null) log.value.scrollTop = log.value.scrollHeight;
+});
 
 function focusInput(): void {
   input.value?.querySelector("textarea")?.focus();
@@ -155,7 +163,8 @@ function newConversation(): void {
   void nextTick(focusInput);
 }
 
-const SETTLED: Readonly<Record<"accepted" | "rejected" | "testcase_changed", string>> = {
+const SETTLED: Readonly<Record<Outcome, string>> = {
+  applied: t("assistant.settled.applied"),
   accepted: t("assistant.settled.accepted"),
   rejected: t("assistant.settled.rejected"),
   testcase_changed: t("assistant.settled.testcase_changed"),
@@ -196,11 +205,13 @@ function isLast(index: number): boolean {
   return !answering.value && index === state.value.entries.length - 1;
 }
 
-// The keyboard starts in the conversation when the panel opens.
+// The keyboard starts in the conversation when the panel opens. Without an assistant yet, the
+// panel looks again: the user may have set one up meanwhile.
 watch(
   () => props.open,
   async (open) => {
     if (!open) return;
+    if (models.value?.length === 0 || modelsFailure.value !== "") await readModels();
     await nextTick();
     focusInput();
   },
@@ -292,84 +303,118 @@ onBeforeUnmount(() => {
           {{ each.name }}
         </cv-select-option>
       </cv-select>
+      <!-- The look of a Carbon toggle, with the role of a switch, which its component lacks. -->
       <div class="assistant__switches">
-        <cv-toggle
-          value="auto-apply"
+        <input
+          :id="`${titleId}-auto-apply`"
+          v-model="autoApply"
+          class="bx--toggle-input"
+          type="checkbox"
+          role="switch"
           data-test="assistant-auto-apply"
-          :label="t('assistant.auto_apply')"
-          :model-value="autoApply"
-          @update:model-value="(on: boolean) => (autoApply = on)"
+          :aria-describedby="`${titleId}-auto-apply-help`"
         />
-        <p class="bx--form__helper-text">{{ t("assistant.auto_apply_help") }}</p>
-        <cv-toggle
-          value="page-content"
+        <label class="bx--toggle-input__label" :for="`${titleId}-auto-apply`">
+          {{ t("assistant.auto_apply") }}
+          <span class="bx--toggle__switch" />
+        </label>
+        <p :id="`${titleId}-auto-apply-help`" class="bx--form__helper-text">
+          {{ t("assistant.auto_apply_help") }}
+        </p>
+        <input
+          :id="`${titleId}-page-content`"
+          v-model="pageContent"
+          class="bx--toggle-input"
+          type="checkbox"
+          role="switch"
           data-test="assistant-page-content"
-          :label="t('assistant.page_content')"
-          :model-value="pageContent"
-          @update:model-value="(on: boolean) => (pageContent = on)"
+          :aria-describedby="`${titleId}-page-content-help`"
         />
-        <p class="bx--form__helper-text">{{ t("assistant.page_content_help") }}</p>
+        <label class="bx--toggle-input__label" :for="`${titleId}-page-content`">
+          {{ t("assistant.page_content") }}
+          <span class="bx--toggle__switch" />
+        </label>
+        <p :id="`${titleId}-page-content-help`" class="bx--form__helper-text">
+          {{ t("assistant.page_content_help") }}
+        </p>
       </div>
 
-      <ol class="assistant__log" role="log" data-test="assistant-log">
-        <li v-if="restarted" class="assistant__notice" data-test="assistant-restarted">
-          {{ t("assistant.restarted") }}
-        </li>
-        <li v-if="state.entries.length === 0 && !restarted" class="assistant__notice">
-          {{ t("assistant.start") }}
-        </li>
-        <li
-          v-for="(entry, index) in state.entries"
-          :key="index"
-          class="assistant__entry"
-          :class="`assistant__entry--${entry.kind}`"
-          data-test="assistant-entry"
-          :data-kind="entry.kind"
-        >
-          <template v-if="entry.kind === 'user' || entry.kind === 'assistant'">
-            <span class="assistant__who">
-              {{ entry.kind === "user" ? t("assistant.you") : model?.name }}
-            </span>
-            <p class="assistant__text">{{ entry.text }}</p>
-          </template>
-          <p v-else-if="entry.kind === 'tool'" class="assistant__tool" :data-state="entry.state">
-            {{
-              entry.state === "running"
-                ? t("assistant.tool.running", { name: entry.name })
-                : entry.state === "done"
-                  ? t("assistant.tool.done", { name: entry.name })
-                  : t("assistant.tool.refused", { name: entry.name, message: entry.message ?? "" })
-            }}
-          </p>
-          <template v-else>
-            <p :role="entry.kind === 'failure' ? 'alert' : undefined">{{ notice(entry) }}</p>
-            <cv-button
-              v-if="entry.kind === 'limit' && isLast(index)"
-              kind="secondary"
-              size="sm"
-              data-test="assistant-continue"
-              @click="conversation?.continueTurn()"
-            >
-              {{ t("assistant.continue") }}
-            </cv-button>
-            <cv-button
-              v-if="entry.kind === 'failure' && isLast(index)"
-              kind="secondary"
-              size="sm"
-              data-test="assistant-retry"
-              @click="conversation?.retry()"
-            >
-              {{ t("assistant.retry") }}
-            </cv-button>
-          </template>
-        </li>
-        <li v-if="answering && !reviewing" class="assistant__notice" data-test="assistant-working">
-          {{ t("assistant.working") }}
-        </li>
-        <li v-if="reviewing" class="assistant__notice" data-test="assistant-reviewing">
-          {{ t("assistant.reviewing") }}
-        </li>
-      </ol>
+      <!-- The log scrolls, so the keyboard can reach it too. -->
+      <div
+        ref="log"
+        class="assistant__log"
+        role="log"
+        tabindex="0"
+        data-test="assistant-log"
+        :aria-label="t('assistant.log')"
+      >
+        <ol class="assistant__entries">
+          <li v-if="restarted" class="assistant__notice" data-test="assistant-restarted">
+            {{ t("assistant.restarted") }}
+          </li>
+          <li v-if="state.entries.length === 0 && !restarted" class="assistant__notice">
+            {{ t("assistant.start") }}
+          </li>
+          <li
+            v-for="(entry, index) in state.entries"
+            :key="index"
+            class="assistant__entry"
+            :class="`assistant__entry--${entry.kind}`"
+            data-test="assistant-entry"
+            :data-kind="entry.kind"
+          >
+            <template v-if="entry.kind === 'user' || entry.kind === 'assistant'">
+              <span class="assistant__who">
+                {{ entry.kind === "user" ? t("assistant.you") : model?.name }}
+              </span>
+              <p class="assistant__text">{{ entry.text }}</p>
+            </template>
+            <p v-else-if="entry.kind === 'tool'" class="assistant__tool" :data-state="entry.state">
+              {{
+                entry.state === "running"
+                  ? t("assistant.tool.running", { name: entry.name })
+                  : entry.state === "done"
+                    ? t("assistant.tool.done", { name: entry.name })
+                    : t("assistant.tool.refused", {
+                        name: entry.name,
+                        message: entry.message ?? "",
+                      })
+              }}
+            </p>
+            <template v-else>
+              <p :role="entry.kind === 'failure' ? 'alert' : undefined">{{ notice(entry) }}</p>
+              <cv-button
+                v-if="entry.kind === 'limit' && isLast(index)"
+                kind="secondary"
+                size="sm"
+                data-test="assistant-continue"
+                @click="conversation?.continueTurn()"
+              >
+                {{ t("assistant.continue") }}
+              </cv-button>
+              <cv-button
+                v-if="entry.kind === 'failure' && isLast(index)"
+                kind="secondary"
+                size="sm"
+                data-test="assistant-retry"
+                @click="conversation?.retry()"
+              >
+                {{ t("assistant.retry") }}
+              </cv-button>
+            </template>
+          </li>
+          <li
+            v-if="answering && !reviewing"
+            class="assistant__notice"
+            data-test="assistant-working"
+          >
+            {{ t("assistant.working") }}
+          </li>
+          <li v-if="reviewing" class="assistant__notice" data-test="assistant-reviewing">
+            {{ t("assistant.reviewing") }}
+          </li>
+        </ol>
+      </div>
 
       <form ref="input" class="assistant__input" @submit.prevent="send">
         <cv-text-area
@@ -470,14 +515,23 @@ onBeforeUnmount(() => {
 }
 
 .assistant__log {
-  display: flex;
   flex: 1 1 0;
-  flex-direction: column;
-  gap: var(--cds-spacing-04);
   min-height: 0;
   overflow: auto;
-  margin: 0;
   padding: var(--cds-spacing-05);
+}
+
+.assistant__log:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
+.assistant__entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cds-spacing-04);
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
@@ -492,6 +546,10 @@ onBeforeUnmount(() => {
   justify-items: start;
   gap: var(--cds-spacing-02);
   font-size: 0.875rem;
+}
+
+.assistant__entry p {
+  font-size: inherit;
 }
 
 .assistant__entry--user {
@@ -514,8 +572,7 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-.assistant__tool {
-  font-family: var(--cds-code-01-font-family, monospace);
+.assistant__entry .assistant__tool {
   font-size: 0.75rem;
   overflow-wrap: anywhere;
 }

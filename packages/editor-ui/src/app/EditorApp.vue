@@ -1849,7 +1849,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* The bar; the left panel, its border and the graphs; the border of the bottom panel; the bottom
-   panel; the status bar. Every part has its place, so a hidden one moves no other. */
+   panel; the status bar. The panel of the assistant and its border are at the right of the graphs
+   and of the bottom panel. Every part has its place, so a hidden one moves no other. */
 .editor {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto auto;
@@ -1858,10 +1859,13 @@ onBeforeUnmount(() => {
 }
 
 .editor__bar,
-.editor__bottom-border,
-.editor__bottom,
 .editor__status {
   grid-column: 1 / -1;
+}
+
+.editor__bottom-border,
+.editor__bottom {
+  grid-column: 1 / 4;
 }
 
 .editor__report {
@@ -1883,10 +1887,13 @@ onBeforeUnmount(() => {
 .editor__left-border,
 .editor__page,
 .editor__graphs,
-.editor__review,
+.editor__review {
+  grid-row: 2;
+}
+
 .editor__assistant-border,
 .editor__assistant {
-  grid-row: 2;
+  grid-row: 2 / 5;
 }
 
 .editor__left {
@@ -1898,13 +1905,14 @@ onBeforeUnmount(() => {
 }
 
 .editor__page,
-.editor__graphs,
-.editor__review {
+.editor__graphs {
   grid-column: 3;
 }
 
-/* The review lies over the canvas, which keeps its place and zoom under it. */
+/* The review lies over the left panel and the canvas, which keeps its place and zoom under it:
+   neither takes a change while the review waits. */
 .editor__review {
+  grid-column: 1 / 4;
   z-index: 10;
   min-height: 0;
 }

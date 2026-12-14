@@ -18,7 +18,8 @@ flowchart LR
     end
     RT["Alyvix runtime process"]
     SRV["Alyvix Server"]
-    UI -->|"testCases, runtime, settings, clipboard, recovery, secrets, servers"| HB
+    PRV["Provider of an assistant"]
+    UI -->|"testCases, runtime, settings, clipboard, recovery, secrets, servers, assistant"| HB
     DESK -->|"implements"| HB
     WEB -->|"implements"| HB
     IDE -->|"implements"| HB
@@ -26,13 +27,15 @@ flowchart LR
     WEB -->|"session protocol through the companion"| RT
     DESK -->|"HTTPS with the token of the profile"| SRV
     WEB -->|"HTTPS"| SRV
+    DESK -.->|"requests of the assistant panel (none set up yet)"| PRV
 ```
 
-_The editor depends only on the interface. Each host implements it with what it has._
+_The editor depends only on the interface. Each host implements it with what it has. The dotted
+arrow is not built yet: the desktop host has no assistant to offer so far._
 
 | Part           | What the editor can ask                                                                                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `capabilities` | Whether files of this machine, a runtime and an IDE are available; the editor hides what is not                                                                                                                          |
+| `capabilities` | Whether files of this machine, a runtime, an IDE and assistants are available; the editor hides what is not                                                                                                              |
 | `testCases`    | Choose a file to open or save, or a script to import; the location of a dropped file; the name of a location; ask before unsaved changes are lost                                                                        |
 | `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one; open the code in the IDE of the user and be told when a code file changes there; install the Python packages of the test case   |
 | `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes                                                                                                                           |
@@ -40,6 +43,7 @@ _The editor depends only on the interface. Each host implements it with what it 
 | `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used                                                                                                                                   |
 | `secrets`      | Store a secret, ask whether it exists, remove it; the state of the vault, its passphrase, its deletion. **There is no method to read one**                                                                               |
 | `servers`      | List, save and remove the profiles; sign in (with a token, or at the identity provider) and out; take back the trust of a certificate; list, open, create and save the test cases of a server; turn their runs on or off |
+| `assistant`    | The models of assistants that the user set up; one request to an assistant, whose answer comes as events and which can be cancelled                                                                                      |
 
 Rules that every implementation follows:
 
@@ -120,6 +124,15 @@ Rules that every implementation follows:
   the same rule. `RuntimeSession.videoAddress` gives a video of the report that the session
   loaded last, named as in the report (`video.webm`), as an address the page can play; the
   editor never sends `report.artifact` itself.
+- **The assistant is provider-free.** `assistant.request` takes the instructions, the messages
+  of the conversation and the tools, and gives the answer as events: `text` (a part of the text,
+  as it comes), `tool_call`, then one `end` (`complete`, or `max_length` when the answer was cut)
+  or one `failure`. The code of a failure names what the user can do: `offline`, `key_refused`,
+  `model_unavailable`, `rate_limited`, `not_set_up`, or `failed` with a message that can be
+  shown. Disposing of the request cancels it, and no event comes after that. The host chooses
+  the provider and keeps its key; the editor never sees one. The tools themselves run in the
+  editor, which sends their results with the next request. The desktop host answers `models`
+  with an empty list and refuses a request with `not_set_up`, until assistants can be set up.
 - **Errors are `HostError`** with a stable `code` and a message that can be shown to the user. For
   a failed command of a session the code is the `data.code` of the protocol.
 - **Server calls go through the host**, which adds the token and checks the certificate. The

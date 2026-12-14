@@ -17,7 +17,8 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > nodes, with a picture of each action on its node and in the Screenshots tab; inspects the page
 > of a browser for the locators of an element; edits the code of code nodes, in its own view or in
 > the IDE of the user, and installs the Python packages that the code imports, after it asked the
-> user; and a small view of the settings of the user. Started with `--mcp`, the same application
+> user; a panel in which an assistant changes the test case, after the user reviewed each change;
+> and a small view of the settings of the user. Started with `--mcp`, the same application
 > opens no window and gives the tools of an assistant to other programs. The other packages below
 > are added step by step.
 
@@ -40,6 +41,7 @@ flowchart LR
     UI -->|"every edit is a command"| GM
     UI -->|"styles"| TH
     UI -->|"plays the report of a run"| RP
+    UI -->|"the panel of the assistant calls the tools"| AT
     RP -->|"types of a report"| GM
     AT -->|"applies commands"| GM
     MCP -->|"offers the tools"| AT
@@ -51,8 +53,8 @@ flowchart LR
 
 _The workspaces and how they depend on each other. Today `graph-model`, the host part, the canvas
 adapter and the first components of `editor-ui`, `theme`, `desktop`, the replay of
-`report-player`, `assistant-tools` and `mcp-server` exist; the panel of the assistant is planned.
-`mcp-server` takes from `editor-ui` only `@alyvix/editor-ui/host` and `@alyvix/editor-ui/session`,
+`report-player`, `assistant-tools`, `mcp-server` and the panel of the assistant exist; the desktop
+application cannot set up an assistant yet, so its panel says so. `mcp-server` takes from `editor-ui` only `@alyvix/editor-ui/host` and `@alyvix/editor-ui/session`,
 which import no Vue. The editor talks to the outside only through
 one interface, `HostBridge`, so the same editor can later run in a browser host. Every change to a
 test case is a command of `graph-model`, which is the only place where a test case is
@@ -1352,6 +1354,61 @@ the validation by the runtime and the tools of the session. The package knows no
 Electron, of Vue or of a provider of assistants: the panel of Studio and the tool server for
 other programs are two hosts of the same tools.
 
+### The panel of the assistant
+
+The button **Assistant** of the top bar, or Control+Shift+A (Shift+Command+A on macOS), opens a
+panel at the right of the canvas (`packages/editor-ui/src/assistant`). Its border changes its width,
+which the setting `editor.panels` keeps, and closes it. The user writes what to change, and the
+assistant changes the test case with the tools above; the panel shows its text as it comes and
+each tool it uses.
+
+- **What leaves the computer** is said in the panel at all times, with the name of the assistant:
+  the test case and what the tools answer, never the value of a secret, never a picture.
+- **Two switches**, off at the start of each conversation: _Apply changes without asking_
+  (`autoApply`: no review) and _Let the assistant read the page of the browser_
+  (`pageContentAllowed`: the outline of a page and what a locator finds on it).
+- **The review lies over the canvas.** A sentence for each change ("Add the node Click to
+  Main"), the graph as it is and as it would be, side by side with the changed nodes marked (the
+  view that compares two revisions), and the old and the new text of each code file. The test
+  case takes no other change until the user accepts or rejects; one undo takes the accepted
+  commands back. The answer goes to the assistant with the next request.
+- **A turn has an end.** Stop cancels the request at once; after 25 tool calls the turn waits for
+  Continue; a request that fails says why (no network, a key that the provider refused, a model
+  that is gone, too many requests) and Try again sends it once more, without losing the message.
+- **Another test case starts another conversation**, because the tools work on one test case.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant P as AssistantPanel (Conversation)
+    participant B as HostBridge.assistant
+    participant T as AssistantTools
+    participant W as EditorApp (window host)
+    U->>P: a message
+    P->>B: request(instructions, messages, tools)
+    B-->>P: events: text, tool_call, end
+    P->>T: call(name, input) for each tool call
+    T-->>P: the result, or the refusal with its sentence
+    P->>B: request(the messages with the results)
+    B-->>P: events: text, end
+    P->>T: settle()
+    T->>W: review(proposal)
+    W->>U: the sentences, the two canvases, the old and the new code
+    U->>W: Accept or Reject
+    W-->>T: the answer
+    T-->>P: accepted, rejected or testcase_changed
+    Note over P,B: the answer goes with the next request
+```
+
+_One turn in the panel. The panel asks the host for the answer of the assistant; the host
+chooses the provider, so the panel knows none. `Conversation` (`conversation.ts`) holds the
+turn without the page and is tested alone; the window gives the tools its test case, its run and
+its recorder (`assistant-host.ts`)._
+
+The desktop application has no assistant to set up yet: it answers an empty list, and the panel
+says so with a button to the settings. A host that offers no assistant at all sets
+`capabilities.assistant` to false, and the editor shows neither the button nor the key.
+
 ### The tool server
 
 `alyvix-studio --mcp` serves the same tools through the Model Context Protocol on standard input
@@ -1665,7 +1722,10 @@ packages/editor-ui/         the editor
                             server profiles and the vault in the settings (ServerSettings, VaultSettings),
                             the test cases of a server (ServerOpenDialog, ServerSaveDialog,
                             ServerConflictNotice, ServerRunsDialog) and the compare with a newer revision (ServerCompare,
-                            CompareCanvas, revision-compare.ts)
+                            CompareCanvas, revision-compare.ts), the answer of get_run_result (run-result.ts)
+  src/assistant/            the panel of the assistant (AssistantPanel), one conversation without the
+                            page (conversation.ts), the host of the tools in the window (assistant-host.ts),
+                            the review of the changes (ProposalReview) and their sentences (changes.ts)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
                             the frames of groups, the search menu and the context menu of a node or a group,
                             the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts),
@@ -1691,7 +1751,8 @@ packages/report-player/     the replay of a run, without drawing: the steps of a
                             of the replay (timeline.ts), the player that a view binds to (replay.ts)
 packages/assistant-tools/   the tools of an assistant: the tool definitions (definitions.ts), the inputs
                             of the tools that are not commands (inputs.ts), what the reading tools
-                            answer (read.ts), the tool calls and the proposal (assistant.ts)
+                            answer (read.ts), the tool calls and the proposal (assistant.ts), the
+                            instructions that go with every request of the panel (instructions.ts)
   scripts/generate.ts       writes src/generated from the commands of graph-model and from inputs.ts;
                             --check compares instead
   src/generated/            generated: every tool with its description and input schema (do not edit)

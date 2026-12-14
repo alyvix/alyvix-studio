@@ -25,7 +25,8 @@ import {
 } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { JsonObject } from "@alyvix/editor-ui/host";
-import type { DesktopApi } from "../src/shared/ipc.js";
+import { Validator } from "@cfworker/json-schema";
+import { HOST_PAYLOAD_SCHEMAS, type DesktopApi } from "../src/shared/ipc.js";
 import { selfSigned } from "./certificate.js";
 
 declare global {
@@ -911,6 +912,438 @@ test("the borders of the panels resize and hide them, and the sizes are remember
   } finally {
     await stop();
   }
+});
+
+/** One step of the test assistant: an event of its answer, or "wait" for the user to stop it. */
+type AssistantStep = JsonObject | "wait";
+
+const assistantEnd: JsonObject = { kind: "end", reason: "complete" };
+
+function toolCall(id: string, name: string, input: JsonObject): JsonObject {
+  return { kind: "tool_call", call: { id, name, input } };
+}
+
+const mainGraph = { kind: "event", id: "main" };
+
+/** The answer of the test assistant that adds a Go to and a Click, and connects them. */
+const addTwoNodes: AssistantStep[] = [
+  { kind: "text", text: "I add a Go to node " },
+  { kind: "text", text: "and a Click node, and connect them." },
+  toolCall("c1", "add_node", {
+    graph: mainGraph,
+    node: { type: "web.goto", id: "open" },
+    position: { x: 320, y: 0 },
+  }),
+  toolCall("c2", "add_node", {
+    graph: mainGraph,
+    node: { type: "web.click", id: "press" },
+    position: { x: 640, y: 0 },
+  }),
+  toolCall("c3", "connect", { graph: mainGraph, from: ["open", "then"], to: ["press", "in"] }),
+  assistantEnd,
+];
+
+/**
+ * Makes "the test assistant" answer the requests of the window as a model would: each request
+ * takes the next answer of `answers`, whose events come one by one. The application has no
+ * assistant of its own yet, so the test replaces the answers of its main process, as it does for
+ * the dialogs. The requests are kept in `assistantRequests` of the main process, and the number
+ * of cancelled ones in `assistantCancels`.
+ */
+async function playAssistant(
+  application: ElectronApplication,
+  answers: readonly (readonly AssistantStep[])[],
+): Promise<void> {
+  // As text: the type of JSON is too deep for the arguments of `evaluate`.
+  await application.evaluate(({ ipcMain }, scripts) => {
+    const main = globalThis as { assistantRequests?: unknown[]; assistantCancels?: number };
+    main.assistantRequests = [];
+    main.assistantCancels = 0;
+    const queue = JSON.parse(scripts) as unknown[][];
+    for (const channel of ["assistant.models", "assistant.request", "assistant.cancel"]) {
+      ipcMain.removeHandler(channel);
+    }
+    ipcMain.handle("assistant.models", () => ({
+      ok: true,
+      value: [{ id: "test", name: "The test assistant" }],
+    }));
+    ipcMain.handle("assistant.request", (event, payload: { request: number }) => {
+      main.assistantRequests?.push(payload);
+      const steps = queue.shift() ?? [];
+      const sent = steps.indexOf("wait") === -1 ? steps : steps.slice(0, steps.indexOf("wait"));
+      sent.forEach((step, index) => {
+        setTimeout(
+          () => {
+            if (!event.sender.isDestroyed()) {
+              event.sender.send("assistant.event", { request: payload.request, event: step });
+            }
+          },
+          40 * (index + 1),
+        );
+      });
+      return { ok: true, value: null };
+    });
+    ipcMain.handle("assistant.cancel", () => {
+      main.assistantCancels = (main.assistantCancels ?? 0) + 1;
+      return { ok: true, value: null };
+    });
+  }, JSON.stringify(answers));
+}
+
+function assistantRequests(application: ElectronApplication): Promise<JsonObject[]> {
+  return application.evaluate(
+    () => (globalThis as { assistantRequests?: JsonObject[] }).assistantRequests ?? [],
+  );
+}
+
+describe("the panel of the assistant", () => {
+  let started: Started;
+  let page: Page;
+  const entries = (): Locator => page.locator('[data-test="assistant-entry"]');
+  const lastEntry = (): Locator => entries().last();
+  const editorNode = (id: string): string => `main ${canvasNode(id)}`;
+  const activeTest = (): Promise<string | null | undefined> =>
+    page.evaluate(() => document.activeElement?.closest("[data-test]")?.getAttribute("data-test"));
+
+  async function send(text: string): Promise<void> {
+    await turnEnded();
+    await page.fill('[data-test="assistant-text"]', text);
+    await page.keyboard.press("Enter");
+  }
+
+  /** The input of a switch is hidden behind its label, which comes right after it. */
+  async function toggle(name: string): Promise<void> {
+    await page.click(`[data-test="${name}"] + label`);
+  }
+
+  /** Waits for the end of the turn: Send is back. */
+  async function turnEnded(): Promise<void> {
+    await page.waitForSelector('[data-test="assistant-send"]');
+  }
+
+  beforeAll(async () => {
+    started = await start();
+    page = started.page;
+    await page.waitForSelector(canvasNode("n1"));
+  });
+  afterAll(() => started.stop());
+
+  test("without an assistant, the panel says so and leads to the settings; the key opens and closes it", async () => {
+    await page.click('[data-test="assistant-button"]');
+    await page.waitForSelector('[data-test="assistant-none"]');
+    expect(await page.textContent('[data-test="assistant-none"]')).toContain(
+      "No assistant is set up yet.",
+    );
+    expect(await page.getAttribute('[data-test="assistant-button"]', "aria-pressed")).toBe("true");
+    await page.click('[data-test="assistant-settings"]');
+    await page.waitForSelector('[data-test="settings"]');
+    await page.click('[data-test="settings-button"]');
+    await page.waitForSelector('[data-test="settings"]', { state: "detached" });
+
+    await page.click('[data-test="assistant-close"]');
+    await expect.poll(() => page.isVisible('[data-test="assistant-panel"]')).toBe(false);
+    expect(await activeTest()).toBe("assistant-button");
+    await page.keyboard.press(`${MAIN}+Shift+A`);
+    await expect.poll(() => page.isVisible('[data-test="assistant-panel"]')).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.click(`${editorNode("n1")} .testcase-node__title`);
+    await page.keyboard.press(`${MAIN}+Shift+A`);
+    await expect.poll(() => page.isVisible('[data-test="assistant-panel"]')).toBe(false);
+  });
+
+  test("an assistant set up meanwhile is found when the panel opens again, with both switches off", async () => {
+    await playAssistant(started.application, []);
+    await page.click('[data-test="assistant-button"]');
+    await page.waitForSelector('[data-test="assistant-privacy"]');
+    expect(await page.textContent('[data-test="assistant-privacy"]')).toContain(
+      "What leaves this computer goes to The test assistant",
+    );
+    for (const name of ["assistant-auto-apply", "assistant-page-content"]) {
+      expect(await page.isChecked(`[data-test="${name}"]`)).toBe(false);
+    }
+    await expect.poll(activeTest).toBe("assistant-text");
+  });
+
+  test("two nodes and an edge wait for the review; Accept puts them on the canvas, and one undo takes them away", async () => {
+    await playAssistant(started.application, [
+      addTwoNodes,
+      [{ kind: "text", text: "Done: the page opens and the button is clicked." }, assistantEnd],
+    ]);
+    await send("Open the shop and click Buy.");
+    await page.waitForSelector('[data-test="assistant-review"]');
+    expect(
+      await page.locator('[data-test="assistant-review-changes"] li').allTextContents(),
+    ).toEqual([
+      "Add the node Go to to Main",
+      "Add the node Click to Main",
+      "Connect Go to (then) to Click (in)",
+    ]);
+    await page.waitForSelector(`[data-test="assistant-review-after"] ${canvasNode("press")}`);
+    expect(
+      await page.locator('[data-test="assistant-review-after"] [data-difference]').count(),
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      await page.locator(`[data-test="assistant-review-before"] ${canvasNode("press")}`).count(),
+    ).toBe(0);
+    expect(await page.textContent('[data-test="assistant-review-undo"]')).toBe(
+      "One undo takes all of it back.",
+    );
+    expect(await activeTest()).toBe("assistant-review");
+    // The test case waits for the answer: nothing has changed yet.
+    expect(await page.locator(editorNode("open")).count()).toBe(0);
+    expect(await page.isVisible('[data-test="assistant-reviewing"]')).toBe(true);
+    expect(await page.isVisible('[data-test="assistant-stop"]')).toBe(false);
+
+    await page.click('[data-test="assistant-accept"]');
+    await page.waitForSelector('[data-test="assistant-review"]', { state: "detached" });
+    await expect.poll(activeTest).toBe("assistant-text");
+    // The canvas beside the panel is narrow: the whole graph shows the new nodes.
+    await page.click('main [data-test="zoom-to-fit"]');
+    await page.waitForSelector(editorNode("press"));
+    await turnEnded();
+    expect(await entries().evaluateAll((all) => all.map((each) => each.dataset["kind"]))).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "tool",
+      "tool",
+      "assistant",
+      "settled",
+    ]);
+
+    // The requests passed the checks of the main process; the second one had the results.
+    const requests = await assistantRequests(started.application);
+    expect(requests).toHaveLength(2);
+    for (const request of requests) {
+      expect(
+        new Validator(HOST_PAYLOAD_SCHEMAS["assistant.request"], "2020-12").validate(request).valid,
+      ).toBe(true);
+    }
+    expect(requests[1]?.["messages"]).toMatchObject([
+      { role: "user", text: "Open the shop and click Buy." },
+      { role: "assistant", toolCalls: [{ id: "c1" }, { id: "c2" }, { id: "c3" }] },
+      { role: "tool", callId: "c1", error: false },
+      { role: "tool", callId: "c2", error: false },
+      { role: "tool", callId: "c3", error: false },
+    ]);
+
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => page.locator(editorNode("open")).count()).toBe(0);
+    expect(await page.locator(editorNode("press")).count()).toBe(0);
+  });
+
+  test("Reject leaves the test case as it was, and the assistant hears it with the next message", async () => {
+    await playAssistant(started.application, [
+      addTwoNodes,
+      [assistantEnd],
+      [{ kind: "text", text: "All right." }, assistantEnd],
+    ]);
+    await send("Add them again.");
+    await page.waitForSelector('[data-test="assistant-review"]');
+    await page.click('[data-test="assistant-reject"]');
+    await page.waitForSelector('[data-test="assistant-review"]', { state: "detached" });
+    await turnEnded();
+    expect(await lastEntry().textContent()).toContain("You rejected the changes");
+    expect(await page.locator(editorNode("open")).count()).toBe(0);
+
+    await send("Fine.");
+    await expect.poll(() => lastEntry().textContent()).toContain("All right.");
+    const messages = (await assistantRequests(started.application)).at(-1)?.["messages"];
+    expect(Array.isArray(messages) ? messages.at(-1) : undefined).toMatchObject({
+      role: "user",
+      text: expect.stringMatching(/^Note from Studio: the user rejected[^]*Fine\.$/),
+    });
+  });
+
+  test("with Apply changes without asking, the changes go in at once, and one undo takes them away", async () => {
+    await playAssistant(started.application, [addTwoNodes, [assistantEnd]]);
+    await toggle("assistant-auto-apply");
+    await send("Add them.");
+    await expect
+      .poll(() => lastEntry().textContent())
+      .toContain("went into the test case without a review");
+    await page.click('main [data-test="zoom-to-fit"]');
+    await page.waitForSelector(editorNode("press"));
+    await turnEnded();
+    expect(await page.locator('[data-test="assistant-review"]').count()).toBe(0);
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => page.locator(editorNode("press")).count()).toBe(0);
+    await toggle("assistant-auto-apply");
+    expect(await page.isChecked('[data-test="assistant-auto-apply"]')).toBe(false);
+  });
+
+  test("the page of the browser is not read until the user allows it", async () => {
+    const read = [toolCall("p1", "inspect_page", {}), assistantEnd];
+    await playAssistant(started.application, [read, [assistantEnd], read, [assistantEnd]]);
+    await send("What is on the page?");
+    await turnEnded();
+    const refusal = entries().filter({ hasText: "inspect_page" }).last();
+    expect(await refusal.textContent()).toContain("The user has not allowed the content of pages");
+
+    await toggle("assistant-page-content");
+    await send("Now you may read it.");
+    await turnEnded();
+    // Allowed, the tool reaches the window, which has no browser open.
+    expect(await entries().filter({ hasText: "inspect_page" }).last().textContent()).toContain(
+      "No browser is open",
+    );
+    // The refusal went to the assistant as the result of its call.
+    const messages = (await assistantRequests(started.application))[1]?.["messages"];
+    expect(Array.isArray(messages) ? messages.at(-1) : undefined).toMatchObject({
+      role: "tool",
+      callId: "p1",
+      error: true,
+    });
+    await toggle("assistant-page-content");
+  });
+
+  test("Stop ends the answer that comes; the text that came stays, and the next message goes", async () => {
+    await playAssistant(started.application, [
+      [{ kind: "text", text: "Let me look at the test case" }, "wait"],
+      [{ kind: "text", text: "Here I am again." }, assistantEnd],
+    ]);
+    await send("Look at it.");
+    await page.waitForSelector('[data-test="assistant-entry"]:has-text("Let me look")');
+    expect(await page.isVisible('[data-test="assistant-working"]')).toBe(true);
+    await page.click('[data-test="assistant-stop"]');
+    await turnEnded();
+    expect(await lastEntry().textContent()).toContain("You stopped the assistant.");
+    expect(
+      await started.application.evaluate(
+        () => (globalThis as { assistantCancels?: number }).assistantCancels,
+      ),
+    ).toBe(1);
+    await send("Go on.");
+    await expect.poll(() => lastEntry().textContent()).toContain("Here I am again.");
+  });
+
+  test("a failed request says what is wrong and what to do; Try again sends the same message again", async () => {
+    await playAssistant(started.application, [
+      [{ kind: "failure", code: "key_refused", message: "The key is not valid." }],
+      [{ kind: "text", text: "Now it works." }, assistantEnd],
+    ]);
+    await send("Are you there?");
+    await page.waitForSelector('[data-test="assistant-retry"]');
+    expect(await lastEntry().textContent()).toContain(
+      "The provider refused the key of this assistant. Enter a valid key for it in the settings, then try again.",
+    );
+    expect(await lastEntry().getAttribute("data-kind")).toBe("failure");
+    await page.click('[data-test="assistant-retry"]');
+    await expect.poll(() => lastEntry().textContent()).toContain("Now it works.");
+    const [first, second] = await assistantRequests(started.application);
+    expect(second?.["messages"]).toEqual(first?.["messages"]);
+    expect(await page.locator('[data-test="assistant-retry"]').count()).toBe(0);
+  });
+
+  test("a turn waits after many tool calls, and Continue lets it go on", async () => {
+    const outline = [toolCall("o", "get_testcase_outline", {}), assistantEnd];
+    await playAssistant(started.application, [
+      ...Array.from({ length: 25 }, () => outline),
+      [{ kind: "text", text: "I read it all." }, assistantEnd],
+    ]);
+    await send("Read the test case many times.");
+    await page.waitForSelector('[data-test="assistant-continue"]', { timeout: 30_000 });
+    expect(await lastEntry().textContent()).toContain("made 25 tool calls in this turn and waits");
+    await page.click('[data-test="assistant-continue"]');
+    await expect.poll(() => lastEntry().textContent()).toContain("I read it all.");
+  });
+
+  test("a change of code is shown as its old and its new text", async () => {
+    await playAssistant(started.application, [
+      [
+        toolCall("k1", "add_node", {
+          graph: mainGraph,
+          node: { type: "code.python", id: "sum", title: "Sum" },
+          position: { x: 320, y: 160 },
+        }),
+        toolCall("k2", "write_code_node", { node: "sum", code: "total = 1 + 2\n" }),
+        assistantEnd,
+      ],
+      [assistantEnd],
+    ]);
+    await send("Add a code node that sums.");
+    await page.waitForSelector('[data-test="assistant-review-code"]');
+    expect(
+      await page.locator('[data-test="assistant-review-changes"] li').allTextContents(),
+    ).toEqual(["Add the node Sum to Main", "Change the code of Sum"]);
+    expect(await page.textContent('[data-test="assistant-review-code-after"]')).toBe(
+      "total = 1 + 2\n",
+    );
+    expect(await page.textContent('[data-test="assistant-review-code-new"]')).toContain(
+      "the code node is new",
+    );
+    expect(await page.textContent('[data-test="assistant-review-undo"]')).toContain(
+      "Undo does not bring old code back",
+    );
+    await page.click('[data-test="assistant-reject"]');
+    await turnEnded();
+    expect(await page.locator(editorNode("sum")).count()).toBe(0);
+  });
+
+  test("the panel and the review pass the accessibility rules in the light and in the dark theme", async () => {
+    await playAssistant(started.application, [addTwoNodes, [assistantEnd]]);
+    await send("Add two nodes.");
+    await page.waitForSelector(`[data-test="assistant-review-after"] ${canvasNode("press")}`);
+    await page.evaluate(axe.source);
+    const broken: string[] = [];
+    for (const theme of ["dark", "light"]) {
+      await writeFile(started.settingsFile, JSON.stringify({ appearance: { theme } }));
+      await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
+      // A field changes its colors with a transition: the rules look at the colors it ends with.
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((each) => each instanceof CSSTransition)
+            .map((each) => each.finished.catch(() => undefined)),
+        ),
+      );
+      for (const part of ['[data-test="assistant-panel"]', '[data-test="assistant-review"]']) {
+        const found = await page.evaluate(async (selector) => {
+          const result = await (window as unknown as { axe: typeof axe }).axe.run(
+            { include: [[selector]] },
+            { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } },
+          );
+          return result.violations.flatMap((rule) =>
+            rule.nodes.map(
+              (node) => `${rule.id}: ${node.target.join(" ")} (${node.any[0]?.message ?? ""})`,
+            ),
+          );
+        }, part);
+        // The white on the green of the product is the color of every main button.
+        broken.push(
+          ...found
+            .filter(
+              (rule) => !rule.includes("foreground color: #ffffff, background color: #0a9d81"),
+            )
+            .map((rule) => `${theme} theme, ${part}: ${rule}`),
+        );
+      }
+    }
+    expect(broken).toEqual([]);
+    await page.click('[data-test="assistant-reject"]');
+    await turnEnded();
+  });
+
+  test("the border of the panel changes its width, which is remembered, and closes it", async () => {
+    const width = async (): Promise<number> =>
+      Math.round((await page.locator('[data-test="assistant-panel"]').boundingBox())?.width ?? 0);
+    expect(await width()).toBe(384);
+    await page.focus('[data-test="border-assistant"]');
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(width).toBe(408);
+    await expect
+      .poll(
+        async () =>
+          ((await settingsOnDisk(started.settingsFile)) as { editor?: { panels?: object } } | null)
+            ?.editor?.panels,
+      )
+      .toMatchObject({ assistant: 408 });
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.isVisible('[data-test="assistant-panel"]')).toBe(false);
+    await page.click('[data-test="assistant-button"]');
+    await expect.poll(width).toBe(408);
+  });
 });
 
 test("a second start opens another window in the first process, and ends", async () => {

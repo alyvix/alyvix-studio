@@ -43,6 +43,8 @@ flowchart LR
     PRE -->|"onSessionMessage"| DH
     ST -->|"settings.changed messages"| PRE
     PRE -->|"onSettingsChanged"| DH
+    HOST -->|"assistant.event messages: the answer of a request"| PRE
+    PRE -->|"onAssistantAnswer"| DH
     HOST -->|"read, write"| ST
     ST -->|"reads, watches"| FILE
     ST -->|"new content"| FS
@@ -73,7 +75,9 @@ flowchart LR
 _The files of `apps/desktop/src` and what passes between them. The names of the channels, their
 payloads and the JSON schema of each payload are in `shared/ipc.ts`, which the three sides
 import. The settings file and its store are described in [settings.md](settings.md); the recovery
-copies in "The recovery copy" below._
+copies in "The recovery copy" below. No assistant can be set up yet: `assistant.models` answers an
+empty list and `assistant.request` refuses with `not_set_up`, so no `assistant.event` is sent so
+far._
 
 | Folder         | Runs in                                | What it does                                                                                                                    |
 | -------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |

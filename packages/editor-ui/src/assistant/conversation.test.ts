@@ -225,7 +225,7 @@ test("the switches of the panel reach the tools", async () => {
   await conversation.send("Add two nodes.");
   expect(host.reviews).toEqual([]);
   expect(nodeIds(editor.model)).toEqual(expect.arrayContaining(["open", "press"]));
-  expect(conversation.state.entries.at(-1)).toEqual({ kind: "settled", outcome: "accepted" });
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "settled", outcome: "applied" });
 });
 
 test("a turn waits after the most tool calls, and goes on when the user says so", async () => {

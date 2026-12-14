@@ -39,8 +39,8 @@ export type Entry =
       /** Why the tool refused, in the words of the tool. */
       readonly message?: string;
     }
-  /** How the changes of a turn ended. */
-  | { readonly kind: "settled"; readonly outcome: Exclude<Settled, "nothing"> }
+  /** How the changes of a turn ended; `applied` without a review, as the user allowed. */
+  | { readonly kind: "settled"; readonly outcome: Outcome }
   /** The user stopped the turn. */
   | { readonly kind: "stopped" }
   /** The turn made `MAX_TOOL_CALLS` tool calls and waits: `continueTurn` lets it go on. */
@@ -67,8 +67,13 @@ type Reply =
   | { readonly kind: "stopped"; readonly text: string }
   | { readonly kind: "failure"; readonly code: AssistantFailure; readonly message?: string };
 
+/** How the changes of a turn ended, for the user and for the assistant. */
+export type Outcome = Exclude<Settled, "nothing"> | "applied";
+
 /** What the assistant is told with its next request about the changes of the turn before. */
-const NOTES: Readonly<Record<Exclude<Settled, "nothing">, string>> = {
+const NOTES: Readonly<Record<Outcome, string>> = {
+  applied:
+    "Note from Studio: the changes of your last turn went into the test case without a review, as the user allowed.",
   accepted:
     "Note from Studio: the user accepted the changes of your last turn; they are in the test case now.",
   rejected:
@@ -365,8 +370,9 @@ export class Conversation {
 
   /** The user reviews the changes of the turn; the next request tells the assistant the answer. */
   private async settle(): Promise<void> {
-    const outcome = await this.assistantTools.settle();
-    if (outcome === "nothing") return;
+    const settled = await this.assistantTools.settle();
+    if (settled === "nothing") return;
+    const outcome = settled === "accepted" && this.autoApply ? "applied" : settled;
     this.add({ kind: "settled", outcome });
     this.note = NOTES[outcome];
   }

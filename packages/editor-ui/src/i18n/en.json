@@ -1198,10 +1198,11 @@
     "privacy": "What leaves this computer goes to {{name}}: the test case (its nodes, settings and code) and what the tools answer. Never the value of a secret, never a picture, and the content of a web page only when you allow it below.",
     "model": "Assistant of this conversation",
     "auto_apply": "Apply changes without asking",
-    "auto_apply_help": "The changes of the assistant go into the test case at once, without a review. One undo still takes each turn back.",
+    "auto_apply_help": "The changes of the assistant go into the test case at once, without a review. One undo takes back what a turn changed in the graphs, but not in the code.",
     "page_content": "Let the assistant read the page of the browser",
-    "page_content_help": "The elements of the page that the browser of a recording or of a waiting run shows, with their texts, go to the assistant.",
+    "page_content_help": "The outline of the page that the browser of a recording or of a waiting run shows, and what a locator finds on it, go to the assistant, with their texts.",
     "start": "Ask for a change of the test case, or ask a question about it. The changes wait for your review.",
+    "log": "The conversation with the assistant",
     "restarted": "Another test case is open, so a new conversation started: the assistant works on one test case at a time.",
     "you": "You",
     "working": "The assistant is working…",
@@ -1221,7 +1222,8 @@
       "refused": "The tool {{name}} refused: {{message}}"
     },
     "settled": {
-      "accepted": "You accepted the changes. One undo takes them back.",
+      "applied": "The changes went into the test case without a review, as you allowed. One undo takes back what changed in the graphs.",
+      "accepted": "You accepted the changes: they are in the test case now.",
       "rejected": "You rejected the changes: the test case stays as it was.",
       "testcase_changed": "The changes were dropped because the test case changed while they waited. The assistant reads the test case again with your next message."
     },
@@ -1241,6 +1243,7 @@
       "after": "With the changes: {{graph}}",
       "code_before": "Now",
       "code_after": "With the changes",
+      "code_new": "No code yet: the code node is new.",
       "undo_all": "One undo takes all of it back.",
       "undo_graphs": "One undo takes the changes of the graphs back. Undo does not bring old code back: copy the old code above if you want to keep it.",
       "undo_code": "Undo does not bring old code back: copy the old code above if you want to keep it.",

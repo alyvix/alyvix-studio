@@ -145,7 +145,12 @@ onMounted(() => view.value?.focus());
       <div class="proposal-review__texts">
         <figure>
           <figcaption>{{ t("assistant.review.code_before") }}</figcaption>
-          <pre tabindex="0" data-test="assistant-review-code-before">{{ change.before }}</pre>
+          <pre v-if="change.before !== ''" tabindex="0" data-test="assistant-review-code-before">{{
+            change.before
+          }}</pre>
+          <p v-else class="proposal-review__new" data-test="assistant-review-code-new">
+            {{ t("assistant.review.code_new") }}
+          </p>
         </figure>
         <figure>
           <figcaption>{{ t("assistant.review.code_after") }}</figcaption>
@@ -239,12 +244,12 @@ onMounted(() => view.value?.focus());
   outline-offset: -2px;
 }
 
-/* The canvases need a height of their own: the review scrolls as a whole. */
+/* The canvases take the room that is left, and never less than their own: then the review
+   scrolls as a whole. */
 .proposal-review__sides {
   display: grid;
-  flex: none;
+  flex: 1 0 16rem;
   grid-template-columns: 1fr 1fr;
-  height: max(18rem, 50vh);
   border-bottom: 1px solid var(--cds-ui-03);
 }
 
@@ -284,6 +289,11 @@ onMounted(() => view.value?.focus());
   font-family: var(--cds-code-01-font-family, monospace);
   font-size: 0.75rem;
   white-space: pre;
+}
+
+.proposal-review__new {
+  color: var(--cds-text-02);
+  font-size: 0.875rem;
 }
 
 .proposal-review__texts pre:focus-visible {
