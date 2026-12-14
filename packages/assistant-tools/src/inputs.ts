@@ -34,8 +34,9 @@ export interface ToolInputs {
     readonly node: string;
   };
   /**
-   * Puts a new Python text in the place of the code file of a code node. The pins of the node
-   * follow the code after the next validation.
+   * Puts a new Python text in the place of the code file of a code node. Call validate next: it
+   * tells whether the inputs and outputs of the node follow the code, and what to change when
+   * they do not.
    */
   write_code_node: {
     /** The id of the code node. */

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { Readable, Writable } from "node:stream";
-import { toolDefinitions, type ToolResult } from "@alyvix/assistant-tools";
+import { ASSISTANT_INSTRUCTIONS, toolDefinitions, type ToolResult } from "@alyvix/assistant-tools";
 import { fromJsonSchema, McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import {
   serveStdio,
@@ -29,7 +29,11 @@ function toCallResult(result: ToolResult): CallToolResult {
  * the schema of its tool before the session gets it.
  */
 export function createToolServer(session: ToolSession): McpServer {
-  const server = new McpServer({ name: "alyvix-studio", version: serverPackage.version });
+  // The changes of the tool server go into the file at once: no sentence about a review.
+  const server = new McpServer(
+    { name: "alyvix-studio", version: serverPackage.version },
+    { instructions: ASSISTANT_INSTRUCTIONS },
+  );
   // The file tools, then the tools of an assistant in Studio.
   for (const tool of [...fileToolDefinitions, ...toolDefinitions()]) {
     server.registerTool(

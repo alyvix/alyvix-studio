@@ -151,6 +151,10 @@ The file tools exist only in the tool server: Studio has a window with an open t
 server has none until the client opens or starts one. Any other tool before that answers that no
 test case is open, and names `open_testcase` and `new_testcase`.
 
+The answer to `initialize` carries `instructions`: what a test case is and how to work with the
+tools (`ASSISTANT_INSTRUCTIONS` of `packages/assistant-tools`), the same text that the panel of
+Studio sends, without its sentence about the review, because here changes go in at once.
+
 | Tool                   | What it does                                                                                    |
 | ---------------------- | ----------------------------------------------------------------------------------------------- |
 | `open_testcase`        | Opens a `.alyvix` file through the runtime (`load`); answers with its name and its problems     |

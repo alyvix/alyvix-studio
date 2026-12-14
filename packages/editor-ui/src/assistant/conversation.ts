@@ -7,6 +7,7 @@
 
 import {
   ASSISTANT_INSTRUCTIONS,
+  REVIEW_INSTRUCTIONS,
   type AssistantTools,
   type Settled,
   type ToolDefinition,
@@ -24,6 +25,9 @@ import type {
   JsonObject,
   JsonValue,
 } from "../host/index.js";
+
+/** The changes of the assistant wait for the review in the panel. */
+const INSTRUCTIONS = `${ASSISTANT_INSTRUCTIONS} ${REVIEW_INSTRUCTIONS}`;
 
 /** The most tool calls of one turn: then the turn waits until the user lets it go on. */
 export const MAX_TOOL_CALLS = 25;
@@ -334,7 +338,7 @@ export class Conversation {
       const request = this.access.request(
         {
           model: this.model,
-          instructions: ASSISTANT_INSTRUCTIONS,
+          instructions: INSTRUCTIONS,
           messages: [...this.history],
           tools: this.tools,
         },

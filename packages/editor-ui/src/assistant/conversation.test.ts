@@ -3,6 +3,7 @@
 
 import {
   ASSISTANT_INSTRUCTIONS,
+  REVIEW_INSTRUCTIONS,
   AssistantTools,
   toolDefinitions,
   type AssistantHost,
@@ -142,7 +143,7 @@ test("a turn does the tool calls of the assistant, sends their results, and ends
   expect(access.requests).toHaveLength(2);
   expect(access.requests[0]).toMatchObject({
     model: "test",
-    instructions: ASSISTANT_INSTRUCTIONS,
+    instructions: `${ASSISTANT_INSTRUCTIONS} ${REVIEW_INSTRUCTIONS}`,
     messages: [{ role: "user", text: "Open the page and click." }],
   });
   expect(access.requests[0]?.tools.map((tool) => tool.name)).toContain("add_node");

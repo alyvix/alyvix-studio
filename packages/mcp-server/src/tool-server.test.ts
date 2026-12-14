@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { toolDefinitions } from "@alyvix/assistant-tools";
+import { ASSISTANT_INSTRUCTIONS, toolDefinitions } from "@alyvix/assistant-tools";
 import { HostError, type JsonObject } from "@alyvix/editor-ui/host";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { fileToolDefinitions } from "./file-tools.js";
@@ -208,6 +208,13 @@ test("the client gets the file tools and every tool of an assistant, as Studio d
     expect(listed?.description).toBe(definition.description);
     expect(listed?.inputSchema).toEqual(definition.inputSchema);
   }
+});
+
+test("the client gets the instructions that are true without a review of the changes", async () => {
+  const { client } = await connect(new FakeRuntime());
+  expect(client.getInstructions()).toBe(ASSISTANT_INSTRUCTIONS);
+  expect(client.getInstructions()).not.toContain("review");
+  expect(client.getInstructions()).toContain("get_testcase_outline");
 });
 
 test("the document of the tool server lists every tool", () => {
