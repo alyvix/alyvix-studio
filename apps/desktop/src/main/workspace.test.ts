@@ -90,6 +90,20 @@ test.runIf(process.platform === "win32")(
 test("a changed file comes back once, in the form of the editor; written texts and others do not", async () => {
   const heard: [string, string][] = [];
   watcher = await CodeWatcher.start(folder, (file, text) => heard.push([file, text]));
+  // macOS starts to deliver changes a moment after the watch begins: what is written before
+  // that moment is never heard. A file is written again and again until one change arrives.
+  let round = 0;
+  await expect
+    .poll(
+      async () => {
+        await writeFile(join(folder, "code", "first.py"), `round = ${round++}\n`);
+        return heard.length;
+      },
+      { timeout: 10_000, interval: 300 },
+    )
+    .toBeGreaterThan(0);
+  await wait(400);
+  heard.length = 0;
   await mkdir(join(folder, "code", "lib"));
   const code = { "code/n2.py": "a = 1\n" };
   watcher.expect(code);
@@ -126,4 +140,4 @@ test("a changed file comes back once, in the form of the editor; written texts a
   await writeFile(join(folder, "code", "n2.py"), "after = True\n");
   await wait(400);
   expect(heard).toHaveLength(3);
-});
+}, 30_000);
