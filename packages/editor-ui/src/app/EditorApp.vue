@@ -1650,7 +1650,7 @@ onBeforeUnmount(() => {
         </template>
       </PropertiesPanel>
     </main>
-    <!-- Over the canvas and the settings; the panel of the assistant stays beside it. -->
+    <!-- Over the left panel and the canvas; the panel of the assistant stays beside them. -->
     <ProposalReview
       v-if="review !== undefined"
       class="editor__review"
