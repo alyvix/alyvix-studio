@@ -205,8 +205,14 @@ async function restoreCode(index: number, overwrite: boolean): Promise<void> {
   const done = conversation.value?.restoreCode(index, overwrite);
   asking.value = done === "edited" ? index : undefined;
   await nextTick();
-  if (done === "edited") entryButton(index, "assistant-code-keep")?.focus();
-  else focusInput();
+  if (done !== "edited") {
+    focusInput();
+    return;
+  }
+  // The question may be above what the log shows: the whole entry comes into view.
+  const keep = entryButton(index, "assistant-code-keep");
+  keep?.closest("li")?.scrollIntoView({ block: "nearest" });
+  keep?.focus({ preventScroll: true });
 }
 
 async function keepCode(index: number): Promise<void> {
@@ -639,6 +645,7 @@ onBeforeUnmount(() => {
 
 .assistant__permissions-bar p {
   flex: 1;
+  font-size: inherit;
 }
 
 .assistant__expand {
@@ -746,9 +753,12 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-/* Two lines at the start; the input grows with its text, then scrolls. */
+/* Two lines at the start; the input grows with its text, then scrolls. Only its height grows: a
+   long word wraps instead of widening the panel. */
 .assistant__input :deep(textarea) {
   field-sizing: content;
+  width: 100%;
+  overflow-wrap: anywhere;
   min-height: calc(2lh + 2 * var(--cds-spacing-03));
   max-height: calc(10lh + 2 * var(--cds-spacing-03));
 }

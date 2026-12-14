@@ -57,7 +57,9 @@ const marks = computed(() =>
 const codeChanges = computed(() =>
   Object.entries(props.proposal.code).map(([file, text]) => ({
     file,
-    title: t("assistant.change.code", { node: codeNodeName(props.proposal, file, translate) }),
+    title: t("assistant.change.code", {
+      node: t("assistant.change.quoted", { name: codeNodeName(props.proposal, file, translate) }),
+    }),
     before: props.code[file] ?? "",
     after: text,
   })),

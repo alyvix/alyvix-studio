@@ -1070,13 +1070,15 @@ describe("the panel of the assistant", () => {
     await page.keyboard.press("Enter");
   }
 
-  /** Opens the permissions, then the label of the switch, which hides its input, turns it. */
+  /**
+   * Opens the permissions, turns a switch with its label, which hides its input, and closes them
+   * again.
+   */
   async function toggle(name: string): Promise<void> {
     const permissions = '[data-test="assistant-permissions"]';
-    if ((await page.getAttribute(permissions, "aria-expanded")) !== "true") {
-      await page.click(permissions);
-    }
+    await page.click(permissions);
     await page.click(`[data-test="${name}"] + label`);
+    await page.click(permissions);
   }
 
   /** Waits for the end of the turn: Send is back. */
@@ -1345,7 +1347,11 @@ describe("the panel of the assistant", () => {
     await expect.poll(() => entries().count()).toBe(0);
     await expect.poll(activeTest).toBe("assistant-text");
 
+    const width = async (test: string): Promise<number> =>
+      (await page.locator(`[data-test="${test}"]`).boundingBox())?.width ?? 0;
     await page.fill('[data-test="assistant-text"]', "x".repeat(50_001));
+    // One long word wraps in the input, which stays inside the panel.
+    expect(await width("assistant-text")).toBeLessThan(await width("assistant-panel"));
     expect(await page.textContent(".assistant__input .bx--form-requirement")).toContain(
       "The message has 50,001 characters; the assistant takes at most 50,000. Make it shorter",
     );
