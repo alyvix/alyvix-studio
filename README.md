@@ -1366,7 +1366,11 @@ what each tool does, in plain words (`assistant.tools` of the translations), nev
   the test case and what the tools answer, never the value of a secret, never a picture.
 - **Two switches**, off at the start of each conversation: _Apply changes without asking_
   (`autoApply`: no review) and _Let the assistant read the page of the browser_
-  (`pageContentAllowed`: the outline of a page and what a locator finds on it).
+  (`pageContentAllowed`: the outline of a page and what a locator finds on it). They sit in a
+  section that starts closed, so the conversation keeps the room; closed, one sentence says how
+  both are ("Changes wait for your review. The assistant cannot read the page.") beside
+  _Change permissions_.
+- **The input** starts at two lines and grows with its text up to ten, then scrolls.
 - **The review lies over the canvas.** A sentence for each change, such as
   `Add the node “Click” to “Main”`; the graph as it is and as it would be, side by side with the
   changed nodes marked (the view that compares two revisions); and the old and the new text of

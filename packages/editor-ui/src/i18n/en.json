@@ -1209,6 +1209,15 @@
     "reviewing": "The changes of the assistant wait for your review over the canvas.",
     "message": "Message to the assistant",
     "message_help": "Enter sends the message; Shift and Enter start a new line.",
+    "permissions": {
+      "state": "{{changes}} {{page}}",
+      "changes_reviewed": "Changes wait for your review.",
+      "changes_applied": "Changes go in without your review.",
+      "page_not_allowed": "The assistant cannot read the page.",
+      "page_allowed": "The assistant can read the page.",
+      "show": "Change permissions",
+      "hide": "Hide permissions"
+    },
     "old_code": {
       "kept": "The old code of the files these changes rewrote is kept until you start a new conversation.",
       "restore": "Put the old code back",

@@ -33,6 +33,7 @@ import {
   type Entry,
   type Outcome,
 } from "./conversation.js";
+import SwitchToggle from "../app/SwitchToggle.vue";
 import { toolTitle } from "./tool-title.js";
 
 // The panel of the assistant: the conversation with the assistant that the user chose, the two
@@ -66,6 +67,18 @@ const conversation = shallowRef<Conversation>();
 const state = shallowRef<ConversationState>({ entries: [], phase: "idle" });
 const autoApply = ref(false);
 const pageContent = ref(false);
+/** The two switches are shown; closed, one sentence says how they are. */
+const permissionsOpen = ref(false);
+const permissionsState = computed(() =>
+  t("assistant.permissions.state", {
+    changes: autoApply.value
+      ? t("assistant.permissions.changes_applied")
+      : t("assistant.permissions.changes_reviewed"),
+    page: pageContent.value
+      ? t("assistant.permissions.page_allowed")
+      : t("assistant.permissions.page_not_allowed"),
+  }),
+);
 /** A new conversation started because another test case was opened. */
 const restarted = ref(false);
 const text = ref("");
@@ -352,40 +365,42 @@ onBeforeUnmount(() => {
           {{ each.name }}
         </cv-select-option>
       </cv-select>
-      <!-- The look of a Carbon toggle, with the role of a switch, which its component lacks. -->
-      <div class="assistant__switches">
-        <input
-          :id="`${titleId}-auto-apply`"
-          v-model="autoApply"
-          class="bx--toggle-input"
-          type="checkbox"
-          role="switch"
-          data-test="assistant-auto-apply"
-          :aria-describedby="`${titleId}-auto-apply-help`"
-        />
-        <label class="bx--toggle-input__label" :for="`${titleId}-auto-apply`">
-          {{ t("assistant.auto_apply") }}
-          <span class="bx--toggle__switch" />
-        </label>
-        <p :id="`${titleId}-auto-apply-help`" class="bx--form__helper-text">
-          {{ t("assistant.auto_apply_help") }}
-        </p>
-        <input
-          :id="`${titleId}-page-content`"
-          v-model="pageContent"
-          class="bx--toggle-input"
-          type="checkbox"
-          role="switch"
-          data-test="assistant-page-content"
-          :aria-describedby="`${titleId}-page-content-help`"
-        />
-        <label class="bx--toggle-input__label" :for="`${titleId}-page-content`">
-          {{ t("assistant.page_content") }}
-          <span class="bx--toggle__switch" />
-        </label>
-        <p :id="`${titleId}-page-content-help`" class="bx--form__helper-text">
-          {{ t("assistant.page_content_help") }}
-        </p>
+      <div class="assistant__permissions">
+        <div class="assistant__permissions-bar">
+          <p data-test="assistant-permissions-state">{{ permissionsState }}</p>
+          <button
+            type="button"
+            class="assistant__expand"
+            data-test="assistant-permissions"
+            :aria-expanded="permissionsOpen"
+            :aria-controls="`${titleId}-permissions`"
+            @click="permissionsOpen = !permissionsOpen"
+          >
+            {{
+              permissionsOpen ? t("assistant.permissions.hide") : t("assistant.permissions.show")
+            }}
+          </button>
+        </div>
+        <div v-show="permissionsOpen" :id="`${titleId}-permissions`" class="assistant__switches">
+          <SwitchToggle
+            v-model="autoApply"
+            :label="t('assistant.auto_apply')"
+            data-test="assistant-auto-apply"
+            :aria-describedby="`${titleId}-auto-apply-help`"
+          />
+          <p :id="`${titleId}-auto-apply-help`" class="bx--form__helper-text">
+            {{ t("assistant.auto_apply_help") }}
+          </p>
+          <SwitchToggle
+            v-model="pageContent"
+            :label="t('assistant.page_content')"
+            data-test="assistant-page-content"
+            :aria-describedby="`${titleId}-page-content-help`"
+          />
+          <p :id="`${titleId}-page-content-help`" class="bx--form__helper-text">
+            {{ t("assistant.page_content_help") }}
+          </p>
+        </div>
       </div>
 
       <!-- The log scrolls, so the keyboard can reach it too. -->
@@ -524,7 +539,7 @@ onBeforeUnmount(() => {
           :label="t('assistant.message')"
           :helper-text="t('assistant.message_help')"
           :invalid-message="tooLong"
-          :rows="3"
+          :rows="2"
           @keydown="keyPressed"
         />
         <cv-button
@@ -610,10 +625,44 @@ onBeforeUnmount(() => {
   font-size: 0.75rem;
 }
 
+.assistant__permissions {
+  border-bottom: 1px solid var(--cds-ui-03);
+}
+
+.assistant__permissions-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--cds-spacing-03);
+  padding: var(--cds-spacing-02) var(--cds-spacing-03) var(--cds-spacing-02) var(--cds-spacing-05);
+  font-size: 0.75rem;
+}
+
+.assistant__permissions-bar p {
+  flex: 1;
+}
+
+.assistant__expand {
+  flex: none;
+  padding: var(--cds-spacing-03);
+  border: 1px solid var(--cds-ui-04);
+  background: none;
+  color: var(--cds-text-01);
+  font: inherit;
+  cursor: pointer;
+}
+
+.assistant__expand:hover {
+  background: var(--cds-hover-ui);
+}
+
+.assistant__expand:focus-visible {
+  outline: 2px solid var(--cds-focus);
+  outline-offset: -2px;
+}
+
 .assistant__switches {
   display: grid;
   gap: var(--cds-spacing-02);
-  border-bottom: 1px solid var(--cds-ui-03);
 }
 
 .assistant__log {
@@ -695,5 +744,12 @@ onBeforeUnmount(() => {
 
 .assistant__input :deep(.bx--form-item) {
   width: 100%;
+}
+
+/* Two lines at the start; the input grows with its text, then scrolls. */
+.assistant__input :deep(textarea) {
+  field-sizing: content;
+  min-height: calc(2lh + 2 * var(--cds-spacing-03));
+  max-height: calc(10lh + 2 * var(--cds-spacing-03));
 }
 </style>

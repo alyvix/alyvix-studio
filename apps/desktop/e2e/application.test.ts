@@ -1070,8 +1070,12 @@ describe("the panel of the assistant", () => {
     await page.keyboard.press("Enter");
   }
 
-  /** The input of a switch is hidden behind its label, which comes right after it. */
+  /** Opens the permissions, then the label of the switch, which hides its input, turns it. */
   async function toggle(name: string): Promise<void> {
+    const permissions = '[data-test="assistant-permissions"]';
+    if ((await page.getAttribute(permissions, "aria-expanded")) !== "true") {
+      await page.click(permissions);
+    }
     await page.click(`[data-test="${name}"] + label`);
   }
 
@@ -1117,10 +1121,36 @@ describe("the panel of the assistant", () => {
     expect(await page.textContent('[data-test="assistant-privacy"]')).toContain(
       "What leaves this computer goes to The test assistant",
     );
+    await expect.poll(activeTest).toBe("assistant-text");
+
+    // The permissions are one sentence until the user opens them.
+    const permissions = '[data-test="assistant-permissions"]';
+    expect(await page.textContent('[data-test="assistant-permissions-state"]')).toBe(
+      "Changes wait for your review. The assistant cannot read the page.",
+    );
+    expect(await page.getAttribute(permissions, "aria-expanded")).toBe("false");
+    expect(await page.isVisible('[data-test="assistant-auto-apply"] + label')).toBe(false);
+    await page.focus(permissions);
+    await page.keyboard.press("Enter");
+    expect(await page.getAttribute(permissions, "aria-expanded")).toBe("true");
+    expect(await activeTest()).toBe("assistant-permissions");
     for (const name of ["assistant-auto-apply", "assistant-page-content"]) {
+      expect(await page.isVisible(`[data-test="${name}"] + label`)).toBe(true);
       expect(await page.isChecked(`[data-test="${name}"]`)).toBe(false);
     }
-    await expect.poll(activeTest).toBe("assistant-text");
+    await page.keyboard.press("Enter");
+    expect(await page.getAttribute(permissions, "aria-expanded")).toBe("false");
+
+    // The input starts at two lines and grows with its text, up to a limit.
+    const height = async (): Promise<number> =>
+      (await page.locator('[data-test="assistant-text"]').boundingBox())?.height ?? 0;
+    const empty = await height();
+    await page.fill('[data-test="assistant-text"]', "One\nTwo\nThree\nFour\nFive");
+    const five = await height();
+    expect(five).toBeGreaterThan(empty * 1.8);
+    await page.fill('[data-test="assistant-text"]', "Line\n".repeat(40));
+    expect(await height()).toBeLessThan(five * 2.5);
+    await page.fill('[data-test="assistant-text"]', "");
   });
 
   test("two nodes and an edge wait for the review; Accept puts them on the canvas, and one undo takes them away", async () => {
@@ -1217,6 +1247,9 @@ describe("the panel of the assistant", () => {
   test("with Apply changes without asking, the changes go in at once, and one undo takes them away", async () => {
     await playAssistant(started.application, [addTwoNodes, [assistantEnd]]);
     await toggle("assistant-auto-apply");
+    expect(await page.textContent('[data-test="assistant-permissions-state"]')).toBe(
+      "Changes go in without your review. The assistant cannot read the page.",
+    );
     await send("Add them.");
     await expect
       .poll(() => lastEntry().textContent())
