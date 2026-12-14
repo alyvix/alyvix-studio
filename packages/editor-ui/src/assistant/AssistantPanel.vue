@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
         <p class="bx--form__helper-text">{{ t("assistant.page_content_help") }}</p>
       </div>
 
-      <ol class="assistant__log" role="log" aria-live="polite" data-test="assistant-log">
+      <ol class="assistant__log" role="log" data-test="assistant-log">
         <li v-if="restarted" class="assistant__notice" data-test="assistant-restarted">
           {{ t("assistant.restarted") }}
         </li>

@@ -292,6 +292,8 @@ export class Conversation {
       /** The entry that shows the text of this answer, once it has some. */
       let shown: number | undefined;
       let ended = false;
+      /** An event of another shape came: the request is cancelled once the host returned it. */
+      let refused = false;
       const end = (reply: Reply): void => {
         ended = true;
         this.current = undefined;
@@ -302,7 +304,8 @@ export class Conversation {
         if (ended) return;
         const event = checkedEvent(given);
         if (event === undefined) {
-          this.current?.dispose();
+          if (this.current === undefined) refused = true;
+          else this.current.dispose();
           end({ kind: "failure", code: "failed" });
           return;
         }
@@ -333,7 +336,8 @@ export class Conversation {
         heard,
       );
       // A host may answer before `request` returns.
-      if (!ended) this.current = request;
+      if (refused) request.dispose();
+      else if (!ended) this.current = request;
     });
   }
 

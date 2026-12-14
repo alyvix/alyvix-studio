@@ -1,0 +1,339 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import {
+  ASSISTANT_INSTRUCTIONS,
+  AssistantTools,
+  toolDefinitions,
+  type AssistantHost,
+  type CodeFiles,
+  type Proposal,
+  type ToolResult,
+} from "@alyvix/assistant-tools";
+import { TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
+import { expect, test } from "vitest";
+import type {
+  AssistantAccess,
+  AssistantEvent,
+  AssistantModel,
+  AssistantRequest,
+  JsonObject,
+} from "../host/index.js";
+import { Conversation, MAX_TOOL_CALLS, checkedEvent, type Entry } from "./conversation.js";
+
+const main = { kind: "event", id: "main" } as const;
+
+/** What the test assistant answers to one request: its events, or nothing until the test says. */
+type Script = readonly AssistantEvent[] | "wait";
+
+/** An assistant that plays the answers of a script, one for each request, and notes the rest. */
+class ScriptedAccess implements AssistantAccess {
+  readonly requests: AssistantRequest[] = [];
+  cancelled = 0;
+  constructor(private readonly scripts: Script[]) {}
+
+  models(): Promise<readonly AssistantModel[]> {
+    return Promise.resolve([{ id: "test", name: "The test assistant" }]);
+  }
+
+  request(request: AssistantRequest, listener: (event: AssistantEvent) => void) {
+    // A copy: the conversation goes on changing its own list.
+    this.requests.push({ ...request, messages: [...request.messages] });
+    const script = this.scripts.shift() ?? [];
+    if (script !== "wait") for (const event of script) listener(event);
+    return { dispose: () => (this.cancelled += 1) };
+  }
+}
+
+class FakeHost implements AssistantHost {
+  accept = true;
+  readonly reviews: Proposal[] = [];
+  readonly sessionCalls: string[] = [];
+  /** Holds the session tools until the test lets them go. */
+  hold: Promise<void> = Promise.resolve();
+
+  code(): CodeFiles {
+    return {};
+  }
+
+  writeCode(): void {
+    return undefined;
+  }
+
+  review(proposal: Proposal): Promise<boolean> {
+    this.reviews.push(proposal);
+    return Promise.resolve(this.accept);
+  }
+
+  validate(): Promise<ToolResult> {
+    return Promise.resolve({ ok: true, content: { problems: [] } });
+  }
+
+  async session(name: string): Promise<ToolResult> {
+    this.sessionCalls.push(name);
+    await this.hold;
+    return { ok: true, content: { outline: "a page" } };
+  }
+}
+
+function start(scripts: Script[]): {
+  editor: TestcaseEditor;
+  host: FakeHost;
+  access: ScriptedAccess;
+  conversation: Conversation;
+} {
+  const editor = new TestcaseEditor(TestcaseModel.blank());
+  const host = new FakeHost();
+  const access = new ScriptedAccess(scripts);
+  const conversation = new Conversation(
+    access,
+    new AssistantTools(editor, host),
+    toolDefinitions(),
+    "test",
+  );
+  return { editor, host, access, conversation };
+}
+
+let lastCall = 0;
+function call(name: string, input: JsonObject): AssistantEvent {
+  lastCall += 1;
+  return { kind: "tool_call", call: { id: `call-${lastCall}`, name, input } };
+}
+
+const end: AssistantEvent = { kind: "end", reason: "complete" };
+
+/** The two nodes and the edge that the test assistant adds. */
+const addTwoNodes: AssistantEvent[] = [
+  { kind: "text", text: "I add " },
+  { kind: "text", text: "two nodes." },
+  call("add_node", {
+    graph: main,
+    node: { type: "web.goto", id: "open" },
+    position: { x: 0, y: 200 },
+  }),
+  call("add_node", {
+    graph: main,
+    node: { type: "web.click", id: "press" },
+    position: { x: 300, y: 200 },
+  }),
+  call("connect", { graph: main, from: ["open", "then"], to: ["press", "in"] }),
+  end,
+];
+
+function nodeIds(model: TestcaseModel): string[] {
+  return model.graph(main)?.nodes.map((node) => node.id) ?? [];
+}
+
+function kinds(entries: readonly Entry[]): string[] {
+  return entries.map((entry) => entry.kind);
+}
+
+test("a turn does the tool calls of the assistant, sends their results, and ends with a review", async () => {
+  const { editor, host, access, conversation } = start([
+    addTwoNodes,
+    [{ kind: "text", text: "Done." }, end],
+  ]);
+  const before = editor.model;
+  const phases: string[] = [];
+  conversation.onChange((state) => phases.push(state.phase));
+
+  await conversation.send("Open the page and click.");
+
+  expect(access.requests).toHaveLength(2);
+  expect(access.requests[0]).toMatchObject({
+    model: "test",
+    instructions: ASSISTANT_INSTRUCTIONS,
+    messages: [{ role: "user", text: "Open the page and click." }],
+  });
+  expect(access.requests[0]?.tools.map((tool) => tool.name)).toContain("add_node");
+  const [, answer, ...results] = access.requests[1]?.messages ?? [];
+  expect(answer).toMatchObject({ role: "assistant", text: "I add two nodes." });
+  expect(answer?.role === "assistant" ? answer.toolCalls : []).toHaveLength(3);
+  expect(results).toHaveLength(3);
+  for (const result of results) expect(result).toMatchObject({ role: "tool", error: false });
+
+  expect(host.reviews).toHaveLength(1);
+  expect(nodeIds(editor.model)).toEqual(expect.arrayContaining(["open", "press"]));
+  expect(editor.undo()).toBe(true);
+  expect(editor.model).toBe(before);
+  expect(conversation.state).toMatchObject({ phase: "idle" });
+  expect(kinds(conversation.state.entries)).toEqual([
+    "user",
+    "assistant",
+    "tool",
+    "tool",
+    "tool",
+    "assistant",
+    "settled",
+  ]);
+  expect(conversation.state.entries.at(1)).toEqual({ kind: "assistant", text: "I add two nodes." });
+  expect(conversation.state.entries.at(2)).toEqual({
+    kind: "tool",
+    name: "add_node",
+    state: "done",
+  });
+  expect(phases).toContain("answering");
+  expect(phases.at(-1)).toBe("idle");
+});
+
+test("the answer of the review goes to the assistant with the next text of the user", async () => {
+  const { editor, host, access, conversation } = start([
+    addTwoNodes,
+    [end],
+    [{ kind: "text", text: "Then I stop." }, end],
+  ]);
+  const before = editor.model;
+  host.accept = false;
+  await conversation.send("Add two nodes.");
+  expect(editor.model).toBe(before);
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "settled", outcome: "rejected" });
+
+  await conversation.send("Why?");
+  const last = access.requests.at(-1)?.messages.at(-1);
+  expect(last).toMatchObject({ role: "user" });
+  expect(last?.role === "user" ? last.text : "").toMatch(/^Note from Studio: the user rejected/);
+  expect(last?.role === "user" ? last.text : "").toMatch(/Why\?$/);
+});
+
+test("a tool that refuses says why, to the panel and to the assistant", async () => {
+  const { access, conversation, host } = start([[call("inspect_page", {}), end], [end]]);
+  await conversation.send("What is on the page?");
+  expect(host.sessionCalls).toEqual([]);
+  expect(conversation.state.entries.at(1)).toMatchObject({
+    kind: "tool",
+    name: "inspect_page",
+    state: "refused",
+    message: expect.stringContaining("has not allowed the content of pages"),
+  });
+  expect(access.requests[1]?.messages.at(-1)).toMatchObject({ role: "tool", error: true });
+});
+
+test("the switches of the panel reach the tools", async () => {
+  const { editor, host, conversation } = start([
+    [call("inspect_page", {}), end],
+    [end],
+    addTwoNodes,
+    [end],
+  ]);
+  expect(conversation.pageContentAllowed).toBe(false);
+  expect(conversation.autoApply).toBe(false);
+  conversation.pageContentAllowed = true;
+  conversation.autoApply = true;
+
+  await conversation.send("What is on the page?");
+  expect(host.sessionCalls).toEqual(["inspect_page"]);
+  await conversation.send("Add two nodes.");
+  expect(host.reviews).toEqual([]);
+  expect(nodeIds(editor.model)).toEqual(expect.arrayContaining(["open", "press"]));
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "settled", outcome: "accepted" });
+});
+
+test("a turn waits after the most tool calls, and goes on when the user says so", async () => {
+  const outline = [call("get_testcase_outline", {}), { kind: "end", reason: "complete" } as const];
+  const { access, conversation } = start([
+    ...Array.from({ length: MAX_TOOL_CALLS }, () => outline),
+    [{ kind: "text", text: "Finished." }, end],
+  ]);
+  await conversation.send("Read it many times.");
+  expect(access.requests).toHaveLength(MAX_TOOL_CALLS);
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "limit" });
+  expect(conversation.state.phase).toBe("idle");
+
+  await conversation.continueTurn();
+  expect(access.requests).toHaveLength(MAX_TOOL_CALLS + 1);
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "assistant", text: "Finished." });
+});
+
+test("stop cancels the request, keeps the text that came, and the next text starts a new turn", async () => {
+  const { access, conversation } = start(["wait", [{ kind: "text", text: "Hello again." }, end]]);
+  const turn = conversation.send("Hello.");
+  expect(conversation.state.phase).toBe("answering");
+  conversation.stop();
+  await turn;
+  expect(access.cancelled).toBe(1);
+  expect(kinds(conversation.state.entries)).toEqual(["user", "stopped"]);
+  expect(conversation.state.phase).toBe("idle");
+
+  await conversation.send("Are you there?");
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "assistant", text: "Hello again." });
+});
+
+test("a stop during a tool call does no other call, and every call gets a result", async () => {
+  const { access, conversation, host } = start([
+    [call("inspect_page", {}), call("inspect_page", {}), end],
+    [end],
+  ]);
+  conversation.pageContentAllowed = true;
+  let release: () => void = () => undefined;
+  host.hold = new Promise((resolve) => (release = resolve));
+  const turn = conversation.send("Read the page twice.");
+  await expect.poll(() => host.sessionCalls).toEqual(["inspect_page"]);
+  conversation.stop();
+  release();
+  await turn;
+  expect(host.sessionCalls).toEqual(["inspect_page"]);
+  expect(access.requests).toHaveLength(1);
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "stopped" });
+
+  await conversation.send("Go on.");
+  const messages = access.requests[1]?.messages ?? [];
+  expect(messages.filter((message) => message.role === "tool")).toMatchObject([
+    { error: false },
+    { error: true, content: expect.stringContaining("stopped the turn") },
+  ]);
+});
+
+test.each([
+  ["offline", "No connection."],
+  ["key_refused", "The key was refused."],
+  ["model_unavailable", "The model is gone."],
+  ["rate_limited", "Too many requests."],
+] as const)(
+  "a failure %s keeps the text of the user, and Try again sends it again",
+  async (code, message) => {
+    const { access, conversation } = start([
+      [{ kind: "failure", code, message }],
+      [{ kind: "text", text: "Here I am." }, end],
+    ]);
+    await conversation.send("Hello.");
+    expect(conversation.state.entries.at(-1)).toEqual({ kind: "failure", code, message });
+    expect(conversation.state.phase).toBe("idle");
+
+    await conversation.retry();
+    expect(access.requests).toHaveLength(2);
+    expect(access.requests[1]?.messages).toEqual([{ role: "user", text: "Hello." }]);
+    expect(conversation.state.entries.at(-1)).toEqual({ kind: "assistant", text: "Here I am." });
+  },
+);
+
+test("an event of another shape ends the request as a failure", async () => {
+  const { conversation, access } = start([
+    [{ kind: "text", text: 3 } as unknown as AssistantEvent],
+  ]);
+  await conversation.send("Hello.");
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "failure", code: "failed" });
+  expect(access.cancelled).toBe(1);
+});
+
+test("an answer cut at the longest length says so", async () => {
+  const { conversation } = start([
+    [
+      { kind: "text", text: "A long" },
+      { kind: "end", reason: "max_length" },
+    ],
+  ]);
+  await conversation.send("Write a lot.");
+  expect(kinds(conversation.state.entries)).toEqual(["user", "assistant", "cut"]);
+});
+
+test("events are checked before the conversation takes them", () => {
+  expect(checkedEvent({ kind: "failure", code: "unknown" })).toEqual({
+    kind: "failure",
+    code: "failed",
+  });
+  expect(
+    checkedEvent({ kind: "tool_call", call: { id: "1", name: "x", input: [] } }),
+  ).toBeUndefined();
+  expect(checkedEvent({ kind: "end", reason: "other" })).toBeUndefined();
+  expect(checkedEvent("text")).toBeUndefined();
+});

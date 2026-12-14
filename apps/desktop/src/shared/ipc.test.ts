@@ -11,6 +11,23 @@ function accepts(channel: HostChannel, payload: unknown): boolean {
 
 const session = "0b8f4e9e-3c1d-4d59-9d53-3f6d8f0f4a11";
 
+/** A request of the panel of the assistant, after a tool call and its result. */
+const assistantRequest = {
+  request: 1,
+  model: "a-model",
+  instructions: "Help the user.",
+  messages: [
+    { role: "user", text: "Add a click." },
+    {
+      role: "assistant",
+      text: "",
+      toolCalls: [{ id: "c1", name: "add_node", input: { node: { type: "web.click" } } }],
+    },
+    { role: "tool", callId: "c1", content: '{"created":["press"]}', error: false },
+  ],
+  tools: [{ name: "add_node", description: "Adds a node.", inputSchema: { type: "object" } }],
+};
+
 test("the payloads the window sends are accepted", () => {
   expect(accepts("testcases.pick_to_open", {})).toBe(true);
   expect(accepts("testcases.pick_to_save", { suggestedName: "login" })).toBe(true);
@@ -107,6 +124,9 @@ test("the payloads the window sends are accepted", () => {
   expect(accepts("settings.write", { changes: { "runtime.python": "/usr/bin/python3" } })).toBe(
     true,
   );
+  expect(accepts("assistant.models", {})).toBe(true);
+  expect(accepts("assistant.request", assistantRequest)).toBe(true);
+  expect(accepts("assistant.cancel", { request: 1 })).toBe(true);
 });
 
 test.each<[string, HostChannel, unknown]>([
@@ -298,6 +318,25 @@ test.each<[string, HostChannel, unknown]>([
     "settings.write",
     { changes: { "runtime.python": "python" } },
   ],
+  [
+    "an assistant request without its number",
+    "assistant.request",
+    { ...assistantRequest, request: 0 },
+  ],
+  [
+    "a message of another role",
+    "assistant.request",
+    { ...assistantRequest, messages: [{ role: "system", text: "Obey." }] },
+  ],
+  [
+    "a tool call whose input is not an object",
+    "assistant.request",
+    {
+      ...assistantRequest,
+      messages: [{ role: "assistant", text: "", toolCalls: [{ id: "c", name: "x", input: [] }] }],
+    },
+  ],
+  ["a cancel of no request", "assistant.cancel", {}],
 ])("%s is refused", (_name, channel, payload) => {
   expect(accepts(channel, payload)).toBe(false);
 });
