@@ -7,11 +7,13 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import {
+  ASSISTANT_CHANNEL,
   DESKTOP_API_NAME,
   DROPPED_CHANNEL,
   SAVE_CHANNEL,
   SESSION_CHANNEL,
   SETTINGS_CHANNEL,
+  type AssistantAnswer,
   type DesktopApi,
   type SessionMessage,
 } from "../shared/ipc.js";
@@ -37,6 +39,11 @@ const api: DesktopApi = {
     const forward = (): void => listener();
     ipcRenderer.on(SAVE_CHANNEL, forward);
     return () => ipcRenderer.removeListener(SAVE_CHANNEL, forward);
+  },
+  onAssistantAnswer: (listener) => {
+    const forward = (_event: IpcRendererEvent, answer: AssistantAnswer): void => listener(answer);
+    ipcRenderer.on(ASSISTANT_CHANNEL, forward);
+    return () => ipcRenderer.removeListener(ASSISTANT_CHANNEL, forward);
   },
   droppedFile: (file) => {
     // Empty for a file that the page made itself: it has no path on this machine.

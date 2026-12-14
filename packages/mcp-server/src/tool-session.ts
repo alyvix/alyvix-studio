@@ -38,6 +38,7 @@ import {
   restMoved,
   runEvent,
   runRefused,
+  runResult,
   runStarted,
   runtimeLost,
   savedScreenshots,
@@ -49,7 +50,6 @@ import {
   type RunState,
 } from "@alyvix/editor-ui/session";
 import type { FileToolInputs } from "./file-tools.js";
-import { runResult } from "./run-result.js";
 import type { RuntimeConnection, StartRuntime } from "./runtime.js";
 
 export interface ToolSessionOptions {

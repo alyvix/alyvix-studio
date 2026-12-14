@@ -6,6 +6,15 @@ export { HostError, IDE_NOT_OPENED_EVENT, parameterScope } from "./host-bridge.j
 export { SETTING_DEFINITIONS, SETTINGS } from "./settings.js";
 export type { SettingName } from "./settings.js";
 export type {
+  AssistantAccess,
+  AssistantEndReason,
+  AssistantEvent,
+  AssistantFailure,
+  AssistantMessage,
+  AssistantModel,
+  AssistantRequest,
+  AssistantTool,
+  AssistantToolCall,
   ClipboardAccess,
   Disposable,
   FoundRecoveryCopy,

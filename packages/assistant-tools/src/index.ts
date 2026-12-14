@@ -12,4 +12,5 @@ export type {
 } from "./assistant.js";
 export { toolDefinitions } from "./definitions.js";
 export type { InputSchema, ToolDefinition } from "./definitions.js";
+export { ASSISTANT_INSTRUCTIONS } from "./instructions.js";
 export type { ToolInputs } from "./inputs.js";

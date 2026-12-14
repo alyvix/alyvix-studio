@@ -880,6 +880,21 @@ export function registerHostHandlers(
     return null;
   });
 
+  // Assistants: none can be set up in this version, so the list is empty and a request fails
+  // with the code that says so.
+  handle(appOrigin, "assistant.models", () => Promise.resolve([]));
+
+  handle(appOrigin, "assistant.request", () =>
+    Promise.reject(
+      new HostError(
+        "not_set_up",
+        "No assistant is set up: this version of Studio cannot add one yet.",
+      ),
+    ),
+  );
+
+  handle(appOrigin, "assistant.cancel", () => Promise.resolve(null));
+
   /** A window that goes away ends the lease of its test case of a server, and its copies. */
   function followed(sender: WebContents): WebContents {
     if (!withCopies.has(sender)) {

@@ -23,11 +23,10 @@ flowchart LR
         subgraph mcp ["packages/mcp-server"]
             SRV["server.ts: serveOnStreams, createToolServer"]
             SES["tool-session.ts: ToolSession (AssistantHost)"]
-            RES["run-result.ts: runResult"]
         end
         AT["assistant-tools: AssistantTools"]
         ED["graph-model: TestcaseEditor"]
-        SHARED["editor-ui/session: loadFile, agreeOnProtocol, runEvent, recordedAction, code pins"]
+        SHARED["editor-ui/session: loadFile, agreeOnProtocol, runEvent, runResult, recordedAction, code pins"]
     end
     RT["Alyvix runtime: python -P -m alyvix session --stdio"]
     FILE[("settings.json")]
@@ -39,8 +38,7 @@ flowchart LR
     SRV -->|"call(name, input), after the schema check"| SES
     SES -->|"the tools of an assistant, autoApply"| AT
     AT -->|"commands, one at a time"| ED
-    SES -->|"pure parts shared with the editor"| SHARED
-    SES -->|"get_run_result"| RES
+    SES -->|"pure parts shared with the editor, the answer of get_run_result"| SHARED
     SES -->|"StartRuntime: start, request, close"| RP
     RP -->|"JSON-RPC with Content-Length, on standard input and output"| RT
 ```

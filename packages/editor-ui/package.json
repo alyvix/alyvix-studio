@@ -14,6 +14,7 @@
     "build:e2e": "vite build --config e2e/canvas/vite.config.ts"
   },
   "dependencies": {
+    "@alyvix/assistant-tools": "^0.1.0",
     "@alyvix/graph-model": "^0.1.0",
     "@alyvix/report-player": "0.1.0",
     "@alyvix/theme": "0.1.0",

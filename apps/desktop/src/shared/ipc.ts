@@ -6,6 +6,9 @@
 
 import {
   SETTING_DEFINITIONS,
+  type AssistantEvent,
+  type AssistantModel,
+  type AssistantRequest,
   type ExecutionSaved,
   type FoundRecoveryCopy,
   type JsonObject,
@@ -145,6 +148,15 @@ export interface HostRequests {
   "servers.run_once": { payload: { location?: string }; value: string };
   "servers.run_request": { payload: { requestId: string }; value: ServerRunRequest };
   "servers.close_testcase": { payload: Record<string, never>; value: null };
+  /** The models of assistants that the user set up. */
+  "assistant.models": { payload: Record<string, never>; value: AssistantModel[] };
+  /**
+   * Sends a request to a model. `request` is a number the window chose for it, unique in the
+   * window: the answer comes on `ASSISTANT_CHANNEL` with it.
+   */
+  "assistant.request": { payload: AssistantRequest & { request: number }; value: null };
+  /** Cancels a request of the window: nothing more of its answer comes. */
+  "assistant.cancel": { payload: { request: number }; value: null };
 }
 
 export type HostChannel = keyof HostRequests;
@@ -248,6 +260,90 @@ const onlySession = {
   type: "object",
   properties: { session: sessionId },
   required: ["session"],
+  additionalProperties: false,
+} as const;
+
+/** The number of a request of an assistant, which the window chose. */
+const assistantRequestId = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
+
+/** The longest text of one message of a conversation with an assistant. */
+const MAX_ASSISTANT_TEXT = 1_000_000;
+/** The most messages of a conversation, and the most tools, that go to an assistant at once. */
+const MAX_ASSISTANT_MESSAGES = 5000;
+const MAX_ASSISTANT_TOOLS = 200;
+
+const assistantToolCall = {
+  type: "object",
+  properties: {
+    id: { type: "string", minLength: 1, maxLength: 256 },
+    name: { type: "string", minLength: 1, maxLength: 128 },
+    input: { type: "object" },
+  },
+  required: ["id", "name", "input"],
+  additionalProperties: false,
+} as const;
+
+/** A request of the window to an assistant: the messages, the tools and the instructions. */
+const ASSISTANT_REQUEST_SCHEMA = {
+  type: "object",
+  properties: {
+    request: assistantRequestId,
+    model: { type: "string", minLength: 1, maxLength: 256 },
+    instructions: { type: "string", maxLength: MAX_ASSISTANT_TEXT },
+    messages: {
+      type: "array",
+      maxItems: MAX_ASSISTANT_MESSAGES,
+      items: {
+        oneOf: [
+          {
+            type: "object",
+            properties: {
+              role: { const: "user" },
+              text: { type: "string", maxLength: MAX_ASSISTANT_TEXT },
+            },
+            required: ["role", "text"],
+            additionalProperties: false,
+          },
+          {
+            type: "object",
+            properties: {
+              role: { const: "assistant" },
+              text: { type: "string", maxLength: MAX_ASSISTANT_TEXT },
+              toolCalls: { type: "array", maxItems: MAX_ASSISTANT_TOOLS, items: assistantToolCall },
+            },
+            required: ["role", "text", "toolCalls"],
+            additionalProperties: false,
+          },
+          {
+            type: "object",
+            properties: {
+              role: { const: "tool" },
+              callId: assistantToolCall.properties.id,
+              content: { type: "string", maxLength: MAX_ASSISTANT_TEXT },
+              error: { type: "boolean" },
+            },
+            required: ["role", "callId", "content", "error"],
+            additionalProperties: false,
+          },
+        ],
+      },
+    },
+    tools: {
+      type: "array",
+      maxItems: MAX_ASSISTANT_TOOLS,
+      items: {
+        type: "object",
+        properties: {
+          name: assistantToolCall.properties.name,
+          description: { type: "string", maxLength: MAX_ASSISTANT_TEXT },
+          inputSchema: { type: "object" },
+        },
+        required: ["name", "description", "inputSchema"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["request", "model", "instructions", "messages", "tools"],
   additionalProperties: false,
 } as const;
 
@@ -509,6 +605,14 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     additionalProperties: false,
   },
   "servers.close_testcase": noProperties,
+  "assistant.models": noProperties,
+  "assistant.request": ASSISTANT_REQUEST_SCHEMA,
+  "assistant.cancel": {
+    type: "object",
+    properties: { request: assistantRequestId },
+    required: ["request"],
+    additionalProperties: false,
+  },
 };
 
 /** The answer to a request. A failure is data, because an error loses its code between processes. */
@@ -541,6 +645,15 @@ export type SessionMessage =
       readonly text: string;
     };
 
+/** The channel on which the main process gives the window the answers of assistants. */
+export const ASSISTANT_CHANNEL = "assistant.event";
+
+/** A piece of the answer to the request of the window with the number `request`. */
+export interface AssistantAnswer {
+  readonly request: number;
+  readonly event: AssistantEvent;
+}
+
 /** What the preload script gives to the window, as `window.alyvixDesktop`. */
 export interface DesktopApi {
   invoke<Channel extends HostChannel>(
@@ -553,6 +666,8 @@ export interface DesktopApi {
   onSettingsChanged(listener: (changes: JsonObject) => void): () => void;
   /** The main process asks for a save. Returns the function that ends the listening. */
   onSaveRequested(listener: () => void): () => void;
+  /** The answers of assistants. Returns the function that ends the listening. */
+  onAssistantAnswer(listener: (answer: AssistantAnswer) => void): () => void;
   /**
    * Gives the main process the path of a file that the user dropped on the window. The value is
    * null for a file that has no path on this machine.

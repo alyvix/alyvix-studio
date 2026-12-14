@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { RunSpan, RunState } from "@alyvix/editor-ui/session";
+import type { RunSpan, RunState } from "./run-record.js";
 
 /** The spans of the steps of a test case; the spans of the run and of its graphs are not measures. */
 const MEASURED_KINDS: ReadonlySet<RunSpan["kind"]> = new Set([

@@ -24,6 +24,7 @@ export {
   runtimeLost,
 } from "../app/run-record.js";
 export type { RunSpan, RunState } from "../app/run-record.js";
+export { runResult } from "../app/run-result.js";
 export { anchorOf, browserSettings, recordedAction, restMoved } from "../app/record-nodes.js";
 export type { RecordingPlace } from "../app/record-nodes.js";
 export { changedPins, codePinsOf, updatePins } from "../app/code-pins.js";

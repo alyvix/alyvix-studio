@@ -5,6 +5,8 @@
 
 import {
   HostError,
+  type AssistantEvent,
+  type AssistantFailure,
   type Disposable,
   type HostBridge,
   type JsonObject,
@@ -64,6 +66,16 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       .catch(() => undefined);
   });
 
+  // The answers of assistants, by the number of their request.
+  const answers = new Map<number, (event: AssistantEvent) => void>();
+  let lastRequest = 0;
+  api.onAssistantAnswer(({ request, event }) => {
+    const listener = answers.get(request);
+    if (listener === undefined) return;
+    if (event.kind === "end" || event.kind === "failure") answers.delete(request);
+    listener(event);
+  });
+
   async function startSession(): Promise<RuntimeSession> {
     const { session } = await ask("runtime.start", {});
     const listeners: SessionListeners = { event: new Set(), closed: new Set(), code: new Set() };
@@ -99,7 +111,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
   }
 
   return {
-    capabilities: { localFiles: true, runtime: "local", externalIde: true },
+    capabilities: { localFiles: true, runtime: "local", externalIde: true, assistant: true },
     testCases: {
       pickToOpen: () => ask("testcases.pick_to_open", {}),
       pickScript: () => ask("testcases.pick_script", {}),
@@ -219,7 +231,49 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
         await ask("servers.close_testcase", {});
       },
     },
+    assistant: {
+      models: () => ask("assistant.models", {}),
+      request: ({ model, instructions, messages, tools }, listener) => {
+        const request = ++lastRequest;
+        answers.set(request, listener);
+        ask("assistant.request", {
+          request,
+          model,
+          instructions,
+          messages: [...messages],
+          tools: [...tools],
+        }).catch((error: unknown) => {
+          // A request that the main process refused has no answer: its failure is the end.
+          if (!answers.delete(request)) return;
+          listener(
+            error instanceof HostError
+              ? { kind: "failure", code: failureOf(error.code), message: error.message }
+              : { kind: "failure", code: "failed" },
+          );
+        });
+        return {
+          dispose: () => {
+            if (answers.delete(request)) {
+              ask("assistant.cancel", { request }).catch(() => undefined);
+            }
+          },
+        };
+      },
+    },
   };
+}
+
+const ASSISTANT_FAILURES: ReadonlySet<string> = new Set<AssistantFailure>([
+  "offline",
+  "key_refused",
+  "model_unavailable",
+  "rate_limited",
+  "not_set_up",
+]);
+
+/** The failure of an assistant that the code of a refusal names; `failed` for any other code. */
+function failureOf(code: string): AssistantFailure {
+  return ASSISTANT_FAILURES.has(code) ? (code as AssistantFailure) : "failed";
 }
 
 function listening<Listener>(listeners: Set<Listener>, listener: Listener): Disposable {

@@ -22,6 +22,7 @@ export interface HostBridge {
   readonly recovery: RecoveryAccess;
   readonly secrets: SecretAccess;
   readonly servers: ServerAccess;
+  readonly assistant: AssistantAccess;
 }
 
 export interface HostCapabilities {
@@ -31,6 +32,8 @@ export interface HostCapabilities {
   readonly runtime: RuntimeAvailability;
   /** Code files can be opened in an IDE of the user (`RuntimeSession.openInIde`), also at a breakpoint. */
   readonly externalIde: boolean;
+  /** The host can talk with assistants (`assistant`), once the user has set one up. */
+  readonly assistant: boolean;
 }
 
 /**
@@ -554,6 +557,107 @@ export interface ServerAccess {
 
   /** Ends the editing lease of the open test case of the server, and forgets its copy. */
   closeTestcase(): Promise<void>;
+}
+
+// ----------------------------------------------------------------------------------- assistant
+
+/** A model that the user set up in the host, as the editor offers it. */
+export interface AssistantModel {
+  /** Names the model in `AssistantRequest.model`; only the host knows what it stands for. */
+  readonly id: string;
+  /** What the user sees: the provider and the model, for example. */
+  readonly name: string;
+}
+
+/** A tool call of the assistant: the tool and its input. */
+export interface AssistantToolCall {
+  /** Names the call, so that its result can name it too. */
+  readonly id: string;
+  readonly name: string;
+  readonly input: JsonObject;
+}
+
+/**
+ * One message of a conversation: a text of the user; a text of the assistant with the tool
+ * calls it made; the result of one tool call (`content`: JSON text, or the sentence of a refusal
+ * when `error`). A user message can follow the results of tool calls directly.
+ */
+export type AssistantMessage =
+  | { readonly role: "user"; readonly text: string }
+  | {
+      readonly role: "assistant";
+      readonly text: string;
+      readonly toolCalls: readonly AssistantToolCall[];
+    }
+  | {
+      readonly role: "tool";
+      readonly callId: string;
+      readonly content: string;
+      readonly error: boolean;
+    };
+
+/** A tool as the assistant gets it: its name, what it does, and the JSON Schema of its input. */
+export interface AssistantTool {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: JsonObject;
+}
+
+/** One request to a model: the whole conversation so far, the tools and the instructions. */
+export interface AssistantRequest {
+  /** The `id` of a model of `models()`. */
+  readonly model: string;
+  readonly instructions: string;
+  readonly messages: readonly AssistantMessage[];
+  readonly tools: readonly AssistantTool[];
+}
+
+/**
+ * Why a request failed:
+ * - `offline`: the provider cannot be reached (no network, or its address is wrong).
+ * - `key_refused`: the provider refused the key.
+ * - `model_unavailable`: the provider does not offer the model any more.
+ * - `rate_limited`: too many requests, or the credit is used up, for now.
+ * - `not_set_up`: no assistant is set up with this id.
+ * - `failed`: any other failure.
+ */
+export type AssistantFailure =
+  | "offline"
+  | "key_refused"
+  | "model_unavailable"
+  | "rate_limited"
+  | "not_set_up"
+  | "failed";
+
+/**
+ * - `complete`: the assistant ended its answer, or made its tool calls.
+ * - `max_length`: the answer was cut at the longest length the model gives.
+ */
+export type AssistantEndReason = "complete" | "max_length";
+
+/**
+ * The answer of a request, piece by piece: text as it is written, each tool call once it is
+ * complete, and last exactly one `end` or `failure`. `message` of a failure says more, in the
+ * words of the host; it is safe to show.
+ */
+export type AssistantEvent =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "tool_call"; readonly call: AssistantToolCall }
+  | { readonly kind: "end"; readonly reason: AssistantEndReason }
+  | { readonly kind: "failure"; readonly code: AssistantFailure; readonly message?: string };
+
+/**
+ * Conversations with assistants. The host talks with the provider and keeps its key; the editor
+ * sends a conversation and gets the answer, and never learns a key or an address.
+ */
+export interface AssistantAccess {
+  /** The models the user set up, in the order of the user; empty when there is none. */
+  models(): Promise<readonly AssistantModel[]>;
+  /**
+   * Sends a request; the listener gets its answer. `dispose` cancels it: no event comes after
+   * that, not even the end.
+   */
+  request(request: AssistantRequest, listener: (event: AssistantEvent) => void): Disposable;
 }
 
 // -------------------------------------------------------------------------------------- errors

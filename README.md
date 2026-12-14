@@ -1697,8 +1697,8 @@ packages/assistant-tools/   the tools of an assistant: the tool definitions (def
   src/generated/            generated: every tool with its description and input schema (do not edit)
 packages/mcp-server/        the tool server: the protocol on standard input and output (server.ts), the
                             file tools (file-tools.ts), the host of the tools without a window and its
-                            runtime session (tool-session.ts), the answer of get_run_result
-                            (run-result.ts), the start of a runtime that its program gives (runtime.ts)
+                            runtime session (tool-session.ts), the start of a runtime that its
+                            program gives (runtime.ts)
 packages/theme/             the look: Carbon 10 with the light and dark themes, IBM Plex fonts
   scss/                     styles.scss and the overrides of Carbon components
   src/                      applyTheme: the class of the chosen theme on an element
