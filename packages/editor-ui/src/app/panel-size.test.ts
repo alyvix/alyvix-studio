@@ -30,15 +30,17 @@ test("a panel leaves room for the canvas", () => {
 test("the sizes of the setting are read; what is missing or wrong is the default", () => {
   expect(panelSizesOf(undefined)).toEqual(DEFAULT_PANEL_SIZES);
   expect(panelSizesOf("wide")).toEqual(DEFAULT_PANEL_SIZES);
-  expect(panelSizesOf({ left: 300, right: 0, bottom: "tall" })).toEqual({
+  expect(panelSizesOf({ left: 300, right: 0, bottom: "tall", assistant: 500 })).toEqual({
     left: 300,
     right: 0,
     bottom: DEFAULT_PANEL_SIZES.bottom,
+    assistant: 500,
   });
   // Written by hand below the smallest size: the smallest size.
   expect(panelSizesOf({ left: 10, right: -5 })).toEqual({
     left: MIN_PANEL_SIZES.left,
     right: DEFAULT_PANEL_SIZES.right,
     bottom: DEFAULT_PANEL_SIZES.bottom,
+    assistant: DEFAULT_PANEL_SIZES.assistant,
   });
 });

@@ -49,9 +49,14 @@ export interface EditorWindow {
   askToRun(): Promise<boolean>;
   /**
    * Starts a recording that puts its nodes into `graph` after `after`, in a browser at `url`.
-   * Resolves with why it did not start; undefined when it started.
+   * Resolves with why it did not start (empty when the window does not know); undefined when it
+   * started.
    */
-  record(graph: GraphRef, after: string | undefined, url: string | undefined): Promise<string | undefined>;
+  record(
+    graph: GraphRef,
+    after: string | undefined,
+    url: string | undefined,
+  ): Promise<string | undefined>;
 }
 
 const MAIN: GraphRef = { kind: "event", id: "main" };
@@ -173,7 +178,14 @@ export function editorAssistantHost(window: EditorWindow): AssistantHost {
       );
     }
     const refusal = await window.record(ref, input.after, input.url);
-    if (refusal !== undefined) return refused("not_started", refusal);
+    if (refusal !== undefined) {
+      return refused(
+        "not_started",
+        refusal === ""
+          ? "The recording did not start. Ask the user to look at the status bar of Studio, which says why."
+          : refusal,
+      );
+    }
     return done({
       note: "The browser is open. The user does the steps there and ends the recording with the button at the top of the page or with Stop recording in Studio; each step becomes a node. Read the test case again with get_testcase_outline once the user has ended the recording.",
     });

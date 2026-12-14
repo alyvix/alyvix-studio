@@ -8,15 +8,18 @@
 import type { JsonValue } from "../host/index.js";
 import { SETTINGS } from "../host/settings.js";
 
-export type PanelName = "left" | "right" | "bottom";
+export type PanelName = "left" | "right" | "bottom" | "assistant";
 
-/** The size of each panel in CSS pixels: a width for left and right, a height for bottom. 0: hidden. */
+/**
+ * The size of each panel in CSS pixels: a width for left, right and the assistant, a height for
+ * bottom. 0: hidden.
+ */
 export type PanelSizes = Readonly<Record<PanelName, number>>;
 
 export const DEFAULT_PANEL_SIZES: PanelSizes = SETTINGS.editor.panels.default;
 
 /** The smallest size a panel is still useful at. */
-export const MIN_PANEL_SIZES: PanelSizes = { left: 176, right: 240, bottom: 96 };
+export const MIN_PANEL_SIZES: PanelSizes = { left: 176, right: 240, bottom: 96, assistant: 288 };
 
 /** What a panel leaves to the canvas at least, in the direction the panel grows. */
 const CANVAS_ROOM = 240;
@@ -48,5 +51,10 @@ export function panelSizesOf(setting: JsonValue | undefined): PanelSizes {
     // A size written by hand below the smallest one would leave a panel nobody can read.
     return value === 0 ? 0 : Math.max(value, MIN_PANEL_SIZES[panel]);
   };
-  return { left: size("left"), right: size("right"), bottom: size("bottom") };
+  return {
+    left: size("left"),
+    right: size("right"),
+    bottom: size("bottom"),
+    assistant: size("assistant"),
+  };
 }

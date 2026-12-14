@@ -44,6 +44,7 @@ export function defaultShortcuts(mac: boolean) {
     debug_stop: `${main}+F2`,
     // In the code view, on the line of the cursor.
     debug_toggle_breakpoint: `${main}+F8`,
+    assistant: mac ? "Shift+Meta+A" : "Control+Shift+A",
   };
 }
 

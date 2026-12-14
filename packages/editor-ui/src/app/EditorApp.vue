@@ -3,6 +3,7 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import type { CodeFiles, Proposal } from "@alyvix/assistant-tools";
 import type { EventGraphId, GraphRef } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
@@ -17,6 +18,9 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import { editorAssistantHost } from "../assistant/assistant-host.js";
+import AssistantPanel from "../assistant/AssistantPanel.vue";
+import ProposalReview from "../assistant/ProposalReview.vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import { groupNodeId } from "../canvas/adapter.js";
 import { withGroups } from "../canvas/run-status.js";
@@ -91,6 +95,24 @@ const settingsOpen = ref(false);
 const rendering = computed(() => canvasRendering(settings.value));
 const shortcuts = computed(() => shortcutsOf(settings.value?.["editor.shortcuts"]));
 
+/** The panel of the assistant is open; it is made the first time it opens, and then kept. */
+const assistantOpen = ref(false);
+const assistantMade = ref(false);
+
+function openAssistant(): void {
+  if (panels.value.assistant === 0) resizePanel("assistant", DEFAULT_PANEL_SIZES.assistant);
+  assistantMade.value = true;
+  assistantOpen.value = true;
+}
+
+function closeAssistant(): void {
+  assistantOpen.value = false;
+  // The keyboard goes back to the button that opens the panel.
+  void nextTick(() =>
+    document.querySelector<HTMLElement>('[data-test="assistant-button"]')?.focus(),
+  );
+}
+
 /** The sizes of the panels around the canvas; the user changes them at their borders. */
 const panels = ref(DEFAULT_PANEL_SIZES);
 /** The writes of the sizes that have no answer yet. */
@@ -107,9 +129,15 @@ const panelStyle = computed(() => ({
   "--left-panel": `${settingsOpen.value ? 0 : panels.value.left}px`,
   "--right-panel": `${panels.value.right}px`,
   "--bottom-panel": `${panels.value.bottom}px`,
+  "--assistant-panel": `${assistantOpen.value ? panels.value.assistant : 0}px`,
 }));
 
 function resizePanel(panel: PanelName, size: number): void {
+  // The border of the assistant closes its panel, which opens again as wide as it was.
+  if (panel === "assistant" && size === 0) {
+    closeAssistant();
+    return;
+  }
   panels.value = { ...panels.value, [panel]: size };
 }
 
@@ -200,8 +228,20 @@ const inspectable = computed(() =>
 watch(recordPhase, (phase) => {
   if (phase === "starting") inspector.picking.value = false;
 });
-/** The user cannot change the test case: a run goes on, and no recording takes changes. */
-const locked = computed(() => running.value && !recordingLive.value);
+/** The changes of the assistant that the user reviews now, with the way to answer. */
+const review = shallowRef<{
+  readonly proposal: Proposal;
+  /** The code files as they are before the changes. */
+  readonly code: CodeFiles;
+  readonly answer: (accepted: boolean) => void;
+}>();
+/**
+ * The user cannot change the test case: a run goes on and no recording takes changes, or the
+ * changes of the assistant wait for the review.
+ */
+const locked = computed(
+  () => (running.value && !recordingLive.value) || review.value !== undefined,
+);
 /** A browser is open and its page can be looked at: a run that waits, a recording. */
 const pageOpen = computed(() => waiting.value || recordingLive.value || inspectBrowser.value);
 /** A browser whose page can become the picture of a vision node: the user moves in it freely. */
@@ -467,6 +507,8 @@ watch(
     // Another test case starts on its main graph, without the tabs of the one before, and
     // without the run that waited for the packages of the one before.
     if (before !== undefined) {
+      // The changes of the assistant were made for the test case before.
+      review.value?.answer(false);
       functionTabs.value = [];
       codeTabs.value = [];
       closePicture();
@@ -777,6 +819,44 @@ async function startRecording(url: string, waitForUser: boolean): Promise<void> 
   await recorder.start(recordRequest(anchor), url, waitForUser);
 }
 
+/** The tools of the assistant work on what the window has: its test case, run and recorder. */
+const assistantHost = editorAssistantHost({
+  model: () => editor.value.model,
+  code: () => withStarterCode(editor.value.model.testcase, code.value),
+  writeCode: (files) => {
+    for (const [path, text] of Object.entries(files)) file.changeCode(path, text);
+  },
+  review: (proposal) =>
+    new Promise((resolve) => {
+      review.value = {
+        proposal,
+        code: withStarterCode(proposal.before.testcase, code.value),
+        answer: (accepted) => {
+          review.value = undefined;
+          resolve(accepted);
+        },
+      };
+    }),
+  session: () => session.value,
+  requirements: () => requirements.value,
+  run: () => runState.value,
+  recording: () => recordPhase.value !== undefined,
+  pageOpen: () => pageOpen.value,
+  askToRun: async () => {
+    if (!runFormOpen.value) await askToRun(false);
+    return runFormOpen.value;
+  },
+  record: async (target, after, url) => {
+    recordFormOpen.value = false;
+    await recorder.start(
+      { ...recordRequest(after), graph: target },
+      url ?? startAddress(editor.value.model.graph(target)),
+      false,
+    );
+    return recordPhase.value === undefined ? recordNotice.value : undefined;
+  },
+});
+
 /**
  * "Record from here": a run up to the node, then a recording in its browser. The run uses the
  * saved file, as any run does; the run form asks for the values of the parameters.
@@ -914,7 +994,10 @@ function keyPressed(event: KeyboardEvent): void {
     event.target.closest("input, textarea, select, [contenteditable]") !== null;
   const action = actionOf(shortcuts.value, event);
   const goOn = action === undefined ? undefined : GO_ON_KEYS[action];
-  if (action === "find") finder.value?.focus();
+  if (action === "assistant" && host.capabilities.assistant) {
+    if (assistantOpen.value) closeAssistant();
+    else openAssistant();
+  } else if (action === "find") finder.value?.focus();
   // The test case does not change while it runs.
   else if (action === "undo" && !typing && !locked.value) editor.value.undo();
   else if (action === "redo" && !typing && !locked.value) editor.value.redo();
@@ -1308,6 +1391,17 @@ onBeforeUnmount(() => {
       >
         {{ $t("settings.title") }}
       </cv-button>
+      <cv-button
+        v-if="host.capabilities.assistant"
+        kind="ghost"
+        size="sm"
+        data-test="assistant-button"
+        :aria-pressed="assistantOpen"
+        :aria-keyshortcuts="shortcuts.assistant"
+        @click="assistantOpen ? closeAssistant() : openAssistant()"
+      >
+        {{ $t("assistant.button") }}
+      </cv-button>
     </header>
 
     <LeftPanel
@@ -1516,7 +1610,7 @@ onBeforeUnmount(() => {
         :clipboard="host.clipboard"
         :shortcuts="shortcuts"
         :recordable="hasRuntime && !running && !recording && !busy"
-        @refused="refusal = $event"
+        @refused="refusal = review === undefined ? $event : $t('assistant.review.locked')"
         @open-function="openFunction"
         @selected="selection = $event"
         @viewport="file.viewportChanged"
@@ -1556,6 +1650,39 @@ onBeforeUnmount(() => {
         </template>
       </PropertiesPanel>
     </main>
+    <!-- Over the canvas and the settings; the panel of the assistant stays beside it. -->
+    <ProposalReview
+      v-if="review !== undefined"
+      class="editor__review"
+      :proposal="review.proposal"
+      :code="review.code"
+      :rendering="rendering"
+      :clipboard="host.clipboard"
+      @answer="review.answer"
+    />
+    <template v-if="assistantMade">
+      <PanelBorder
+        v-show="assistantOpen"
+        class="editor__assistant-border"
+        panel="assistant"
+        :size="panels.assistant"
+        :label="$t('panels.assistant')"
+        @resize="resizePanel('assistant', $event)"
+        @settle="keepPanels"
+      />
+      <AssistantPanel
+        v-show="assistantOpen"
+        class="editor__assistant"
+        :open="assistantOpen"
+        :editor="editor"
+        :access="host.assistant"
+        :host="assistantHost"
+        :reviewing="review !== undefined"
+        :has-settings="settings !== null"
+        @close="closeAssistant"
+        @settings="settingsOpen = true"
+      />
+    </template>
 
     <PanelBorder
       v-show="!settingsOpen"
@@ -1726,7 +1853,7 @@ onBeforeUnmount(() => {
 .editor {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-  grid-template-columns: var(--left-panel) auto minmax(0, 1fr);
+  grid-template-columns: var(--left-panel) auto minmax(0, 1fr) auto var(--assistant-panel);
   height: 100vh;
 }
 
@@ -1755,7 +1882,10 @@ onBeforeUnmount(() => {
 .editor__left,
 .editor__left-border,
 .editor__page,
-.editor__graphs {
+.editor__graphs,
+.editor__review,
+.editor__assistant-border,
+.editor__assistant {
   grid-row: 2;
 }
 
@@ -1768,8 +1898,23 @@ onBeforeUnmount(() => {
 }
 
 .editor__page,
-.editor__graphs {
+.editor__graphs,
+.editor__review {
   grid-column: 3;
+}
+
+/* The review lies over the canvas, which keeps its place and zoom under it. */
+.editor__review {
+  z-index: 10;
+  min-height: 0;
+}
+
+.editor__assistant-border {
+  grid-column: 4;
+}
+
+.editor__assistant {
+  grid-column: 5;
 }
 
 .editor__bottom-border {

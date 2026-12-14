@@ -255,7 +255,8 @@ export class Conversation {
       }
       if (reply.kind === "stopped") {
         // The tool calls that came are not done, so the assistant does not hear of them.
-        if (reply.text !== "") this.history.push({ role: "assistant", text: reply.text, toolCalls: [] });
+        if (reply.text !== "")
+          this.history.push({ role: "assistant", text: reply.text, toolCalls: [] });
         this.add({ kind: "stopped" });
         return;
       }

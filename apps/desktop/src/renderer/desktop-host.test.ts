@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test } from "vitest";
-import type { JsonObject } from "@alyvix/editor-ui/host";
-import type { DesktopApi, HostChannel, HostReply, SessionMessage } from "../shared/ipc.js";
+import type { AssistantEvent, JsonObject } from "@alyvix/editor-ui/host";
+import type {
+  AssistantAnswer,
+  DesktopApi,
+  HostChannel,
+  HostReply,
+  SessionMessage,
+} from "../shared/ipc.js";
 import { createDesktopHost } from "./desktop-host.js";
 
 /** A main process that answers from a table and can talk about sessions and settings. */
@@ -13,13 +19,16 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
   tell(message: SessionMessage): void;
   settingsChanged(changes: JsonObject): void;
   requestSave(): void;
+  answer(answer: AssistantAnswer): void;
 } {
   const asked: [HostChannel, unknown][] = [];
   let listener: (message: SessionMessage) => void = () => undefined;
   let settingsListener: (changes: JsonObject) => void = () => undefined;
   let saveListener: () => void = () => undefined;
+  let answerListener: (answer: AssistantAnswer) => void = () => undefined;
   return {
     requestSave: () => saveListener(),
+    answer: (answer) => answerListener(answer),
     asked,
     tell: (message) => listener(message),
     settingsChanged: (changes) => settingsListener(changes),
@@ -38,6 +47,10 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
       },
       onSaveRequested: (given) => {
         saveListener = given;
+        return () => undefined;
+      },
+      onAssistantAnswer: (given) => {
+        answerListener = given;
         return () => undefined;
       },
       // The preload script names the file itself; here the table answers for it.
@@ -244,7 +257,57 @@ test("the vault and the servers are asked by key and by profile, and a token goe
   ]);
 });
 
-test("settings are read and written by dotted name, and their changes are heard until disposed", async () => {
+test("an assistant hears only the answers of its own request, until it ends or is cancelled", async () => {
+  const { api, asked, answer } = fakeApi({});
+  const host = createDesktopHost(api);
+  const request = { model: "m", instructions: "Help.", messages: [], tools: [] };
+  const first: AssistantEvent[] = [];
+  const second: AssistantEvent[] = [];
+  host.assistant.request(request, (event) => first.push(event));
+  const cancelled = host.assistant.request(request, (event) => second.push(event));
+  expect(asked).toEqual([
+    ["assistant.request", { ...request, request: 1 }],
+    ["assistant.request", { ...request, request: 2 }],
+  ]);
+
+  answer({ request: 1, event: { kind: "text", text: "Hello" } });
+  answer({ request: 1, event: { kind: "end", reason: "complete" } });
+  answer({ request: 1, event: { kind: "text", text: "late" } });
+  cancelled.dispose();
+  answer({ request: 2, event: { kind: "text", text: "after the stop" } });
+  expect(first).toEqual([
+    { kind: "text", text: "Hello" },
+    { kind: "end", reason: "complete" },
+  ]);
+  expect(second).toEqual([]);
+  await expect.poll(() => asked.at(-1)).toEqual(["assistant.cancel", { request: 2 }]);
+});
+
+test("a request that the main process refuses ends with the failure its code names", async () => {
+  const { api } = fakeApi({
+    "assistant.request": { ok: false, error: { code: "key_refused", message: "Check the key." } },
+  });
+  const host = createDesktopHost(api);
+  const heard: AssistantEvent[] = [];
+  host.assistant.request({ model: "m", instructions: "", messages: [], tools: [] }, (event) =>
+    heard.push(event),
+  );
+  await expect
+    .poll(() => heard)
+    .toEqual([{ kind: "failure", code: "key_refused", message: "Check the key." }]);
+
+  const odd = fakeApi({
+    "assistant.request": { ok: false, error: { code: "invalid_request", message: "No." } },
+  });
+  const oddHeard: AssistantEvent[] = [];
+  createDesktopHost(odd.api).assistant.request(
+    { model: "m", instructions: "", messages: [], tools: [] },
+    (event) => oddHeard.push(event),
+  );
+  await expect.poll(() => oddHeard).toEqual([{ kind: "failure", code: "failed", message: "No." }]);
+});
+
+test("settings are read and written by dotted name,and their changes are heard until disposed", async () => {
   const { api, asked, settingsChanged } = fakeApi({
     "settings.read": { ok: true, value: { "appearance.theme": "dark" } },
   });

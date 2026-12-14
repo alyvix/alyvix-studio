@@ -622,12 +622,7 @@ export interface AssistantRequest {
  * - `failed`: any other failure.
  */
 export type AssistantFailure =
-  | "offline"
-  | "key_refused"
-  | "model_unavailable"
-  | "rate_limited"
-  | "not_set_up"
-  | "failed";
+  "offline" | "key_refused" | "model_unavailable" | "rate_limited" | "not_set_up" | "failed";
 
 /**
  * - `complete`: the assistant ended its answer, or made its tool calls.

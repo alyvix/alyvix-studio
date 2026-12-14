@@ -264,7 +264,11 @@ const onlySession = {
 } as const;
 
 /** The number of a request of an assistant, which the window chose. */
-const assistantRequestId = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
+const assistantRequestId = {
+  type: "integer",
+  minimum: 1,
+  maximum: Number.MAX_SAFE_INTEGER,
+} as const;
 
 /** The longest text of one message of a conversation with an assistant. */
 const MAX_ASSISTANT_TEXT = 1_000_000;

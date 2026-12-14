@@ -543,7 +543,8 @@
     "debug_step_out": "Debugging: step out",
     "debug_pause": "Debugging: pause the run",
     "debug_stop": "Debugging: stop the run",
-    "debug_toggle_breakpoint": "Debugging: set or remove a breakpoint on the line of the code"
+    "debug_toggle_breakpoint": "Debugging: set or remove a breakpoint on the line of the code",
+    "assistant": "Open or close the panel of the assistant"
   },
   "screenshots": {
     "title": "Screenshots",
@@ -937,7 +938,8 @@
   "panels": {
     "left": "Border of the left panel: drag to resize, double-click to hide or show",
     "right": "Border of the properties panel: drag to resize, double-click to hide or show",
-    "bottom": "Border of the bottom panel: drag to resize, double-click to hide or show"
+    "bottom": "Border of the bottom panel: drag to resize, double-click to hide or show",
+    "assistant": "Border of the panel of the assistant: drag to resize, double-click to close it"
   },
   "runtime": {
     "starting": "Starting the Alyvix runtime…",
@@ -1182,5 +1184,100 @@
     "unlock": "Unlock",
     "create": "Create the vault",
     "reset": "Delete the vault"
+  },
+  "assistant": {
+    "button": "Assistant",
+    "title": "Assistant",
+    "close": "Close the panel of the assistant",
+    "new": "New conversation",
+    "reading": "Reading the assistants that are set up…",
+    "models_failed": "Studio could not read the assistants that are set up: {{reason}} Try again.",
+    "none": "No assistant is set up yet. Assistants are added in the settings, in a coming version of Studio.",
+    "none_here": "No assistant can be set up in this place. Use Alyvix Studio on your computer to work with an assistant.",
+    "open_settings": "Open the settings",
+    "privacy": "What leaves this computer goes to {{name}}: the test case (its nodes, settings and code) and what the tools answer. Never the value of a secret, never a picture, and the content of a web page only when you allow it below.",
+    "model": "Assistant of this conversation",
+    "auto_apply": "Apply changes without asking",
+    "auto_apply_help": "The changes of the assistant go into the test case at once, without a review. One undo still takes each turn back.",
+    "page_content": "Let the assistant read the page of the browser",
+    "page_content_help": "The elements of the page that the browser of a recording or of a waiting run shows, with their texts, go to the assistant.",
+    "start": "Ask for a change of the test case, or ask a question about it. The changes wait for your review.",
+    "restarted": "Another test case is open, so a new conversation started: the assistant works on one test case at a time.",
+    "you": "You",
+    "working": "The assistant is working…",
+    "reviewing": "The changes of the assistant wait for your review over the canvas.",
+    "message": "Message to the assistant",
+    "message_help": "Enter sends the message; Shift and Enter start a new line.",
+    "send": "Send",
+    "stop": "Stop",
+    "continue": "Continue",
+    "retry": "Try again",
+    "stopped": "You stopped the assistant. Write a message to go on.",
+    "limit": "The assistant made {{count}} tool calls in this turn and waits, so that it does not go on for long without you. Continue lets it go on; or write a message.",
+    "cut": "The answer was cut because it became too long. Ask the assistant to go on, or to answer in fewer words.",
+    "tool": {
+      "running": "Using the tool {{name}}…",
+      "done": "Used the tool {{name}}.",
+      "refused": "The tool {{name}} refused: {{message}}"
+    },
+    "settled": {
+      "accepted": "You accepted the changes. One undo takes them back.",
+      "rejected": "You rejected the changes: the test case stays as it was.",
+      "testcase_changed": "The changes were dropped because the test case changed while they waited. The assistant reads the test case again with your next message."
+    },
+    "failure": {
+      "offline": "The assistant cannot be reached: this computer may have no network, or the provider does not answer. Check the network, then try again.",
+      "key_refused": "The provider refused the key of this assistant. Enter a valid key for it in the settings, then try again.",
+      "model_unavailable": "The provider does not offer this model any more. Choose another model in the settings, then try again.",
+      "rate_limited": "The provider takes no more requests for now: too many were sent, or the credit is used up. Wait a minute, then try again.",
+      "not_set_up": "This assistant is not set up any more. Choose another one, or add it again in the settings, then try again.",
+      "failed": "The assistant did not answer. Try again; if it fails again, start a new conversation."
+    },
+    "review": {
+      "title": "Review the changes of the assistant",
+      "help": "Nothing changes in the test case until you accept. The marks show the nodes that change.",
+      "graphs": "Graphs that change",
+      "before": "Now: {{graph}}",
+      "after": "With the changes: {{graph}}",
+      "code_before": "Now",
+      "code_after": "With the changes",
+      "undo_all": "One undo takes all of it back.",
+      "undo_graphs": "One undo takes the changes of the graphs back. Undo does not bring old code back: copy the old code above if you want to keep it.",
+      "undo_code": "Undo does not bring old code back: copy the old code above if you want to keep it.",
+      "accept": "Accept",
+      "reject": "Reject",
+      "locked": "Accept or reject the changes of the assistant first: the test case takes no other change while they wait."
+    },
+    "change": {
+      "add_node": "Add the node {{node}} to {{graph}}",
+      "remove_nodes": "Remove {{nodes}} from {{graph}}",
+      "move_nodes": "Move {{nodes}}",
+      "resize_node": "Change the size of {{node}}",
+      "orient_nodes": "Turn {{nodes}}",
+      "connect": "Connect {{from}} ({{output}}) to {{to}} ({{input}})",
+      "disconnect": "Disconnect {{from}} ({{output}}) from {{to}} ({{input}})",
+      "set_input": "Set the input {{input}} of {{node}}",
+      "update_node": "Change {{node}}",
+      "add_group": "Put {{nodes}} in the group {{group}}",
+      "remove_group": "Remove the group {{group}}; its nodes stay",
+      "update_group": "Change the group {{group}}",
+      "collapse_group": "Collapse the group {{group}}",
+      "expand_group": "Expand the group {{group}}",
+      "add_function": "Add the function {{function}}",
+      "remove_function": "Remove the function {{function}}",
+      "update_function": "Change the function {{function}}",
+      "rename_function_pin": "Rename the pin {{pin}} of the function {{function}} to {{id}}",
+      "function_from_nodes": "Move {{nodes}} into the new function {{function}}",
+      "expand_function": "Put the nodes of the function in the place of {{node}}",
+      "add_variable": "Add the variable {{variable}}",
+      "update_variable": "Change the variable {{variable}}",
+      "remove_variable": "Remove the variable {{variable}}",
+      "add_parameter": "Add the parameter {{parameter}}",
+      "update_parameter": "Change the parameter {{parameter}}",
+      "remove_parameter": "Remove the parameter {{parameter}}",
+      "add_screenshot": "Add a definition screenshot",
+      "remove_screenshot": "Remove a definition screenshot",
+      "code": "Change the code of {{node}}"
+    }
   }
 }

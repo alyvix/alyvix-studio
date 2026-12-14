@@ -12,7 +12,7 @@ import { effectiveSettings, SETTINGS_FILE_NAME, SettingsStore, withChanges } fro
 const DEFAULTS = {
   "appearance.theme": "system",
   "editor.minimap": true,
-  "editor.panels": { left: 256, right: 352, bottom: 192 },
+  "editor.panels": { left: 256, right: 352, bottom: 192, assistant: 384 },
   "editor.shortcuts": {},
   "recorder.group_by_page": false,
   "recorder.screenshots": true,

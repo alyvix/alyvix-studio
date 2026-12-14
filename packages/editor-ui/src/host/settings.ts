@@ -27,15 +27,21 @@ export const SETTINGS = {
     minimap: { schema: { type: "boolean" }, default: true },
     /**
      * The sizes of the panels around the canvas in CSS pixels: the width of the left and of the
-     * right one, the height of the bottom one. 0 hides a panel.
+     * right one, the height of the bottom one, the width of the panel of the assistant when it
+     * is open. 0 hides a panel.
      */
     panels: {
       schema: {
         type: "object",
-        properties: { left: PANEL_SIZE, right: PANEL_SIZE, bottom: PANEL_SIZE },
+        properties: {
+          left: PANEL_SIZE,
+          right: PANEL_SIZE,
+          bottom: PANEL_SIZE,
+          assistant: PANEL_SIZE,
+        },
         additionalProperties: false,
       },
-      default: { left: 256, right: 352, bottom: 192 },
+      default: { left: 256, right: 352, bottom: 192, assistant: 384 },
     },
     /**
      * Keys the user chose for actions of the editor, by action; an action that is not here has

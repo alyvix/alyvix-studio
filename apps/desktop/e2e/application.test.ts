@@ -886,7 +886,7 @@ test("the borders of the panels resize and hide them, and the sizes are remember
           ((await settingsOnDisk(settingsFile)) as { editor?: { panels?: object } } | null)?.editor
             ?.panels,
       )
-      .toEqual({ left: 196, right: 352, bottom: 192 });
+      .toEqual({ left: 196, right: 352, bottom: 192, assistant: 384 });
 
     // A double click hides a panel, and one more brings it back as it was.
     await page.dblclick('[data-test="border-right"]');

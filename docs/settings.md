@@ -26,21 +26,21 @@ The file has one object per section. A setting that is not in the file has its d
 }
 ```
 
-| Setting                             | Values                                                     | Default    | Meaning                                                                                                                                             |
-| ----------------------------------- | ---------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appearance.theme`                  | `"light"`, `"dark"`, `"system"`                            | `"system"` | The theme of the window; `system` follows the operating system                                                                                      |
-| `runtime.python`                    | `""` or a full path                                        | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the environment variable `ALYVIX_STUDIO_PYTHON`            |
-| `debug.ide`                         | `"folder"`, `"vscode"`, `"cursor"`, `"pycharm"`, `"other"` | `"folder"` | The IDE that opens a code file when a debug run stops on one of its lines, or from the code view. `folder`: no IDE, the file is shown in its folder |
-| `debug.ide_command`                 | a text, at most 1024 characters                            | `""`       | The command of the IDE `other`: a program and its arguments (see below)                                                                             |
-| `editor.minimap`                    | `true`, `false`                                            | `true`     | The small map of the graph in a corner of the canvas. The far view never shows it                                                                   |
-| `editor.panels`                     | an object of panel and size                                | see below  | The width of the left and of the right panel and the height of the bottom one, in CSS pixels; 0 hides a panel                                       |
-| `recorder.group_by_page`            | `true`, `false`                                            | `false`    | A recording puts its nodes into a group for each page of the site, named by its address; `false` leaves them flat                                   |
-| `recorder.screenshots`              | `true`, `false`                                            | `true`     | A recording takes a definition screenshot for each action                                                                                           |
-| `editor.shortcuts`                  | an object of action and key                                | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                           |
-| `advanced.far_view`                 | `true`, `false`                                            | `true`     | Below the zoom level of the far view, nodes are drawn as plain boxes                                                                                |
-| `advanced.far_view_zoom`            | a number above 0, at most 1                                | `0.35`     | The zoom level below which the far view starts                                                                                                      |
-| `advanced.only_visible_nodes`       | `true`, `false`                                            | `true`     | At a working zoom, only the nodes on screen are in the page                                                                                         |
-| `advanced.far_view_keeps_all_nodes` | `true`, `false`                                            | `true`     | In the far view, every node stays in the page                                                                                                       |
+| Setting                             | Values                                                     | Default    | Meaning                                                                                                                                                 |
+| ----------------------------------- | ---------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appearance.theme`                  | `"light"`, `"dark"`, `"system"`                            | `"system"` | The theme of the window; `system` follows the operating system                                                                                          |
+| `runtime.python`                    | `""` or a full path                                        | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the environment variable `ALYVIX_STUDIO_PYTHON`                |
+| `debug.ide`                         | `"folder"`, `"vscode"`, `"cursor"`, `"pycharm"`, `"other"` | `"folder"` | The IDE that opens a code file when a debug run stops on one of its lines, or from the code view. `folder`: no IDE, the file is shown in its folder     |
+| `debug.ide_command`                 | a text, at most 1024 characters                            | `""`       | The command of the IDE `other`: a program and its arguments (see below)                                                                                 |
+| `editor.minimap`                    | `true`, `false`                                            | `true`     | The small map of the graph in a corner of the canvas. The far view never shows it                                                                       |
+| `editor.panels`                     | an object of panel and size                                | see below  | The width of the left and of the right panel, the height of the bottom one, and the width of the panel of the assistant, in CSS pixels; 0 hides a panel |
+| `recorder.group_by_page`            | `true`, `false`                                            | `false`    | A recording puts its nodes into a group for each page of the site, named by its address; `false` leaves them flat                                       |
+| `recorder.screenshots`              | `true`, `false`                                            | `true`     | A recording takes a definition screenshot for each action                                                                                               |
+| `editor.shortcuts`                  | an object of action and key                                | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                               |
+| `advanced.far_view`                 | `true`, `false`                                            | `true`     | Below the zoom level of the far view, nodes are drawn as plain boxes                                                                                    |
+| `advanced.far_view_zoom`            | a number above 0, at most 1                                | `0.35`     | The zoom level below which the far view starts                                                                                                          |
+| `advanced.only_visible_nodes`       | `true`, `false`                                            | `true`     | At a working zoom, only the nodes on screen are in the page                                                                                             |
+| `advanced.far_view_keeps_all_nodes` | `true`, `false`                                            | `true`     | In the far view, every node stays in the page                                                                                                           |
 
 `debug.ide_command` is read word by word: each word is one argument of the program, and a word
 in double quotes may hold spaces (a program path, for example). `{file}`, `{line}`, `{workspace}`
@@ -60,10 +60,12 @@ about 270 full nodes of a dense graph. The window gives these four values to the
 `rendering` property (`canvasRendering` in `packages/editor-ui/src/app/rendering.ts`), so the
 canvas follows a change at once.
 
-`editor.panels` is `{ "left": 256, "right": 352, "bottom": 192 }` by default. The user changes a
-size by dragging the border between a panel and the canvas; a double click on the border, or
-Enter while it has the focus, hides the panel or brings it back, and the arrow keys move it. A
-panel has a smallest size (176, 240 and 96 pixels), and it always leaves room for the canvas.
+`editor.panels` is `{ "left": 256, "right": 352, "bottom": 192, "assistant": 384 }` by default.
+The user changes a size by dragging the border between a panel and the canvas; a double click on
+the border, or Enter while it has the focus, hides the panel or brings it back, and the arrow keys
+move it. A panel has a smallest size (176, 240, 96 and 288 pixels), and it always leaves room for
+the canvas. The panel of the assistant is opened and closed with its button in the top bar or its
+key; its border closes it instead of making it 0 wide, so it opens again with the width it had.
 
 `editor.shortcuts` holds only the keys that differ from the defaults, which are in
 `DEFAULT_SHORTCUTS` of `packages/editor-ui/src/app/shortcuts.ts`. A key is written as its

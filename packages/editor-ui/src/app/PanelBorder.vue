@@ -34,7 +34,7 @@ const upright = props.panel !== "bottom";
 /** How far along its direction a pointer is: the panels at the right and at the bottom grow backwards. */
 function along(event: PointerEvent): number {
   if (props.panel === "left") return event.clientX;
-  return props.panel === "right" ? -event.clientX : -event.clientY;
+  return props.panel === "bottom" ? -event.clientY : -event.clientX;
 }
 
 function largest(): number {
