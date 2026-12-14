@@ -1860,7 +1860,7 @@ describe("a graph whose layout has no places", () => {
   });
   afterAll(() => started.application.close());
 
-  test("gets its nodes laid out when it is shown, as one step that can be undone", async () => {
+  test("gets its nodes laid out when it is shown, with nothing to undo", async () => {
     const { page } = started;
     await page.waitForSelector(node("n3"));
     await expect.poll(async () => (await graph(page)).nodes["n3"]?.y ?? 0).toBeGreaterThan(0);
@@ -1871,8 +1871,9 @@ describe("a graph whose layout has no places", () => {
     expect(n2?.y ?? 0).toBeGreaterThan(80);
     expect(n3?.y ?? 0).toBeGreaterThan((n2?.y ?? 0) + 80);
 
-    expect(await undo(page)).toBe(true);
-    expect((await graph(page)).nodes).toEqual({});
+    // The user did not place them: there is no step to undo, and the places stay.
+    expect(await undo(page)).toBe(false);
+    expect((await graph(page)).nodes["n3"]?.y ?? 0).toBeGreaterThan(0);
     expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
     expect(started.errors).toEqual([]);
   });

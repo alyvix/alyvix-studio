@@ -362,8 +362,8 @@ measured sizes of the boxes and the edges between them. The engine puts the boxe
 that an edge goes from one layer to the next, and the box around them keeps its top left corner.
 The engine is a large file, so it is loaded when the first layout is asked for. The same layout
 places the nodes that `layout.json` says nothing about (a test case written by hand, or by another
-program) when their graph is shown: next to the nodes that have a place, as one step that can be
-undone.
+program) when their graph is shown: next to the nodes that have a place. The user did not ask for
+that, so it is no step of the undo list and no change to save (`TestcaseEditor.adjust`).
 
 ```mermaid
 flowchart LR
@@ -1747,8 +1747,8 @@ its window the rules of [docs/desktop.md](docs/desktop.md), the new test case on
 undo and redo, the tab of a function, the outline, the search for a node, copy and paste through
 the clipboard of the system, the keys in the settings, the recovery copy after a crash, the theme
 and the settings (each start with a user data folder of its own); with
-`ALYVIX_STUDIO_PYTHON` set it also starts a real runtime, and opens, changes, saves and opens
-again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder. It also
+`ALYVIX_STUDIO_PYTHON` set (an environment with `alyvix-alpha[pytest]`: one test runs a test file) it
+also starts a real runtime, and opens, changes, saves and opens again a fixture of `alyvix-alpha/alyvix/spec/fixtures/archives`, in a temporary folder. It also
 runs that fixture against a login page served on this computer (never a site of the internet):
 a run that passes, one that fails and one that is stopped, and checks that the window cannot
 choose the report folder or the secrets of a run. The report of the failing run is replayed on

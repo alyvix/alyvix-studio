@@ -64,7 +64,8 @@ jobs:
           python -m venv "$RUNNER_TEMP/runtime"
           if [ "$RUNNER_OS" = "Windows" ]; then bin="$RUNNER_TEMP/runtime/Scripts"; else bin="$RUNNER_TEMP/runtime/bin"; fi
           "$bin/python" -m pip install --upgrade pip
-          "$bin/python" -m pip install ./alyvix-alpha
+          # With pytest: one test runs a test file, which needs the extra.
+          "$bin/python" -m pip install "./alyvix-alpha[pytest]"
           "$bin/alyvix" browsers install ${{ runner.os == 'Linux' && '--with-deps' || '' }}
           echo "ALYVIX_STUDIO_PYTHON=$("$bin/python" -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
       - name: Build the application and the test pages
