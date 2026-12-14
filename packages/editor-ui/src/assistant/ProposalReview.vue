@@ -63,10 +63,15 @@ const codeChanges = computed(() =>
   })),
 );
 
-/** What one undo takes back: the commands are one step, code is not part of it. */
+/**
+ * What one undo takes back: the commands are one step, code is not part of it. The code of a new
+ * node goes with its node.
+ */
 const undoNote = computed(() => {
   const graphsChange = props.proposal.commands.length > 0;
-  const codeChanges = Object.keys(props.proposal.code).length > 0;
+  const codeChanges = Object.keys(props.proposal.code).some(
+    (file) => props.code[file] !== undefined,
+  );
   if (!codeChanges) return t("assistant.review.undo_all");
   return graphsChange ? t("assistant.review.undo_graphs") : t("assistant.review.undo_code");
 });

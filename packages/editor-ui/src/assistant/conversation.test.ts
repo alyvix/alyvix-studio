@@ -4,7 +4,6 @@
 import {
   ASSISTANT_INSTRUCTIONS,
   REVIEW_INSTRUCTIONS,
-  AssistantTools,
   toolDefinitions,
   type AssistantHost,
   type CodeFiles,
@@ -62,12 +61,15 @@ class FakeHost implements AssistantHost {
   /** What the session tools answer. */
   page: JsonObject = { outline: "a page" };
 
+  /** The code files of the test case. */
+  files: Record<string, string> = {};
+
   code(): CodeFiles {
-    return {};
+    return this.files;
   }
 
-  writeCode(): void {
-    return undefined;
+  writeCode(files: CodeFiles): void {
+    this.files = { ...this.files, ...files };
   }
 
   review(proposal: Proposal): Promise<boolean> {
@@ -95,12 +97,7 @@ function start(scripts: Script[]): {
   const editor = new TestcaseEditor(TestcaseModel.blank());
   const host = new FakeHost();
   const access = new ScriptedAccess(scripts);
-  const conversation = new Conversation(
-    access,
-    new AssistantTools(editor, host),
-    toolDefinitions(),
-    "test",
-  );
+  const conversation = new Conversation(access, editor, host, toolDefinitions(), "test");
   return { editor, host, access, conversation };
 }
 
@@ -315,6 +312,67 @@ test.each([
     expect(conversation.state.entries.at(-1)).toEqual({ kind: "assistant", text: "Here I am." });
   },
 );
+
+/** The turns of the test assistant that add a code node, and then give its code another text. */
+function codeTurns(): Script[] {
+  return [
+    [
+      call("add_node", {
+        graph: main,
+        node: { type: "code.python", id: "sum" },
+        position: { x: 0, y: 200 },
+      }),
+      call("write_code_node", { node: "sum", code: "x = 1\n" }),
+      end,
+    ],
+    [end],
+    [call("write_code_node", { node: "sum", code: "x = 2\n" }), end],
+    [end],
+    [end],
+  ];
+}
+
+test("accepted changes keep the code they replaced, and the user can put it back once", async () => {
+  const { access, conversation, host } = start(codeTurns());
+  await conversation.send("Add a code node.");
+  // The node is new: its code replaced nothing.
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "settled", outcome: "accepted" });
+  await conversation.send("Change its code.");
+  const index = conversation.state.entries.length - 1;
+  expect(conversation.state.entries.at(index)).toEqual({
+    kind: "settled",
+    outcome: "accepted",
+    code: {
+      old: { "code/sum.py": "x = 1\n" },
+      written: { "code/sum.py": "x = 2\n" },
+      restored: false,
+    },
+  });
+
+  expect(conversation.restoreCode(index, false)).toBe("restored");
+  expect(host.files).toEqual({ "code/sum.py": "x = 1\n" });
+  expect(conversation.state.entries.at(index)).toMatchObject({ code: { restored: true } });
+  expect(conversation.restoreCode(index, false)).toBe("nothing");
+
+  await conversation.send("What now?");
+  const last = access.requests.at(-1)?.messages.at(-1);
+  expect(last?.role === "user" ? last.text : "").toMatch(
+    /the user put back the code that your changes had replaced in these files: code\/sum\.py\./,
+  );
+});
+
+test("code edited after the changes is not overwritten without the answer of the user", async () => {
+  const { conversation, host } = start(codeTurns());
+  await conversation.send("Add a code node.");
+  await conversation.send("Change its code.");
+  const index = conversation.state.entries.length - 1;
+  host.files = { "code/sum.py": "x = 3\n" };
+  expect(conversation.restoreCode(index, false)).toBe("edited");
+  expect(host.files).toEqual({ "code/sum.py": "x = 3\n" });
+  expect(conversation.state.entries.at(index)).toMatchObject({ code: { restored: false } });
+  expect(conversation.restoreCode(index, true)).toBe("restored");
+  expect(host.files).toEqual({ "code/sum.py": "x = 1\n" });
+});
 
 test("a tool result that is too long is cut, and the assistant is told how to ask for less", async () => {
   const { access, conversation, host } = start([[call("inspect_page", {}), end], [end]]);

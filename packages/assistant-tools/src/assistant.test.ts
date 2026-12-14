@@ -28,8 +28,12 @@ class FakeHost implements AssistantHost {
     return this.files;
   }
 
-  writeCode(files: CodeFiles): void {
+  /** The texts that each write replaced. */
+  readonly replaced: CodeFiles[] = [];
+
+  writeCode(files: CodeFiles, replaced: CodeFiles): void {
     this.files = { ...this.files, ...files };
+    this.replaced.push(replaced);
   }
 
   review(proposal: Proposal): Promise<boolean> {
@@ -239,4 +243,10 @@ test("the code of a code node waits with the other changes", async () => {
 
   expect(await tools.settle()).toBe("accepted");
   expect(host.files).toEqual({ "code/sum.py": "x = 1\n" });
+  // The node was new: its code replaced no text.
+  expect(host.replaced).toEqual([{}]);
+
+  await tools.call("write_code_node", { node: "sum", code: "x = 2\n" });
+  expect(await tools.settle()).toBe("accepted");
+  expect(host.replaced.at(-1)).toEqual({ "code/sum.py": "x = 1\n" });
 });

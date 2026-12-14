@@ -40,8 +40,11 @@ export type SessionTool =
 export interface AssistantHost {
   /** Every code file of the test case of the editor. */
   code(): CodeFiles;
-  /** Puts new texts in the place of code files, as the typing of the user would. */
-  writeCode(files: CodeFiles): void;
+  /**
+   * Puts new texts in the place of code files, as the typing of the user would. `replaced` holds
+   * the texts that these files had before the changes, for the code nodes that were there already.
+   */
+  writeCode(files: CodeFiles, replaced: CodeFiles): void;
   /** Shows the changes to the user and resolves with the answer: true to accept them. */
   review(proposal: Proposal): Promise<boolean>;
   /** Full validation by the runtime of a test case that may not be the one of the editor. */
@@ -145,11 +148,19 @@ export class AssistantTools {
     if (this.dropOutdated()) return "testcase_changed";
     this.waiting = undefined;
     if (!accepted) return "rejected";
+    // Read before the commands: the code nodes that they add have no text to replace.
+    const before = this.host.code();
     const result = this.editor.execute(...proposal.commands);
     if (!result.ok) {
       throw new Error(`A command that was applied before is refused now: ${result.message}`);
     }
-    if (Object.keys(proposal.code).length > 0) this.host.writeCode(proposal.code);
+    const paths = Object.keys(proposal.code);
+    if (paths.length > 0) {
+      const replaced = Object.fromEntries(
+        paths.flatMap((path) => (before[path] === undefined ? [] : [[path, before[path]]])),
+      );
+      this.host.writeCode(proposal.code, replaced);
+    }
     return "accepted";
   }
 

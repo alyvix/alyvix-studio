@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { AssistantTools, toolDefinitions, type AssistantHost } from "@alyvix/assistant-tools";
+import { toolDefinitions, type AssistantHost } from "@alyvix/assistant-tools";
 import type { TestcaseEditor } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import {
@@ -69,6 +69,8 @@ const pageContent = ref(false);
 /** A new conversation started because another test case was opened. */
 const restarted = ref(false);
 const text = ref("");
+/** The settled entry whose code was edited since, while the panel asks what to do with it. */
+const asking = ref<number>();
 let listening: Disposable | undefined;
 
 const answering = computed(() => state.value.phase === "answering");
@@ -88,7 +90,8 @@ function startConversation(): void {
   listening?.dispose();
   const next = new Conversation(
     props.access,
-    new AssistantTools(props.editor, props.host),
+    props.editor,
+    props.host,
     toolDefinitions(props.editor.model.catalog),
     modelId.value,
   );
@@ -96,6 +99,7 @@ function startConversation(): void {
   state.value = next.state;
   autoApply.value = false;
   pageContent.value = false;
+  asking.value = undefined;
   listening = next.onChange((changed) => (state.value = changed));
 }
 
@@ -175,6 +179,27 @@ function keyPressed(event: KeyboardEvent): void {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
   void send();
+}
+
+/** The button of the entry at `index` with this `data-test`, to keep the keyboard there. */
+function entryButton(index: number, test: string): HTMLElement | null | undefined {
+  const entry = log.value?.querySelectorAll('[data-test="assistant-entry"]').item(index);
+  return entry?.querySelector<HTMLElement>(`[data-test="${test}"]`);
+}
+
+/** Puts the old code back; when the code was edited since, the entry asks first. */
+async function restoreCode(index: number, overwrite: boolean): Promise<void> {
+  const done = conversation.value?.restoreCode(index, overwrite);
+  asking.value = done === "edited" ? index : undefined;
+  await nextTick();
+  if (done === "edited") entryButton(index, "assistant-code-keep")?.focus();
+  else focusInput();
+}
+
+async function keepCode(index: number): Promise<void> {
+  asking.value = undefined;
+  await nextTick();
+  entryButton(index, "assistant-code-restore")?.focus();
 }
 
 function newConversation(): void {
@@ -436,6 +461,47 @@ onBeforeUnmount(() => {
                   {{ t("assistant.retry") }}
                 </cv-button>
               </template>
+              <template v-if="entry.kind === 'settled' && entry.code !== undefined">
+                <p v-if="entry.code.restored" data-test="assistant-code-restored">
+                  {{ t("assistant.old_code.restored") }}
+                </p>
+                <template v-else-if="asking === index">
+                  <p role="alert" data-test="assistant-code-question">
+                    {{ t("assistant.old_code.edited") }}
+                  </p>
+                  <div class="assistant__choices">
+                    <cv-button
+                      kind="danger"
+                      size="sm"
+                      data-test="assistant-code-overwrite"
+                      :disabled="answering"
+                      @click="restoreCode(index, true)"
+                    >
+                      {{ t("assistant.old_code.overwrite") }}
+                    </cv-button>
+                    <cv-button
+                      kind="secondary"
+                      size="sm"
+                      data-test="assistant-code-keep"
+                      @click="keepCode(index)"
+                    >
+                      {{ t("assistant.old_code.keep") }}
+                    </cv-button>
+                  </div>
+                </template>
+                <template v-else>
+                  <p>{{ t("assistant.old_code.kept") }}</p>
+                  <cv-button
+                    kind="secondary"
+                    size="sm"
+                    data-test="assistant-code-restore"
+                    :disabled="answering"
+                    @click="restoreCode(index, false)"
+                  >
+                    {{ t("assistant.old_code.restore") }}
+                  </cv-button>
+                </template>
+              </template>
             </template>
           </li>
           <li
@@ -591,6 +657,12 @@ onBeforeUnmount(() => {
 .assistant__entry--user {
   padding: var(--cds-spacing-03);
   background: var(--cds-ui-03);
+}
+
+.assistant__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cds-spacing-03);
 }
 
 .assistant__entry--failure {

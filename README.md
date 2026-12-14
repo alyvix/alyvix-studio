@@ -1372,6 +1372,11 @@ what each tool does, in plain words (`assistant.tools` of the translations), nev
   changed nodes marked (the view that compares two revisions); and the old and the new text of
   each code file. The test case takes no other change until the user accepts or rejects; one undo
   takes the accepted commands back. The answer goes to the assistant with the next request.
+- **Old code can come back.** Undo does not change code, so the entry of a turn that gave
+  existing code files a new text keeps their old texts and offers _Put the old code back_, which
+  writes them as typing does. When a file was edited after the assistant wrote it, the panel asks
+  first: put the old code back and lose those edits, or keep the code. The assistant hears it with
+  the next message. A new conversation drops the kept texts, and the entry says so.
 - **A turn has an end.** Stop cancels the request at once; after 25 tool calls the turn waits for
   Continue; a request that fails says why (no network, a key that the provider refused, a model
   that is gone, too many requests) and Try again sends it once more, without losing the message.

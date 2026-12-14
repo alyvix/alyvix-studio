@@ -7,12 +7,15 @@
 
 import {
   ASSISTANT_INSTRUCTIONS,
+  AssistantTools,
   REVIEW_INSTRUCTIONS,
-  type AssistantTools,
+  type AssistantHost,
+  type CodeFiles,
   type Settled,
   type ToolDefinition,
   type ToolResult,
 } from "@alyvix/assistant-tools";
+import type { TestcaseEditor } from "@alyvix/graph-model";
 import type {
   AssistantAccess,
   AssistantEndReason,
@@ -45,6 +48,16 @@ export const MAX_USER_TEXT = 50_000;
  */
 export const MAX_TOOL_RESULT = 200_000;
 
+/** The code files that accepted changes gave new texts, kept so that the user can put them back. */
+export interface ReplacedCode {
+  /** The texts before the changes, by path. */
+  readonly old: CodeFiles;
+  /** The texts of the changes, by path: a file that holds another text now was edited since. */
+  readonly written: CodeFiles;
+  /** The user put the old texts back. */
+  readonly restored: boolean;
+}
+
 /** What the panel shows, in order. */
 export type Entry =
   | { readonly kind: "user"; readonly text: string }
@@ -56,8 +69,11 @@ export type Entry =
       /** Why the tool refused, in the words of the tool. */
       readonly message?: string;
     }
-  /** How the changes of a turn ended; `applied` without a review, as the user allowed. */
-  | { readonly kind: "settled"; readonly outcome: Outcome }
+  /**
+   * How the changes of a turn ended; `applied` without a review, as the user allowed. `code` for
+   * accepted changes that gave code files of nodes that were there already a new text.
+   */
+  | { readonly kind: "settled"; readonly outcome: Outcome; readonly code?: ReplacedCode }
   /** The user stopped the turn. */
   | { readonly kind: "stopped" }
   /** The turn made `MAX_TOOL_CALLS` tool calls and waits: `continueTurn` lets it go on. */
@@ -98,6 +114,9 @@ const NOTES: Readonly<Record<Outcome, string>> = {
   testcase_changed:
     "Note from Studio: the user changed the test case while your changes waited, so they were dropped. Read the test case again before you change it.",
 };
+
+const CODE_RESTORED =
+  "Note from Studio: the user put back the code that your changes had replaced in these files:";
 
 const notDone: ToolResult = {
   ok: false,
@@ -182,6 +201,9 @@ export class Conversation {
   private phase: ConversationState["phase"] = "idle";
   private readonly history: AssistantMessage[] = [];
   private readonly tools: readonly AssistantTool[];
+  private readonly assistantTools: AssistantTools;
+  /** The code that the accepted changes replaced, until an entry keeps it. */
+  private replaced: { old: CodeFiles; written: CodeFiles } = { old: {}, written: {} };
   /** The note about the changes of the last turn, until a request takes it. */
   private note: string | undefined;
   /** The request that goes on, until its end. */
@@ -193,11 +215,22 @@ export class Conversation {
 
   constructor(
     private readonly access: AssistantAccess,
-    private readonly assistantTools: AssistantTools,
+    editor: TestcaseEditor,
+    private readonly host: AssistantHost,
     definitions: readonly ToolDefinition[],
     model: string,
   ) {
     this.model = model;
+    this.assistantTools = new AssistantTools(editor, {
+      code: () => host.code(),
+      writeCode: (files, replaced) => {
+        this.keep(files, replaced);
+        host.writeCode(files, replaced);
+      },
+      review: (proposal) => host.review(proposal),
+      validate: (model, code) => host.validate(model, code),
+      session: (name, input) => host.session(name, input),
+    });
     // The schemas are JSON: they were written as JSON by the generator.
     this.tools = definitions.map(({ name, description, inputSchema }) => ({
       name,
@@ -252,6 +285,32 @@ export class Conversation {
     if (this.phase === "idle" && last?.kind === "failure" && last.code !== "too_long") {
       await this.turn();
     }
+  }
+
+  /**
+   * Puts back the code that the changes of the settled entry at `index` replaced, as typing does.
+   * `edited` without writing when a file holds another text than the changes gave it, unless
+   * `overwrite`. A file whose code node is gone is left out.
+   */
+  restoreCode(index: number, overwrite: boolean): "restored" | "edited" | "nothing" {
+    const entry = this.entries[index];
+    if (this.phase !== "idle" || entry?.kind !== "settled" || entry.code === undefined) {
+      return "nothing";
+    }
+    const { old, written, restored } = entry.code;
+    if (restored) return "nothing";
+    const now = this.host.code();
+    if (!overwrite && Object.entries(written).some(([path, text]) => now[path] !== text)) {
+      return "edited";
+    }
+    const files = Object.fromEntries(
+      Object.entries(old).filter(([path]) => now[path] !== undefined),
+    );
+    this.host.writeCode(files, {});
+    this.show(index, { ...entry, code: { ...entry.code, restored: true } });
+    const note = `${CODE_RESTORED} ${Object.keys(files).join(", ")}. Read them again before you change them.`;
+    this.note = this.note === undefined ? note : `${this.note}\n\n${note}`;
+    return "restored";
   }
 
   /** Stops the turn: the request is cancelled, and no other tool call is done. */
@@ -405,10 +464,33 @@ export class Conversation {
   /** The user reviews the changes of the turn; the next request tells the assistant the answer. */
   private async settle(): Promise<void> {
     const settled = await this.assistantTools.settle();
+    const accepted: Outcome = this.autoApply ? "applied" : "accepted";
+    const { old, written } = this.replaced;
+    this.replaced = { old: {}, written: {} };
+    const code = Object.keys(old).length > 0 ? { old, written, restored: false } : undefined;
+    if (settled === "accepted") {
+      this.add({ kind: "settled", outcome: accepted, ...(code === undefined ? {} : { code }) });
+      this.note = NOTES[accepted];
+      return;
+    }
+    // Changes accepted before a run or a recording of this turn may have changed code too.
+    if (code !== undefined) this.add({ kind: "settled", outcome: accepted, code });
     if (settled === "nothing") return;
-    const outcome = settled === "accepted" && this.autoApply ? "applied" : settled;
-    this.add({ kind: "settled", outcome });
-    this.note = NOTES[outcome];
+    this.add({ kind: "settled", outcome: settled });
+    this.note = NOTES[settled];
+  }
+
+  /** Keeps the first text that the changes of the turn replaced, and the last one they wrote. */
+  private keep(files: CodeFiles, replaced: CodeFiles): void {
+    for (const [path, text] of Object.entries(files)) {
+      const old = replaced[path];
+      // A new code node has no text to put back.
+      if (old === undefined || old === text) continue;
+      this.replaced = {
+        old: { [path]: old, ...this.replaced.old },
+        written: { ...this.replaced.written, [path]: text },
+      };
+    }
   }
 
   /** Puts the note into the conversation: before the text of the user, or as a text of its own. */

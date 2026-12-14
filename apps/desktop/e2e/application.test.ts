@@ -1336,7 +1336,11 @@ describe("the panel of the assistant", () => {
     await expect.poll(() => lastEntry().textContent()).toContain("I read it all.");
   });
 
-  test("a change of code is shown as its old and its new text", async () => {
+  test("a change of code is shown as its old and its new text, and the old code can be put back", async () => {
+    const writeSum = (id: string, code: string): AssistantStep[] => [
+      toolCall(id, "write_code_node", { node: "sum", code }),
+      assistantEnd,
+    ];
     await playAssistant(started.application, [
       [
         toolCall("k1", "add_node", {
@@ -1348,7 +1352,14 @@ describe("the panel of the assistant", () => {
         assistantEnd,
       ],
       [assistantEnd],
+      writeSum("k3", "total = 1 + 2 + 3\n"),
+      [assistantEnd],
+      writeSum("k4", "total = 4\n"),
+      [assistantEnd],
+      [toolCall("k5", "read_code_node", { node: "sum" }), assistantEnd],
+      [assistantEnd],
     ]);
+    const restore = '[data-test="assistant-code-restore"]';
     await send("Add a code node that sums.");
     await page.waitForSelector('[data-test="assistant-review-code"]');
     expect(
@@ -1360,12 +1371,75 @@ describe("the panel of the assistant", () => {
     expect(await page.textContent('[data-test="assistant-review-code-new"]')).toContain(
       "the code node is new",
     );
-    expect(await page.textContent('[data-test="assistant-review-undo"]')).toContain(
-      "Undo does not bring old code back",
+    // The code of a new node goes with its node.
+    expect(await page.textContent('[data-test="assistant-review-undo"]')).toBe(
+      "One undo takes all of it back.",
     );
-    await page.click('[data-test="assistant-reject"]');
+    await page.click('[data-test="assistant-accept"]');
     await turnEnded();
-    expect(await page.locator(editorNode("sum")).count()).toBe(0);
+    expect(await page.locator(restore).count()).toBe(0);
+
+    await send("Sum three numbers.");
+    await page.waitForSelector('[data-test="assistant-review-code"]');
+    expect(await page.textContent('[data-test="assistant-review-code-before"]')).toBe(
+      "total = 1 + 2\n",
+    );
+    expect(await page.textContent('[data-test="assistant-review-undo"]')).toBe(
+      "Undo does not bring old code back: after you accept, the conversation offers to put the old code back.",
+    );
+    await page.click('[data-test="assistant-accept"]');
+    await turnEnded();
+    expect(await lastEntry().textContent()).toContain(
+      "The old code of the files these changes rewrote is kept until you start a new conversation.",
+    );
+    await send("Make it four.");
+    await page.waitForSelector('[data-test="assistant-review-code"]');
+    await page.click('[data-test="assistant-accept"]');
+    await turnEnded();
+    expect(await page.locator(restore).count()).toBe(2);
+
+    // The file holds another text than this turn wrote: the panel asks first.
+    const second = entries()
+      .filter({ has: page.locator(restore) })
+      .first();
+    await second.locator(restore).click();
+    await page.waitForSelector('[data-test="assistant-code-question"]');
+    expect(await page.textContent('[data-test="assistant-code-question"]')).toBe(
+      "This code was changed after the assistant wrote it. Put the old code back and lose those changes, or keep the code as it is?",
+    );
+    expect(await activeTest()).toBe("assistant-code-keep");
+    await page.click('[data-test="assistant-code-keep"]');
+    expect(await page.locator('[data-test="assistant-code-question"]').count()).toBe(0);
+    expect(await activeTest()).toBe("assistant-code-restore");
+    await page.keyboard.press("Enter");
+    await page.click('[data-test="assistant-code-overwrite"]');
+    await page.waitForSelector('[data-test="assistant-code-restored"]');
+    expect(await page.textContent('[data-test="assistant-code-restored"]')).toContain(
+      "The old code is back.",
+    );
+    expect(await page.locator(restore).count()).toBe(1);
+    await expect.poll(activeTest).toBe("assistant-text");
+
+    // The code is the old one again, and the assistant hears it.
+    await send("Read it again.");
+    await turnEnded();
+    await expect.poll(async () => (await assistantRequests(started.application)).length).toBe(8);
+    const requests = await assistantRequests(started.application);
+    const asked = requests[6]?.["messages"];
+    expect(Array.isArray(asked) ? asked.at(-1) : undefined).toMatchObject({
+      role: "user",
+      text: expect.stringMatching(
+        /put back the code that your changes had replaced in these files: code\/sum\.py\./,
+      ),
+    });
+    const read = requests[7]?.["messages"];
+    expect(Array.isArray(read) ? read.at(-1) : undefined).toMatchObject({
+      role: "tool",
+      callId: "k5",
+      content: JSON.stringify({ code: "total = 1 + 2\n" }),
+    });
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => page.locator(editorNode("sum")).count()).toBe(0);
   });
 
   test("the panel and the review pass the accessibility rules in the light and in the dark theme", async () => {
