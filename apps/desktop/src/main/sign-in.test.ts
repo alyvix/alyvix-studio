@@ -215,6 +215,18 @@ test("a refusal, a provider that is not the one named, and a cancel each say wha
   ).rejects.toMatchObject({ code: "provider_failed" });
   provider.wrongIssuer = false;
 
+  // A provider whose address is not a secure one gets no request at all.
+  const asked = provider.asked.length;
+  await expect(
+    signInAtProvider(
+      fetch,
+      { ...found, issuer: base.replace("127.0.0.1", "provider.invalid") },
+      browser,
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: "provider_failed" });
+  expect(provider.asked.length).toBe(asked);
+
   // The user never finishes in the browser, and cancels in Studio.
   const cancel = new AbortController();
   const waiting = signInAtProvider(fetch, found, () => Promise.resolve(), cancel.signal);

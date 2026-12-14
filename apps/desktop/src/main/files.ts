@@ -9,6 +9,14 @@ import { open, rename, rm } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";
 
 /**
+ * A name as the name of a file: what a file name cannot hold, or what would name a folder, becomes
+ * an underscore. A name that comes from a server is shown in a save dialog only like this.
+ */
+export function fileNameOf(name: string): string {
+  return name.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_");
+}
+
+/**
  * Writes the whole file or nothing: a crash leaves the old file or the new one, never half. `mode`
  * is the permission of a new file on Linux and macOS (0o600: only the user).
  */

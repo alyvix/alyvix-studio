@@ -64,7 +64,11 @@ export interface ToolInputs {
    * ends the recording. Changes that wait for the user are shown to the user first.
    */
   start_recording: {
-    /** The address the browser opens. */
+    /**
+     * The address the browser opens: a web address that starts with http:// or https://.
+     *
+     * @pattern ^https?://
+     */
     readonly url?: string;
     /** The graph that gets the nodes. Without it: main. */
     readonly graph?: GraphRef;
@@ -79,7 +83,8 @@ export interface ToolInputs {
   inspect_page: Record<string, never>;
   /**
    * Counts the elements that a locator finds in the page of a paused run or of a recording, and
-   * highlights them for the user.
+   * highlights them for the user. It works only when the user allowed page content for this
+   * conversation.
    */
   test_locator: {
     /** A locator as the web nodes keep it, for example {"strategy": "role", "role": "button", "name": "Save"}. */

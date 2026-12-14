@@ -6,7 +6,7 @@
 // needs it. Opening and saving go through the session (`load`, `save`), as in Studio: the tool
 // server never reads or writes an archive itself.
 
-import { isAbsolute, parse } from "node:path";
+import { basename, isAbsolute, parse } from "node:path";
 import {
   AssistantTools,
   type AssistantHost,
@@ -123,6 +123,14 @@ const runGoesOn = refused(
 
 /** The test case files that the tool server opens and saves: a full path, ending with .alyvix. */
 function notTestcaseFile(path: string): ToolResult | undefined {
+  // On Windows a share makes the system sign in at another computer, and a name with a colon is a
+  // stream hidden in another file: the assistant gets neither.
+  if (process.platform === "win32" && (/^[\\/]{2}/.test(path) || basename(path).includes(":"))) {
+    return refused(
+      "not_a_local_file",
+      "The tool server opens and saves only files on a drive of this computer: a network share (a path that starts with \\\\) or a name with a colon is refused. Give the path with a drive letter, for example a share that the user connected as a drive.",
+    );
+  }
   if (isAbsolute(path) && path.toLowerCase().endsWith(".alyvix")) return undefined;
   return refused(
     "not_a_testcase_file",

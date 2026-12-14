@@ -1343,8 +1343,9 @@ _One turn of an assistant. Nothing reaches the test case of the editor before th
 - **When the user changes the test case meanwhile**, the proposal no longer fits: it is dropped,
   and the next tool call tells the assistant to read the test case again.
 - **Privacy.** The documents of a test case never hold the value of a secret. `inspect_page`
-  gives the content of a page, so it answers only when `pageContentAllowed` is set, which the
-  user does for a conversation.
+  gives the content of a page, and `test_locator` tells whether a page holds what a locator asks
+  for, so both answer only when `pageContentAllowed` is set, which the user does for a
+  conversation. `start_recording` opens only an address that starts with `http://` or `https://`.
 
 The host gives what the package cannot do alone (`AssistantHost`): the code files, the review,
 the validation by the runtime and the tools of the session. The package knows nothing of
@@ -1362,7 +1363,7 @@ program in which a user talks with an assistant (the client) starts it and calls
 more tools open, start and save a test case, because there is no window with an open one. The
 server starts the runtime as Studio does, applies a change as soon as it is called (the client
 asks its user before each call), and ends with its runtime when the client closes its input.
-`--allow-page-content` lets `inspect_page` give the content of pages. The parts, one tool call,
+`--allow-page-content` lets `inspect_page` and `test_locator` tell what pages hold. The parts, one tool call,
 the start and the end, the list of the tools, how to register the server in a client, what leaves
 the machine and what the client must ask its user are in [docs/tool-server.md](docs/tool-server.md).
 

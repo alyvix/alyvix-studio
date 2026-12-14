@@ -217,7 +217,9 @@ export class AssistantTools {
       }
       case "validate":
         return this.host.validate(this.model, this.code);
+      // What a locator finds tells what the page holds too, one question at a time.
       case "inspect_page":
+      case "test_locator":
         if (!this.pageContentAllowed) {
           return refused(
             "page_content_not_allowed",
@@ -240,7 +242,6 @@ export class AssistantTools {
         return this.host.session(name, input as ToolInputs[SessionTool]);
       }
       case "get_run_result":
-      case "test_locator":
         return this.host.session(name, input as ToolInputs[SessionTool]);
     }
   }

@@ -340,6 +340,9 @@ test("the content of a page is given only when the server was started to allow i
   const { text, isError } = await call(closed.client, "inspect_page");
   expect(isError).toBe(true);
   expect(text).toContain("--allow-page-content");
+  expect(
+    await call(closed.client, "test_locator", { locator: { strategy: "text", text: "Balance" } }),
+  ).toMatchObject({ isError: true, text: expect.stringContaining("--allow-page-content") });
 
   const allowed = await connect(new FakeRuntime(), true);
   await content(allowed.client, "new_testcase");
@@ -366,6 +369,29 @@ test("files that are not test cases and inputs that do not follow the schema are
   expect(wrong.text).toContain("path");
   expect(runtime.methods().filter((method) => method === "load")).toHaveLength(1);
 });
+
+test.runIf(process.platform === "win32")(
+  "a network share and a stream of a file are refused on Windows",
+  async () => {
+    const runtime = new FakeRuntime();
+    const { client } = await connect(runtime);
+    await content(client, "new_testcase");
+    for (const path of [
+      "\\\\elsewhere\\share\\login.alyvix",
+      "//elsewhere/share/login.alyvix",
+      file.replace(".alyvix", ".txt:login.alyvix"),
+    ]) {
+      for (const tool of ["open_testcase", "save_testcase"]) {
+        expect(await call(client, tool, { path })).toMatchObject({
+          isError: true,
+          text: expect.stringContaining("drive letter"),
+        });
+      }
+    }
+    expect(runtime.methods()).not.toContain("load");
+    expect(runtime.methods()).not.toContain("save");
+  },
+);
 
 test.each([
   ["runtime_not_configured", "Settings, Runtime"],

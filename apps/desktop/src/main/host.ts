@@ -41,6 +41,7 @@ import {
   listedPackages,
   PackagesInstall,
 } from "./packages.js";
+import { fileNameOf } from "./files.js";
 import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
@@ -380,7 +381,7 @@ export function registerHostHandlers(
 
   handle(appOrigin, "testcases.pick_to_save", async ({ suggestedName }, sender) => {
     const { filePath } = await dialog.showSaveDialog(windowOf(sender), {
-      defaultPath: `${suggestedName}.alyvix`,
+      defaultPath: `${fileNameOf(suggestedName)}.alyvix`,
       filters: TEST_CASE_FILTERS,
     });
     return fileLocation(filePath, sender);
@@ -602,6 +603,13 @@ export function registerHostHandlers(
       if ("value" in secret) {
         values[name] = secret.value;
         continue;
+      }
+      // The vault gives a run the secrets of its own test case, never those of another one.
+      if (secret.scope !== `parameter:${owned.testcaseId ?? ""}`) {
+        throw new HostError(
+          "not_allowed",
+          "Studio gives a run only the secrets kept for its own test case.",
+        );
       }
       const kept = await vault.value(secret.scope, secret.name);
       if (kept === undefined) {

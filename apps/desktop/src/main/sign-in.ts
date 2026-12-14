@@ -199,6 +199,8 @@ async function codeFlow(
   openBrowser: (address: string) => Promise<void>,
   signal: AbortSignal,
 ): Promise<ProviderToken> {
+  // The server names the provider: Studio asks it nothing unless its address is a secure one.
+  if (serverAddress(provider.issuer) === null) throw providerFailed();
   const issuer = provider.issuer.replace(/\/+$/, "");
   const discovery = await fetch(`${issuer}/.well-known/openid-configuration`, {
     headers: { accept: "application/json" },

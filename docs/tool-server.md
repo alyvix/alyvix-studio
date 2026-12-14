@@ -168,7 +168,7 @@ test case is open, and names `open_testcase` and `new_testcase`.
 | `get_run_result`       | The state of the last run, or how it ended: the failed nodes, the message, the measures         |
 | `start_recording`      | Opens a browser where the user records; each step becomes a node                                |
 | `inspect_page`         | The accessibility tree of the page of the recording (only with `--allow-page-content`)          |
-| `test_locator`         | Counts and highlights what a locator finds in the page of the recording                         |
+| `test_locator`         | Counts and highlights what a locator finds in that page (only with `--allow-page-content`)      |
 | `add_node`             | Adds a node of a node type; the description names every node type                               |
 | `remove_nodes`         | Takes nodes away, with their edges                                                              |
 | `move_nodes`           | Puts nodes at new places                                                                        |
@@ -215,9 +215,17 @@ How the tools behave without a window:
   browser shows its window, as the default of the run form of Studio.
 - **`start_recording`** answers as soon as the browser is open. The nodes come into the graph
   while the user records, after the node of `after`, each with the picture of its step; the user
-  ends the recording with the button in the page.
+  ends the recording with the button in the page. The address in `url` must start with `http://`
+  or `https://`: the browser of a recording never opens a file of the computer or a page of the
+  browser itself for an assistant.
 - **`inspect_page` and `test_locator`** work on the page of a recording. The runs of the tool
-  server never wait at a node, so there is no paused run to inspect.
+  server never wait at a node, so there is no paused run to inspect. Both tell what the page
+  holds (a locator can ask for a text, one question at a time), so both need
+  `--allow-page-content`.
+- **`open_testcase` and `save_testcase`** take the full path of a `.alyvix` file. On Windows the
+  path must have a drive letter: a network share (`\\computer\share\...`) would make the
+  system sign in at another computer, and a name with a colon is a stream hidden in another
+  file. A share that the user connected as a drive works.
 - **`validate`** writes the pins that the function of a `code.python` node declares into the
   config of the node, as "Update the pins" of Studio does, and names those nodes in
   `updated_pins`.
@@ -253,11 +261,11 @@ On macOS and Linux the short form does the same:
 }
 ```
 
-| Argument                   | Meaning                                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `--mcp`                    | Short form only: start the tool server instead of a window                                                     |
-| `--allow-page-content`     | `inspect_page` gives the content of pages to the client; without it, the tool refuses and says how to allow it |
-| `--user-data-dir=<folder>` | Read `settings.json` in this folder instead of the user data folder of Studio                                  |
+| Argument                   | Meaning                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `--mcp`                    | Short form only: start the tool server instead of a window                                                         |
+| `--allow-page-content`     | `inspect_page` and `test_locator` tell the client what pages hold; without it, they refuse and say how to allow it |
+| `--user-data-dir=<folder>` | Read `settings.json` in this folder instead of the user data folder of Studio                                      |
 
 The runtime is the one of the settings of Studio (**Settings, Runtime**); the variable
 `ALYVIX_STUDIO_PYTHON` can name it when the setting is empty. Studio has no installer yet, so the
@@ -277,8 +285,8 @@ usually runs at a provider. That is:
 - the code of code nodes;
 - the problems of a validation and the results of runs: names of nodes, messages of failures,
   measures. The runtime masks the values of secrets in everything it reports;
-- what a locator finds in a page (a count and rectangles), and, only with `--allow-page-content`,
-  the accessibility tree of the page of a recording, with its texts.
+- only with `--allow-page-content`: what a locator finds in the page of a recording (a count and
+  rectangles), and the accessibility tree of that page, with its texts.
 
 Never: the value of a secret parameter (no tool reads the vault, and the documents of a test case
 never hold one; a recorded field that hides its text reads a secret parameter), the pictures of

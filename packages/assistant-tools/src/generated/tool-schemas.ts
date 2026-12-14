@@ -117,7 +117,12 @@ export const generatedTools: readonly GeneratedTool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        url: { type: "string", description: "The address the browser opens." },
+        url: {
+          type: "string",
+          description:
+            "The address the browser opens: a web address that starts with http:// or https://.",
+          pattern: "^https?://",
+        },
         graph: {
           anyOf: [
             {
@@ -158,7 +163,7 @@ export const generatedTools: readonly GeneratedTool[] = [
     name: "test_locator",
     kind: "other",
     description:
-      "Counts the elements that a locator finds in the page of a paused run or of a recording, and highlights them for the user.",
+      "Counts the elements that a locator finds in the page of a paused run or of a recording, and highlights them for the user. It works only when the user allowed page content for this conversation.",
     inputSchema: {
       type: "object",
       properties: {

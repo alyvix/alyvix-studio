@@ -7,7 +7,7 @@
 // that folder.
 
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawn } from "cross-spawn";
 import { writeAtomically } from "./files.js";
 
@@ -95,7 +95,13 @@ export function startIde(command: readonly string[]): Promise<boolean> {
   return new Promise((resolve) => {
     // The words of the command are arguments, never a command line: where Windows needs its
     // command interpreter to start a script (`code` is one), the library escapes each of them.
-    const child = spawn(program, args, { detached: true, stdio: "ignore" });
+    // Windows looks for a program in the working folder first. Studio may have been started in
+    // the folder of a test case somebody sent, so the search starts in the folder of Studio.
+    const child = spawn(program, args, {
+      cwd: dirname(process.execPath),
+      detached: true,
+      stdio: "ignore",
+    });
     const finish = (started: boolean): void => {
       // The listeners stay: an error of the child that nobody hears would end Studio.
       clearTimeout(timer);

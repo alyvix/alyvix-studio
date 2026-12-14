@@ -29,7 +29,8 @@ export async function serveTools(argv: readonly string[], env: NodeJS.ProcessEnv
   // every start of the runtime.
   const userData = userDataFolder(argv, env);
   // Electron makes the folder for a window; here Studio may never have started for this user.
-  await mkdir(userData, { recursive: true });
+  // Only the user reads the folder, as when Studio itself makes it.
+  await mkdir(userData, { recursive: true, mode: 0o700 });
   const settings = await SettingsStore.open(userData, () => undefined);
   const session = new ToolSession({
     startRuntime: (listeners) =>

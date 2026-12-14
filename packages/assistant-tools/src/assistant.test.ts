@@ -192,10 +192,28 @@ test("the content of a page is given only when the user allowed it", async () =>
   expect(await tools.call("inspect_page", {})).toMatchObject({
     reason: "page_content_not_allowed",
   });
+  const locator = { strategy: "text", text: "Balance" };
+  expect(await tools.call("test_locator", { locator })).toMatchObject({
+    reason: "page_content_not_allowed",
+  });
   expect(host.sessionCalls).toEqual([]);
   tools.pageContentAllowed = true;
   expect(await tools.call("inspect_page", {})).toMatchObject({ ok: true });
-  expect(host.sessionCalls).toEqual(["inspect_page"]);
+  expect(await tools.call("test_locator", { locator })).toMatchObject({ ok: true });
+  expect(host.sessionCalls).toEqual(["inspect_page", "test_locator"]);
+});
+
+test("a recording opens only a web address", async () => {
+  const { host, tools } = start();
+  for (const url of ["file:///C:/Users", "chrome://settings", "javascript:alert(1)"]) {
+    expect(await tools.call("start_recording", { url })).toMatchObject({
+      reason: "invalid_input",
+    });
+  }
+  expect(host.sessionCalls).toEqual([]);
+  expect(await tools.call("start_recording", { url: "http://localhost:8080" })).toMatchObject({
+    ok: true,
+  });
 });
 
 test("the code of a code node waits with the other changes", async () => {
