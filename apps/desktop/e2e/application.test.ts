@@ -575,7 +575,14 @@ describe("the window", () => {
       require: "undefined",
       process: "undefined",
       module: "undefined",
-      api: ["droppedFile", "invoke", "onSaveRequested", "onSessionMessage", "onSettingsChanged"],
+      api: [
+        "droppedFile",
+        "invoke",
+        "onAssistantAnswer",
+        "onSaveRequested",
+        "onSessionMessage",
+        "onSettingsChanged",
+      ],
     });
   });
 
