@@ -108,7 +108,13 @@ export class AssistantTools {
   /** Does one tool call of the assistant. The input is checked against the schema of the tool. */
   async call(name: string, input: unknown): Promise<ToolResult> {
     const tool = tools.get(name);
-    if (tool === undefined) return refused("unknown_tool", `There is no tool named ${name}.`);
+    // The refusal is shown to the user too: it does not repeat a name that the assistant made up.
+    if (tool === undefined) {
+      return refused(
+        "unknown_tool",
+        "There is no tool with this name: call only the tools of the list.",
+      );
+    }
     const { valid, errors } = tool.validator.validate(input);
     if (!valid) {
       const issues = errors

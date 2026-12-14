@@ -24,6 +24,7 @@ import {
   type AssistantModel,
   type Disposable,
 } from "../host/index.js";
+import type { Translate } from "../app/testcase-file.js";
 import {
   Conversation,
   MAX_TOOL_CALLS,
@@ -31,6 +32,7 @@ import {
   type Entry,
   type Outcome,
 } from "./conversation.js";
+import { toolTitle } from "./tool-title.js";
 
 // The panel of the assistant: the conversation with the assistant that the user chose, the two
 // switches of privacy of the conversation, and what leaves this computer. The review of the
@@ -49,7 +51,8 @@ const props = defineProps<{
   hasSettings: boolean;
 }>();
 const emit = defineEmits<{ close: []; settings: [] }>();
-const { t } = useTranslation();
+const { t, i18next } = useTranslation();
+const translate: Translate = (key, values = {}) => i18next.t(key, values);
 const titleId = useId();
 
 /** The models the user set up; undefined while they are read. */
@@ -372,11 +375,11 @@ onBeforeUnmount(() => {
             <p v-else-if="entry.kind === 'tool'" class="assistant__tool" :data-state="entry.state">
               {{
                 entry.state === "running"
-                  ? t("assistant.tool.running", { name: entry.name })
+                  ? t("assistant.tool.running", { title: toolTitle(entry.name, translate) })
                   : entry.state === "done"
-                    ? t("assistant.tool.done", { name: entry.name })
+                    ? t("assistant.tool.done", { title: toolTitle(entry.name, translate) })
                     : t("assistant.tool.refused", {
-                        name: entry.name,
+                        title: toolTitle(entry.name, translate),
                         message: entry.message ?? "",
                       })
               }}
