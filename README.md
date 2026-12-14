@@ -1367,8 +1367,8 @@ each tool it uses.
 - **Two switches**, off at the start of each conversation: _Apply changes without asking_
   (`autoApply`: no review) and _Let the assistant read the page of the browser_
   (`pageContentAllowed`: the outline of a page and what a locator finds on it).
-- **The review lies over the canvas.** A sentence for each change ("Add the node Click to
-  Main"), the graph as it is and as it would be, side by side with the changed nodes marked (the
+- **The review lies over the canvas.** A sentence for each change (`Add the node “Click” to
+  “Main”`), the graph as it is and as it would be, side by side with the changed nodes marked (the
   view that compares two revisions), and the old and the new text of each code file. The test
   case takes no other change until the user accepts or rejects; one undo takes the accepted
   commands back. The answer goes to the assistant with the next request.

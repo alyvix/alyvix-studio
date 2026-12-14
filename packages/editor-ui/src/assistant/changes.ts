@@ -51,8 +51,11 @@ class Names {
     return id;
   }
 
+  /** The names of nodes, each in quotes, as a list. */
   nodes(ref: GraphRef, ids: readonly string[]): string {
-    return ids.map((id) => this.node(ref, id)).join(", ");
+    return ids
+      .map((id) => this.t("assistant.change.quoted", { name: this.node(ref, id) }))
+      .join(", ");
   }
 
   type(type: string): string {
@@ -81,23 +84,26 @@ class Names {
 
 /** One sentence for a command. */
 function sentence(command: Command, names: Names, t: Translate): string {
+  const q = (name: string): string => t("assistant.change.quoted", { name });
   switch (command.type) {
     case "add_node":
       return t("assistant.change.add_node", {
-        node: command.node.title ?? names.type(command.node.type),
-        graph: names.graph(command.graph),
+        node: q(command.node.title ?? names.type(command.node.type)),
+        graph: q(names.graph(command.graph)),
       });
     case "remove_nodes":
       return t("assistant.change.remove_nodes", {
         nodes: names.nodes(command.graph, command.nodes),
-        graph: names.graph(command.graph),
+        graph: q(names.graph(command.graph)),
       });
     case "move_nodes":
       return t("assistant.change.move_nodes", {
         nodes: names.nodes(command.graph, Object.keys(command.positions)),
       });
     case "resize_node":
-      return t("assistant.change.resize_node", { node: names.node(command.graph, command.node) });
+      return t("assistant.change.resize_node", {
+        node: q(names.node(command.graph, command.node)),
+      });
     case "orient_nodes":
       return t("assistant.change.orient_nodes", {
         nodes: names.nodes(command.graph, command.nodes),
@@ -105,63 +111,67 @@ function sentence(command: Command, names: Names, t: Translate): string {
     case "connect":
     case "disconnect":
       return t(`assistant.change.${command.type}`, {
-        from: names.node(command.graph, command.from[0]),
+        from: q(names.node(command.graph, command.from[0])),
         output: command.from[1],
-        to: names.node(command.graph, command.to[0]),
+        to: q(names.node(command.graph, command.to[0])),
         input: command.to[1],
       });
     case "set_input":
       return t("assistant.change.set_input", {
-        input: command.input,
-        node: names.node(command.graph, command.node),
+        input: q(command.input),
+        node: q(names.node(command.graph, command.node)),
       });
     case "update_node":
-      return t("assistant.change.update_node", { node: names.node(command.graph, command.node) });
+      return t("assistant.change.update_node", {
+        node: q(names.node(command.graph, command.node)),
+      });
     case "add_group":
       return t("assistant.change.add_group", {
-        group: command.group.name,
+        group: q(command.group.name),
         nodes: names.nodes(command.graph, command.nodes),
       });
     case "remove_group":
     case "update_group":
       return t(`assistant.change.${command.type}`, {
-        group: names.group(command.graph, command.group),
+        group: q(names.group(command.graph, command.group)),
       });
     case "collapse_group":
       return t(
         command.collapsed ? "assistant.change.collapse_group" : "assistant.change.expand_group",
-        { group: names.group(command.graph, command.group) },
+        { group: q(names.group(command.graph, command.group)) },
       );
     case "add_function":
-      return t("assistant.change.add_function", { function: command.function.name });
+      return t("assistant.change.add_function", { function: q(command.function.name) });
     case "remove_function":
     case "update_function":
-      return t(`assistant.change.${command.type}`, { function: names.function(command.function) });
+      return t(`assistant.change.${command.type}`, {
+        function: q(names.function(command.function)),
+      });
     case "rename_function_pin":
       return t("assistant.change.rename_function_pin", {
-        pin: command.pin,
-        id: command.id,
-        function: names.function(command.function),
+        pin: q(command.pin),
+        id: q(command.id),
+        function: q(names.function(command.function)),
       });
     case "function_from_nodes":
       return t("assistant.change.function_from_nodes", {
         nodes: names.nodes(command.graph, command.nodes),
-        function: command.function.name,
+        function: q(command.function.name),
       });
     case "expand_function":
       return t("assistant.change.expand_function", {
-        node: names.node(command.graph, command.node),
+        node: q(names.node(command.graph, command.node)),
       });
     case "add_variable":
-      return t("assistant.change.add_variable", { variable: command.variable.name });
+      return t("assistant.change.add_variable", { variable: q(command.variable.name) });
     case "update_variable":
     case "remove_variable":
-      return t(`assistant.change.${command.type}`, { variable: command.variable });
+      return t(`assistant.change.${command.type}`, { variable: q(command.variable) });
     case "add_parameter":
-      return t("assistant.change.add_parameter", { parameter: command.parameter.name });
+      return t("assistant.change.add_parameter", { parameter: q(command.parameter.name) });
     case "update_parameter":
     case "remove_parameter":
-      return t(`assistant.change.${command.type}`, { parameter: command.parameter });
+      return t(`assistant.change.${command.type}`, { parameter: q(command.parameter) });
     case "add_screenshot":
     case "remove_screenshot":
       return t(`assistant.change.${command.type}`);
@@ -174,7 +184,9 @@ export function changeSentences(proposal: Proposal, t: Translate): string[] {
   return [
     ...proposal.commands.map((command) => sentence(command, names, t)),
     ...Object.keys(proposal.code).map((file) =>
-      t("assistant.change.code", { node: names.codeNode(file) }),
+      t("assistant.change.code", {
+        node: t("assistant.change.quoted", { name: names.codeNode(file) }),
+      }),
     ),
   ];
 }

@@ -1252,6 +1252,7 @@
       "locked": "Accept or reject the changes of the assistant first: the test case takes no other change while they wait."
     },
     "change": {
+      "quoted": "“{{name}}”",
       "add_node": "Add the node {{node}} to {{graph}}",
       "remove_nodes": "Remove {{nodes}} from {{graph}}",
       "move_nodes": "Move {{nodes}}",

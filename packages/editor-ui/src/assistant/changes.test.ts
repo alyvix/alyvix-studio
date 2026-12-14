@@ -59,11 +59,11 @@ test("each change is a sentence with the names that the canvas shows", async () 
   });
 
   expect(changeSentences(proposal, translate)).toEqual([
-    "Add the node Open the shop to Main",
-    "Add the node Click to Main",
-    "Connect Open the shop (then) to Click (in)",
-    "Add the node Sum to Main",
-    "Change the code of Sum",
+    "Add the node “Open the shop” to “Main”",
+    "Add the node “Click” to “Main”",
+    "Connect “Open the shop” (then) to “Click” (in)",
+    "Add the node “Sum” to “Main”",
+    "Change the code of “Sum”",
   ]);
   expect(codeNodeName(proposal, "code/sum.py", translate)).toBe("Sum");
   expect(codeNodeName(proposal, "notes.txt", translate)).toBe("notes.txt");
@@ -85,7 +85,7 @@ test("a node that the changes remove keeps the name it had before", async () => 
     (tools) => tools.call("remove_nodes", { graph: main, nodes: ["press"] }),
     start.after,
   );
-  expect(changeSentences(removal, translate)).toEqual(["Remove Buy from Main"]);
+  expect(changeSentences(removal, translate)).toEqual(["Remove “Buy” from “Main”"]);
 });
 
 test("every command has its sentence in the English texts", () => {

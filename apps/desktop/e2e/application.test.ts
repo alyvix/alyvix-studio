@@ -1133,9 +1133,9 @@ describe("the panel of the assistant", () => {
     expect(
       await page.locator('[data-test="assistant-review-changes"] li').allTextContents(),
     ).toEqual([
-      "Add the node Go to to Main",
-      "Add the node Click to Main",
-      "Connect Go to (then) to Click (in)",
+      "Add the node “Go to” to “Main”",
+      "Add the node “Click” to “Main”",
+      "Connect “Go to” (then) to “Click” (in)",
     ]);
     await page.waitForSelector(`[data-test="assistant-review-after"] ${canvasNode("press")}`);
     expect(
@@ -1324,7 +1324,7 @@ describe("the panel of the assistant", () => {
     await page.waitForSelector('[data-test="assistant-review-code"]');
     expect(
       await page.locator('[data-test="assistant-review-changes"] li').allTextContents(),
-    ).toEqual(["Add the node Sum to Main", "Change the code of Sum"]);
+    ).toEqual(["Add the node “Sum” to “Main”", "Change the code of “Sum”"]);
     expect(await page.textContent('[data-test="assistant-review-code-after"]')).toBe(
       "total = 1 + 2\n",
     );
