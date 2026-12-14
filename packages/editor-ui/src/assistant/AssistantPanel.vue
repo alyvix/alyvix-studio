@@ -28,6 +28,7 @@ import type { Translate } from "../app/testcase-file.js";
 import {
   Conversation,
   MAX_TOOL_CALLS,
+  MAX_USER_TEXT,
   type ConversationState,
   type Entry,
   type Outcome,
@@ -71,6 +72,15 @@ const text = ref("");
 let listening: Disposable | undefined;
 
 const answering = computed(() => state.value.phase === "answering");
+/** Said before sending, so a long text is never lost in a failed request. */
+const tooLong = computed(() =>
+  text.value.length > MAX_USER_TEXT
+    ? t("assistant.message_too_long", {
+        length: text.value.length.toLocaleString(i18next.language),
+        max: MAX_USER_TEXT.toLocaleString(i18next.language),
+      })
+    : "",
+);
 
 /** A new conversation on the test case of the editor, with both switches off. */
 function startConversation(): void {
@@ -147,7 +157,14 @@ watch(
 
 async function send(): Promise<void> {
   const sent = text.value;
-  if (answering.value || sent.trim() === "" || conversation.value === undefined) return;
+  if (
+    answering.value ||
+    sent.trim() === "" ||
+    tooLong.value !== "" ||
+    conversation.value === undefined
+  ) {
+    return;
+  }
   text.value = "";
   restarted.value = false;
   await conversation.value.send(sent);
@@ -179,6 +196,7 @@ const FAILURES: Readonly<Record<AssistantFailure, string>> = {
   model_unavailable: t("assistant.failure.model_unavailable"),
   rate_limited: t("assistant.failure.rate_limited"),
   not_set_up: t("assistant.failure.not_set_up"),
+  too_long: t("assistant.failure.too_long"),
   failed: t("assistant.failure.failed"),
 };
 
@@ -203,7 +221,10 @@ function notice(entry: Entry): string {
   }
 }
 
-/** The last entry offers its way on: Continue after the limit, Try again after a failure. */
+/**
+ * The last entry offers its way on: Continue after the limit, Try again after a failure, and a new
+ * conversation when this one is too long.
+ */
 function isLast(index: number): boolean {
   return !answering.value && index === state.value.entries.length - 1;
 }
@@ -395,15 +416,26 @@ onBeforeUnmount(() => {
               >
                 {{ t("assistant.continue") }}
               </cv-button>
-              <cv-button
-                v-if="entry.kind === 'failure' && isLast(index)"
-                kind="secondary"
-                size="sm"
-                data-test="assistant-retry"
-                @click="conversation?.retry()"
-              >
-                {{ t("assistant.retry") }}
-              </cv-button>
+              <template v-if="entry.kind === 'failure' && isLast(index)">
+                <cv-button
+                  v-if="entry.code === 'too_long'"
+                  kind="secondary"
+                  size="sm"
+                  data-test="assistant-restart"
+                  @click="newConversation"
+                >
+                  {{ t("assistant.new") }}
+                </cv-button>
+                <cv-button
+                  v-else
+                  kind="secondary"
+                  size="sm"
+                  data-test="assistant-retry"
+                  @click="conversation?.retry()"
+                >
+                  {{ t("assistant.retry") }}
+                </cv-button>
+              </template>
             </template>
           </li>
           <li
@@ -425,6 +457,7 @@ onBeforeUnmount(() => {
           data-test="assistant-text"
           :label="t('assistant.message')"
           :helper-text="t('assistant.message_help')"
+          :invalid-message="tooLong"
           :rows="3"
           @keydown="keyPressed"
         />
@@ -434,7 +467,7 @@ onBeforeUnmount(() => {
           size="sm"
           type="submit"
           data-test="assistant-send"
-          :disabled="text.trim() === ''"
+          :disabled="text.trim() === '' || tooLong !== ''"
         >
           {{ t("assistant.send") }}
         </cv-button>

@@ -1209,6 +1209,7 @@
     "reviewing": "The changes of the assistant wait for your review over the canvas.",
     "message": "Message to the assistant",
     "message_help": "Enter sends the message; Shift and Enter start a new line.",
+    "message_too_long": "The message has {{length}} characters; the assistant takes at most {{max}}. Make it shorter, then send it.",
     "send": "Send",
     "stop": "Stop",
     "continue": "Continue",
@@ -1273,6 +1274,7 @@
       "model_unavailable": "The provider does not offer this model any more. Choose another model in the settings, then try again.",
       "rate_limited": "The provider takes no more requests for now: too many were sent, or the credit is used up. Wait a minute, then try again.",
       "not_set_up": "This assistant is not set up any more. Choose another one, or add it again in the settings, then try again.",
+      "too_long": "The conversation is too long for this assistant. Start a new conversation.",
       "failed": "The assistant did not answer. Try again; if it fails again, start a new conversation."
     },
     "review": {

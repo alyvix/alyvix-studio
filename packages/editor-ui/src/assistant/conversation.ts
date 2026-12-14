@@ -32,6 +32,19 @@ const INSTRUCTIONS = `${ASSISTANT_INSTRUCTIONS} ${REVIEW_INSTRUCTIONS}`;
 /** The most tool calls of one turn: then the turn waits until the user lets it go on. */
 export const MAX_TOOL_CALLS = 25;
 
+/**
+ * The longest text of the user, in characters. Far below what one message may hold on its way to
+ * the host, so a text that the panel lets through always fits.
+ */
+export const MAX_USER_TEXT = 50_000;
+
+/**
+ * The longest result of a tool that goes to the assistant, in characters: about 50,000 tokens.
+ * A longer one, such as the page tree of a large page, would fill most of what a model reads at
+ * once, and the conversation could not go on.
+ */
+export const MAX_TOOL_RESULT = 200_000;
+
 /** What the panel shows, in order. */
 export type Entry =
   | { readonly kind: "user"; readonly text: string }
@@ -98,6 +111,7 @@ const FAILURES: ReadonlySet<string> = new Set<AssistantFailure>([
   "model_unavailable",
   "rate_limited",
   "not_set_up",
+  "too_long",
   "failed",
 ]);
 
@@ -137,11 +151,24 @@ export function checkedEvent(event: unknown): AssistantEvent | undefined {
   }
 }
 
+/** A result cut at `MAX_TOOL_RESULT`, with a note that tells the assistant how to ask for less. */
+function shortened(content: string): string {
+  if (content.length <= MAX_TOOL_RESULT) return content;
+  return `${content.slice(0, MAX_TOOL_RESULT)}
+
+Note from Studio: this result was cut after ${MAX_TOOL_RESULT} of its ${content.length} characters, so it is not complete JSON. Ask for less at a time: get_node for one node instead of the whole outline, test_locator for one element instead of the whole page.`;
+}
+
 /** The result of a tool call as the assistant gets it: JSON text, or the sentence of a refusal. */
 function toolMessage(callId: string, result: ToolResult): AssistantMessage {
   return result.ok
-    ? { role: "tool", callId, content: JSON.stringify(result.content) ?? "null", error: false }
-    : { role: "tool", callId, content: result.message, error: true };
+    ? {
+        role: "tool",
+        callId,
+        content: shortened(JSON.stringify(result.content) ?? "null"),
+        error: false,
+      }
+    : { role: "tool", callId, content: shortened(result.message), error: true };
 }
 
 /**
@@ -206,9 +233,9 @@ export class Conversation {
     return { dispose: () => this.listeners.delete(listener) };
   }
 
-  /** Sends a text of the user, and does the turn that answers it. */
+  /** Sends a text of the user, and does the turn that answers it. A text over `MAX_USER_TEXT` is not sent. */
   async send(text: string): Promise<void> {
-    if (this.phase !== "idle" || text.trim() === "") return;
+    if (this.phase !== "idle" || text.trim() === "" || text.length > MAX_USER_TEXT) return;
     this.history.push({ role: "user", text });
     this.add({ kind: "user", text });
     await this.turn();
@@ -219,9 +246,12 @@ export class Conversation {
     if (this.phase === "idle" && this.entries.at(-1)?.kind === "limit") await this.turn();
   }
 
-  /** Sends the request that failed again. */
+  /** Sends the request that failed again; a conversation that is too long only starts anew. */
   async retry(): Promise<void> {
-    if (this.phase === "idle" && this.entries.at(-1)?.kind === "failure") await this.turn();
+    const last = this.entries.at(-1);
+    if (this.phase === "idle" && last?.kind === "failure" && last.code !== "too_long") {
+      await this.turn();
+    }
   }
 
   /** Stops the turn: the request is cancelled, and no other tool call is done. */

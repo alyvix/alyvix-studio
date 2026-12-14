@@ -1236,16 +1236,19 @@ describe("the panel of the assistant", () => {
     await playAssistant(started.application, [read, [assistantEnd], read, [assistantEnd]]);
     await send("What is on the page?");
     await turnEnded();
-    const refusal = entries().filter({ hasText: "inspect_page" }).last();
-    expect(await refusal.textContent()).toContain("The user has not allowed the content of pages");
+    const refusal = entries().filter({ hasText: "Reading the page in the browser" }).last();
+    expect(await refusal.textContent()).toContain(
+      "Reading the page in the browser: refused. The user has not allowed the content of pages",
+    );
+    expect(await refusal.textContent()).not.toContain("inspect_page");
 
     await toggle("assistant-page-content");
     await send("Now you may read it.");
     await turnEnded();
     // Allowed, the tool reaches the window, which has no browser open.
-    expect(await entries().filter({ hasText: "inspect_page" }).last().textContent()).toContain(
-      "No browser is open",
-    );
+    expect(
+      await entries().filter({ hasText: "Reading the page in the browser" }).last().textContent(),
+    ).toContain("No browser is open");
     // The refusal went to the assistant as the result of its call.
     const messages = (await assistantRequests(started.application))[1]?.["messages"];
     expect(Array.isArray(messages) ? messages.at(-1) : undefined).toMatchObject({
@@ -1292,6 +1295,32 @@ describe("the panel of the assistant", () => {
     const [first, second] = await assistantRequests(started.application);
     expect(second?.["messages"]).toEqual(first?.["messages"]);
     expect(await page.locator('[data-test="assistant-retry"]').count()).toBe(0);
+  });
+
+  test("a conversation that is too long offers a new one, and a message that is too long is not sent", async () => {
+    await playAssistant(started.application, [
+      [{ kind: "failure", code: "too_long" }],
+      [{ kind: "text", text: "A fresh start." }, assistantEnd],
+    ]);
+    await send("And one more thing.");
+    await page.waitForSelector('[data-test="assistant-restart"]');
+    expect(await lastEntry().textContent()).toContain(
+      "The conversation is too long for this assistant. Start a new conversation.",
+    );
+    expect(await page.locator('[data-test="assistant-retry"]').count()).toBe(0);
+    await page.click('[data-test="assistant-restart"]');
+    await expect.poll(() => entries().count()).toBe(0);
+    await expect.poll(activeTest).toBe("assistant-text");
+
+    await page.fill('[data-test="assistant-text"]', "x".repeat(50_001));
+    expect(await page.textContent(".assistant__input .bx--form-requirement")).toContain(
+      "The message has 50,001 characters; the assistant takes at most 50,000. Make it shorter",
+    );
+    expect(await page.isDisabled('[data-test="assistant-send"]')).toBe(true);
+    await page.keyboard.press("Enter");
+    expect(await assistantRequests(started.application)).toHaveLength(1);
+    await send("Short again.");
+    await expect.poll(() => lastEntry().textContent()).toContain("A fresh start.");
   });
 
   test("a turn waits after many tool calls, and Continue lets it go on", async () => {

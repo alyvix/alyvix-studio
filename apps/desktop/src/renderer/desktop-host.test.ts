@@ -3,12 +3,14 @@
 
 import { expect, test } from "vitest";
 import type { AssistantEvent, JsonObject } from "@alyvix/editor-ui/host";
-import type {
-  AssistantAnswer,
-  DesktopApi,
-  HostChannel,
-  HostReply,
-  SessionMessage,
+import {
+  MAX_ASSISTANT_MESSAGES,
+  MAX_ASSISTANT_TEXT,
+  type AssistantAnswer,
+  type DesktopApi,
+  type HostChannel,
+  type HostReply,
+  type SessionMessage,
 } from "../shared/ipc.js";
 import { createDesktopHost } from "./desktop-host.js";
 
@@ -305,6 +307,35 @@ test("a request that the main process refuses ends with the failure its code nam
     (event) => oddHeard.push(event),
   );
   await expect.poll(() => oddHeard).toEqual([{ kind: "failure", code: "failed", message: "No." }]);
+});
+
+test("a conversation over the limits of a request is too long, and nothing is sent", () => {
+  const { api, asked } = fakeApi({});
+  const host = createDesktopHost(api);
+  const heard: AssistantEvent[] = [];
+  const many = Array.from({ length: MAX_ASSISTANT_MESSAGES + 1 }, () => ({
+    role: "user" as const,
+    text: "Hello.",
+  }));
+  host.assistant.request({ model: "m", instructions: "", messages: many, tools: [] }, (event) =>
+    heard.push(event),
+  );
+  const long = [
+    {
+      role: "tool" as const,
+      callId: "c1",
+      content: "x".repeat(MAX_ASSISTANT_TEXT + 1),
+      error: false,
+    },
+  ];
+  host.assistant.request({ model: "m", instructions: "", messages: long, tools: [] }, (event) =>
+    heard.push(event),
+  );
+  expect(heard).toEqual([
+    { kind: "failure", code: "too_long" },
+    { kind: "failure", code: "too_long" },
+  ]);
+  expect(asked).toEqual([]);
 });
 
 test("settings are read and written by dotted name,and their changes are heard until disposed", async () => {

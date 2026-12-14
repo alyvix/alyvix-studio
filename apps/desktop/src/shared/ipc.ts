@@ -271,9 +271,9 @@ const assistantRequestId = {
 } as const;
 
 /** The longest text of one message of a conversation with an assistant. */
-const MAX_ASSISTANT_TEXT = 1_000_000;
+export const MAX_ASSISTANT_TEXT = 1_000_000;
 /** The most messages of a conversation, and the most tools, that go to an assistant at once. */
-const MAX_ASSISTANT_MESSAGES = 5000;
+export const MAX_ASSISTANT_MESSAGES = 5000;
 const MAX_ASSISTANT_TOOLS = 200;
 
 const assistantToolCall = {

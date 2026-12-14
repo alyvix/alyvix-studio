@@ -128,8 +128,10 @@ Rules that every implementation follows:
   of the conversation and the tools, and gives the answer as events: `text` (a part of the text,
   as it comes), `tool_call`, then one `end` (`complete`, or `max_length` when the answer was cut)
   or one `failure`. The code of a failure names what the user can do: `offline`, `key_refused`,
-  `model_unavailable`, `rate_limited`, `not_set_up`, or `failed` with a message that can be
-  shown. Disposing of the request cancels it, and no event comes after that. The host chooses
+  `model_unavailable`, `rate_limited`, `not_set_up`, `too_long` (the conversation is longer than
+  the model or the host takes: only a new conversation goes on), or `failed` with a message that
+  can be shown. The desktop host answers `too_long` itself, without a request to the main
+  process, for a conversation over the limits of its channel. Disposing of the request cancels it, and no event comes after that. The host chooses
   the provider and keeps its key; the editor never sees one. The tools themselves run in the
   editor, which sends their results with the next request. The desktop host answers `models`
   with an empty list and refuses a request with `not_set_up`, until assistants can be set up.

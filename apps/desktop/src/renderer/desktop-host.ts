@@ -14,7 +14,14 @@ import {
   type SessionCloseReason,
   type SessionEvent,
 } from "@alyvix/editor-ui/host";
-import type { DesktopApi, HostChannel, HostReply, HostRequests } from "../shared/ipc.js";
+import {
+  MAX_ASSISTANT_MESSAGES,
+  MAX_ASSISTANT_TEXT,
+  type DesktopApi,
+  type HostChannel,
+  type HostReply,
+  type HostRequests,
+} from "../shared/ipc.js";
 
 interface SessionListeners {
   readonly event: Set<(event: SessionEvent) => void>;
@@ -234,6 +241,19 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
     assistant: {
       models: () => ask("assistant.models", {}),
       request: ({ model, instructions, messages, tools }, listener) => {
+        // The main process would refuse it as a request it does not understand: the user can
+        // only start a new conversation, and the failure says so.
+        const tooLong =
+          messages.length > MAX_ASSISTANT_MESSAGES ||
+          messages.some(
+            (message) =>
+              (message.role === "tool" ? message.content : message.text).length >
+              MAX_ASSISTANT_TEXT,
+          );
+        if (tooLong) {
+          listener({ kind: "failure", code: "too_long" });
+          return { dispose: () => undefined };
+        }
         const request = ++lastRequest;
         answers.set(request, listener);
         ask("assistant.request", {
@@ -269,6 +289,7 @@ const ASSISTANT_FAILURES: ReadonlySet<string> = new Set<AssistantFailure>([
   "model_unavailable",
   "rate_limited",
   "not_set_up",
+  "too_long",
 ]);
 
 /** The failure of an assistant that the code of a refusal names; `failed` for any other code. */

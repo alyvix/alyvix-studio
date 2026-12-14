@@ -20,7 +20,14 @@ import type {
   AssistantRequest,
   JsonObject,
 } from "../host/index.js";
-import { Conversation, MAX_TOOL_CALLS, checkedEvent, type Entry } from "./conversation.js";
+import {
+  Conversation,
+  MAX_TOOL_CALLS,
+  MAX_TOOL_RESULT,
+  MAX_USER_TEXT,
+  checkedEvent,
+  type Entry,
+} from "./conversation.js";
 
 const main = { kind: "event", id: "main" } as const;
 
@@ -52,6 +59,8 @@ class FakeHost implements AssistantHost {
   readonly sessionCalls: string[] = [];
   /** Holds the session tools until the test lets them go. */
   hold: Promise<void> = Promise.resolve();
+  /** What the session tools answer. */
+  page: JsonObject = { outline: "a page" };
 
   code(): CodeFiles {
     return {};
@@ -73,7 +82,7 @@ class FakeHost implements AssistantHost {
   async session(name: string): Promise<ToolResult> {
     this.sessionCalls.push(name);
     await this.hold;
-    return { ok: true, content: { outline: "a page" } };
+    return { ok: true, content: this.page };
   }
 }
 
@@ -306,6 +315,38 @@ test.each([
     expect(conversation.state.entries.at(-1)).toEqual({ kind: "assistant", text: "Here I am." });
   },
 );
+
+test("a tool result that is too long is cut, and the assistant is told how to ask for less", async () => {
+  const { access, conversation, host } = start([[call("inspect_page", {}), end], [end]]);
+  conversation.pageContentAllowed = true;
+  host.page = { outline: "x".repeat(MAX_TOOL_RESULT * 2) };
+  await conversation.send("What is on the page?");
+  const result = access.requests[1]?.messages.at(-1);
+  const content = result?.role === "tool" ? result.content : "";
+  expect(content.length).toBeLessThan(MAX_TOOL_RESULT + 1000);
+  expect(content.startsWith(`{"outline":"xxx`)).toBe(true);
+  expect(content).toMatch(
+    /Note from Studio: this result was cut after 200000 of its 4000\d\d characters/,
+  );
+  expect(content).toContain("Ask for less at a time");
+});
+
+test("a text of the user over the longest length is not sent", async () => {
+  const { access, conversation } = start([[{ kind: "text", text: "Read it." }, end]]);
+  await conversation.send("x".repeat(MAX_USER_TEXT + 1));
+  expect(access.requests).toEqual([]);
+  expect(conversation.state.entries).toEqual([]);
+  await conversation.send("x".repeat(MAX_USER_TEXT));
+  expect(access.requests).toHaveLength(1);
+});
+
+test("a conversation too long for the assistant cannot be tried again", async () => {
+  const { access, conversation } = start([[{ kind: "failure", code: "too_long" }]]);
+  await conversation.send("Hello.");
+  expect(conversation.state.entries.at(-1)).toEqual({ kind: "failure", code: "too_long" });
+  await conversation.retry();
+  expect(access.requests).toHaveLength(1);
+});
 
 test("an event of another shape ends the request as a failure", async () => {
   const { conversation, access } = start([

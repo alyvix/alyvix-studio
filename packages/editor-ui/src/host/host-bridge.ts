@@ -619,10 +619,18 @@ export interface AssistantRequest {
  * - `model_unavailable`: the provider does not offer the model any more.
  * - `rate_limited`: too many requests, or the credit is used up, for now.
  * - `not_set_up`: no assistant is set up with this id.
+ * - `too_long`: the conversation is longer than the model or the host takes; only a new
+ *   conversation goes on.
  * - `failed`: any other failure.
  */
 export type AssistantFailure =
-  "offline" | "key_refused" | "model_unavailable" | "rate_limited" | "not_set_up" | "failed";
+  | "offline"
+  | "key_refused"
+  | "model_unavailable"
+  | "rate_limited"
+  | "not_set_up"
+  | "too_long"
+  | "failed";
 
 /**
  * - `complete`: the assistant ended its answer, or made its tool calls.

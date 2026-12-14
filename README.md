@@ -1360,21 +1360,25 @@ The button **Assistant** of the top bar, or Control+Shift+A (Shift+Command+A on 
 panel at the right of the canvas (`packages/editor-ui/src/assistant`). Its border changes its width,
 which the setting `editor.panels` keeps, and closes it. The user writes what to change, and the
 assistant changes the test case with the tools above; the panel shows its text as it comes and
-each tool it uses.
+what each tool does, in plain words (`assistant.tools` of the translations), never its name.
 
 - **What leaves the computer** is said in the panel at all times, with the name of the assistant:
   the test case and what the tools answer, never the value of a secret, never a picture.
 - **Two switches**, off at the start of each conversation: _Apply changes without asking_
   (`autoApply`: no review) and _Let the assistant read the page of the browser_
   (`pageContentAllowed`: the outline of a page and what a locator finds on it).
-- **The review lies over the canvas.** A sentence for each change (`Add the node “Click” to
-  “Main”`), the graph as it is and as it would be, side by side with the changed nodes marked (the
-  view that compares two revisions), and the old and the new text of each code file. The test
-  case takes no other change until the user accepts or rejects; one undo takes the accepted
-  commands back. The answer goes to the assistant with the next request.
+- **The review lies over the canvas.** A sentence for each change, such as
+  `Add the node “Click” to “Main”`; the graph as it is and as it would be, side by side with the
+  changed nodes marked (the view that compares two revisions); and the old and the new text of
+  each code file. The test case takes no other change until the user accepts or rejects; one undo
+  takes the accepted commands back. The answer goes to the assistant with the next request.
 - **A turn has an end.** Stop cancels the request at once; after 25 tool calls the turn waits for
   Continue; a request that fails says why (no network, a key that the provider refused, a model
   that is gone, too many requests) and Try again sends it once more, without losing the message.
+- **Long texts have limits, said before they hurt.** The panel does not send a message over 50,000
+  characters and says so under the input; a tool result over 200,000 characters is cut, and the
+  assistant is told how to ask for less; a conversation that the assistant or the host cannot
+  take any more ends with _New conversation_ in the place of Try again.
 - **Another test case starts another conversation**, because the tools work on one test case.
 
 ```mermaid
