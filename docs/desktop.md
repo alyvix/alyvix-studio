@@ -1360,16 +1360,17 @@ to end with Studio"), which builds the images, starts them with
 `packaging/container/check/end-to-end.sh` and gives the test these variables; without them the
 test is skipped:
 
-| Variable                      | What it is                                                                                   |
-| ----------------------------- | -------------------------------------------------------------------------------------------- |
-| `ALYVIX_E2E_SERVER`           | The address of the server                                                                    |
-| `ALYVIX_E2E_TENANT`           | The tenant of the test                                                                       |
-| `ALYVIX_E2E_TOKEN_FILE`       | A file with a personal access token of the role editor of the tenant                         |
-| `ALYVIX_E2E_CERTIFICATE_FILE` | The certificate that the server shows, which Studio asks to trust                            |
-| `ALYVIX_E2E_SITE`             | The page to record, at an address that the runner of the tenant opens too                    |
-| `ALYVIX_E2E_RUNNER_ID`        | Optional: the runner that must run the schedule                                              |
-| `ALYVIX_E2E_COLLECTOR_FILE`   | Optional: the file where the OpenTelemetry collector of the tenant writes                    |
-| `ALYVIX_E2E_EVIDENCE_DIR`     | Optional: where a failed step leaves pictures, the nodes it read and a copy of the test case |
+| Variable                      | What it is                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ALYVIX_E2E_SERVER`           | The address of the server                                                                                                                  |
+| `ALYVIX_E2E_TENANT`           | The tenant of the test                                                                                                                     |
+| `ALYVIX_E2E_TOKEN_FILE`       | A file with a personal access token of the role editor of the tenant                                                                       |
+| `ALYVIX_E2E_CERTIFICATE_FILE` | The certificate that the server shows, which Studio asks to trust                                                                          |
+| `ALYVIX_E2E_SITE`             | The page to record, at an address that the runner of the tenant opens too                                                                  |
+| `ALYVIX_E2E_RUNNER_ID`        | Optional: the runner that must run the schedule                                                                                            |
+| `ALYVIX_E2E_COLLECTOR_FILE`   | Optional: the file where the OpenTelemetry collector of the tenant writes                                                                  |
+| `ALYVIX_E2E_EVIDENCE_DIR`     | Optional: where a failed step leaves pictures, the nodes it read and a copy of the test case                                               |
+| `ALYVIX_E2E_PACKAGE`          | Optional: `name==version` of a package of the allow list, which the runner installs from its index; without it steps 12 and 13 are skipped |
 
 The recorder takes only what a user does, so the test records the page with the pointer and the
 keyboard of the system, through `xdotool` on X11: it runs on Linux, under `xvfb-run`. Each step
@@ -1396,6 +1397,8 @@ flowchart TB
     replay["9. Replay of the scheduled run, with its video"]
     revision["10. New revision: new name in the next run, old name in the old run"]
     triggers["11. The list of the runs: three triggers"]
+    refused["12. A package not on the allow list: the save is refused"]
+    allowed["13. A package of the allow list: run once on the runner"]
   end
   profile -->|"signed-in profile"| record
   record -->|"recorded nodes"| edit
@@ -1407,10 +1410,14 @@ flowchart TB
   scheduled -->|"run with trigger schedule"| replay
   replay -->|"node titles of revision 1"| revision
   revision -->|"revision 2 and its run"| triggers
+  triggers -->|"a test case with a code node opened from a file"| refused
+  refused -->|"the sentence of the server"| allowed
 ```
 
 The steps in the order of the test. The upload comes after the save to the server: the server
-takes a run only of a test case that it has.
+takes a run only of a test case that it has. Steps 12 and 13 open test cases whose code node
+imports a package: the server refuses the one whose package is not on the allow list of the
+tenant, and the runner installs the other one from its package index before it runs it.
 
 ## The look of the window
 

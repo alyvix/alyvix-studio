@@ -19,6 +19,9 @@
 //   ALYVIX_E2E_RUNNER_ID         optional: the runner that must run the schedule
 //   ALYVIX_E2E_COLLECTOR_FILE    optional: the file where the OpenTelemetry collector of the tenant writes
 //   ALYVIX_E2E_EVIDENCE_DIR      optional: where a failed step leaves its evidence (see keepEvidence)
+//   ALYVIX_E2E_PACKAGE           optional: name==version of a package of the allow list of the tenant,
+//                                which the runners install from their index; without it the steps
+//                                of the packages are skipped
 //
 // The page is recorded with the pointer and the keyboard of the system, through xdotool on X11:
 // the recorder takes only what a user does, never the events of a script. The page of the site
@@ -53,6 +56,7 @@ const site = variable("ALYVIX_E2E_SITE");
 const runnerId = variable("ALYVIX_E2E_RUNNER_ID");
 const collectorFile = variable("ALYVIX_E2E_COLLECTOR_FILE");
 const evidence = variable("ALYVIX_E2E_EVIDENCE_DIR");
+const allowedPackage = variable("ALYVIX_E2E_PACKAGE");
 const realPython = variable(RUNTIME_PYTHON_VARIABLE);
 const ready = [server, tenant, tokenFile, certificateFile, site, realPython].every(
   (value) => value !== "",
@@ -75,7 +79,49 @@ const panel = '[data-test="properties"]';
 const runRows = '[data-test="server-run"]';
 const runRow = (id: string): string => `${runRows}[data-run-id="${id}"]`;
 
+/** A package that no allow list has. */
+const REFUSED_PACKAGE = "alyvix-check-refused==1.0";
+
 const run = promisify(execFile);
+
+/**
+ * Writes a test case whose code node imports a module and asks for a package: the arguments are
+ * the file, the package (`name==version`) and the module. Studio has no way to type a whole
+ * package list in a test: the file is made as a pipeline would make it, and Studio opens it.
+ */
+const PACKAGE_CASE = `
+import sys
+from pathlib import Path
+from alyvix import testcase
+def only_start(name):
+    return {"nodes": [{"id": name, "type": "flow.start"}], "edges": []}
+logic = {
+    "format": 1,
+    "settings": {
+        "browser": {"engine": "chromium", "viewport": {"width": 640, "height": 400},
+                    "device_scale_factor": 1, "locale": "en-US"},
+        "screenshots": {"on_success": False, "on_failure": False, "definition": False},
+        "artifacts": {"video": "off", "network_log": "off", "diagnostic_trace": "off"},
+        "measures": {"default_detail": "basic", "timing_source": "browser", "declared_from_code": True},
+    },
+    "parameters": [],
+    "variables": [],
+    "graphs": {
+        "main": {
+            "nodes": [{"id": "start", "type": "flow.start"}, {"id": "greet", "type": "code.script"}],
+            "edges": [{"kind": "exec", "from": ["start", "then"], "to": ["greet", "in"]}],
+        },
+        "fail": only_start("f1"),
+        "exit": only_start("e1"),
+    },
+    "functions": {},
+}
+file, package, module = sys.argv[1:4]
+made = testcase.new(logic)
+made.archive.insert("code/greet.py", f"import {module}\\nassert {module}.WORD\\n".encode())
+made.archive.insert("requirements.txt", f"{package}\\n".encode())
+testcase.save(made, Path(file))
+`;
 
 interface ServerRun {
   readonly id: string;
@@ -153,8 +199,8 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     });
   }
 
-  const runsOfTestcase = async (): Promise<ServerRun[]> =>
-    (await api<{ runs: ServerRun[] }>(`/runs?testcase_id=${testcaseId}&limit=100`)).runs;
+  const runsOfTestcase = async (id = testcaseId): Promise<ServerRun[]> =>
+    (await api<{ runs: ServerRun[] }>(`/runs?testcase_id=${id}&limit=100`)).runs;
   const revisions = async (): Promise<ServerRevision[]> =>
     (await api<{ revisions: ServerRevision[] }>(`/testcases/${testcaseId}/revisions`)).revisions;
 
@@ -294,9 +340,10 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
   /**
    * One step of the chain. A failed step names itself, says the alerts that the window shows,
    * and leaves its pictures; the steps after it are skipped, since each one needs the one before.
+   * A step with `runs` false is skipped: the deployment does not give what it needs.
    */
-  function step(title: string, seconds: number, body: () => Promise<void>): void {
-    test(
+  function step(title: string, seconds: number, body: () => Promise<void>, runs = true): void {
+    test.skipIf(!runs)(
       title,
       async (context) => {
         if (failedStep !== "") context.skip(`the step "${failedStep}" failed`);
@@ -573,25 +620,27 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     },
   );
 
-  const stateOfRequest = (): Promise<string | null> =>
-    page.getAttribute('[data-test="server-run-state"]', "data-state");
+  /** Opens the runs of the test case of the editor, asks for Run once and waits for its end. */
+  async function runOnce(): Promise<void> {
+    await page.click('[data-test="file-server-runs"]');
+    await page.waitForSelector('[data-test="server-runs"]');
+    await page.click('[data-test="server-run-once"]');
+    await until("the run once finished on the server", 300, async () => {
+      const state = await page.getAttribute('[data-test="server-run-state"]', "data-state");
+      if (state === "not_started" || state === "not_stored") {
+        throw new Error(
+          `the run did not end well: ${(await page.textContent('[data-test="server-run-state"]')) ?? ""}`,
+        );
+      }
+      return state === "finished" ? true : undefined;
+    });
+  }
 
   step(
     "7. Run once: the request goes from the queue to the runner, and its run opens",
     360,
     async () => {
-      await page.click('[data-test="file-server-runs"]');
-      await page.waitForSelector('[data-test="server-runs"]');
-      await page.click('[data-test="server-run-once"]');
-      await until("the run once finished on the server", 300, async () => {
-        const state = await stateOfRequest();
-        if (state === "not_started" || state === "not_stored") {
-          throw new Error(
-            `the run did not end well: ${(await page.textContent('[data-test="server-run-state"]')) ?? ""}`,
-          );
-        }
-        return state === "finished" ? true : undefined;
-      });
+      await runOnce();
       const manual = (await runsOfTestcase()).find((each) => each.trigger === "manual");
       expect(manual, "a run with the trigger manual").toBeDefined();
       onceRun = manual?.id ?? "";
@@ -733,4 +782,73 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     }
     await page.click('[data-test="server-runs-close"]');
   });
+
+  /** Opens a new test case file whose code node imports the module of `wanted` (`name==version`). */
+  async function packageCase(name: string, wanted: string): Promise<void> {
+    const file = join(folder, `${name}.alyvix`);
+    const module = (wanted.split("==")[0] ?? "").replaceAll("-", "_");
+    await run(realPython, ["-I", "-c", PACKAGE_CASE, file, wanted, module]);
+    await answerDialogs(started.application, { open: file });
+    await page.click('[data-test="file-open"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe(name);
+  }
+
+  /** Asks to save the test case of the editor to the server, with a new name. */
+  async function saveToServer(name: string): Promise<void> {
+    await page.click('[data-test="file-save-to-server"]');
+    await page.waitForSelector('[data-test="server-save-name"]');
+    await page.fill('[data-test="server-save-name"]', name);
+    await page.click('[data-test="server-save-confirm"]');
+  }
+
+  const namesOnServer = async (): Promise<ServerTestcase[]> =>
+    (await api<{ testcases: ServerTestcase[] }>("/testcases")).testcases;
+
+  step(
+    "12. Packages: a test case that asks for a package that is not on the allow list is refused, and says why",
+    90,
+    async () => {
+      await packageCase("refused", REFUSED_PACKAGE);
+      await saveToServer("packages refused");
+      const refusal = page.locator('[data-test="server-save-refusal"]');
+      await refusal.waitFor({ timeout: 30_000 });
+      const said = await refusal.textContent();
+      expect(said).toContain("does not allow these Python packages of the test case");
+      expect(said).toContain(REFUSED_PACKAGE.split("==")[0]);
+      await page.click('[data-test="server-save-cancel"]');
+      await page.waitForSelector('[data-test="server-save"]', { state: "detached" });
+      expect((await namesOnServer()).map((each) => each.name)).not.toContain("packages refused");
+    },
+    allowedPackage !== "",
+  );
+
+  step(
+    "13. Packages: a code node imports a package of the allow list, which the runner installs from its index",
+    420,
+    async () => {
+      await packageCase("greeting", allowedPackage);
+      await saveToServer("packages from the index");
+      await page.waitForSelector('[data-test="server-save"]', {
+        state: "detached",
+        timeout: 30_000,
+      });
+      const saved = (await namesOnServer()).find((each) => each.name === "packages from the index");
+      expect(saved, "the test case with the package on the server").toBeDefined();
+
+      await runOnce();
+      const [ran] = await runsOfTestcase(saved?.id ?? "");
+      expect({ trigger: ran?.trigger, exit: ran?.exit, error: ran?.error_message }).toEqual({
+        trigger: "manual",
+        exit: "ok",
+        error: null,
+      });
+      if (runnerId !== "") expect(ran?.runner_id).toBe(Number(runnerId));
+      await page.click('[data-test="server-run-open"]');
+      await page.waitForSelector('[data-test="report-view"]', { timeout: 60_000 });
+      await expect.poll(() => reportStatus(page, "greet")).toBe("ok");
+      await page.click('[data-test="report-close"]');
+      await page.click('[data-test="server-runs-close"]');
+    },
+    allowedPackage !== "",
+  );
 });
