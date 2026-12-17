@@ -31,7 +31,7 @@ import { get } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   RUNTIME_PYTHON_VARIABLE,
@@ -440,18 +440,38 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     await page.press(selector, "Tab");
   }
 
-  step("3. Edit: the node of the click gets a name and a measure with thresholds", 60, async () => {
-    await page.click(`${canvasNode(measured)} .testcase-node__title`);
-    await type("node-title", TITLE);
-    const enabled = page.locator(`${panel} input[data-test="measure-enabled"]`);
-    await page.click(`label[for="${(await enabled.getAttribute("id")) ?? ""}"]`);
-    await type("measure-name", MEASURE);
-    await type("measure-warning", "20000");
-    await type("measure-critical", "30000");
-    await expect
-      .poll(() => page.textContent(`${canvasNode(measured)} .testcase-node__title > span`))
-      .toBe(TITLE);
-  });
+  /** The choice "Video of each page" of the test case, in its open section Recordings. */
+  async function videoSetting(): Promise<Locator> {
+    // A graph that opens again has nothing selected: the panel shows the test case.
+    await page.click('[data-test="graph-exit"]');
+    await page.click('[data-test="graph-main"]');
+    const video = page.locator('select[data-test="testcase-video"]');
+    if (!(await video.isVisible())) await page.click('[data-test="testcase-recordings"] > button');
+    await video.waitFor();
+    return video;
+  }
+
+  step(
+    "3. Edit: the click gets a name and a measure, the test case a video always",
+    60,
+    async () => {
+      await page.click(`${canvasNode(measured)} .testcase-node__title`);
+      await type("node-title", TITLE);
+      const enabled = page.locator(`${panel} input[data-test="measure-enabled"]`);
+      await page.click(`label[for="${(await enabled.getAttribute("id")) ?? ""}"]`);
+      await type("measure-name", MEASURE);
+      await type("measure-warning", "20000");
+      await type("measure-critical", "30000");
+      await expect
+        .poll(() => page.textContent(`${canvasNode(measured)} .testcase-node__title > span`))
+        .toBe(TITLE);
+
+      // A video of each page in every run, also in the runs that pass.
+      const video = await videoSetting();
+      await video.selectOption("always");
+      expect(await video.inputValue()).toBe("always");
+    },
+  );
 
   step(
     "4. Run on this computer: it passes, the panel shows the measure, the report replays",
@@ -639,19 +659,18 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
       await allPassed();
       expect(await reportTitle(measured)).toBe(TITLE);
       await page.click('[data-test="report-tab-video"]');
-      // Studio has no setting for the video of a test case: a new one keeps "on failure", and a run
-      // that passes records none. Said here, and the steps after go on.
-      const noVideo = await page.locator('[data-test="report-no-video"]').count();
-      expect.soft(noVideo, "the report of a scheduled run that passed has no video").toBe(0);
-      if (noVideo === 0) {
-        await expect
-          .poll(() =>
+      // The video that step 3 asked for, recorded by the runner: it loads and has a length.
+      await page.waitForSelector('[data-test="report-video-player"]', { timeout: 30_000 });
+      expect(await page.locator('[data-test="report-no-video"]').count()).toBe(0);
+      await expect
+        .poll(
+          () =>
             page
               .locator('[data-test="report-video-player"]')
-              .evaluate((video: HTMLVideoElement) => video.readyState),
-          )
-          .toBeGreaterThanOrEqual(1);
-      }
+              .evaluate((video: HTMLVideoElement) => video.readyState >= 1 && video.duration > 0),
+          { message: "the video of the scheduled run loads and has a length" },
+        )
+        .toBe(true);
       await page.click('[data-test="report-close"]');
       await page.waitForSelector('[data-test="server-runs"]');
     },
@@ -674,6 +693,8 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
       expect(saves, "the revisions after the second save").toHaveLength(2);
       const secondRevision = saves[0]?.id ?? "";
       expect(saves[0]?.parent_revision_id).toBe(firstRevision);
+      // The new revision keeps the settings of the test case.
+      expect(await (await videoSetting()).inputValue()).toBe("always");
 
       const later = await scheduledRunWhere(
         "a run of the schedule of the new revision",

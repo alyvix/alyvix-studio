@@ -1385,7 +1385,7 @@ flowchart TB
   subgraph here["The machine of the test"]
     profile["1. Profile: trust the certificate, sign in with the token"]
     record["2. Record: type a name, click Send the order"]
-    edit["3. Edit: name the node of the click, measure send_order"]
+    edit["3. Edit: name the node of the click, measure send_order, video always"]
     local["4. Run on this computer, replay the report"]
     upload["6. alyvix run --server: upload"]
   end
@@ -1393,7 +1393,7 @@ flowchart TB
     save["5. Save to the server, schedule every minute"]
     once["7. Run once on the runner"]
     scheduled["8. Scheduled run, measure in the collector"]
-    replay["9. Replay of the scheduled run"]
+    replay["9. Replay of the scheduled run, with its video"]
     revision["10. New revision: new name in the next run, old name in the old run"]
     triggers["11. The list of the runs: three triggers"]
   end
