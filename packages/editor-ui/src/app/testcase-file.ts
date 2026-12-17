@@ -165,6 +165,11 @@ export interface TestcaseFile {
   newTestcase(): Promise<void>;
   /** Opens the file that the user chooses, or `location`: a file dropped on the editor. */
   open(location?: TestCaseLocation): Promise<void>;
+  /**
+   * Opens the file that this window was opened for. Rejects with the HostError of the refusal,
+   * for the dialog to show: `alyvix4_file`, `not_valid` and the codes of the runtime.
+   */
+  openGiven(location: TestCaseLocation): Promise<void>;
   /** Opens the report file that the last run of this window wrote. */
   openReport(path: string): Promise<void>;
   /**
@@ -446,10 +451,13 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     return !modified.value;
   }
 
-  /** Runs one file action at a time; a failure becomes a sentence for the user. */
+  /**
+   * Runs one file action at a time; a failure becomes a sentence for the user. Without `failed`
+   * the failure is a HostError for the caller to show.
+   */
   async function exclusive(
     action: () => Promise<void>,
-    failed: (reason: string) => string,
+    failed?: (reason: string) => string,
   ): Promise<void> {
     if (busy.value) return;
     busy.value = true;
@@ -457,8 +465,14 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     try {
       await action();
     } catch (error) {
+      if (failed === undefined) {
+        if (error instanceof DocumentError) throw new HostError("not_valid", t("file.not_valid"));
+        throw error;
+      }
       if (error instanceof DocumentError) failure.value = t("file.not_valid");
-      else if (error instanceof HostError) failure.value = failed(error.message);
+      else if (error instanceof HostError && error.code === "alyvix4_file") {
+        failure.value = t("file.alyvix4");
+      } else if (error instanceof HostError) failure.value = failed(error.message);
       else throw error;
     } finally {
       busy.value = false;
@@ -521,35 +535,37 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     host.servers.closeRun().catch(() => undefined);
   }
 
+  const openFile = async (given?: TestCaseLocation): Promise<void> => {
+    const runtime = session;
+    // Asked before the file is chosen: loading changes the archive the runtime keeps.
+    if (runtime === undefined || !(await mayDiscard())) return;
+    const chosen = given ?? (await host.testCases.pickToOpen());
+    if (chosen?.kind !== "file") return;
+    let opened: Opened;
+    try {
+      opened = await loadFile(runtime, chosen.path);
+    } catch (error) {
+      // The runtime keeps a file that the editor refused: it gets the open one back.
+      if (error instanceof DocumentError) await reloadInRuntime(runtime);
+      throw error;
+    }
+    if (opened.kind === "report") {
+      // The runtime keeps the test case it had: a report is only looked at.
+      report.value = opened.report;
+      return;
+    }
+    const displayed = await host.testCases.displayName(chosen);
+    replace(new TestcaseEditor(opened.model), chosen, opened.code, opened.requirements);
+    testcaseId.value = opened.testcaseId;
+    name.value = displayed;
+    problems.value = opened.problems;
+    validationFailure.value = "";
+    // The answer of `load` has no pins of the code: a validation gives them.
+    validateSoon();
+  };
   const open = (given?: TestCaseLocation): Promise<void> =>
-    exclusive(async () => {
-      const runtime = session;
-      // Asked before the file is chosen: loading changes the archive the runtime keeps.
-      if (runtime === undefined || !(await mayDiscard())) return;
-      const chosen = given ?? (await host.testCases.pickToOpen());
-      if (chosen?.kind !== "file") return;
-      let opened: Opened;
-      try {
-        opened = await loadFile(runtime, chosen.path);
-      } catch (error) {
-        // The runtime keeps a file that the editor refused: it gets the open one back.
-        if (error instanceof DocumentError) await reloadInRuntime(runtime);
-        throw error;
-      }
-      if (opened.kind === "report") {
-        // The runtime keeps the test case it had: a report is only looked at.
-        report.value = opened.report;
-        return;
-      }
-      const displayed = await host.testCases.displayName(chosen);
-      replace(new TestcaseEditor(opened.model), chosen, opened.code, opened.requirements);
-      testcaseId.value = opened.testcaseId;
-      name.value = displayed;
-      problems.value = opened.problems;
-      validationFailure.value = "";
-      // The answer of `load` has no pins of the code: a validation gives them.
-      validateSoon();
-    }, openFailed);
+    exclusive(() => openFile(given), openFailed);
+  const openGiven = (given: TestCaseLocation): Promise<void> => exclusive(() => openFile(given));
 
   const importScript = (script: TestCaseLocation, asScript: boolean): Promise<void> =>
     exclusive(
@@ -942,6 +958,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     conflict,
     newTestcase,
     open,
+    openGiven,
     openReport,
     openServerRun,
     closeReport,

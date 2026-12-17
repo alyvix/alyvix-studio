@@ -41,6 +41,7 @@ import {
   listedPackages,
   PackagesInstall,
 } from "./packages.js";
+import { isAlyvix4File } from "./alyvix4.js";
 import { fileNameOf } from "./files.js";
 import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
 import { pictureAddress } from "./pictures.js";
@@ -544,7 +545,19 @@ export function registerHostHandlers(
     ) {
       throw new HostError("not_allowed", "Studio tries only pictures that its runtime wrote.");
     }
-    const result = await owned.process.request(method, params);
+    const result = await owned.process.request(method, params).catch(async (error: unknown) => {
+      // The runtime calls an Alyvix 4 test case an archive that is not valid.
+      if (
+        method === "load" &&
+        typeof path === "string" &&
+        error instanceof HostError &&
+        error.code === "archive_invalid" &&
+        (await isAlyvix4File(path))
+      ) {
+        throw new HostError("alyvix4_file", "This is a test case of Alyvix 4.");
+      }
+      throw error;
+    });
     const written = result["path"];
     if (PICTURE_COMMANDS.has(method) && typeof written === "string") owned.pictures.add(written);
     const manifest = result["manifest"];

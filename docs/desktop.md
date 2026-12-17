@@ -216,7 +216,13 @@ case, runtime and recovery copy; the settings are shared.
 in a window of their own; a second start gives them to the first process
 (`filesOfArguments` in `arguments.ts`, `main.ts`). The main process keeps the file for its window
 (`giveFile` in `host.ts`), and the editor asks for it once, after its runtime started
-(`testCases.givenFile`); the file then counts as chosen by the user, as one of the open dialog. Two processes on one folder would write
+(`testCases.givenFile`); the file then counts as chosen by the user, as one of the open dialog.
+When it cannot be opened, a dialog of the editor names it, says why (an Alyvix 4 test case, a
+missing, unreadable, damaged or newer file, a file of another kind) and what the user can do
+(`GivenFileRefusal.vue`); a file opened from the menu or dropped gets the same reason in the
+status bar. The runtime refuses an Alyvix 4 test case as an archive that is not valid; the main
+process tells it apart from its first bytes, as the runtime does, and answers `alyvix4_file`
+(`alyvix4.ts`). Two processes on one folder would write
 the settings over each other, and each would take the recovery copy of the other for what a crash
 left.
 

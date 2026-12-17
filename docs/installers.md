@@ -78,7 +78,9 @@ sudo ln -sfn "/Applications/Alyvix Studio.app/Contents/Resources/bin/alyvix-stud
 A double click on an `.alyvix` file, or **Open with** Alyvix Studio, opens it in Studio. When
 Studio is open already, the file opens in a new window of the running Studio (on macOS through
 the event of the system that opens a file). `alyvix-studio <file>` does the same from a terminal.
-A file of Alyvix 4 (a JSON file) is refused with the message of the runtime that names it.
+A file that cannot be opened is named in a dialog that says why and what to do; a test case of
+Alyvix 4 (one JSON file) is one of them: this version cannot open it, and it still opens with
+Alyvix 4.
 
 ## The first start
 

@@ -60,7 +60,44 @@
     "needs_runtime": "Opening and saving need the Alyvix runtime.",
     "open_failed": "The file was not opened: {{reason}}",
     "save_failed": "The test case was not saved: {{reason}}",
-    "not_valid": "The file was not opened: its test case is not valid for this version of Alyvix Studio."
+    "not_valid": "The file was not opened: its test case is not valid for this version of Alyvix Studio.",
+    "alyvix4": "The file was not opened: it is a test case of Alyvix 4, and this version of Alyvix Studio cannot open test cases of Alyvix 4. The file is unchanged and still opens with Alyvix 4.",
+    "given": {
+      "title": "{{name}} was not opened",
+      "close": "Close",
+      "open": "Open another file…",
+      "alyvix4_file": {
+        "why": "It is a test case of Alyvix 4. This version of Alyvix Studio cannot open test cases of Alyvix 4.",
+        "todo": "The file is unchanged and still opens with Alyvix 4."
+      },
+      "file_not_found": {
+        "why": "The file is not there any more: it was moved, renamed or deleted after it was opened.",
+        "todo": "Find the file and open it again, with a double click or with Open another file."
+      },
+      "file_not_readable": {
+        "why": "The file could not be read: you may not have the right to read it, or another program keeps it locked.",
+        "todo": "Check that you may read the file and close the programs that use it, then open it again."
+      },
+      "format_too_new": {
+        "why": "It was saved by a newer version of Alyvix. {{reason}}",
+        "todo": "Install the latest version of Alyvix Studio, then open the file again."
+      },
+      "archive_invalid": {
+        "why": "It is not a test case that Alyvix Studio can read, or it is damaged. {{reason}}",
+        "todo": "If the file was copied or downloaded, copy or download it again. If you have a backup copy of it, open that copy."
+      },
+      "not_valid": {
+        "why": "Its test case is not valid for this version of Alyvix Studio.",
+        "todo": "Open it with the version of Alyvix Studio that saved it, or with a newer one."
+      },
+      "unknown_file": {
+        "why": "Alyvix Studio opens test cases (.alyvix files) and imports scripts of the browser library (.py, .ts, .mts, .cts, .js, .mjs, .cjs, .tsx, .jsx). This file is neither.",
+        "todo": "Open an .alyvix file, or import a script."
+      },
+      "other": {
+        "todo": "Try to open the file again. If it still fails, look at the messages of Alyvix Studio in its terminal or log."
+      }
+    }
   },
   "import": {
     "script": "Import a script…",

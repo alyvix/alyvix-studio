@@ -72,6 +72,7 @@ import RunPanel from "./RunPanel.vue";
 import { useRunVariables } from "./run-variables.js";
 import { openRuntime } from "./runtime.js";
 import { isTestFile, PYTEST_SETTINGS, STARTER_SETTINGS } from "./pytest-settings.js";
+import GivenFileRefusal from "./GivenFileRefusal.vue";
 import ScriptChoice from "./ScriptChoice.vue";
 import ServerCompare from "./ServerCompare.vue";
 import ServerConflictNotice from "./ServerConflictNotice.vue";
@@ -915,6 +916,9 @@ watch(conversion, (notes) => {
 /** A Python file that waits for the choice: convert it into nodes, or run it as it is. */
 const scriptChoice = shallowRef<TestCaseLocation & { kind: "file" }>();
 
+/** The file that this window was opened for, which could not be opened, and why. */
+const givenRefusal = shallowRef<{ name: string; code: string; reason: string }>();
+
 /** A file can be opened or imported now. */
 const canImport = computed(
   () => hasRuntime.value && !busy.value && !running.value && !recording.value,
@@ -1128,13 +1132,37 @@ onMounted(async () => {
   await openGivenFile();
 });
 
+/** "Open another file" of the dialog about a given file that was not opened. */
+async function openAnother(): Promise<void> {
+  givenRefusal.value = undefined;
+  await file.open();
+}
+
 /** The file that this window was opened for: the user opened it with Studio. */
 async function openGivenFile(): Promise<void> {
   try {
     const given = await host.testCases.givenFile();
-    if (given === null) return;
-    if (!canImport.value) refusal.value = t("file.needs_runtime");
-    else await importFile(given);
+    if (given?.kind !== "file") return;
+    if (!canImport.value) {
+      refusal.value = t("file.needs_runtime");
+      return;
+    }
+    const kind = fileKind(given.path);
+    if (kind === "python" || kind === "script") {
+      await importFile(given);
+      return;
+    }
+    const name = fileName(given);
+    if (kind === "other") {
+      givenRefusal.value = { name, code: "unknown_file", reason: "" };
+      return;
+    }
+    try {
+      await file.openGiven(given);
+    } catch (error) {
+      if (!(error instanceof HostError)) throw error;
+      givenRefusal.value = { name, code: error.code, reason: error.message };
+    }
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
     failure.value = t("file.open_failed", { reason: error.message });
@@ -1778,6 +1806,12 @@ onBeforeUnmount(() => {
       @cancel="closeRunForm"
     />
 
+    <GivenFileRefusal
+      v-if="givenRefusal !== undefined"
+      v-bind="givenRefusal"
+      @close="givenRefusal = undefined"
+      @open="openAnother"
+    />
     <ScriptChoice
       v-if="scriptChoice !== undefined"
       :name="fileName(scriptChoice)"

@@ -713,6 +713,23 @@ describe("useTestcaseFile", () => {
     ]);
     expect(file.editor.value).toBe(before);
     expect(file.name.value).toBe("portal_login");
+
+    // An Alyvix 4 test case has a sentence of its own, not the one of the runtime.
+    runtime.answers["load"] = () => {
+      throw new HostError("alyvix4_file", "This is a test case of Alyvix 4.");
+    };
+    await file.open();
+    expect(file.failure.value).toContain("cannot open test cases of Alyvix 4");
+
+    // The file that the window was opened for: the refusal goes to the dialog, not to the status
+    // bar, and the open test case stays.
+    const given = { kind: "file", path: "C:\\cases\\old.alyvix" } as const;
+    await expect(file.openGiven(given)).rejects.toMatchObject({ code: "alyvix4_file" });
+    runtime.answers["load"] = () => ({ ...portalLogin(), layout: { format: 1 } });
+    await expect(file.openGiven(given)).rejects.toMatchObject({ code: "not_valid" });
+    expect(file.failure.value).toBe("");
+    expect(file.editor.value).toBe(before);
+    expect(file.busy.value).toBe(false);
   });
 
   test("a new runtime gets the open file again, and the panel learns when checking fails", async () => {

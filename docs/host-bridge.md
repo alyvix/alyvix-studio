@@ -118,7 +118,8 @@ Rules that every implementation follows:
   other one (`not_allowed`). `droppedFile` takes the `File` of a drop and gives null for a file
   that has no path on the machine, such as one that the page made itself. `givenFile` gives the
   file that the user opened with Studio (a double click, **Open with**, or an argument of
-  `alyvix-studio`), once: a second call gives null.
+  `alyvix-studio`), once: a second call gives null. A `load` of a test case of Alyvix 4 is
+  refused with `alyvix4_file`.
 - **`runtime.interpreter`** says which Python a session gets and why: `setting`, `variable`
   (`ALYVIX_STUDIO_PYTHON`), `bundled` (the private Python of the installation) or `none`, with
   its path. The settings view shows it under the field of the interpreter.
