@@ -1273,7 +1273,7 @@ describe("the panel of the assistant", () => {
     await turnEnded();
     const refusal = entries().filter({ hasText: "Reading the page in the browser" }).last();
     expect(await refusal.textContent()).toContain(
-      "Reading the page in the browser: refused. The user has not allowed the content of pages",
+      "Reading the page in the browser: not done, because the assistant cannot read the page.",
     );
     expect(await refusal.textContent()).not.toContain("inspect_page");
 
@@ -1284,6 +1284,14 @@ describe("the panel of the assistant", () => {
     expect(
       await entries().filter({ hasText: "Reading the page in the browser" }).last().textContent(),
     ).toContain("No browser is open");
+    // Those words are for the assistant: the user reads a sentence, and opens them to know more.
+    const told = entries().locator('[data-test="assistant-tool-told"]').last();
+    expect(await told.locator("xpath=preceding-sibling::p[1]").textContent()).toContain(
+      "Reading the page in the browser: not done. The assistant was told why",
+    );
+    expect(await told.evaluate((details) => (details as HTMLDetailsElement).open)).toBe(false);
+    await told.locator("summary").click();
+    expect(await told.evaluate((details) => (details as HTMLDetailsElement).open)).toBe(true);
     // The refusal went to the assistant as the result of its call.
     const messages = (await assistantRequests(started.application))[1]?.["messages"];
     expect(Array.isArray(messages) ? messages.at(-1) : undefined).toMatchObject({
@@ -1479,6 +1487,14 @@ describe("the panel of the assistant", () => {
     });
     await page.click('[data-test="undo"]');
     await expect.poll(() => page.locator(editorNode("sum")).count()).toBe(0);
+
+    // The node is gone: the entry that still offers its old code says so, and offers no more.
+    await page.click(restore);
+    await page.waitForSelector('[data-test="assistant-code-gone"]');
+    expect(await page.textContent('[data-test="assistant-code-gone"]')).toContain(
+      "The nodes of this code are no longer in the test case, so there is no code to put back.",
+    );
+    expect(await page.locator(restore).count()).toBe(0);
   });
 
   test("the panel and the review pass the accessibility rules in the light and in the dark theme", async () => {

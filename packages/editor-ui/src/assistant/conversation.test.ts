@@ -210,6 +210,7 @@ test("a tool that refuses says why, to the panel and to the assistant", async ()
     kind: "tool",
     name: "inspect_page",
     state: "refused",
+    reason: "page_content_not_allowed",
     message: expect.stringContaining("has not allowed the content of pages"),
   });
   expect(access.requests[1]?.messages.at(-1)).toMatchObject({ role: "tool", error: true });
@@ -372,6 +373,19 @@ test("code edited after the changes is not overwritten without the answer of the
   expect(conversation.state.entries.at(index)).toMatchObject({ code: { restored: false } });
   expect(conversation.restoreCode(index, true)).toBe("restored");
   expect(host.files).toEqual({ "code/sum.py": "x = 1\n" });
+});
+
+test("old code whose code nodes are gone is not put back, and is offered no more", async () => {
+  const { conversation, editor, host } = start(codeTurns());
+  await conversation.send("Add a code node.");
+  await conversation.send("Change its code.");
+  const index = conversation.state.entries.length - 1;
+  // The node goes; the host still has the text of its file, as the editor keeps it for a redo.
+  expect(editor.undo()).toBe(true);
+  expect(conversation.restoreCode(index, false)).toBe("gone");
+  expect(host.files).toEqual({ "code/sum.py": "x = 2\n" });
+  expect(conversation.state.entries.at(index)).toEqual({ kind: "settled", outcome: "accepted" });
+  expect(conversation.restoreCode(index, true)).toBe("nothing");
 });
 
 test("a tool result that is too long is cut, and the assistant is told how to ask for less", async () => {

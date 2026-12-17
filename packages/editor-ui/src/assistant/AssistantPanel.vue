@@ -84,6 +84,8 @@ const restarted = ref(false);
 const text = ref("");
 /** The settled entry whose code was edited since, while the panel asks what to do with it. */
 const asking = ref<number>();
+/** The settled entry whose old code has no node to go back to, as the user just found out. */
+const gone = ref<number>();
 let listening: Disposable | undefined;
 
 const answering = computed(() => state.value.phase === "answering");
@@ -113,6 +115,7 @@ function startConversation(): void {
   autoApply.value = false;
   pageContent.value = false;
   asking.value = undefined;
+  gone.value = undefined;
   listening = next.onChange((changed) => (state.value = changed));
 }
 
@@ -204,6 +207,7 @@ function entryButton(index: number, test: string): HTMLElement | null | undefine
 async function restoreCode(index: number, overwrite: boolean): Promise<void> {
   const done = conversation.value?.restoreCode(index, overwrite);
   asking.value = done === "edited" ? index : undefined;
+  gone.value = done === "gone" ? index : undefined;
   await nextTick();
   if (done !== "edited") {
     focusInput();
@@ -439,18 +443,35 @@ onBeforeUnmount(() => {
               </span>
               <p class="assistant__text">{{ entry.text }}</p>
             </template>
-            <p v-else-if="entry.kind === 'tool'" class="assistant__tool" :data-state="entry.state">
-              {{
-                entry.state === "running"
-                  ? t("assistant.tool.running", { title: toolTitle(entry.name, translate) })
-                  : entry.state === "done"
-                    ? t("assistant.tool.done", { title: toolTitle(entry.name, translate) })
-                    : t("assistant.tool.refused", {
-                        title: toolTitle(entry.name, translate),
-                        message: entry.message ?? "",
-                      })
-              }}
-            </p>
+            <template v-else-if="entry.kind === 'tool'">
+              <p class="assistant__tool" :data-state="entry.state">
+                {{
+                  entry.state === "running"
+                    ? t("assistant.tool.running", { title: toolTitle(entry.name, translate) })
+                    : entry.state === "done"
+                      ? t("assistant.tool.done", { title: toolTitle(entry.name, translate) })
+                      : entry.reason === "page_content_not_allowed"
+                        ? t("assistant.tool.page_not_allowed", {
+                            title: toolTitle(entry.name, translate),
+                          })
+                        : t("assistant.tool.refused", { title: toolTitle(entry.name, translate) })
+                }}
+              </p>
+              <!-- The words of a refusal are written for the assistant, so they are not the
+                   sentence of the user: who wants to know them opens this. -->
+              <details
+                v-if="
+                  entry.state === 'refused' &&
+                  entry.message !== undefined &&
+                  entry.reason !== 'page_content_not_allowed'
+                "
+                class="assistant__tool"
+                data-test="assistant-tool-told"
+              >
+                <summary>{{ t("assistant.tool.told") }}</summary>
+                <p>{{ entry.message }}</p>
+              </details>
+            </template>
             <template v-else>
               <p :role="entry.kind === 'failure' ? 'alert' : undefined">{{ notice(entry) }}</p>
               <cv-button
@@ -523,6 +544,9 @@ onBeforeUnmount(() => {
                   </cv-button>
                 </template>
               </template>
+              <p v-if="gone === index" role="status" data-test="assistant-code-gone">
+                {{ t("assistant.old_code.gone") }}
+              </p>
             </template>
           </li>
           <li
@@ -739,6 +763,16 @@ onBeforeUnmount(() => {
 .assistant__entry .assistant__tool {
   font-size: 0.75rem;
   overflow-wrap: anywhere;
+}
+
+.assistant__entry details.assistant__tool summary {
+  cursor: pointer;
+}
+
+.assistant__entry details.assistant__tool p {
+  margin-top: var(--cds-spacing-02);
+  font-size: inherit;
+  line-height: 1.4;
 }
 
 .assistant__input {

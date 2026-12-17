@@ -1224,7 +1224,8 @@
       "edited": "This code was changed after the assistant wrote it. Put the old code back and lose those changes, or keep the code as it is?",
       "overwrite": "Put the old code back and lose the changes",
       "keep": "Keep the code",
-      "restored": "The old code is back. The assistant hears it with your next message."
+      "restored": "The old code is back. The assistant hears it with your next message.",
+      "gone": "The nodes of this code are no longer in the test case, so there is no code to put back."
     },
     "message_too_long": "The message has {{length}} characters; the assistant takes at most {{max}}. Make it shorter, then send it.",
     "send": "Send",
@@ -1237,7 +1238,9 @@
     "tool": {
       "running": "{{title}}…",
       "done": "{{title}}: done.",
-      "refused": "{{title}}: refused. {{message}}",
+      "refused": "{{title}}: not done. The assistant was told why, and goes on from there.",
+      "page_not_allowed": "{{title}}: not done, because the assistant cannot read the page. Change permissions, above, lets it.",
+      "told": "What the assistant was told",
       "unknown": "Using a tool"
     },
     "tools": {

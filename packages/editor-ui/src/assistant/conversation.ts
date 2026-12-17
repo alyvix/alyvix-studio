@@ -8,6 +8,7 @@
 import {
   ASSISTANT_INSTRUCTIONS,
   AssistantTools,
+  codeFileOf,
   REVIEW_INSTRUCTIONS,
   type AssistantHost,
   type CodeFiles,
@@ -66,7 +67,9 @@ export type Entry =
       readonly kind: "tool";
       readonly name: string;
       readonly state: "running" | "done" | "refused";
-      /** Why the tool refused, in the words of the tool. */
+      /** Why the tool refused: the code of the reason. */
+      readonly reason?: string;
+      /** Why the tool refused, in the words of the tool: they are written for the assistant. */
       readonly message?: string;
     }
   /**
@@ -215,7 +218,7 @@ export class Conversation {
 
   constructor(
     private readonly access: AssistantAccess,
-    editor: TestcaseEditor,
+    private readonly editor: TestcaseEditor,
     private readonly host: AssistantHost,
     definitions: readonly ToolDefinition[],
     model: string,
@@ -290,9 +293,10 @@ export class Conversation {
   /**
    * Puts back the code that the changes of the settled entry at `index` replaced, as typing does.
    * `edited` without writing when a file holds another text than the changes gave it, unless
-   * `overwrite`. A file whose code node is gone is left out.
+   * `overwrite`. A file whose code node is gone is left out; `gone` when that is every file, and
+   * the entry offers the old code no more.
    */
-  restoreCode(index: number, overwrite: boolean): "restored" | "edited" | "nothing" {
+  restoreCode(index: number, overwrite: boolean): "restored" | "edited" | "gone" | "nothing" {
     const entry = this.entries[index];
     if (this.phase !== "idle" || entry?.kind !== "settled" || entry.code === undefined) {
       return "nothing";
@@ -300,12 +304,20 @@ export class Conversation {
     const { old, written, restored } = entry.code;
     if (restored) return "nothing";
     const now = this.host.code();
-    if (!overwrite && Object.entries(written).some(([path, text]) => now[path] !== text)) {
+    // The host keeps the text of a deleted code node, so the test case says which nodes are there.
+    const model = this.editor.model;
+    const files = Object.fromEntries(
+      Object.entries(old).filter(
+        ([path]) => codeFileOf(model, path.replace(/^code\/(.*)\.py$/, "$1")) === path,
+      ),
+    );
+    if (Object.keys(files).length === 0) {
+      this.show(index, { kind: "settled", outcome: entry.outcome });
+      return "gone";
+    }
+    if (!overwrite && Object.keys(files).some((path) => now[path] !== written[path])) {
       return "edited";
     }
-    const files = Object.fromEntries(
-      Object.entries(old).filter(([path]) => now[path] !== undefined),
-    );
     this.host.writeCode(files, {});
     this.show(index, { ...entry, code: { ...entry.code, restored: true } });
     const note = `${CODE_RESTORED} ${Object.keys(files).join(", ")}. Read them again before you change them.`;
@@ -456,7 +468,13 @@ export class Conversation {
       at,
       result.ok
         ? { kind: "tool", name: call.name, state: "done" }
-        : { kind: "tool", name: call.name, state: "refused", message: result.message },
+        : {
+            kind: "tool",
+            name: call.name,
+            state: "refused",
+            reason: result.reason,
+            message: result.message,
+          },
     );
     return result;
   }

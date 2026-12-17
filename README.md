@@ -1361,6 +1361,8 @@ panel at the right of the canvas (`packages/editor-ui/src/assistant`). Its borde
 which the setting `editor.panels` keeps, and closes it. The user writes what to change, and the
 assistant changes the test case with the tools above; the panel shows its text as it comes and
 what each tool does, in plain words (`assistant.tools` of the translations), never its name.
+A tool that refuses tells the assistant why, in words written for the assistant; the panel says
+that the tool was not done, and shows those words only to who opens _What the assistant was told_.
 
 - **What leaves the computer** is said in the panel at all times, with the name of the assistant:
   the test case and what the tools answer, never the value of a secret, never a picture.
@@ -1380,7 +1382,9 @@ what each tool does, in plain words (`assistant.tools` of the translations), nev
   existing code files a new text keeps their old texts and offers _Put the old code back_, which
   writes them as typing does. When a file was edited after the assistant wrote it, the panel asks
   first: put the old code back and lose those edits, or keep the code. The assistant hears it with
-  the next message. A new conversation drops the kept texts, and the entry says so.
+  the next message. A new conversation drops the kept texts, and the entry says so. When the
+  code nodes of the files were deleted in the meantime, the panel says that there is no code to
+  put back.
 - **A turn has an end.** Stop cancels the request at once; after 25 tool calls the turn waits for
   Continue; a request that fails says why (no network, a key that the provider refused, a model
   that is gone, too many requests) and Try again sends it once more, without losing the message.
