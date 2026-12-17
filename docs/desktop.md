@@ -1351,6 +1351,67 @@ On macOS the keys of the editor have Command where the other systems have Contro
 No key opens a context menu there (Shift+F10 and the menu key do it on the other systems), so
 the mouse opens it.
 
+### The check with a real server
+
+`apps/desktop/e2e/real-server.test.ts` checks the whole way of a user with the real products: the
+built application, the runtime of `ALYVIX_STUDIO_PYTHON`, and an Alyvix Server in containers with
+a runner. It runs in the workflow "Containers" of the repository `alyvix/alyvix-server` (job "End
+to end with Studio"), which builds the images, starts them with
+`packaging/container/check/end-to-end.sh` and gives the test these variables; without them the
+test is skipped:
+
+| Variable                      | What it is                                                                  |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| `ALYVIX_E2E_SERVER`           | The address of the server                                                   |
+| `ALYVIX_E2E_TENANT`           | The tenant of the test                                                      |
+| `ALYVIX_E2E_TOKEN_FILE`       | A file with a personal access token of the role editor of the tenant        |
+| `ALYVIX_E2E_CERTIFICATE_FILE` | The certificate that the server shows, which Studio asks to trust           |
+| `ALYVIX_E2E_SITE`             | The page to record, at an address that the runner of the tenant opens too   |
+| `ALYVIX_E2E_RUNNER_ID`        | Optional: the runner that must run the schedule                             |
+| `ALYVIX_E2E_COLLECTOR_FILE`   | Optional: the file where the OpenTelemetry collector of the tenant writes   |
+| `ALYVIX_E2E_EVIDENCE_DIR`     | Optional: where a failed step leaves a picture of the window and the screen |
+
+The recorder takes only what a user does, so the test records the page with the pointer and the
+keyboard of the system, through `xdotool` on X11: it runs on Linux, under `xvfb-run`. Each step
+needs the one before; after a failed step the next ones are skipped, and the message names the
+step and the alerts that the window showed. To run it by hand against a deployment of your own,
+set the variables, build the application (`npm run build`) and run
+`npx vitest run --config vitest.e2e.config.ts apps/desktop/e2e/real-server.test.ts`; the
+documentation of the server (`docs/containers.md`, "The check with Studio") shows how to start the
+deployment of the check.
+
+```mermaid
+flowchart TB
+  subgraph here["The machine of the test"]
+    profile["1. Profile: trust the certificate, sign in with the token"]
+    record["2. Record: type a name, click Send the order"]
+    edit["3. Edit: name the node of the click, measure send_order"]
+    local["4. Run on this computer, replay the report"]
+    upload["6. alyvix run --server: upload"]
+  end
+  subgraph server["Alyvix Server and its runner"]
+    save["5. Save to the server, schedule every minute"]
+    once["7. Run once on the runner"]
+    scheduled["8. Scheduled run, measure in the collector"]
+    replay["9. Replay of the scheduled run"]
+    revision["10. New revision: new name in the next run, old name in the old run"]
+    triggers["11. The list of the runs: three triggers"]
+  end
+  profile -->|"signed-in profile"| record
+  record -->|"recorded nodes"| edit
+  edit -->|"test case file"| local
+  local -->|"file saved by Run"| save
+  save -->|"revision 1 on the server"| upload
+  upload -->|"run with trigger upload"| once
+  once -->|"run with trigger manual"| scheduled
+  scheduled -->|"run with trigger schedule"| replay
+  replay -->|"node titles of revision 1"| revision
+  revision -->|"revision 2 and its run"| triggers
+```
+
+The steps in the order of the test. The upload comes after the save to the server: the server
+takes a run only of a test case that it has.
+
 ## The look of the window
 
 The window uses `packages/theme`: Carbon 10 (`carbon-components`) with the tokens, the `light`
