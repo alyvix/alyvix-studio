@@ -2128,7 +2128,7 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await page.waitForSelector('[data-test="report-view"]');
     expect(await page.textContent('[data-test="report-name"]')).toBe("portal_login");
     expect(await page.getAttribute('[data-test="report-exit"]', "data-exit")).toBe("failed");
-    // A report opens at its end: the node that failed with its reason, the next one not executed.
+    // A report of a run that failed opens where it failed: the node that failed with its reason.
     expect(await page.textContent('[data-test="report-failure"]')).toContain(
       "The page did not finish loading within 10 seconds.",
     );
@@ -2145,6 +2145,9 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await page.click('[data-test="report-tab-values"]');
     expect(await page.textContent('[data-test="report-value"]')).toContain("order_total");
     await page.click('[data-test="report-tab-log"]');
+    expect(await page.locator('[data-test="report-log-line"]').count()).toBe(1);
+    // At its end the run has written its whole log.
+    await page.click('[data-test="player-end"]');
     expect(await page.locator('[data-test="report-log-line"]').count()).toBe(2);
     await page.click('[data-test="report-tab-video"]');
     await page.waitForSelector('[data-test="report-no-video"]');
