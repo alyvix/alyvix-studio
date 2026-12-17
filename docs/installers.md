@@ -133,7 +133,10 @@ for modules, and makes Python ignore `PYTHONPATH`, `PYTHONHOME`, the other `PYTH
 and the registry. The file has no line `import site`, so the packages of the user
 (`site.USER_SITE`, `PYTHONUSERBASE`) and `.pth` files are not read either; the cost is that the
 interactive helpers `exit()` and `quit()` do not exist in it. Studio starts it as any runtime:
-`python -P -m alyvix session --stdio`.
+`python -P -m alyvix session --stdio`. On Linux it has no module `crypt`: its C part needs
+`libcrypt.so.1`, which Red Hat Enterprise Linux 9 has only in the extra package
+`libxcrypt-compat`, and nothing of Alyvix or of its packages imports it (the module is
+deprecated, and gone in Python 3.13). `import crypt` fails there, as on Windows.
 
 ## The browser
 

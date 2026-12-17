@@ -76,6 +76,7 @@ async function main(argv: readonly string[]): Promise<void> {
   // The archive holds one folder, `python`.
   await extract({ file: downloaded, cwd: staging });
   await isolate();
+  if (process.platform === "linux") await withoutCrypt();
   const scripts = join(python, windows ? "Scripts" : "bin");
   const scriptsBefore = new Set(readdirSync(scripts));
   pip(
@@ -153,6 +154,19 @@ async function isolate(): Promise<void> {
   // On Windows the file is found next to python312.dll, elsewhere next to the interpreter.
   const pth = windows ? join(python, "python312._pth") : `${interpreter}._pth`;
   await writeFile(pth, `${paths.join("\n")}\n`);
+}
+
+/**
+ * The C part of the module `crypt` needs `libcrypt.so.1`, which Red Hat Enterprise Linux 9 has
+ * only in the extra package `libxcrypt-compat`. Nothing of Alyvix or of its packages imports the
+ * module (deprecated, and gone in Python 3.13), so it is left out: `import crypt` then fails, as
+ * on Windows.
+ */
+async function withoutCrypt(): Promise<void> {
+  const dynload = join(python, "lib", "python3.12", "lib-dynload");
+  for (const name of readdirSync(dynload)) {
+    if (name.startsWith("_crypt.")) await rm(join(dynload, name));
+  }
 }
 
 /**
