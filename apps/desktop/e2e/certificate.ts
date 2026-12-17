@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// A self-signed certificate for 127.0.0.1, made at each test run: no key is kept in the
+// A self-signed certificate for 127.0.0.1 (and other names a test gives), made at each run: no key is kept in the
 // repository. Node.js makes keys but no certificates, so the few parts of X.509 needed are
 // written here in DER.
 
@@ -44,8 +44,11 @@ export interface Certificate {
   readonly fingerprint: string;
 }
 
-/** A certificate of one day for 127.0.0.1 and localhost, signed by its own key (P-256). */
-export function selfSigned(): Certificate {
+/**
+ * A certificate of one day for 127.0.0.1, localhost and the other host names given, signed by its
+ * own key (P-256).
+ */
+export function selfSigned(hosts: readonly string[] = []): Certificate {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const ecdsaWithSha256 = sequence(oid("1.2.840.10045.4.3.2"));
   const name = sequence(
@@ -59,6 +62,7 @@ export function selfSigned(): Certificate {
   const alternativeNames = sequence(
     tlv(0x87, Buffer.from([127, 0, 0, 1])),
     tlv(0x82, Buffer.from("localhost")),
+    ...hosts.map((host) => tlv(0x82, Buffer.from(host))),
   );
   const tbs = sequence(
     tlv(0xa0, tlv(0x02, Buffer.from([2]))),

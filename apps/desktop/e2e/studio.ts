@@ -62,6 +62,8 @@ interface StartOptions {
   readonly userData?: string;
   /** Variables of the environment of the application, and of the programs it starts. */
   readonly environment?: Readonly<Record<string, string>>;
+  /** More switches of the program, such as those of its browser engine. */
+  readonly switches?: readonly string[];
 }
 
 export async function start({
@@ -69,6 +71,7 @@ export async function start({
   settings,
   userData: given,
   environment = {},
+  switches = [],
 }: StartOptions = {}): Promise<Started> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
@@ -81,7 +84,7 @@ export async function start({
   const settingsFile = join(userData, "settings.json");
   if (settings !== undefined) await writeFile(settingsFile, JSON.stringify(settings));
   const application = await electron.launch({
-    args: [applicationFolder, `--user-data-dir=${userData}`],
+    args: [applicationFolder, `--user-data-dir=${userData}`, ...switches],
     env,
   });
   const errors = { text: "", closed: false };
