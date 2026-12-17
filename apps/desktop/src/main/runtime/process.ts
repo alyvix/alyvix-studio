@@ -5,6 +5,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { createInterface } from "node:readline";
 import { Validator } from "@cfworker/json-schema";
 import {
   HostError,
@@ -98,7 +99,8 @@ export function runtimeCommand(
       "Studio does not know where the Alyvix runtime is. In the settings, under Runtime, enter the full path of the Python interpreter of an environment where the alyvix package is installed.",
     );
   }
-  return { file: path, args: [SAFE_PATH, "-m", "alyvix", "session", "--stdio"] };
+  // With --verbose the runtime writes its technical log on its standard error, for the log file.
+  return { file: path, args: [SAFE_PATH, "-m", "alyvix", "session", "--stdio", "--verbose"] };
 }
 
 type RuntimeMessage =
@@ -177,17 +179,27 @@ export class RuntimeProcess {
     // A write to a process that has just ended fails here. The exit event tells the story.
     child.stdin?.on("error", () => undefined);
     child.on("error", (cause) => console.error("The runtime process reported an error.", cause));
-    child.once("exit", () => this.ended());
+    // Each line of the runtime goes on, with the process that wrote it: two windows, or a window
+    // and the tool server, each have a runtime of their own.
+    if (child.stderr !== null) {
+      createInterface({ input: child.stderr, crlfDelay: Infinity }).on("line", (line) =>
+        console.error(`runtime ${child.pid}: ${line}`),
+      );
+    }
+    child.once("exit", (code, signal) => {
+      console.error(`runtime ${child.pid}: ended (${signal ?? `exit code ${code}`})`);
+      this.ended();
+    });
   }
 
-  /** Starts the process. Its diagnostics go to the standard error of this program. */
+  /** Starts the process. Its diagnostics go to the standard error of this program, and its log. */
   static async start(
     command: RuntimeCommand,
     listeners: RuntimeListeners,
     timeouts: RuntimeTimeouts = DEFAULT_TIMEOUTS,
   ): Promise<RuntimeProcess> {
     const child = spawn(command.file, command.args, {
-      stdio: ["pipe", "pipe", "inherit"],
+      stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       // Elsewhere than on Windows the process leads a group of its own, so that the browsers it
       // started can be ended with it.
@@ -215,7 +227,7 @@ export class RuntimeProcess {
       return Promise.reject(runtimeClosed());
     }
     const id = ++this.lastId;
-    return new Promise((resolve, reject) => {
+    const answer = new Promise<JsonObject>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new HostError("runtime_timeout", "The Alyvix runtime did not answer in time."));
@@ -224,6 +236,18 @@ export class RuntimeProcess {
       this.pending.set(id, { resolve, reject, timer });
       this.child.stdin?.write(encodeFrame(JSON.stringify({ jsonrpc: "2.0", id, method, params })));
     });
+    if (method === "initialize") {
+      // The log says which runtime answered: the setting can name another one at any time.
+      answer.then(
+        ({ runtime_version: version }) => {
+          if (typeof version === "string") {
+            console.error(`runtime ${this.child.pid}: Alyvix runtime ${version}`);
+          }
+        },
+        () => undefined,
+      );
+    }
+    return answer;
   }
 
   /** Sends `shutdown` and waits for the process to end; a process that stays is killed. */

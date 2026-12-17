@@ -96,7 +96,7 @@
       },
       "other": {
         "why": "Alyvix Studio could not open it.",
-        "todo": "Try to open the file again. If it still fails, look at the messages of Alyvix Studio in its terminal or log."
+        "todo": "Try to open the file again. If it still fails, the log of Alyvix Studio says more: Settings, Log, Open the log folder."
       }
     }
   },
@@ -1493,7 +1493,7 @@
       },
       "other": {
         "why": "The download did not end well.",
-        "todo": "Try again. If it fails again, the messages of the download are in the terminal or log of Alyvix Studio; the offline installer has the browser inside."
+        "todo": "Try again. If it fails again, the messages of the download are in the log of Alyvix Studio (Settings, Log, Open the log folder); the offline installer has the browser inside."
       }
     }
   },
@@ -1511,5 +1511,10 @@
       "check": "Look for a new version at start",
       "check_help": "Alyvix Studio asks the releases page of GitHub once at each start and tells you when a new version is there; it never installs one without your choice. Without internet access it says nothing."
     }
+  },
+  "logs": {
+    "title": "Log",
+    "help": "Alyvix Studio writes what goes wrong, and the messages of the Alyvix runtime, into a log file on this computer. It never sends the file anywhere: when you ask for help with a problem, attach it yourself.",
+    "open_folder": "Open the log folder"
   }
 }

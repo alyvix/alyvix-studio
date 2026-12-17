@@ -25,6 +25,7 @@ export type {
   FoundRecoveryCopy,
   HostBridge,
   HostCapabilities,
+  LogAccess,
   RecoveryAccess,
   RecoveryCopy,
   RevisionGraph,

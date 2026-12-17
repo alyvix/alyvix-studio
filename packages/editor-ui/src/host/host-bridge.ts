@@ -27,6 +27,17 @@ export interface HostBridge {
   readonly browser?: BrowserAccess;
   /** Updates of the program; a host that is updated in another way leaves it out. */
   readonly updates?: UpdateAccess;
+  /** The log file of the program on this computer; a host without one leaves it out. */
+  readonly logs?: LogAccess;
+}
+
+/** The log file that the host writes on this computer, for the user to give to support. */
+export interface LogAccess {
+  /**
+   * Shows the folder of the log in the file manager of the system. Rejects with the HostError
+   * `log_folder_not_opened`, whose message says where the folder is.
+   */
+  openFolder(): Promise<void>;
 }
 
 /**

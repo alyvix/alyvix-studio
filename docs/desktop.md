@@ -1293,8 +1293,8 @@ gets._
   full path of the Python interpreter of an environment where the `alyvix` package is installed;
   when it is empty, the environment variable `ALYVIX_STUDIO_PYTHON` does, for development and
   tests, and without it the private Python of an installed Studio (`resources/python`, see
-  [installers.md](installers.md)). Studio starts `<that interpreter> -P -m alyvix session --stdio`,
-  without a shell; `-P` keeps the folder Studio was started in out of the places where Python
+  [installers.md](installers.md)). Studio starts
+  `<that interpreter> -P -m alyvix session --stdio --verbose`, without a shell; `-P` keeps the folder Studio was started in out of the places where Python
   looks for modules. When the setting changes, the editor closes its runtime and starts the new
   one. The browser of the offline installer is inside its private Python, where the runtime finds
   it by itself; Studio passes nothing for it.
@@ -1315,15 +1315,58 @@ gets._
 - **When things end.** Closing the window closes its sessions. Before the application quits, every
   runtime is closed, once no window has unsaved changes left (see "Unsaved changes" above).
 - **When Studio cannot start** (for example, its settings folder cannot be written), it says so
-  in a dialog, writes the details to its standard error and ends.
-- **What the runtime writes on its standard error** goes to the standard error of Studio and is
-  never read as part of the protocol.
+  in a dialog, writes the details to its standard error and its log ("The log file" below) and
+  ends.
+- **What the runtime writes on its standard error** (its technical log, because of `--verbose`)
+  is read line by line and goes to the standard error of Studio and to its log, each line after
+  `runtime <process id>:`; it is never read as part of the protocol.
 - **A message from the runtime** is accepted only when it is a result, an error or an event of
   JSON-RPC 2.0 and at most 64 MiB long. Anything else breaks the session.
 - **Without a window**, the tool server starts one `RuntimeProcess` the same way, and ends it
   when it ends itself. It is a second built module, `dist/main/tool-server.js`, that the Studio
   program runs as plain Node.js; `alyvix-studio --mcp` starts it that way
   ([tool-server.md](tool-server.md)).
+
+## The log file
+
+The window and the tool server keep a log file, for the user to give to support when something
+goes wrong (`log-file.ts`). Nothing reads it but the user: Studio sends it nowhere.
+
+- **Where.** `studio.log` in the folder `logs` of the user data folder, and on macOS in
+  `~/Library/Logs/Alyvix Studio` (see the table of [installers.md](installers.md), "Where
+  everything is"); a user data folder given with `--user-data-dir` has the log
+  inside it on every system (`logFolder` in `user-data.ts`, `app.getPath("logs")` of the window).
+  **Settings, Log, Open the log folder** shows the folder in the file manager of the system
+  (`logs.open_folder`); when the system cannot, the sentence under the button names the folder.
+- **How big.** Two files at most: when `studio.log` reaches 5 MB it becomes `studio.old.log`, in
+  the place of the one before. A record longer than 8 KiB is cut and ends with `[cut]`, so that one
+  traceback or the output of a test cannot fill the file.
+- **What is in it.** Every line starts with the time (ISO 8601, UTC) and the id of the Studio
+  process. The first line of each start says which Studio runs (version, window or tool server)
+  and the system and its architecture, nothing else about the computer or the user. Then
+  everything the process writes on its standard error, which it still writes there too: the
+  errors of the main process, and the lines of each runtime after `runtime <process id>:`, with
+  the version of that runtime when it starts and its exit code when it ends. **The lines of the
+  runtime can hold the addresses and texts of the pages that a test case visits.** The file stays
+  on this computer, in the profile of the user (mode 0600 in a folder of mode 0700 elsewhere than
+  on Windows).
+- **What is never in it.** Tokens, passwords and keys: a record loses the user and password of
+  an address (`https://***@host`), the value after `Bearer` or `Basic`, and the value of a
+  `token`, `password`, `secret` or `api_key` written as `name=value` or `"name": "value"`. A JSON
+  text that cannot be read (the settings file, the answer of a server) is not quoted: the error
+  says only that the text is not valid JSON. The main process never logs the content of the
+  settings file, of the vault or of the answers of servers.
+- **Two processes, one file.** The window and a tool server can write at the same time. Each
+  record is one append to the file, so records never mix. Each process looks at the size of the
+  file at its first record and then after every 64 KiB it wrote. Only the process that makes the
+  folder `studio.log.turning` (making a folder that exists fails on every system) turns a full
+  file into the older one, and it looks at the size again first: the other process cannot turn
+  the new small file over the full one. A lock folder older than 30 seconds was left by a process
+  that ended while it turned the file, and is taken over.
+- **A log that cannot be written** (a full disk, a folder without the right to write) never stops
+  Studio: the process says it once on its standard error, not through the log, and goes on.
+  The records are written in the background; a process that ends because of an error waits up to
+  2 seconds for its last records.
 
 ## What of HostBridge works today
 

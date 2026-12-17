@@ -97,6 +97,8 @@ export interface HostRequests {
   "updates.install": { payload: Record<string, never>; value: null };
   "updates.open_release_page": { payload: Record<string, never>; value: null };
   "updates.later": { payload: Record<string, never>; value: null };
+  /** Shows the folder of the log file in the file manager of the system. */
+  "logs.open_folder": { payload: Record<string, never>; value: null };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
   "clipboard.read_text": { payload: Record<string, never>; value: string };
@@ -453,6 +455,7 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   "updates.install": noProperties,
   "updates.open_release_page": noProperties,
   "updates.later": noProperties,
+  "logs.open_folder": noProperties,
   "runtime.read_picture": {
     type: "object",
     properties: { session: sessionId, path: { type: "string", minLength: 1, maxLength: 4096 } },

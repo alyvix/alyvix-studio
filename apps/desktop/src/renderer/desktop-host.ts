@@ -334,6 +334,11 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
         await ask("updates.later", {});
       },
     },
+    logs: {
+      openFolder: async () => {
+        await ask("logs.open_folder", {});
+      },
+    },
   };
 }
 

@@ -10,6 +10,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { serveOnStreams, ToolSession } from "@alyvix/mcp-server";
+import { LOG_SETTLE_MS, type LogFile } from "./log-file.js";
 import { bundledRuntime, runtimeCommand, RuntimeProcess } from "./runtime/process.js";
 import { SettingsStore } from "./settings.js";
 import { userDataFolder } from "./user-data.js";
@@ -23,9 +24,13 @@ export const PAGE_CONTENT_SWITCH = "--allow-page-content";
 /**
  * Serves the tools until the client closes the standard input, or the process is asked to end;
  * then the runtime ends too. Standard output carries only messages of the protocol: the logs go
- * to standard error.
+ * to standard error, and to the log file.
  */
-export async function serveTools(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
+export async function serveTools(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  log: LogFile,
+): Promise<void> {
   // The settings of the user say where the runtime is, as for a window; they are read again at
   // every start of the runtime.
   const userData = userDataFolder(argv, env);
@@ -48,10 +53,12 @@ export async function serveTools(argv: readonly string[], env: NodeJS.ProcessEnv
   const end = (): void => {
     if (ending) return;
     ending = true;
-    void Promise.allSettled([served.close(), session.close()]).finally(() => {
-      settings.close();
-      process.exit(0);
-    });
+    void Promise.allSettled([served.close(), session.close()])
+      .then(() => {
+        settings.close();
+        return log.settled(LOG_SETTLE_MS);
+      })
+      .finally(() => process.exit(0));
   };
   process.stdin.once("end", end);
   process.stdin.once("error", (error) => {

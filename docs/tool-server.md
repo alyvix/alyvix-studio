@@ -131,7 +131,8 @@ protocol says._
 
 - **Standard output carries only messages of the protocol**, from its first byte: an end-to-end
   test reads it raw. Logs, and what the runtime writes on its standard error, go to standard
-  error. No tool gets the value of a secret, so no log holds one.
+  error, and to the log file that the window writes too ([desktop.md](desktop.md), "The log
+  file"). No tool gets the value of a secret, so no log holds one.
 - **Why plain Node.js.** On Windows, the graphical start of Electron writes one empty line on
   standard output before any code of an application runs, and no option turns that off. Started
   as Node.js, the Studio program writes nothing of its own. With `--mcp` the graphical start

@@ -35,10 +35,11 @@ below). A release has these files, the files that the updates read (`latest.yml`
 | The private Python          | `resources\python\python.exe` of the program                                                     | `resources/python/python3` of the program  | `Contents/Resources/python/python3`               |
 | The browser (offline only)  | `resources\python\browsers` of the program                                                       | `resources/python/browsers` of the program | `Contents/Resources/python/browsers`              |
 | The data of Studio          | `%APPDATA%\Alyvix Studio`                                                                        | `~/.config/Alyvix Studio`                  | `~/Library/Application Support/Alyvix Studio`     |
+| The log of Studio           | `%APPDATA%\Alyvix Studio\logs`                                                                   | `~/.config/Alyvix Studio/logs`             | `~/Library/Logs/Alyvix Studio`                    |
 | The data of the runtime     | `%LOCALAPPDATA%\alyvix-alpha`                                                                    | `~/.local/share/alyvix-alpha`              | `~/Library/Application Support/alyvix-alpha`      |
 
 The data of Studio are the settings, the server profiles, the vault and the recovery copies
-([settings.md](settings.md)). The data of the runtime are the downloaded browser and the Python
+([settings.md](settings.md)); the log is described in [desktop.md](desktop.md), "The log file". The data of the runtime are the downloaded browser and the Python
 packages that the code of test cases imports. The installation never writes into them, and the
 removal leaves them.
 

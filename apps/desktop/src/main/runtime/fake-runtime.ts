@@ -23,6 +23,15 @@ function answer(id: number, method: string, params: Record<string, unknown>): vo
       send({ method: "log", params: { text: "before the answer" } });
       send({ id, result: { params } });
       break;
+    case "initialize":
+      send({ id, result: { runtime_version: "9.8.7" } });
+      break;
+    case "say":
+      process.stderr.write(
+        "INFO:alyvix.web:a step in the browser failed\nTraceback (most recent call last):\n",
+      );
+      send({ id, result: {} });
+      break;
     case "fail":
       send({ id, error: { code: -32000, message: "Not now.", data: { code: "wrong_state" } } });
       break;

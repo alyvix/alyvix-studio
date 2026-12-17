@@ -32,3 +32,22 @@ export function userDataFolder(
   // An empty variable counts as not set, as the XDG specification says.
   return join(env["XDG_CONFIG_HOME"] || join(home, ".config"), APPLICATION_NAME);
 }
+
+/**
+ * The folder of the log of the window and of the tool server: the folder `logs` of the user data
+ * folder, or on macOS, for the usual user data folder, where macOS keeps the logs of
+ * applications. Another user data folder (of a test, for example) always has the log inside.
+ */
+export function logFolder(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): string {
+  const userData = userDataFolder(argv, env, platform, home);
+  // The window gives the tool server its user data folder as an argument, also the usual one.
+  if (platform === "darwin" && userData === userDataFolder([], env, platform, home)) {
+    return join(home, "Library", "Logs", APPLICATION_NAME);
+  }
+  return join(userData, "logs");
+}

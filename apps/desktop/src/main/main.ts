@@ -30,6 +30,7 @@ import {
   registerHostHandlers,
   saveThenClose,
 } from "./host.js";
+import { LOG_SETTLE_MS, startLog } from "./log-file.js";
 import { isMediaAddress, serveMedia } from "./media.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
 import { RecoveryStore } from "./recovery.js";
@@ -37,7 +38,7 @@ import { ServerCopies } from "./server-testcases.js";
 import { ServerProfiles } from "./servers.js";
 import { SettingsStore } from "./settings.js";
 import { PAGE_CONTENT_SWITCH, TOOL_SERVER_SWITCH } from "./tool-server.js";
-import { USER_DATA_SWITCH } from "./user-data.js";
+import { logFolder, USER_DATA_SWITCH } from "./user-data.js";
 import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
 import { filesOfArguments } from "./arguments.js";
 import { showMacMenu } from "./command-line.js";
@@ -64,6 +65,19 @@ const sandboxRefused =
 
 const firstProcess = !toolServer && !sandboxRefused && app.requestSingleInstanceLock();
 if (!toolServer && !sandboxRefused && !firstProcess) app.quit();
+
+// The process that has the windows keeps a log, also when it only says why it cannot start. The
+// tool server keeps it in its own process (tool-server.ts), in the same file.
+const log =
+  firstProcess || sandboxRefused
+    ? startLog(logFolder(process.argv, process.env), "window")
+    : undefined;
+if (log !== undefined) app.setAppLogsPath(log.folder);
+
+/** Ends this process with an error, once the log has what was written before. */
+function exitWithError(): void {
+  void (log?.settled(LOG_SETTLE_MS) ?? Promise.resolve()).then(() => app.exit(1));
+}
 
 /** Opens one more window, with a file to open in it, once the application has started. */
 let openAnotherWindow: ((file?: string) => void) | undefined;
@@ -305,7 +319,7 @@ else if (firstProcess) {
         "Alyvix Studio could not start",
         "Check that the folder of your Alyvix Studio settings can be read and written, then start Alyvix Studio again.",
       );
-      app.exit(1);
+      exitWithError();
     });
 }
 
@@ -321,7 +335,7 @@ function refuseWithoutSandbox(): void {
   console.error(message);
   void app.whenReady().then(() => {
     dialog.showErrorBox("Alyvix Studio cannot start from the AppImage", message);
-    app.exit(1);
+    exitWithError();
   });
 }
 

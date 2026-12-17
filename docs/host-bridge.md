@@ -132,6 +132,10 @@ Rules that every implementation follows:
   `openReleasePage` opens the page of the release in the browser of the system (mode `notify`),
   and `later` hides it until the next start. `UpdateNotice.vue` shows it; a host without it shows
   no notice and no setting `updates.check`.
+- **`logs`** (optional) is the log file of the program on this computer: `openFolder` shows its
+  folder in the file manager of the system, and rejects with `log_folder_not_opened`, whose
+  message names the folder, when it cannot. The settings view shows **Open the log folder** only
+  on a host that has it.
 - **`runtime.interpreter`** says which Python a session gets and why: `setting`, `variable`
   (`ALYVIX_STUDIO_PYTHON`), `bundled` (the private Python of the installation) or `none`, with
   its path. The settings view shows it under the field of the interpreter.

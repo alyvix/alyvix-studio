@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { JsonObject, SessionCloseReason } from "@alyvix/editor-ui/host";
 import {
   bundledRuntime,
@@ -61,6 +61,33 @@ test("a command gets its answer, and the events that came before it", async () =
   expect(answer).toEqual({ params: { text: "perché, 日本" } });
   expect(events).toEqual([{ method: "log", params: { text: "before the answer" } }]);
   await runtime.close();
+});
+
+test("the log gets each line of the runtime, its version and its end, with its process", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const { runtime, closed } = await start();
+    await runtime.request("initialize", {});
+    await runtime.request("say", {});
+    await runtime.close();
+    await closed;
+    const lines = (): string[] => logged.mock.calls.map(([text]) => String(text));
+    const first = lines().find((line) => line.endsWith("Alyvix runtime 9.8.7")) ?? "";
+    const prefix = /^runtime \d+: /u.exec(first)?.[0] ?? "no line of the runtime";
+    // The end of the process and its last lines come through two pipes, in any order.
+    await expect
+      .poll(() => lines().sort())
+      .toEqual(
+        [
+          `${prefix}Alyvix runtime 9.8.7`,
+          `${prefix}INFO:alyvix.web:a step in the browser failed`,
+          `${prefix}Traceback (most recent call last):`,
+          `${prefix}ended (exit code 0)`,
+        ].sort(),
+      );
+  } finally {
+    logged.mockRestore();
+  }
 });
 
 test("a refused command rejects with the code and the message of the runtime", async () => {
@@ -128,7 +155,7 @@ test("a program that does not exist is reported with a safe message", async () =
 });
 
 test("the runtime is the alyvix package of the interpreter of the setting, else of the variable", () => {
-  const args = ["-P", "-m", "alyvix", "session", "--stdio"];
+  const args = ["-P", "-m", "alyvix", "session", "--stdio", "--verbose"];
   const other = join(dirname(process.execPath), "other-python");
   expect(runtimeCommand(process.execPath, { [RUNTIME_PYTHON_VARIABLE]: other }, undefined)).toEqual(
     {
@@ -166,7 +193,7 @@ test("without a setting and a variable, the private Python of the installation i
   );
   expect(runtimeCommand("", {}, bundled)).toEqual({
     file: process.execPath,
-    args: ["-P", "-m", "alyvix", "session", "--stdio"],
+    args: ["-P", "-m", "alyvix", "session", "--stdio", "--verbose"],
   });
 });
 

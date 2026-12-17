@@ -105,6 +105,18 @@ watch(zoom, (value) => {
   }
 });
 
+/** Why the log folder could not be shown; empty when nothing failed. */
+const logFailure = ref("");
+async function openLogFolder(): Promise<void> {
+  logFailure.value = "";
+  try {
+    await host.logs?.openFolder();
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    logFailure.value = error.message;
+  }
+}
+
 /** Brings every setting of the Advanced section back to its default. */
 function restoreAdvanced(): void {
   const names = Object.keys(props.settings).filter((name) => name.startsWith("advanced."));
@@ -251,6 +263,22 @@ function restoreAdvanced(): void {
         @update:model-value="(on: boolean) => save({ 'updates.check': on })"
       />
       <p class="bx--form__helper-text">{{ $t("updates.setting.check_help") }}</p>
+    </template>
+
+    <template v-if="host.logs !== undefined">
+      <h3>{{ $t("logs.title") }}</h3>
+      <p class="bx--form__helper-text">{{ $t("logs.help") }}</p>
+      <cv-button kind="tertiary" data-test="open-log-folder" @click="openLogFolder">
+        {{ $t("logs.open_folder") }}
+      </cv-button>
+      <p
+        v-if="logFailure !== ''"
+        role="alert"
+        class="settings__failure settings__note"
+        data-test="log-folder-failure"
+      >
+        {{ logFailure }}
+      </p>
     </template>
 
     <ServerSettings ref="servers" />

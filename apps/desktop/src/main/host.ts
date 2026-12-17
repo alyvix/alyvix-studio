@@ -4,10 +4,10 @@
 // The main-process side of HostBridge: it answers the requests of the window.
 
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, parse, relative, sep } from "node:path";
 import { Validator } from "@cfworker/json-schema";
-import { BrowserWindow, clipboard, dialog, ipcMain, shell, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type WebContents } from "electron";
 import {
   HostError,
   IDE_NOT_OPENED_EVENT,
@@ -673,6 +673,21 @@ export function registerHostHandlers(
   handle(appOrigin, "updates.later", () => {
     updates.later();
     return Promise.resolve(null);
+  });
+
+  handle(appOrigin, "logs.open_folder", async () => {
+    // The folder is the one of this start, never one that a window names.
+    const folder = app.getPath("logs");
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const failure = await shell.openPath(folder);
+    if (failure !== "") {
+      console.error(`The log folder could not be shown: ${failure}`);
+      throw new HostError(
+        "log_folder_not_opened",
+        `Studio could not show the log folder in a window of the system. Open it yourself: ${folder}`,
+      );
+    }
+    return null;
   });
 
   handle(appOrigin, "runtime.pick_run_file", async (_payload, sender) => {

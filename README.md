@@ -1757,6 +1757,10 @@ The settings of a user (theme, where the runtime is, rendering of large graphs) 
 `settings.json` in the user data folder of Studio, which can be changed in the window or by hand:
 see [docs/settings.md](docs/settings.md). The server profiles are in `servers.json` and the vault
 in `vault.json`, next to it; both are changed in the window only ("Servers and the vault" above).
+The log file is in the folder `logs` next to them (on macOS in `~/Library/Logs/Alyvix Studio`);
+**Settings, Log, Open the log folder** shows it. It stays on this computer and can hold the
+addresses and texts of the pages that test cases visit: see
+[docs/desktop.md](docs/desktop.md), "The log file".
 
 | Environment variable   | Meaning                                                                                                                                                               |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1882,7 +1886,8 @@ apps/desktop/               the desktop application (Electron)
                             profiles (servers.ts), the sign-in to a server (sign-in.ts) and the
                             test cases of a server with their leases, runs and reports (server-testcases.ts),
                             the tool server of --mcp (tool-server.ts, its program
-                            tool-server-main.ts, its user data folder user-data.ts)
+                            tool-server-main.ts, its user data folder user-data.ts), the log file
+                            of both (log-file.ts)
   src/preload/              the object that the window gets from the main process
   src/renderer/             the page: HostBridge of the desktop application, mounts the editor
   src/shared/               the channels between the window and the main process

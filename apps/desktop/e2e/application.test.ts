@@ -1936,6 +1936,45 @@ describe.skipIf(realPython === "")("with a runtime", () => {
     }
   });
 
+  test("the log file of its own user data folder has the start and the runtime, and Settings shows its folder", async () => {
+    const { application, page, settingsFile, stop } = await start({ runtimePython: realPython });
+    try {
+      await expect
+        .poll(() => page.textContent(status), { timeout: 30_000 })
+        .toMatch(/^Alyvix runtime \d+\.\d+/);
+      const folder = join(dirname(settingsFile), "logs");
+      const log = (): Promise<string> =>
+        readFile(join(folder, "studio.log"), "utf8").catch(() => "");
+      await expect
+        .poll(log)
+        .toMatch(/^\S+Z \[\d+\] Alyvix Studio \S+ \(window\) on \w+ \S+ \w+\n/u);
+      await expect.poll(log).toMatch(/Z \[\d+\] runtime \d+: Alyvix runtime \d+\.\d+/u);
+
+      // The file manager of the system is not opened by a test: the main process gets an answer.
+      await application.evaluate(({ shell }) => {
+        const main = globalThis as { shown?: string[] };
+        main.shown = [];
+        shell.openPath = (path: string) => {
+          main.shown?.push(path);
+          return Promise.resolve(main.shown?.length === 1 ? "" : "No application is associated.");
+        };
+      });
+      const shown = (): Promise<string[]> =>
+        application.evaluate(() => (globalThis as { shown?: string[] }).shown ?? []);
+      await openSettings(page);
+      await page.click('[data-test="open-log-folder"]');
+      await expect.poll(shown).toEqual([folder]);
+      await page.click('[data-test="open-log-folder"]');
+      await expect
+        .poll(async () => (await page.textContent('[data-test="log-folder-failure"]'))?.trim())
+        .toBe(
+          `Studio could not show the log folder in a window of the system. Open it yourself: ${folder}`,
+        );
+    } finally {
+      await stop();
+    }
+  });
+
   test("a runtime chosen in the settings starts at once", async () => {
     const { application, page, settingsFile, stop } = await start();
     try {
