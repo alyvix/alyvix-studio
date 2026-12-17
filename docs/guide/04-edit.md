@@ -1,0 +1,141 @@
+# 4. Change a test case
+
+The examples of this chapter use `shop.alyvix`. It opens the example shop, types a product into
+the search field, clicks **Search**, adds the product to the cart and checks the cart. The two
+middle steps are in a group called "Find the product".
+
+![The graph of shop.alyvix](images/shop-graph.png)
+
+## Add a node
+
+There are two ways:
+
+- **From the left panel.** On the tab **Nodes**, find the node type (type a part of its name into
+  **Search node types**) and drag it onto the canvas. Drop it on an edge between two nodes to put
+  it between them.
+- **From the canvas.** Right-click the empty canvas, or press Tab. A menu opens with a search
+  field. Type a part of the name, for example `click`, and choose the node type with the mouse,
+  or with the arrow keys and Enter.
+
+![The search menu of the canvas after typing "click"](images/search-menu.png)
+
+When you drag an edge from a pin and let it go on the empty canvas, the same menu opens with only
+the node types that can take that edge. The new node comes already connected.
+
+## Connect and disconnect nodes
+
+- Drag from an output pin of one node to an input pin of another. While you drag, the pins that
+  can take the edge light up.
+- To take an edge away, drag a new edge onto the same input: the old edge goes. Or select the
+  nodes and delete them.
+
+The arrows (execution edges) say which step comes next. The thin colored edges (data edges) carry
+a value from one node to another, for example the text that a node read from the page.
+
+## Change the properties of a node
+
+Click the title of a node. The panel **Properties** on the right shows its settings:
+
+![The properties of the node Search](images/node-properties.png)
+
+- **Title**: the name on the node. Empty: the name of the node type.
+- **Inputs**: for each input, **Source of the value** says where its value comes from:
+  - **Value**: a value you type, for example an address or a locator.
+  - **Parameter**: a parameter of the test case (see below).
+  - **Variable**: a variable of the test case.
+  - **Template**: a text with `${name}` places for variables and parameters.
+  - **From a pin**: the value comes from an edge. Without an edge the input takes its default.
+- **Run**: **Time limit in milliseconds**, and what happens when the node fails.
+- **Measure**: turn on **Measure this node** to measure how long the step takes. Set **Warning
+  after** and **Critical after** in milliseconds.
+
+A text field writes its value when you leave it (with Tab, or with a click somewhere else). A
+value that does not fit is not written, and the field says why.
+
+## The menu of a node
+
+Right-click a node to see what you can do with it, or with all the selected nodes:
+
+![The menu of the node Search](images/node-menu.png)
+
+- **Turn**: draws the node from left to right instead of from top to bottom (or back).
+- **Group**: puts a box with a name around the selected nodes (not shown when a node is in a
+  group already).
+- **Create a function**: moves the selected nodes into a function, and puts one node that calls
+  it in their place. Use a function for steps you need in several places.
+- **Record from here**: see [chapter 3](03-record.md#record-from-a-node).
+
+To select several nodes, hold Control and click them (Command on macOS). **Tidy up**, at the top right of the canvas, lays out the selected
+nodes, or the whole graph.
+
+## Groups
+
+A group is a box around nodes that belong together, such as the steps of a login.
+
+1. Select the nodes.
+2. Press Control+G, or right-click and choose **Group**. The new group is called "Group".
+3. Click the name of the group: its properties show **Name**, a measure for the whole group and a
+   time budget. Type a better name.
+
+Double-click the name of a group to collapse it into one node; double-click again to open it.
+Right-click the name for **Ungroup**.
+
+## Parameters and variables
+
+A **parameter** is a value that you give when the test case runs, such as the product to look
+for. A **variable** keeps a value while the test case runs.
+
+1. In the left panel, open the tab **Outline**.
+2. Click **+ Parameter** (or **+ Variable**). A new one gets a name with a number, such as
+   `parameter2` or `variable1`, and its **Name** field takes the focus.
+3. Type a name, choose a **Type**, and if you want, a **Default value**.
+
+![The Outline with the parameter product selected](images/outline.png)
+
+To use a parameter, choose **Parameter** as the **Source of the value** of an input, then the
+parameter. Or drag it from the Outline onto the canvas: it becomes a **Get parameter** node. Drag
+a variable to read it; hold Alt while you drop it to write it (**Set variable**).
+
+A parameter of type **secret** (a password, for example) has no default value: you type it at
+each run, and it is never written into the file.
+
+## Undo and redo
+
+**Undo** and **Redo** in the top bar (or Control+Z and Control+Y) take back every change of the
+test case, one step at a time, also the changes of a whole recording.
+
+## Code nodes
+
+When no node type does what you need, a **Python code** node runs your own code.
+
+1. Drag **Python code** (under **Code** in the left panel) onto the canvas.
+2. Select it, and click **Edit code** in its properties. The code opens in a tab.
+3. Write the code in the function `run`. Its parameters become input pins of the node.
+
+![The code of a new Python code node](images/code-view.png)
+
+- **Open in the IDE** opens the code in your own editor (Visual Studio Code, Cursor, PyCharm or
+  another one, chosen in **Settings, Debug**). Save the test case first.
+- **Python packages** (in the properties) lists the packages that the code imports, one on a
+  line, with its exact version, like `requests==2.32.3`. **Install packages** installs them.
+
+## The settings of the test case
+
+Click the empty canvas so that nothing is selected. The panel on the right shows **Test case**,
+with four sections:
+
+![The settings of the test case, section Browser](images/testcase-settings.png)
+
+- **Browser**: the browser engine (Chromium, Firefox or WebKit), the size of the page (viewport),
+  the locale and time zone, and more.
+- **Screenshots**: a picture when a node succeeds, or when it fails.
+- **Recordings**: a video of each page, the network log and a diagnostic trace of the run, each
+  **Off**, **When the run fails** or **Always**.
+- **Measures**: the detail level and the default limits of the measures.
+
+![The section Recordings of the settings of the test case](images/testcase-recordings.png)
+
+A change of the size of the page makes the pictures of vision nodes no longer fit: those nodes
+show a warning until you take their pictures again.
+
+Next: [run and debug the test case](05-run-and-debug.md).
