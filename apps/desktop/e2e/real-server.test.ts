@@ -474,6 +474,8 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
       await measure.waitFor();
       expect(await measure.locator('[data-test="measure-value"]').textContent()).toMatch(/^\d/);
 
+      // Replay is in the tab Run of the bottom panel, as a user finds it.
+      await page.click('[data-test="bottom-run"]');
       await page.click('[data-test="run-replay"]');
       await page.waitForSelector('[data-test="report-view"]');
       await allPassed();
@@ -661,6 +663,8 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     async () => {
       await page.click('[data-test="server-runs-close"]');
       await page.waitForSelector('[data-test="server-runs"]', { state: "detached" });
+      // Every node in view again, so that a click finds the node of the click.
+      await page.click('[data-test="zoom-to-fit"]');
       await page.click(`${canvasNode(measured)} .testcase-node__title`);
       await type("node-title", NEW_TITLE);
       await page.waitForSelector('[data-test="unsaved"]');
