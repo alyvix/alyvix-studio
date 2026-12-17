@@ -3,9 +3,10 @@
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { hostname, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   app,
   BrowserWindow,
@@ -49,8 +50,17 @@ const toolServer = process.argv.includes(TOOL_SERVER_SWITCH);
 // One process has all the windows of a user data folder. Two processes would each take the
 // recovery copies of the other for what a crash left, and write the settings over each other.
 // A second start only asks the first process for another window, and ends.
-const firstProcess = !toolServer && app.requestSingleInstanceLock();
-if (!toolServer && !firstProcess) app.quit();
+// The AppImage starts the program with --no-sandbox when the system does not give it the user
+// namespaces that the sandbox of the window needs (Ubuntu 24.04 and later). Studio shows no
+// window without that sandbox: it says what to install instead.
+// The program of an AppImage has the AppRun script next to it, also when it runs unpacked.
+const sandboxRefused =
+  !toolServer &&
+  app.commandLine.hasSwitch("no-sandbox") &&
+  existsSync(join(dirname(process.execPath), "AppRun"));
+
+const firstProcess = !toolServer && !sandboxRefused && app.requestSingleInstanceLock();
+if (!toolServer && !sandboxRefused && !firstProcess) app.quit();
 
 /** Opens one more window, with a file to open in it, once the application has started. */
 let openAnotherWindow: ((file?: string) => void) | undefined;
@@ -250,6 +260,7 @@ function startToolServer(): void {
 // No top-level await here: Electron finishes loading this module before it becomes ready.
 // Only the first process starts the application: a later one has already asked to quit.
 if (toolServer) startToolServer();
+else if (sandboxRefused) refuseWithoutSandbox();
 else if (firstProcess) {
   void app
     .whenReady()
@@ -263,6 +274,22 @@ else if (firstProcess) {
       );
       app.exit(1);
     });
+}
+
+/** Says on the terminal and in a window which package to install instead of the AppImage, and ends. */
+function refuseWithoutSandbox(): void {
+  const offline = existsSync(join(process.resourcesPath, "python", "browsers")) ? "-offline" : "";
+  const version = app.getVersion();
+  const message =
+    "This system does not let the AppImage use the sandbox that protects the window of Alyvix " +
+    "Studio, so Alyvix Studio does not start from it. Install the package of the same release " +
+    `instead: Alyvix-Studio-${version}-linux-amd64${offline}.deb on Debian and Ubuntu, or ` +
+    `Alyvix-Studio-${version}-linux-x86_64${offline}.rpm on Red Hat Enterprise Linux and others.`;
+  console.error(message);
+  void app.whenReady().then(() => {
+    dialog.showErrorBox("Alyvix Studio cannot start from the AppImage", message);
+    app.exit(1);
+  });
 }
 
 /**

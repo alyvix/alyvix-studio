@@ -93,6 +93,9 @@ const config: Configuration = {
     vendor: "Alyvix",
     extraResources: [{ from: "packaging/alyvix-studio", to: "bin/alyvix-studio" }],
   },
+  // The menu entry of the AppImage starts it without --no-sandbox: the window keeps its sandbox
+  // where the system allows it, and Studio says what to install where it does not (main.ts).
+  appImage: { executableArgs: [] },
   // /usr/bin/alyvix-studio is the launcher, not the program: these are the scripts of
   // electron-builder with that one change. The dependencies are the ones of electron-builder and
   // the libraries that Electron and the browser of the runtime load and a minimal system lacks.

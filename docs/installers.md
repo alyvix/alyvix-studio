@@ -57,9 +57,12 @@ Without questions: `Alyvix-Studio-<version>-win-x64.exe /S` installs for the cur
 **Linux.** `sudo apt install ./Alyvix-Studio-<version>-linux-amd64.deb` on Debian and Ubuntu,
 `sudo dnf install ./Alyvix-Studio-<version>-linux-x86_64.rpm` on Red Hat Enterprise Linux,
 AlmaLinux, Rocky Linux and Fedora. The package manager installs the libraries of the system that
-Studio and the browser need. The AppImage needs `chmod +x` and starts with a double click; on
-Ubuntu 24.04 and later it starts only where the system lets programs without a profile of their
-own use user namespaces, which the window needs for its sandbox: use the `.deb` package there.
+Studio and the browser need. The AppImage needs `chmod +x` and starts with a double click. Its window needs
+user namespaces for its sandbox, and Ubuntu 24.04 and later give them only to programs with a
+profile of their own, which an AppImage does not have. There the AppImage does not start: Studio
+says so on the terminal and in a window, and names the `.deb` and `.rpm` files of the same
+release to install instead. Studio never shows its window without the sandbox, also when
+`--no-sandbox` is given; the tool server (`--mcp`) has no window and starts in any case.
 
 **macOS.** Open the `.dmg` and drag Alyvix Studio into Applications. The command `alyvix-studio`
 is inside the application; the menu command **Alyvix Studio, Install the Command Line Tool…**
@@ -256,7 +259,7 @@ of their source, not a time (`SOURCE_DATE_EPOCH`).
 | `build`         | On each system: the wheel of the submodule, the private Python twice with the same result, both installers                                                                                             |
 | `windows`       | On a clean machine, for the user and for all users, and offline: a silent installation with the files, the path and the association; the checks below; a silent removal that leaves only the user data |
 | `linux-package` | The same with the `.deb` in Debian 13 and Ubuntu 24.04 and the `.rpm` in AlmaLinux 9 (containers with a virtual display), the checks run by a user that is not root                                    |
-| `appimage`      | The checks with the AppImage on the runner                                                                                                                                                             |
+| `appimage`      | The checks with the AppImage on the runner; before them, that the AppImage names the packages to install where its sandbox is not allowed                                                              |
 | `macos`         | The same with the `.dmg` on a Mac with Apple silicon and one with Intel, with the signature of the application checked                                                                                 |
 | `release`       | Only for a tag: a draft release with the installers and `SHA256SUMS.txt`; the only job that may write to the repository                                                                                |
 

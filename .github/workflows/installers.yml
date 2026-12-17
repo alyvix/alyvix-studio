@@ -223,9 +223,29 @@ jobs:
           if ($launcher -ne (Join-Path $bin 'alyvix-studio.exe')) { throw "alyvix-studio is $launcher" }
           $userData = Join-Path $env:APPDATA 'Alyvix Studio'
           if (Test-Path $userData) { throw 'The user data folder exists before the first start.' }
+          "SETUP=$($setup[0].FullName)" >> $env:GITHUB_ENV
           "STUDIO=$studio" >> $env:GITHUB_ENV
           "LAUNCHER=$launcher" >> $env:GITHUB_ENV
           "USER_DATA=$userData" >> $env:GITHUB_ENV
+      # An update runs the installer of the new version without /allusers: it must stay where
+      # the first installation is, for the user or for all users, with its folder once on the path.
+      - name: Install the same installer again, as an update does
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath $env:SETUP -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "The second installation ended with $($process.ExitCode)." }
+          $machine = $env:SCOPE -eq 'machine'
+          if (-not (Test-Path -LiteralPath (Join-Path $env:STUDIO 'Alyvix Studio.exe'))) { throw "$env:STUDIO lost the program." }
+          $other = if ($machine) { Join-Path $env:LOCALAPPDATA 'Programs\Alyvix Studio' } else { Join-Path $env:ProgramFiles 'Alyvix Studio' }
+          if (Test-Path -LiteralPath $other) { throw "The update made a second installation in $other." }
+          $bin = Join-Path $env:STUDIO 'resources\bin'
+          $target = if ($machine) { 'Machine' } else { 'User' }
+          $times = @([Environment]::GetEnvironmentVariable('Path', $target) -split ';' | Where-Object { $_ -eq $bin }).Count
+          if ($times -ne 1) { throw "$bin is $times times in the Path of the $target." }
+          $otherTarget = if ($machine) { 'User' } else { 'Machine' }
+          if (([Environment]::GetEnvironmentVariable('Path', $otherTarget) -split ';') -contains $bin) {
+            throw "$bin is also in the Path of the $otherTarget."
+          }
       - name: Check the private Python
         run: ELECTRON_RUN_AS_NODE=1 "$STUDIO/Alyvix Studio.exe" apps/desktop/scripts/check-installed.ts python "$STUDIO\\resources\\python\\python.exe"
       - name: Get the browser, as the first run of the standard installer does
@@ -348,7 +368,21 @@ jobs:
           name: installers-linux-x64
           path: installers
       # The sandbox of the window needs user namespaces, which the Linux image gives only to
-      # programs with a profile of their own; an AppImage brings none (docs/installers.md).
+      # programs with a profile of their own; an AppImage brings none (docs/installers.md). There
+      # the AppImage adds --no-sandbox, and Studio says which package to install instead, on the
+      # terminal and in a window that stays until it is closed, and starts no editor.
+      - name: Start the AppImage where its sandbox is not allowed
+        run: |
+          image="$PWD/$(bash apps/desktop/packaging/pick-installer.sh installers AppImage "$INSTALLER")"
+          chmod +x "$image"
+          if unshare -Ur true; then echo "unshare -Ur true works here."; else echo "unshare -Ur true fails here."; fi
+          set +e
+          timeout --kill-after=10 60 xvfb-run --auto-servernum "$image" --user-data-dir="$RUNNER_TEMP/no-sandbox" > "$RUNNER_TEMP/no-sandbox.txt" 2>&1
+          echo "Exit code: $?"
+          set -e
+          cat "$RUNNER_TEMP/no-sandbox.txt"
+          grep -q "Install the package of the same release" "$RUNNER_TEMP/no-sandbox.txt"
+          test ! -e "$RUNNER_TEMP/no-sandbox/recovery"
       - name: Let the sandbox of the window start
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Check the private Python, the tool server, a run and the window
