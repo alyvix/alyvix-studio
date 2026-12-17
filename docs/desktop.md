@@ -1365,8 +1365,10 @@ goes wrong (`log-file.ts`). Nothing reads it but the user: Studio sends it nowhe
   that ended while it turned the file, and is taken over.
 - **A log that cannot be written** (a full disk, a folder without the right to write) never stops
   Studio: the process says it once on its standard error, not through the log, and goes on.
-  The records are written in the background; a process that ends because of an error waits up to
-  2 seconds for its last records.
+  The records are written in the background; a process that ends because of an error, and the
+  window at a normal quit (after it has ended its runtimes), wait up to 2 seconds for their last
+  records. On Linux the command `alyvix-studio` adds the sentence it says when the program ends
+  on an error, such as a sandbox that cannot start ([installers.md](installers.md)).
 
 ## What of HostBridge works today
 

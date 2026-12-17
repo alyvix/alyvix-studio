@@ -155,6 +155,16 @@ app.on("before-quit", (event) => {
   );
 });
 
+// The last records of a quit (such as the end of each runtime) reach the log before the process
+// ends; the quit waits for them once, never longer than LOG_SETTLE_MS.
+let logSettledForQuit = false;
+app.on("will-quit", (event) => {
+  if (log === undefined || logSettledForQuit) return;
+  logSettledForQuit = true;
+  event.preventDefault();
+  void log.settled(LOG_SETTLE_MS).then(() => app.quit());
+});
+
 function openWindow(recovery: RecoveryStore, file: string | undefined): void {
   const window = new BrowserWindow({
     width: 1280,
