@@ -122,7 +122,14 @@
   ${IfNot} ${isUpdated}
     StrCpy $R4 "$INSTDIR\resources\bin"
     !insertmacro alyvixReadPath
-    ${If} $R1 == "found"
+    StrLen $R2 $R0
+    ; The string that is searched: the value with a semicolon on each side and its end.
+    IntOp $R2 $R2 + 2
+    ${If} $R1 == "unusable"
+    ${OrIf} $R2 >= ${NSIS_MAX_STRLEN}
+      DetailPrint "The path is too long to be changed by the uninstaller."
+      MessageBox MB_OK|MB_ICONINFORMATION "Alyvix Studio has been removed, but its folder could not be taken off the path: the path is too long for the uninstaller.$\r$\n$\r$\nRemove this folder from the path in the settings of Windows:$\r$\n$R4" /SD IDOK
+    ${ElseIf} $R1 == "found"
       ${un.WordReplace} ";$R0;" ";$R4;" ";" "+" $R5
       ; Without the two semicolons that were put around it.
       StrCpy $R5 $R5 "" 1
