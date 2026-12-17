@@ -1937,7 +1937,8 @@ describe.skipIf(realPython === "")("with a runtime", () => {
   });
 
   test("the log file of its own user data folder has the start, the runtime and its end at the quit, and Settings shows its folder", async () => {
-    const userData = await mkdtemp(join(tmpdir(), "studio-log-"));
+    // The real path: on macOS the temporary folder is behind a link, and Studio names the target.
+    const userData = realpathSync(await mkdtemp(join(tmpdir(), "studio-log-")));
     const folder = join(userData, "logs");
     const log = (): Promise<string> => readFile(join(folder, "studio.log"), "utf8").catch(() => "");
     try {
