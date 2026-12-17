@@ -98,7 +98,12 @@ same canvas the editor uses. The panels under the canvas follow the same replay;
 the video and the network log stay in the report file, and the runtime gives them on request._
 
 - **Opening.** **Open** with a report file, or **Replay on the graph** in the Run panel, which
-  opens the report of the last run of the window. A report opens at its end, so the result is
+  opens the report of the last run of the window. That report has **Save the report as…** and a
+  line that says Studio keeps it only until the next run of the window: the host asks where with
+  the save dialog of the system, proposes the name of the file, and copies it there whole or not at
+  all (`saveReportAs`, `copyReport` in `files.ts`); a report that is gone, a folder that takes
+  no file and a full disk are said each with what to do. A report opened from a file or from a
+  server has no such button. A report opens at its end, so the result is
   there at once. When the run failed, a line under the title says at which node and why, the node
   is in the middle of the canvas with the reason under it, and "Show where it failed" comes back
   to it at any time.

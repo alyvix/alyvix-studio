@@ -32,6 +32,7 @@ import { RUN_NOTES, RUN_STATUSES, type CanvasRendering } from "../canvas/view.js
 import { DEFAULT_PANEL_SIZES } from "../app/panel-size.js";
 import PanelBorder from "../app/PanelBorder.vue";
 import { HostError, type ClipboardAccess, type RuntimeSession } from "../host/index.js";
+import { useHost } from "../app/host.js";
 import { VISION_OBJECT } from "../vision/components.js";
 import {
   reportPictureOf,
@@ -73,6 +74,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useTranslation();
+const host = useHost();
 
 const EVENT_GRAPHS: readonly EventGraphId[] = ["main", "fail", "exit"];
 const model = props.report.model;
@@ -285,6 +287,34 @@ async function show(step: ReplayStep, centered: boolean): Promise<void> {
 /** What the canvas refused last, for example a node that the user tried to delete. */
 const refusal = ref<string>();
 
+/** What the report of the last run says about its file: kept until the next run, or saved. */
+const keeping = ref<{ text: string; failed: boolean }>({
+  text: t("report.save.note"),
+  failed: false,
+});
+/** The refusals of `saveReportAs` that have a sentence of their own. */
+const saveRefusals: Readonly<Record<string, () => string>> = {
+  report_gone: () => t("report.save.report_gone"),
+  no_rights: () => t("report.save.no_rights"),
+  disk_full: () => t("report.save.disk_full"),
+};
+const savingReport = ref(false);
+
+async function saveReport(): Promise<void> {
+  savingReport.value = true;
+  try {
+    if (await host.testCases.saveReportAs(props.report.path)) {
+      keeping.value = { text: t("report.save.saved"), failed: false };
+    }
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    const said = saveRefusals[error.code]?.() ?? t("report.save.not_written");
+    keeping.value = { text: said, failed: true };
+  } finally {
+    savingReport.value = false;
+  }
+}
+
 // The view follows the replay to the step that runs, or that the marker goes to: into its graph,
 // and to its node when that is outside the window. The step that fails comes to the middle.
 watch(
@@ -325,6 +355,17 @@ const started = computed(() =>
         {{ statusLabel(run.exit, t) }}
       </span>
       <cv-button
+        v-if="report.lastRun === true"
+        class="report-view__save"
+        kind="ghost"
+        size="sm"
+        data-test="report-save"
+        :disabled="savingReport"
+        @click="saveReport"
+      >
+        {{ t("report.save.button") }}
+      </cv-button>
+      <cv-button
         class="report-view__close"
         kind="secondary"
         size="sm"
@@ -355,6 +396,9 @@ const started = computed(() =>
       >
         {{ t("report.show_failure") }}
       </button>
+    </p>
+    <p v-if="report.lastRun === true" class="report-view__note" data-test="report-keep">
+      <span :role="keeping.failed ? 'alert' : 'status'">{{ keeping.text }}</span>
     </p>
     <p v-if="report.content.flow.length === 0" class="report-view__note" data-test="report-no-flow">
       {{ t("report.no_flow") }}
@@ -494,8 +538,16 @@ const started = computed(() =>
   background: var(--canvas-status-failed);
 }
 
+.report-view__save {
+  margin-left: auto;
+}
+
 .report-view__close {
   margin-left: auto;
+}
+
+.report-view__save + .report-view__close {
+  margin-left: 0;
 }
 
 .report-view__failure,

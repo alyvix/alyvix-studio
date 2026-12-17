@@ -639,12 +639,15 @@ describe("useTestcaseFile", () => {
     // The file is read again for a picture of a step; the step panel is in front.
     expect(file.report.value?.path).toBe("C:\\copies\\r1\\run.report.alyvix");
     expect(file.report.value?.panel).toBeUndefined();
+    expect(file.report.value?.lastRun).toBeUndefined();
     file.closeReport();
     expect(file.report.value).toBeUndefined();
     expect(calls).toEqual(["open r1", "close"]);
 
-    // A report of this computer has no file of a server to remove.
+    // A report of this computer has no file of a server to remove. Unlike a run of the server,
+    // the last run of the window is kept only until its next run.
     await file.openReport("C:\\reports\\1\\run.report.alyvix");
+    expect(file.report.value?.lastRun).toBe(true);
     file.closeReport();
     expect(calls).toHaveLength(2);
 

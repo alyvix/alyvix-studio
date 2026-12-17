@@ -147,6 +147,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       droppedFile: async (file) => valueOf(await api.droppedFile(file)),
       givenFile: () => ask("testcases.given_file", {}),
       pickToSave: (suggestedName) => ask("testcases.pick_to_save", { suggestedName }),
+      saveReportAs: (path) => ask("testcases.save_report", { path }),
       displayName: (location) =>
         location.kind === "file"
           ? ask("testcases.display_name", { path: location.path })

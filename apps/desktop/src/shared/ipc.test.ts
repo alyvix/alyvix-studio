@@ -31,6 +31,8 @@ const assistantRequest = {
 test("the payloads the window sends are accepted", () => {
   expect(accepts("testcases.pick_to_open", {})).toBe(true);
   expect(accepts("testcases.pick_to_save", { suggestedName: "login" })).toBe(true);
+  expect(accepts("testcases.save_report", { path: "C:\\reports\\1\\x.report.alyvix" })).toBe(true);
+  expect(accepts("testcases.save_report", { path: "" })).toBe(false);
   expect(accepts("testcases.ask_about_changes", {})).toBe(true);
   expect(accepts("testcases.save_done", { saved: true })).toBe(true);
   expect(accepts("testcases.save_done", { saved: "yes" })).toBe(false);

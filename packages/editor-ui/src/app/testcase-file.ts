@@ -502,7 +502,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     exclusive(async () => {
       if (session === undefined) return;
       const opened = await loadFile(session, path);
-      if (opened.kind === "report") report.value = opened.report;
+      if (opened.kind === "report") report.value = { ...opened.report, lastRun: true };
     }, openFailed);
 
   /** The report on screen is a run of a server, whose file the host keeps until it closes. */

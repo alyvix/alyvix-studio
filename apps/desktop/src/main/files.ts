@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Files of the user data folder that must never be left half written: the settings, the server
-// profiles, the vault and the recovery copies of test cases.
+// Files that must never be left half written: the settings, the server profiles, the vault and
+// the recovery copies of test cases in the user data folder, and the copy of a report that the
+// user keeps.
 
 import { randomUUID } from "node:crypto";
-import { open, rename, rm } from "node:fs/promises";
+import { access, copyFile, open, rename, rm } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";
+import { HostError } from "@alyvix/editor-ui/host";
 
 /**
  * A name as the name of a file: what a file name cannot hold, or what would name a folder, becomes
@@ -34,6 +36,34 @@ export async function writeAtomically(file: string, text: string, mode?: number)
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
+  }
+}
+
+/**
+ * Copies the report of a run to the file the user chose: the whole file or nothing. Fails with
+ * `report_gone` when the report is not there any more, `no_rights` when the folder takes no file,
+ * `disk_full`, or `not_written`; the window says each one in its words.
+ */
+export async function copyReport(report: string, target: string): Promise<void> {
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  try {
+    await copyFile(report, temporary);
+    await replace(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    const code = (error as NodeJS.ErrnoException).code;
+    const gone = await access(report).then(
+      () => false,
+      () => true,
+    );
+    if (gone) throw new HostError("report_gone", "The report is not there any more.");
+    if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
+      throw new HostError("no_rights", "The folder does not take the file.");
+    }
+    if (code === "ENOSPC" || code === "EDQUOT")
+      throw new HostError("disk_full", "The disk is full.");
+    console.error("The report of a run was not copied where the user chose.", error);
+    throw new HostError("not_written", "The report was not copied.");
   }
 }
 

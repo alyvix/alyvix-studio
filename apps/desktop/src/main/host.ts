@@ -45,7 +45,7 @@ import {
 } from "./packages.js";
 import { isAlyvix4File } from "./alyvix4.js";
 import { BrowserDownload } from "./browser.js";
-import { fileNameOf } from "./files.js";
+import { copyReport, fileNameOf } from "./files.js";
 import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
@@ -66,6 +66,8 @@ const TEST_CASE_FILTERS = [
   { name: "Alyvix test cases and reports", extensions: ["alyvix"] },
   { name: "All files", extensions: ["*"] },
 ];
+
+const REPORT_FILTERS = [{ name: "Alyvix reports", extensions: ["alyvix"] }];
 
 /** The scripts that the runtime converts (`convert` of the session protocol). */
 const SCRIPT_FILTERS = [
@@ -419,6 +421,29 @@ export function registerHostHandlers(
       filters: TEST_CASE_FILTERS,
     });
     return fileLocation(filePath, sender);
+  });
+
+  // Studio removes the report of the last run of a window at its next run: the user keeps a copy.
+  handle(appOrigin, "testcases.save_report", async ({ path }, sender) => {
+    const inFolder = relative(join(reportFolder, String(sender.id)), path);
+    if (
+      inFolder === "" ||
+      inFolder.startsWith("..") ||
+      isAbsolute(inFolder) ||
+      !path.endsWith(".report.alyvix")
+    ) {
+      throw new HostError(
+        "not_allowed",
+        "Studio saves only the report of the last run of a window.",
+      );
+    }
+    const { filePath } = await dialog.showSaveDialog(windowOf(sender), {
+      defaultPath: basename(path),
+      filters: REPORT_FILTERS,
+    });
+    if (filePath === undefined || filePath === "") return false;
+    await copyReport(path, filePath);
+    return true;
   });
 
   handle(appOrigin, "testcases.display_name", ({ path }) => Promise.resolve(parse(path).name));

@@ -357,6 +357,8 @@ cannot send `run` or `debug` through `runtime.request`, so this is the only way 
 - **The report of the last run.** When `run.finished` names a report inside the folder of the
   window, the main process keeps it as a file that the window may name, as if a dialog had given
   it: "Replay on the graph" sends `load` with that path. A path outside that folder is not kept.
+  `testcases.save_report` copies only a report of that folder, to the file the user chose in the
+  save dialog; the folder goes at the next run of the window and at the next start.
 - **How to see the page of a failed step.** The runtime keeps the texts of the page out of the
   sentence of a failure. Under the sentence of a failed run, the run panel says how to see the page
   at the step that failed, when that sentence is the one of a failed node (`failedStep`): with a

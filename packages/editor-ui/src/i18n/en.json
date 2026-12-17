@@ -133,6 +133,15 @@
   "report": {
     "title": "Report of a run",
     "close": "Close the report",
+    "save": {
+      "button": "Save the report as…",
+      "note": "Studio keeps the report of this run only until the next run of this window. To keep it, choose Save the report as….",
+      "saved": "The report is saved. Open it again later with Open, as you open a test case.",
+      "report_gone": "Studio does not have this report any more: a newer run of this window took its place. Run the test case again, then save the report of that run.",
+      "no_rights": "The report was not saved: Studio may not write into that folder. Choose another folder, such as Documents.",
+      "disk_full": "The report was not saved: the disk is full. Make room on it, or choose a folder on another disk.",
+      "not_written": "The report was not saved: Studio could not write the file there. Choose another folder, then try again."
+    },
     "started": "Run on {{date}}, {{seconds}} s",
     "failed_at": "Failed at “{{node}}”:",
     "show_failure": "Show where it failed",

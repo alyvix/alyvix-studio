@@ -44,6 +44,8 @@ export interface HostRequests {
   /** The file that this window was opened for: a test case that the user opened with Studio. */
   "testcases.given_file": { payload: Record<string, never>; value: TestCaseLocation | null };
   "testcases.pick_to_save": { payload: { suggestedName: string }; value: TestCaseLocation | null };
+  /** `path`: the report of the last run of this window. False when the user cancelled. */
+  "testcases.save_report": { payload: { path: string }; value: boolean };
   "testcases.display_name": { payload: { path: string }; value: string };
   "testcases.ask_about_changes": { payload: Record<string, never>; value: UnsavedAnswer };
   /** The answer to a message on `SAVE_CHANNEL`: whether the test case is saved now. */
@@ -383,6 +385,12 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     type: "object",
     properties: { suggestedName: { type: "string", maxLength: 255 } },
     required: ["suggestedName"],
+    additionalProperties: false,
+  },
+  "testcases.save_report": {
+    type: "object",
+    properties: { path: { type: "string", minLength: 1, maxLength: 4096 } },
+    required: ["path"],
     additionalProperties: false,
   },
   "testcases.display_name": {

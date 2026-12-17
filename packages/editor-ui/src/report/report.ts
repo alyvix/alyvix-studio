@@ -15,6 +15,8 @@ export interface OpenedReport {
   readonly testcaseId: string | undefined;
   /** The tab of the panels that is in front when the report opens; the step when undefined. */
   readonly panel?: "vision" | undefined;
+  /** The report of the last run of the window: the host removes it at the next run. */
+  readonly lastRun?: boolean;
 }
 
 /**

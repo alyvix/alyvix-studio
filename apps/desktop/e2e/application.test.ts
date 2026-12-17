@@ -4332,6 +4332,32 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
     expect(await button.getAttribute("title")).toContain(LONG_NAME);
   });
 
+  test("the report of the last run is saved where the user chooses, and a report that is gone says so", async () => {
+    const keep = '[data-test="report-keep"]';
+    expect(await page.textContent(keep)).toContain("only until the next run of this window");
+    const saved = join(folder, "kept.report.alyvix");
+    await answerDialogs(started.application, { save: saved });
+    await page.click('[data-test="report-save"]');
+    await page.locator(keep, { hasText: "The report is saved." }).waitFor();
+    const userData = await started.application.evaluate(({ app }) => app.getPath("userData"));
+    const window = join(userData, "reports", (await readdir(join(userData, "reports")))[0] ?? "");
+    const report = (await readdir(window)).find((file) => file.endsWith(".report.alyvix")) ?? "";
+    expect(await readFile(saved)).toEqual(await readFile(join(window, report)));
+
+    // Studio removed its copy: the sentence says what happened and what to do.
+    await rm(join(window, report));
+    await page.click('[data-test="report-save"]');
+    await page.locator(keep, { hasText: "Studio does not have this report any more" }).waitFor();
+
+    // A report opened from a file is a file already: nothing to save, nothing to say.
+    await page.click('[data-test="report-close"]');
+    await answerDialogs(started.application, { open: saved });
+    await page.click('[data-test="file-open"]');
+    await page.waitForSelector('[data-test="report-view"]', { timeout: 30_000 });
+    expect(await page.locator('[data-test="report-save"]').count()).toBe(0);
+    expect(await page.locator(keep).count()).toBe(0);
+    await page.click('[data-test="report-close"]');
+  });
 });
 
 describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () => {

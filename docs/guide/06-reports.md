@@ -12,14 +12,17 @@ a report on the graph, step by step.
 - A run of a server: see [chapter 7](07-server.md#the-runs-on-the-server).
 
 Studio keeps only the report of the last run of each window: the next run, or the next start of
-Studio, removes it.
+Studio, removes it. The report of that run says so in a line under its title. To keep it, click
+**Save the report as…** at the top of the report and choose where: Studio proposes the name that
+the runtime gave the file. A saved report opens again with **Open…**, like a test case. A report
+opened from a file or from a server already has its place, so it has no such button.
 
 ![The report of a failed run](images/report.png)
 
 The report covers the editor:
 
 - At the top: **Report of a run**, the name of the test case, the date and the duration, the
-  result, and **Close the report**.
+  result, **Save the report as…** for the report of the last run, and **Close the report**.
 - For a failed run, a red line says where and why: "Failed at "The cart has the product": …".
   **Show where it failed** brings the replay to that node.
 - The graphs of the run, with the state of each node. A report cannot be changed: close it and

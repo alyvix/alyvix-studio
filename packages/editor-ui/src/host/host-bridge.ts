@@ -171,6 +171,14 @@ export interface TestCaseAccess {
    */
   pickToSave(suggestedName: string): Promise<TestCaseLocation | null>;
 
+  /**
+   * Asks the user where to keep the report of the last run of the editor, the file at `path`
+   * that the host removes at the next run, and copies it there. False when the user cancels.
+   * Refusals: `report_gone` (the host has the report no more), `no_rights` (the folder chosen
+   * takes no file), `disk_full`, `not_written` (anything else).
+   */
+  saveReportAs(path: string): Promise<boolean>;
+
   /** The name shown for a location: the file name without extension, or the name on the server. */
   displayName(location: TestCaseLocation): Promise<string>;
 
