@@ -311,7 +311,12 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    container: ${{ matrix.system.image }}
+    container:
+      image: ${{ matrix.system.image }}
+      # The sandbox of the window makes namespaces, through user namespaces or the setuid
+      # chrome-sandbox. The default seccomp profile of Docker refuses that to a container without
+      # this capability ("Failed to move to new namespace"); the check keeps the sandbox on.
+      options: --cap-add=SYS_ADMIN
     strategy:
       fail-fast: false
       matrix:
@@ -372,7 +377,16 @@ jobs:
             bash apps/desktop/packaging/missing-libraries.sh /home/tester/.local/share/alyvix-alpha/browsers
             check tools /usr/bin/alyvix-studio "$STUDIO/resources/python/python3"
           fi
+          echo "chrome-sandbox: mode $(stat -c %a "$STUDIO/chrome-sandbox"), owner $(stat -c %U "$STUDIO/chrome-sandbox")"
           check window "$STUDIO/alyvix-studio" "/home/tester/.config/Alyvix Studio"
+          # A program that ends on an error (here Studio as Node.js ends itself with SIGABRT): the
+          # command says what to do, after the FATAL line of Chromium that nobody understands.
+          set +e
+          as_tester env ELECTRON_RUN_AS_NODE=1 /usr/bin/alyvix-studio -e "process.kill(process.pid, 'SIGABRT')" 2> /tmp/crashed.txt
+          echo "Exit code: $?"
+          set -e
+          cat /tmp/crashed.txt
+          grep -q "Alyvix Studio stopped because of an error of the program (signal 6)" /tmp/crashed.txt
       - name: Remove the package, and check that only the user data stay
         run: |
           if [ "$FORMAT" = deb ]; then apt-get remove --yes alyvix-studio; else dnf remove --assumeyes alyvix-studio; fi

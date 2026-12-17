@@ -9,6 +9,11 @@
 # `alyvix-studio --mcp [ARGUMENTS]` runs the tool server: the Studio program as plain Node.js on
 # dist/main/tool-server.js, so that standard output carries only messages of the protocol and no
 # display is needed. Any other call starts Studio with the arguments.
+#
+# On Linux the window starts in the sandbox of Chromium. Where the system does not let it start
+# (a container without the capability SYS_ADMIN, or a system without user namespaces where
+# chrome-sandbox is not setuid root), Chromium ends before any code of Studio runs, with a FATAL
+# line only. A program that ends on such an error gets a sentence here that says what to do.
 
 set -eu
 
@@ -34,4 +39,16 @@ for argument in "$@"; do
     ELECTRON_RUN_AS_NODE=1 exec "$studio" "$resources/app.asar/dist/main/tool-server.js" "$@"
   fi
 done
-exec "$studio" "$@"
+case $studio in
+  */MacOS/*) exec "$studio" "$@" ;;
+esac
+
+status=0
+"$studio" "$@" || status=$?
+case $status in
+  # SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV: an error of the program, not a request to end.
+  132 | 133 | 134 | 135 | 136 | 139)
+    echo "Alyvix Studio stopped because of an error of the program (signal $((status - 128))). If the lines above say that the zygote or the sandbox could not start, this system does not let the window of Alyvix Studio use the sandbox of Chromium: in a container, give the container the capability SYS_ADMIN; on a system without user namespaces, reinstall the package, which makes $(cd "$resources/.." && pwd -P)/chrome-sandbox setuid root. See https://github.com/alyvix/alyvix-studio/blob/main/docs/installers.md." >&2
+    ;;
+esac
+exit "$status"

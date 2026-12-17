@@ -66,6 +66,14 @@ the program is `/opt/alyvix-studio`, without a space: where the system gives no 
 the window starts through the setuid sandbox of Chromium, which cannot start from a folder whose
 name has a space.
 
+Where the system does not let the sandbox make its namespaces (a container without the
+capability `SYS_ADMIN`, whose default seccomp profile refuses them; a system without user
+namespaces where `chrome-sandbox` is not setuid root, or lies on a `nosuid` disk), Chromium ends
+before any code of Studio runs, with a FATAL line about the zygote. No window and no message of
+Studio can come then. Started as `alyvix-studio` from a terminal, the command says after that
+line what to do; started from the menu, nothing is shown. The installers workflow checks the
+packages in containers with `SYS_ADMIN`, with the sandbox on.
+
 The AppImage needs `chmod +x` and starts with a double click. It brings no dependency of its own:
 on a minimal system without `libatomic.so.1` its browser library cannot start. Its window needs
 user namespaces for its sandbox, and Ubuntu 24.04 and later give them only to programs with a
