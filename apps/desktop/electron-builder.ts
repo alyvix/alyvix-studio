@@ -151,6 +151,9 @@ const config: Configuration = {
       "alsa-lib",
       "(libatomic or libatomic1)",
     ],
+    // The package owns its folders, not only its files: without this, a removal leaves the
+    // empty folders of /opt/alyvix-studio behind (dpkg owns the folders of a deb by itself).
+    fpm: ["--directories", "/opt/alyvix-studio"],
   },
   mac: {
     target: ["dmg", "zip"],

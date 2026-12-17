@@ -394,16 +394,42 @@ jobs:
             "/home/tester/.config/Alyvix Studio/logs/studio.log"
           # What the command then starts with a display: the advice in a box, with no page.
           check box "$STUDIO/alyvix-studio" /home/tester/box-user-data
+      # A reinstall runs the scripts of the package as an upgrade does: rpm runs the after-remove
+      # script of the old version after the after-install script of the new one.
+      - name: Install the package again over itself, and check that the command and the menu entry stay
+        run: |
+          package=$(bash apps/desktop/packaging/pick-installer.sh installers "$FORMAT" "$INSTALLER")
+          if [ "$FORMAT" = deb ]; then apt-get install --reinstall --yes "./$package"; else dnf reinstall --assumeyes "./$package"; fi
+          link=$(readlink -f /usr/bin/alyvix-studio || true)
+          if [ "$link" != "$STUDIO/resources/bin/alyvix-studio" ]; then
+            echo "::error::After the reinstall /usr/bin/alyvix-studio leads to '$link', not to the command of Studio."
+            exit 1
+          fi
+          if ! grep -qx 'Exec=/usr/bin/alyvix-studio %U' /usr/share/applications/alyvix-studio.desktop; then
+            echo "::error::After the reinstall the menu entry starts: $(grep '^Exec=' /usr/share/applications/alyvix-studio.desktop)"
+            exit 1
+          fi
       - name: Remove the package, and check that only the user data stay
         run: |
           if [ "$FORMAT" = deb ]; then apt-get remove --yes alyvix-studio; else dnf remove --assumeyes alyvix-studio; fi
-          test ! -e "$STUDIO"
-          test ! -e /usr/bin/alyvix-studio
-          if grep -l 'application/vnd.alyvix.testcase+zip' /usr/share/applications/*.desktop; then
-            echo "The .alyvix files are still given to Studio." >&2
+          if [ -e "$STUDIO" ]; then
+            echo "::error::$STUDIO is still there after the removal, with: $(find "$STUDIO" | head -n 20 | tr '\n' ' ')"
             exit 1
           fi
-          test -d "/home/tester/.config/Alyvix Studio/recovery"
+          if [ -e /usr/bin/alyvix-studio ] || [ -L /usr/bin/alyvix-studio ]; then
+            echo "::error::/usr/bin/alyvix-studio is still there after the removal: $(ls -l /usr/bin/alyvix-studio)"
+            exit 1
+          fi
+          # No file at all is fine: the removal may take the other desktop entries with it.
+          given=$(grep -l 'application/vnd.alyvix.testcase+zip' /usr/share/applications/*.desktop 2>/dev/null || true)
+          if [ -n "$given" ]; then
+            echo "::error::The .alyvix files are still given to Studio by: $given"
+            exit 1
+          fi
+          if [ ! -d "/home/tester/.config/Alyvix Studio/recovery" ]; then
+            echo "::error::The user data went with the package: $(ls -la "/home/tester/.config/Alyvix Studio" 2>&1 | tr '\n' ' ')"
+            exit 1
+          fi
 
   appimage:
     name: AppImage, ${{ matrix.installer }}

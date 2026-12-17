@@ -336,7 +336,10 @@ path again) and the association of `.alyvix` files: on Windows both the class "A
 and the key `.alyvix` (which electron-builder alone leaves, `alyvixForgetExtension` in
 `packaging/installer.nsh`), unless another program has taken the extension since. It leaves the
 data of Studio and of the runtime; the last page of the uninstaller of Windows says where they
-are.
+are. The `.rpm` owns its folders as well as its files (`fpm` option `--directories`), so its
+removal leaves no empty folders in `/opt/alyvix-studio`. An upgrade of the `.rpm` keeps the
+command: rpm runs the after-remove script of the old version after the after-install script of
+the new one, so that script takes the link away only on a removal.
 
 ## How the installers are built
 
@@ -416,14 +419,14 @@ only the files it installed.
 `.github/workflows/installers.yml` runs on demand, for a tag `v*` and for a push to a branch
 `ci/installer…`. Its jobs:
 
-| Job             | What it proves                                                                                                                                                                                                                           |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `build`         | On each system: the wheel of the submodule, the private Python twice with the same result, both installers, and the files of the updates                                                                                                 |
-| `windows`       | On a clean machine, for the user and for all users, and offline: a silent installation with the files, the path, the association and `app-update.yml` (standard only); the checks below; a silent removal that leaves only the user data |
-| `linux-package` | The same with the `.deb` in Debian 13 and Ubuntu 24.04 and the `.rpm` in AlmaLinux 9 (containers with a virtual display), the checks run by a user that is not root, and no library missing (`packaging/missing-libraries.sh`)           |
-| `appimage`      | The checks with the AppImage on the runner; before them, that the AppImage names the packages to install where its sandbox is not allowed                                                                                                |
-| `macos`         | The same with the `.dmg` on a Mac with Apple silicon and one with Intel, with the signature of the application checked                                                                                                                   |
-| `release`       | Only for a tag: one `latest-mac.yml` for both Macs, and a draft release with the installers, the files of the updates and `SHA256SUMS.txt`; the only job that may write to the repository                                                |
+| Job             | What it proves                                                                                                                                                                                                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `build`         | On each system: the wheel of the submodule, the private Python twice with the same result, both installers, and the files of the updates                                                                                                                                                                          |
+| `windows`       | On a clean machine, for the user and for all users, and offline: a silent installation with the files, the path, the association and `app-update.yml` (standard only); the checks below; a silent removal that leaves only the user data                                                                          |
+| `linux-package` | The same with the `.deb` in Debian 13 and Ubuntu 24.04 and the `.rpm` in AlmaLinux 9 (containers with a virtual display), the checks run by a user that is not root, no library missing (`packaging/missing-libraries.sh`), and a reinstall over itself, as an upgrade, that keeps the command and the menu entry |
+| `appimage`      | The checks with the AppImage on the runner; before them, that the AppImage names the packages to install where its sandbox is not allowed                                                                                                                                                                         |
+| `macos`         | The same with the `.dmg` on a Mac with Apple silicon and one with Intel, with the signature of the application checked                                                                                                                                                                                            |
+| `release`       | Only for a tag: one `latest-mac.yml` for both Macs, and a draft release with the installers, the files of the updates and `SHA256SUMS.txt`; the only job that may write to the repository                                                                                                                         |
 
 When the build of one system fails or never starts (a runner that GitHub does not give, for
 example), the jobs of the other systems still install and check their installers. The jobs of the
