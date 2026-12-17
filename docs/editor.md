@@ -422,8 +422,13 @@ A canvas opens at the place and zoom that `layout.json` remembers for its graph,
 whole graph. Saving writes the place and zoom of each canvas into `layout.json`; moving the canvas
 is not a step of the undo list and does not mark the test case as changed. The same holds for
 nodes that a file gave no place (a converted script, a file written by hand): the canvas lays
-them out and shows the whole graph; there is nothing to undo, and a file that was just opened
-still counts as saved.
+them out; there is nothing to undo, and a file that was just opened still counts as saved. Until
+they have their places the nodes lie on each other, so the canvas hides the graph
+(`graph-canvas--placing`, `aria-busy`) and puts every node in the page, for the library to
+measure them all. Then it shows the whole graph, or, when the whole graph would be below the far
+view level, the Start node (or the entry of a function) at zoom 1, at the top of the canvas (at
+its left for a horizontal graph). This holds for every way a graph reaches the canvas: an import,
+an opened file or server copy, a recovery copy, a report.
 
 **Large graphs.** Four advanced settings of the user decide how much is in the page (see
 [settings.md](settings.md)); the defaults keep a graph of 2 000 nodes usable on a
@@ -433,8 +438,8 @@ machine without a graphics processor:
 - Below the far view level (zoom 0.35) every node is in the page, as a plain box. The nodes that
   were not on screen come in 50 per frame, so the change of view does not stop the page: with
   2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.
-  A graph that has nodes without a place is the exception: its nodes all come at once, because
-  the canvas lays them out when the library has measured every one of them.
+  A graph that has nodes without a place is the exception: its nodes all come at once, hidden,
+  because the canvas lays them out when the library has measured every one of them.
 - A node that did not change stays the same object from one model to the next, so the library
   does not draw it again.
 

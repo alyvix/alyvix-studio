@@ -2374,6 +2374,23 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
   });
 
   test("a TypeScript script dropped on the window becomes a new test case with the report of its conversion, whose notes lead to their nodes", async () => {
+    // Every frame until the graph is laid out: the canvas never shows two nodes on one place.
+    await page.evaluate(() => {
+      const watch = { piled: 0, stop: false };
+      Object.assign(window, { pileWatch: watch });
+      const look = (): void => {
+        const flow = document.querySelector(".graph-canvas .vue-flow");
+        if (flow !== null && getComputedStyle(flow).visibility === "visible") {
+          const places = Array.from(
+            document.querySelectorAll<HTMLElement>(".vue-flow__node"),
+            (item) => item.style.transform,
+          );
+          if (new Set(places).size < places.length) watch.piled++;
+        }
+        if (!watch.stop) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
     await dropFile(page, join(conversions, "partly_python.ts"));
     await expect.poll(name).toBe("partly_python");
     await page.waitForSelector('[data-test="unsaved"]');
@@ -2411,10 +2428,31 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
             items.length - new Set(items.map((item) => (item as HTMLElement).style.transform)).size,
         );
     await expect.poll(overlaps).toBe(0);
+    const piled = await page.evaluate(() => {
+      const watch = (window as unknown as { pileWatch: { piled: number; stop: boolean } })
+        .pileWatch;
+      watch.stop = true;
+      return watch.piled;
+    });
+    expect(piled).toBe(0);
+    await page.waitForSelector('.graph-canvas[aria-busy="false"]');
 
-    // The canvas shows the whole graph, which is long enough for the far view. Another graph
-    // opened from there shows its nodes: the first time, when they get their places, and the
-    // second time, when they have them. This graph shows its own when it comes back.
+    // The whole graph is too long to read: the canvas opens at a working zoom, Start at the top.
+    expect(await page.locator(".graph-canvas--far").count()).toBe(0);
+    const canvas = await page.locator(".graph-canvas").boundingBox();
+    const start = await page.locator(canvasNode("n1")).boundingBox();
+    expect(canvas).not.toBeNull();
+    expect(start).not.toBeNull();
+    if (canvas !== null && start !== null) {
+      expect(start.y - canvas.y).toBeGreaterThan(0);
+      expect(start.y - canvas.y).toBeLessThan(canvas.height / 4);
+      expect(Math.abs(start.x + start.width / 2 - (canvas.x + canvas.width / 2))).toBeLessThan(4);
+    }
+
+    // Zoomed to fit, the whole graph is in the far view. Another graph opened from there shows
+    // its nodes: the first time, when they get their places, and the second time, when they have
+    // them. This graph shows its own when it comes back.
+    await page.click('[data-test="zoom-to-fit"]');
     for (let time = 0; time < 2; time++) {
       await page.waitForSelector(".graph-canvas--far");
       await page.click('[data-test="graph-fail"]');

@@ -1870,6 +1870,9 @@ describe("a graph whose layout has no places", () => {
     expect(Math.min(n1?.x ?? -1, n2?.x ?? -1, n3?.x ?? -1)).toBe(0);
     expect(n2?.y ?? 0).toBeGreaterThan(80);
     expect(n3?.y ?? 0).toBeGreaterThan((n2?.y ?? 0) + 80);
+    // Hidden while the nodes waited for their places, the graph is shown now.
+    await page.waitForSelector('.graph-canvas[aria-busy="false"] .vue-flow');
+    expect(await page.locator(".graph-canvas .vue-flow").isVisible()).toBe(true);
 
     // The user did not place them: there is no step to undo, and the places stay.
     expect(await undo(page)).toBe(false);

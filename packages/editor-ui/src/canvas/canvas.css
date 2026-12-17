@@ -769,6 +769,14 @@
   border: 1px solid var(--canvas-node-border);
 }
 
+/*
+ * Nodes that wait for their places lie on each other: the graph is not shown until they have
+ * them. Hidden, not taken away, so that the library still measures them.
+ */
+.graph-canvas--placing .vue-flow {
+  visibility: hidden;
+}
+
 /* The search menu and the context menu of a node, over the graph where they were opened. */
 
 .canvas-menu {

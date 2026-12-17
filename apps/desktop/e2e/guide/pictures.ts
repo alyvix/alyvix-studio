@@ -462,24 +462,12 @@ describe("editing, running, debugging and reports", () => {
     await picture(page, "import-choice", page.locator('[data-test="script-choice"]'));
     await page.getByRole("button", { name: "Convert into nodes" }).click();
     await page.waitForSelector('[data-test="conversion"]', { timeout: 60_000 });
-    // The converted nodes have no places: the canvas lays them out once it measured them.
+    // The converted nodes have no places: the canvas shows them once it laid them out.
     await expect
-      .poll(
-        () =>
-          page.$$eval(".vue-flow__node", (nodes) => {
-            const tops = nodes.map((node) => Math.round(node.getBoundingClientRect().top));
-            return nodes.length > 1 && new Set(tops).size === tops.length;
-          }),
-        { timeout: 20_000 },
-      )
-      .toBe(true);
-    // The first nodes of the converted test case, at a zoom where they can be read.
-    await page.click('[data-test="zoom-to-fit"]');
-    const nodes = page.locator(".vue-flow__node");
-    await nodes.nth(0).click();
-    await nodes.nth(2).click({ modifiers: ["Control"] });
-    await page.click('[data-test="zoom-to-selection"]');
-    await selectNothing(page);
+      .poll(() => page.locator('.graph-canvas[aria-busy="false"] .vue-flow__node').count(), {
+        timeout: 20_000,
+      })
+      .toBeGreaterThan(2);
     await picture(page, "import-conversion");
   });
 });

@@ -22,6 +22,10 @@ a script into a test case. The script itself does not change.
 3. The new test case has the name of the script. It is not saved yet: click **Save** to choose
    where to keep it.
 
+The canvas shows the new test case once Studio has put its nodes in order. A test case too long
+to read on one screen opens on its **Start** node, at a size where you can read the nodes: scroll
+down to follow them, or click **Whole graph** at the top right of the canvas to see all of it.
+
 ## Read the notes of the conversion
 
 The tab **Conversion** of the bottom panel lists what you should know about the new test case,

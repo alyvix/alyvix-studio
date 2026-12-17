@@ -8,6 +8,7 @@ import "./canvas.css";
 import {
   canBeAdded,
   copyNodes,
+  isGraphEntry,
   pasteCommands,
   type Command,
   type GraphRef,
@@ -151,8 +152,16 @@ const edges = shallowRef<TestcaseCanvasEdge[]>([]);
 
 const zoom = ref(1);
 const far = computed(() => props.rendering.farView && zoom.value < props.rendering.farViewZoom);
-const onlyVisible = computed(() =>
-  far.value ? !props.rendering.farViewKeepsAllNodes : props.rendering.onlyVisibleNodes,
+/**
+ * Nodes of a new drawing are waiting for the places the canvas gives them: until then they lie on
+ * each other, so the graph is not shown. All of them are in the page, so that the library measures
+ * them all and tells when it did.
+ */
+const placing = ref(false);
+const onlyVisible = computed(
+  () =>
+    !placing.value &&
+    (far.value ? !props.rendering.farViewKeepsAllNodes : props.rendering.onlyVisibleNodes),
 );
 /**
  * The far view has no data edges: they are hidden, not taken out of the list, because the
@@ -259,6 +268,7 @@ function show(keep: boolean): void {
     // The zoom of the drawing before says nothing about this one: the far view of this drawing
     // follows its own zoom.
     zoom.value = remembered?.zoom ?? 1;
+    placing.value = graph !== undefined && unplacedIn(graph).size > 0;
   }
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
   edges.value =
@@ -830,42 +840,76 @@ function tidy(): void {
 /**
  * A file can say nothing about where some nodes are (written by hand, or by another program):
  * they are laid out once the library knows their sizes. With other nodes around, they go after
- * them along the direction of the graph.
- *
- * shortcut: the library reports sizes only when every node is in the page, so in a graph with
- * nodes outside the window the new ones stay at the corner until "Tidy up"; give them a place
- * when the file is read if such files turn up.
+ * them along the direction of the graph. The graph is shown once they have their places.
  */
-function placeNew(): void {
-  const graph = view.value;
-  if (graph === undefined || (props.running && !props.replay)) return;
-  const unplaced = unplacedIn(graph);
-  if (unplaced.size === 0) return;
-  const fresh = nodes.value.filter(({ id }) => unplaced.has(id));
-  const others = measured(nodes.value.filter(({ id }) => !unplaced.has(id)));
-  if (others.length === 0) {
-    void layOut(fresh, { x: 0, y: 0 }).then(viewPlaced);
-    return;
+async function placeNew(): Promise<void> {
+  const drawn = drawing.value;
+  try {
+    const graph = view.value;
+    if (graph === undefined || (props.running && !props.replay)) return;
+    const unplaced = unplacedIn(graph);
+    if (unplaced.size === 0) return;
+    const fresh = nodes.value.filter(({ id }) => unplaced.has(id));
+    const others = measured(nodes.value.filter(({ id }) => !unplaced.has(id)));
+    if (others.length === 0) {
+      await layOut(fresh, { x: 0, y: 0 });
+      if (drawing.value === drawn) await viewPlaced();
+      return;
+    }
+    const left = Math.min(...others.map((box) => box.x));
+    const top = Math.min(...others.map((box) => box.y));
+    const upright = (graph.layout?.orientation ?? "vertical") === "vertical";
+    const end = Math.max(
+      ...others.map((box) => (upright ? box.y + box.height : box.x + box.width)),
+    );
+    await layOut(
+      fresh,
+      upright ? { x: left, y: end + NEW_NODES_GAP } : { x: end + NEW_NODES_GAP, y: top },
+    );
+  } finally {
+    // Another graph may be on the canvas meanwhile, with places of its own to wait for.
+    if (drawing.value === drawn) placing.value = false;
   }
-  const left = Math.min(...others.map((box) => box.x));
-  const top = Math.min(...others.map((box) => box.y));
-  const upright = (graph.layout?.orientation ?? "vertical") === "vertical";
-  const end = Math.max(...others.map((box) => (upright ? box.y + box.height : box.x + box.width)));
-  void layOut(
-    fresh,
-    upright ? { x: left, y: end + NEW_NODES_GAP } : { x: end + NEW_NODES_GAP, y: top },
-  );
 }
 
 /**
  * The canvas was fitted to nodes that lay on each other: once they have their places it shows
- * the node it was asked for, or else the whole graph.
+ * the node it was asked for, or else the whole graph. A graph too long to read as a whole (a
+ * converted script, for example) opens at a working zoom on its first node.
  */
 async function viewPlaced(): Promise<void> {
   // The library takes the new places first.
   await nextTick();
-  if (focused === undefined) zoomTo(false);
-  else focusNode(focused);
+  if (focused !== undefined) {
+    focusNode(focused);
+    return;
+  }
+  const library = flow.value;
+  const canvas = root.value;
+  const graph = view.value;
+  const boxes = measured(nodes.value);
+  const entry = boxes.find(({ id }) => isGraphEntry(graph?.node(id)?.type ?? ""));
+  if (library === undefined || canvas === undefined || entry === undefined) {
+    zoomTo(false);
+    return;
+  }
+  const { clientWidth: width, clientHeight: height } = canvas;
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  // The zoom at which the whole graph fits the canvas.
+  if (Math.min(width / (right - left), height / (bottom - top)) >= props.rendering.farViewZoom) {
+    zoomTo(false);
+    return;
+  }
+  // The first node at the top of the canvas, or at its left when the graph runs to the right.
+  const middle = { x: entry.x + entry.width / 2, y: entry.y + entry.height / 2 };
+  await library.setViewport(
+    (graph?.layout?.orientation ?? "vertical") === "vertical"
+      ? { zoom: 1, x: width / 2 - middle.x, y: NEW_NODES_GAP - entry.y }
+      : { zoom: 1, x: NEW_NODES_GAP - entry.x, y: height / 2 - middle.y },
+  );
 }
 
 /** The room between the nodes a graph had and the ones that got a place by themselves. */
@@ -1048,7 +1092,12 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
   <div
     ref="root"
     class="graph-canvas"
-    :class="{ 'graph-canvas--far': far, 'graph-canvas--running': running }"
+    :class="{
+      'graph-canvas--far': far,
+      'graph-canvas--running': running,
+      'graph-canvas--placing': placing,
+    }"
+    :aria-busy="placing"
     tabindex="0"
     :aria-label="
       $t('canvas.title', {
