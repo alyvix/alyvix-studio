@@ -1399,6 +1399,7 @@ flowchart TB
     triggers["11. The list of the runs: three triggers"]
     refused["12. A package not on the allow list: the save is refused"]
     allowed["13. A package of the allow list: run once on the runner"]
+    firefox["14. Set to Firefox: warned at the save, run once does not start"]
   end
   profile -->|"signed-in profile"| record
   record -->|"recorded nodes"| edit
@@ -1412,12 +1413,16 @@ flowchart TB
   revision -->|"revision 2 and its run"| triggers
   triggers -->|"a test case with a code node opened from a file"| refused
   refused -->|"the sentence of the server"| allowed
+  allowed -->|"the file saved by Run, opened again"| firefox
 ```
 
 The steps in the order of the test. The upload comes after the save to the server: the server
 takes a run only of a test case that it has. Steps 12 and 13 open test cases whose code node
 imports a package: the server refuses the one whose package is not on the allow list of the
-tenant, and the runner installs the other one from its package index before it runs it.
+tenant, and the runner installs the other one from its package index before it runs it. Step 14
+sets the browser engine of the recorded test case to Firefox in its settings and saves it as a new
+test case with a schedule: the runner of the check has Chromium only, so the save dialog shows the
+warning of the server that names Firefox, and Run once does not start, with the same sentence.
 
 ## The look of the window
 

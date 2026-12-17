@@ -82,6 +82,12 @@ const runRow = (id: string): string => `${runRows}[data-run-id="${id}"]`;
 /** A package that no allow list has. */
 const REFUSED_PACKAGE = "alyvix-check-refused==1.0";
 
+/** The recorded test case set to Firefox, on the server. The runner of the check has Chromium only. */
+const FIREFOX_CASE = "order in Firefox";
+/** What the server says of a test case set to Firefox when no runner has it. */
+const NO_FIREFOX =
+  'No runner of the tenant has the browser Firefox. An administrator can add it to a runner (the container image is built with the browsers of BROWSERS, for example "chromium firefox"), or the test case can use another browser: its settings, Browser engine.';
+
 const run = promisify(execFile);
 
 /**
@@ -850,5 +856,52 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
       await page.click('[data-test="server-runs-close"]');
     },
     allowedPackage !== "",
+  );
+
+  step(
+    "14. Browsers: a test case set to Firefox is warned at the save and does not run, since the runner has Chromium only",
+    180,
+    async () => {
+      // The recorded test case of this computer, with another browser in its settings.
+      await answerDialogs(started.application, { open: localFile });
+      await page.click('[data-test="file-open"]');
+      await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("order");
+      await page.click('[data-test="graph-exit"]');
+      await page.click('[data-test="graph-main"]');
+      const engine = page.locator('select[data-test="testcase-engine"]');
+      if (!(await engine.isVisible())) await page.click('[data-test="testcase-browser"] > button');
+      await engine.selectOption("firefox");
+      await page.waitForSelector('[data-test="unsaved"]');
+
+      // The server has the test case of this file: it goes there as a new one, with a schedule.
+      await saveToServer(FIREFOX_CASE);
+      await page.click('[data-test="server-save-as_new"]', { timeout: 30_000 });
+      const notice = page.locator('[data-test="server-save-notice"]');
+      await notice.waitFor({ timeout: 30_000 });
+      expect(await notice.textContent()).toContain(NO_FIREFOX);
+      await page.click('[data-test="server-save-close"]');
+      await page.waitForSelector('[data-test="server-save"]', { state: "detached" });
+      const saved = (await namesOnServer()).find((each) => each.name === FIREFOX_CASE);
+      expect(saved, "the test case set to Firefox on the server").toBeDefined();
+      const { schedules } = await api<{ schedules: ServerSchedule[] }>("/schedules");
+      expect(schedules.filter((each) => each.testcase_id === saved?.id)).toEqual([
+        expect.objectContaining({ enabled: true }),
+      ]);
+
+      // Run once does not start, and says the same.
+      await page.click('[data-test="file-server-runs"]');
+      await page.waitForSelector('[data-test="server-runs"]');
+      await page.click('[data-test="server-run-once"]');
+      const state = page.locator('[data-test="server-run-state"][data-state="not_started"]');
+      await state.waitFor({ timeout: 120_000 });
+      expect(await state.textContent()).toContain(NO_FIREFOX);
+      const ran = (await runsOfTestcase(saved?.id ?? "")).find((each) => each.trigger === "manual");
+      expect({ exit: ran?.exit, code: ran?.error_code, message: ran?.error_message }).toEqual({
+        exit: "failed",
+        code: "capability_missing",
+        message: NO_FIREFOX,
+      });
+      await page.click('[data-test="server-runs-close"]');
+    },
   );
 });
