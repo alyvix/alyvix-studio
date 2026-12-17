@@ -126,6 +126,12 @@ Rules that every implementation follows:
   (`no_network`, `proxy`, `disk_full`, `stalled`, `failed`, `cancelled`); `onState` tells how the
   check or the download goes, `cancel` ends it. One check or download serves every window. The
   editor guards its session with it (`useBrowserReady`); a host without it lets every action go.
+- **`updates`** (optional) is the notice of a newer version of the program, the same in every
+  window: `current` gives it (null when there is none, or after "Later"), `onNotice` tells when it
+  comes or goes, `install` restarts the program on a downloaded version (mode `install`),
+  `openReleasePage` opens the page of the release in the browser of the system (mode `notify`),
+  and `later` hides it until the next start. `UpdateNotice.vue` shows it; a host without it shows
+  no notice and no setting `updates.check`.
 - **`runtime.interpreter`** says which Python a session gets and why: `setting`, `variable`
   (`ALYVIX_STUDIO_PYTHON`), `bundled` (the private Python of the installation) or `none`, with
   its path. The settings view shows it under the field of the interpreter.

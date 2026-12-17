@@ -49,7 +49,10 @@ export interface UpdateAccess {
   current(): Promise<UpdateNotice | null>;
   /** A notice to show, or null when it goes away (in another window, "Later"). */
   onNotice(listener: (notice: UpdateNotice | null) => void): Disposable;
-  /** "Restart and update": the program ends, the way it ends when the user closes it. */
+  /**
+   * "Restart and update": the program ends without asking about unsaved changes, which the
+   * recovery copies offer again at the next start, and starts again on the new version.
+   */
   install(): Promise<void>;
   /** Opens the release page of the notice in the browser of the system. */
   openReleasePage(): Promise<void>;

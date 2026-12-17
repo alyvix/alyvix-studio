@@ -22,7 +22,9 @@ Each system has two installers:
 | macOS (x64)   | `Alyvix-Studio-<version>-mac-x64.dmg` and `.zip`   | The application, for a Mac with an Intel processor  |
 
 A name that ends with `-unsigned` belongs to an installer without a signature (see "Signatures"
-below). A release has these files and `SHA256SUMS.txt`, the SHA-256 of each of them.
+below). A release has these files, the files that the updates read (`latest.yml`,
+`latest-linux.yml`, `latest-mac.yml` and the `.blockmap` files, see "Updates" below) and
+`SHA256SUMS.txt`, the SHA-256 of each of them.
 
 ## Where everything is
 
@@ -217,6 +219,65 @@ and macOS installers end with `-unsigned`. What that means for a user:
   not notarised: open it the first time with a right click, **Open**, or allow it in **System
   Settings, Privacy & Security**.
 - **Linux** packages are not signed by electron-builder; their names never end with `-unsigned`.
+- **Updates** install by themselves only on a signed build (see "Updates" below).
+
+## Updates
+
+An installed Studio from a standard installer looks for a newer version once at each start, a
+few moments after its windows open, with electron-updater. It asks only the releases of
+`github.com/alyvix/alyvix-studio`, never a server profile, and sends nothing about the user or the
+test cases. The setting **Settings, Updates, Look for a new version at start** (`updates.check`
+in [settings.md](settings.md)) turns it off. The offline installer never looks: it is for
+computers without internet access. Studio started from a clone of the repository never looks
+either.
+
+```mermaid
+sequenceDiagram
+    participant M as Main process (updates.ts)
+    participant G as GitHub releases
+    participant W as Every window (UpdateNotice.vue)
+    M->>G: the latest release, then its latest.yml (latest-linux.yml, latest-mac.yml)
+    alt no network, or no newer version
+        G-->>M: an error, or the same version
+        Note over M: a line in the log, nothing in the windows
+    else a newer version, signed build of Windows or macOS
+        G-->>M: version, files, SHA-512
+        M->>G: download of the installer (or the .zip of macOS)
+        M-->>W: updates.notice: install
+        W->>M: "Restart and update"
+        Note over M: the windows close without asking, the installer runs, Studio starts again
+    else a newer version, any other build
+        G-->>M: version
+        M-->>W: updates.notice: notify
+        W->>M: "Open the release page"
+    end
+```
+
+_How an update reaches the user (`Updates` in `apps/desktop/src/main/updates.ts`, `updateMode`
+and `isSignedBuild` in `update-policy.ts`, `UpdateNotice.vue` in the editor). The notice sits in
+a corner of every window, takes no focus, and shows the notes of the release as plain text.
+**Later** hides it in every window until the next start._
+
+- **A signed build of Windows or macOS** downloads the new version in the background and checks
+  its SHA-512; on Windows electron-updater also checks that the new installer is signed by the
+  same publisher. The notice then offers **Restart and update** and **Later**. Studio never
+  restarts unless the user chooses it. On restart a window with unsaved changes does not ask: its
+  recovery copy offers the changes again when Studio starts. The Windows installer runs without
+  pages and keeps the folder and the choice of one user or all users. When the update cannot be
+  installed, the notice offers the release page instead.
+- **Every other build** (unsigned builds, the Linux packages and the AppImage) only says that a
+  new version is there, with **Open the release page**, which opens it in the browser of the
+  system. The user downloads the installer of the new version and installs it over this one.
+- **No network, a proxy that refuses, a release without the files of updates**: a line in the log
+  of the main process, nothing in the windows, and the start does not wait.
+
+Whether a build is signed is decided when it is built: `electron-builder.ts` writes `signed`
+into the `package.json` inside the program. The build of a standard installer also writes
+`app-update.yml` into the resources of the program (the repository to ask) and the `latest*.yml`
+files of the release. The offline build has no publish settings, so it writes neither. The two
+macOS builds each write a `latest-mac.yml` for their processor; the release job of the workflow
+puts both lists of files into one `latest-mac.yml`, and the updater of a Mac takes the files of
+its own processor.
 
 ## Removing
 
@@ -308,14 +369,14 @@ only the files it installed.
 `.github/workflows/installers.yml` runs on demand, for a tag `v*` and for a push to a branch
 `ci/installer…`. Its jobs:
 
-| Job             | What it proves                                                                                                                                                                                         |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `build`         | On each system: the wheel of the submodule, the private Python twice with the same result, both installers                                                                                             |
-| `windows`       | On a clean machine, for the user and for all users, and offline: a silent installation with the files, the path and the association; the checks below; a silent removal that leaves only the user data |
-| `linux-package` | The same with the `.deb` in Debian 13 and Ubuntu 24.04 and the `.rpm` in AlmaLinux 9 (containers with a virtual display), the checks run by a user that is not root                                    |
-| `appimage`      | The checks with the AppImage on the runner; before them, that the AppImage names the packages to install where its sandbox is not allowed                                                              |
-| `macos`         | The same with the `.dmg` on a Mac with Apple silicon and one with Intel, with the signature of the application checked                                                                                 |
-| `release`       | Only for a tag: a draft release with the installers and `SHA256SUMS.txt`; the only job that may write to the repository                                                                                |
+| Job             | What it proves                                                                                                                                                                                                                           |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `build`         | On each system: the wheel of the submodule, the private Python twice with the same result, both installers, and the files of the updates                                                                                                 |
+| `windows`       | On a clean machine, for the user and for all users, and offline: a silent installation with the files, the path, the association and `app-update.yml` (standard only); the checks below; a silent removal that leaves only the user data |
+| `linux-package` | The same with the `.deb` in Debian 13 and Ubuntu 24.04 and the `.rpm` in AlmaLinux 9 (containers with a virtual display), the checks run by a user that is not root                                                                      |
+| `appimage`      | The checks with the AppImage on the runner; before them, that the AppImage names the packages to install where its sandbox is not allowed                                                                                                |
+| `macos`         | The same with the `.dmg` on a Mac with Apple silicon and one with Intel, with the signature of the application checked                                                                                                                   |
+| `release`       | Only for a tag: one `latest-mac.yml` for both Macs, and a draft release with the installers, the files of the updates and `SHA256SUMS.txt`; the only job that may write to the repository                                                |
 
 The checks are `apps/desktop/scripts/check-installed.ts`, run by the installed program as
 Node.js:

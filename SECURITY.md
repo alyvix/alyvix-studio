@@ -177,6 +177,16 @@ folders.
 certificate; otherwise its name says `-unsigned`, and macOS gets an ad hoc signature, which only
 lets the program start.
 
+**Updates.** An installed Studio asks only the releases of `github.com/alyvix/alyvix-studio`,
+over HTTPS, once at each start (the setting `updates.check` turns it off; the offline installer
+never asks). It never asks a server profile and sends nothing of the user's test cases or
+settings. Only a signed build of Windows or macOS downloads and installs an update by itself: the
+download must have the SHA-512 of `latest.yml`, on Windows the new installer must be signed by
+the same publisher as the installed program, and macOS checks the signature of the new
+application. It installs only when the user chooses "Restart and update". Every other build only
+shows the version and opens the release page in the browser of the system; the window never gets
+an address to open, and the notes of the release reach it as plain text.
+
 ### The user data folder
 
 `settings.json`, `servers.json` (no token), `vault.json` (encrypted) and the recovery copies are
@@ -215,5 +225,8 @@ A recovery copy names only a file the user chose, and the window never learns wh
   towards the Keychain. A helper program of its own for the tool server would close this.
 - **An installer without a signature** (its name ends with `-unsigned`) says nothing about who
   made it. Compare its SHA-256 with `SHA256SUMS.txt` of the release before installing it.
+- **The files of an update come from the release.** Whoever can publish a release of the
+  repository decides what a signed Studio downloads; the signature check on Windows and macOS
+  stops an installer from anybody else. An unsigned build installs nothing by itself.
 - **The integrity check of the archive** works on Windows and macOS only: on Linux, whoever can
   write the installation folder (root, for the packages) can change the program.
