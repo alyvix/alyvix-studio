@@ -8,9 +8,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   copyConsoleTo,
   LOG_NAME,
+  LOG_SETTLE_MS,
   LogFile,
   logRecord,
   OLD_LOG_NAME,
+  settleThenExit,
   type LogLimits,
 } from "./log-file.js";
 
@@ -142,4 +144,54 @@ test("what the console prints goes to the log too", async () => {
     console.error = error;
     console.warn = warn;
   }
+});
+
+/** The handler of `will-quit` with an event and an exit that count their calls. */
+function quitWith(log: LogFile): {
+  quit: () => { preventDefault: ReturnType<typeof vi.fn> };
+  exit: ReturnType<typeof vi.fn>;
+} {
+  const exit = vi.fn();
+  const handler = settleThenExit(log, exit);
+  return {
+    exit,
+    quit: () => {
+      const event = { preventDefault: vi.fn() };
+      handler(event);
+      return event;
+    },
+  };
+}
+
+test("a quit waits for the last records, then ends the process once", async () => {
+  const log = new LogFile(folder, SMALL);
+  log.write("runtime 7: ended (exit code 0)");
+  const { quit, exit } = quitWith(log);
+  expect(quit().preventDefault).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+  expect(await read(LOG_NAME)).toContain("runtime 7: ended (exit code 0)");
+  // A second quit passes through, and nothing ends the process twice.
+  expect(quit().preventDefault).not.toHaveBeenCalled();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(exit).toHaveBeenCalledTimes(1);
+});
+
+test("with nothing left to write, the end still comes after the event, not from its promises", async () => {
+  const { quit, exit } = quitWith(new LogFile(folder, SMALL));
+  quit();
+  // Electron runs the promises of a handler before it reads that the quit was prevented.
+  for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+  expect(exit).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+});
+
+test("a log that cannot be written does not keep a quit from ending", async () => {
+  const blocked = join(folder, "blocked");
+  await writeFile(blocked, "");
+  vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  const log = new LogFile(blocked, SMALL);
+  log.write("one");
+  const { quit, exit } = quitWith(log);
+  quit();
+  await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1), { timeout: LOG_SETTLE_MS + 1000 });
 });

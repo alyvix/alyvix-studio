@@ -30,7 +30,7 @@ import {
   registerHostHandlers,
   saveThenClose,
 } from "./host.js";
-import { LOG_NAME, LOG_SETTLE_MS, startLog } from "./log-file.js";
+import { LOG_NAME, LOG_SETTLE_MS, settleThenExit, startLog } from "./log-file.js";
 import { isMediaAddress, serveMedia } from "./media.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
 import { RecoveryStore } from "./recovery.js";
@@ -162,14 +162,11 @@ app.on("before-quit", (event) => {
 });
 
 // The last records of a quit (such as the end of each runtime) reach the log before the process
-// ends; the quit waits for them once, never longer than LOG_SETTLE_MS.
-let logSettledForQuit = false;
-app.on("will-quit", (event) => {
-  if (log === undefined || logSettledForQuit) return;
-  logSettledForQuit = true;
-  event.preventDefault();
-  void log.settled(LOG_SETTLE_MS).then(() => app.quit());
-});
+// ends. The runtimes and the leases have already ended in before-quit.
+if (log !== undefined) {
+  const exit = (): void => app.exit(0);
+  app.on("will-quit", settleThenExit(log, exit));
+}
 
 function openWindow(recovery: RecoveryStore, file: string | undefined): void {
   const window = new BrowserWindow({

@@ -179,6 +179,30 @@ async function sizeOf(file: string): Promise<number> {
   }
 }
 
+/**
+ * The handler of the event `will-quit` of the window process: the quit waits for the last records
+ * (such as the end of each runtime), never longer than LOG_SETTLE_MS, then `exit` ends the process.
+ * A second event passes through.
+ *
+ * `exit` is `app.exit(0)`, not a second `app.quit()`: Electron runs the promises of a handler
+ * before it reads that the quit was prevented, so a quit asked for in between is dropped while the
+ * first one is still going on, and the process would never end. `app.exit` fires neither
+ * `before-quit` nor `will-quit` again, and it still fires `quit`.
+ */
+export function settleThenExit(
+  log: LogFile,
+  exit: () => void,
+): (event: { preventDefault(): void }) => void {
+  let settling = false;
+  return (event) => {
+    if (settling) return;
+    settling = true;
+    event.preventDefault();
+    // After the handler and its promises: Electron then has finished with this event.
+    void log.settled(LOG_SETTLE_MS).then(() => setImmediate(exit));
+  };
+}
+
 /** Writes what `console.error` and `console.warn` print into the log too; they still print. */
 export function copyConsoleTo(log: LogFile): void {
   for (const level of ["error", "warn"] as const) {
