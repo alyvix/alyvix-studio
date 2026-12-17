@@ -1509,7 +1509,7 @@
     "setting": {
       "title": "Updates",
       "check": "Look for a new version at start",
-      "check_help": "Alyvix Studio asks the releases page of GitHub once at each start, and only says that a new version is there: it never updates without your choice. A computer without internet access says nothing."
+      "check_help": "Alyvix Studio asks the releases page of GitHub once at each start and tells you when a new version is there; it never installs one without your choice. Without internet access it says nothing."
     }
   }
 }

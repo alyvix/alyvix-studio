@@ -1903,7 +1903,10 @@ onBeforeUnmount(() => {
     <footer class="editor__status">
       <span role="status" data-test="runtime-status">{{ status }}</span>
       <span v-if="failure !== ''" role="alert" data-test="file-failure">{{ failure }}</span>
-      <span v-if="recordingLive" data-test="record-status">{{ $t("record.recording") }}</span>
+      <!-- Not while the recording starts: the browser may still be downloading. -->
+      <span v-if="recordPhase === 'recording'" data-test="record-status">{{
+        $t("record.recording")
+      }}</span>
       <span v-if="recordNotice !== ''" role="alert" data-test="record-notice">
         {{ recordNotice }}
       </span>
