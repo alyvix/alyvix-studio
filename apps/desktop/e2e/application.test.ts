@@ -648,7 +648,11 @@ describe("the window", () => {
       await page.keyboard.press("Enter");
       await expect.poll(() => heading.getAttribute("aria-expanded")).toBe("true");
     }
+    const theme = await page.evaluate(() => document.body.className);
     expect(await brokenRules(page, started.settingsFile, [settings])).toEqual([]);
+    // The tests after this one find no settings file, and the theme they started with.
+    await rm(started.settingsFile, { force: true });
+    await expect.poll(() => page.evaluate(() => document.body.className)).toBe(theme);
   });
 
   test("says how to tell Studio where the runtime is, when it does not know", async () => {
@@ -2409,6 +2413,8 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
   });
 
   test("the browser engine and the viewport of the settings of the test case are saved into the file", async () => {
+    // The tests before left changes that are not saved: they are dropped.
+    await answerDialogs(started.application, { discard: true });
     await openFile(join(archives, "portal_login.alyvix"));
     await expect.poll(name).toBe("portal_login");
     await page.waitForSelector('[data-test="testcase-settings"]');
@@ -4197,6 +4203,34 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     expect(await readdir(folder)).toEqual(["portal.alyvix"]);
   });
 
+  test("a video recorded always is in the report of a run that passes", async () => {
+    // A graph that opens again has nothing selected: the panel shows the test case.
+    await page.click('[data-test="graph-exit"]');
+    await page.click('[data-test="graph-main"]');
+    await page.click('[data-test="testcase-recordings"] > button');
+    await page.selectOption('select[data-test="testcase-video"]', "always");
+    await runWith(site);
+    expect(await finished()).toBe("Passed");
+
+    await page.click('[data-test="run-replay"]');
+    await page.waitForSelector('[data-test="report-view"]');
+    await page.click('[data-test="report-tab-video"]');
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-test="report-video-player"]')
+          .evaluate((video: HTMLVideoElement) => video.readyState),
+      )
+      .toBeGreaterThanOrEqual(1);
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
+    // The tests after this one find the test case as it was.
+    await page.click('[data-test="undo"]');
+    await expect
+      .poll(() => page.locator('select[data-test="testcase-video"]').inputValue())
+      .toBe("on_failure");
+  });
+
   test("a file parameter gets the file the user chooses in a dialog, and the window only its name", async () => {
     const outline = '[data-test="outline"]';
     await page.click('[data-test="left-outline"]');
@@ -4235,29 +4269,6 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     );
     expect(reply).toMatchObject({ ok: true, value: { name: "notes.txt" } });
     expect(JSON.stringify(reply)).not.toContain("studio-run-");
-  });
-
-  test("a video recorded always is in the report of a run that passes", async () => {
-    // A graph that opens again has nothing selected: the panel shows the test case.
-    await page.click('[data-test="graph-exit"]');
-    await page.click('[data-test="graph-main"]');
-    await page.click('[data-test="testcase-recordings"] > button');
-    await page.selectOption('select[data-test="testcase-video"]', "always");
-    await runWith(site);
-    expect(await finished()).toBe("Passed");
-
-    await page.click('[data-test="run-replay"]');
-    await page.waitForSelector('[data-test="report-view"]');
-    await page.click('[data-test="report-tab-video"]');
-    await expect
-      .poll(() =>
-        page
-          .locator('[data-test="report-video-player"]')
-          .evaluate((video: HTMLVideoElement) => video.readyState),
-      )
-      .toBeGreaterThanOrEqual(1);
-    await page.click('[data-test="report-close"]');
-    await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
   });
 });
 

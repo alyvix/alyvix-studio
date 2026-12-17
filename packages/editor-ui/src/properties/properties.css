@@ -12,6 +12,9 @@
   min-width: 0;
   overflow: auto;
   padding: var(--cds-spacing-05);
+  /* The hidden inputs of the Carbon toggles are placed absolutely: inside the panel they scroll
+     with it, instead of making the whole window taller and giving it a scroll bar. */
+  position: relative;
 }
 
 .properties__header {
