@@ -917,7 +917,7 @@ watch(conversion, (notes) => {
 const scriptChoice = shallowRef<TestCaseLocation & { kind: "file" }>();
 
 /** The file that this window was opened for, which could not be opened, and why. */
-const givenRefusal = shallowRef<{ name: string; code: string; reason: string }>();
+const givenRefusal = shallowRef<{ name: string; code: string }>();
 
 /** A file can be opened or imported now. */
 const canImport = computed(
@@ -1154,14 +1154,14 @@ async function openGivenFile(): Promise<void> {
     }
     const name = fileName(given);
     if (kind === "other") {
-      givenRefusal.value = { name, code: "unknown_file", reason: "" };
+      givenRefusal.value = { name, code: "unknown_file" };
       return;
     }
     try {
       await file.openGiven(given);
     } catch (error) {
       if (!(error instanceof HostError)) throw error;
-      givenRefusal.value = { name, code: error.code, reason: error.message };
+      givenRefusal.value = { name, code: error.code };
     }
   } catch (error) {
     if (!(error instanceof HostError)) throw error;

@@ -13,15 +13,12 @@ const props = defineProps<{
   name: string;
   /** The code of the refusal: of the host, of the runtime, or `unknown_file`. */
   code: string;
-  /** The sentence of the runtime, for the refusals that have no text of their own. */
-  reason: string;
 }>();
 const emit = defineEmits<{ close: []; open: [] }>();
 const { t } = useTranslation();
 
 /** Why the file was not opened, and what the user can do. */
 const text = computed((): { why: string; todo: string } => {
-  const reason = { reason: props.reason };
   switch (props.code) {
     case "alyvix4_file":
       return { why: t("file.given.alyvix4_file.why"), todo: t("file.given.alyvix4_file.todo") };
@@ -34,12 +31,12 @@ const text = computed((): { why: string; todo: string } => {
       };
     case "format_too_new":
       return {
-        why: t("file.given.format_too_new.why", reason),
+        why: t("file.given.format_too_new.why"),
         todo: t("file.given.format_too_new.todo"),
       };
     case "archive_invalid":
       return {
-        why: t("file.given.archive_invalid.why", reason),
+        why: t("file.given.archive_invalid.why"),
         todo: t("file.given.archive_invalid.todo"),
       };
     case "not_valid":
@@ -47,7 +44,7 @@ const text = computed((): { why: string; todo: string } => {
     case "unknown_file":
       return { why: t("file.given.unknown_file.why"), todo: t("file.given.unknown_file.todo") };
     default:
-      return { why: props.reason, todo: t("file.given.other.todo") };
+      return { why: t("file.given.other.why"), todo: t("file.given.other.todo") };
   }
 });
 

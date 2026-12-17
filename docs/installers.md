@@ -64,6 +64,11 @@ says so on the terminal and in a window, and names the `.deb` and `.rpm` files o
 release to install instead. Studio never shows its window without the sandbox, also when
 `--no-sandbox` is given; the tool server (`--mcp`) has no window and starts in any case.
 
+The AppImage also needs FUSE 2 (`libfuse.so.2`), which Ubuntu 22.04 and later and other recent
+systems do not install by default. Without it the AppImage stops before Studio starts, with the
+message of the AppImage itself: "dlopen(): error loading libfuse.so.2" and "AppImages require
+FUSE to run". On such a system install the `.deb` or `.rpm` package instead; it needs no FUSE.
+
 **macOS.** Open the `.dmg` and drag Alyvix Studio into Applications. The command `alyvix-studio`
 is inside the application; the menu command **Alyvix Studio, Install the Command Line Tool…**
 links it as `/usr/local/bin/alyvix-studio`, after asking for the password of an administrator

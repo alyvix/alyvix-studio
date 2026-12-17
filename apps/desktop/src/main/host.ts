@@ -546,6 +546,10 @@ export function registerHostHandlers(
       throw new HostError("not_allowed", "Studio tries only pictures that its runtime wrote.");
     }
     const result = await owned.process.request(method, params).catch(async (error: unknown) => {
+      // The window says in its own words why a file was not opened; the details stay here.
+      if (method === "load" && error instanceof HostError) {
+        console.error(`The runtime did not load a file (${error.code}): ${error.message}`);
+      }
       // The runtime calls an Alyvix 4 test case an archive that is not valid.
       if (
         method === "load" &&
