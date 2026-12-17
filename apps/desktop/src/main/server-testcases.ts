@@ -655,6 +655,48 @@ async function changeExecution(
   };
 }
 
+/**
+ * What may go wrong with the scheduled runs of the revision just saved, such as a browser that no
+ * runner has. The server says it only in the answer to a change of a schedule, so each enabled
+ * schedule of the test case is sent again as it is: none of its fields changes, and with the same
+ * interval the server keeps the time of its next run. Undefined when no enabled schedule runs the
+ * test case. A failure does not undo the save: its sentence is the `reason`.
+ */
+async function checkRuns(
+  call: TenantCall,
+  testcaseId: string,
+  known?: readonly Schedule[],
+): Promise<ServerCopy["runCheck"]> {
+  try {
+    const schedules = (known ?? (await schedulesOf(call)) ?? []).filter(
+      (schedule) => schedule.testcase_id === testcaseId && schedule.enabled,
+    );
+    if (schedules.length === 0) return undefined;
+    const warnings = new Set<string>();
+    for (const schedule of schedules) {
+      const answer = await call(`schedules/${schedule.id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({
+          testcase_id: schedule.testcase_id,
+          revision_id: schedule.revision_id,
+          interval_minutes: schedule.interval_minutes,
+          timeperiod_id: schedule.timeperiod_id,
+          location: schedule.location,
+          enabled: schedule.enabled,
+          parameters: schedule.parameters,
+        }),
+      });
+      const saved = (await answerOf(answer, SCHEDULE_SAVED)) as { warnings: { message: string }[] };
+      for (const { message } of saved.warnings) warnings.add(message);
+    }
+    return { warnings: [...warnings] };
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    return { reason: error.message };
+  }
+}
+
 /** A test case of a server that a window has open, with the copy of its file. */
 interface Copy {
   readonly profile: string;
@@ -812,7 +854,8 @@ export class ServerCopies {
     copy.base = revision.content_sha256;
     copy.newer = undefined;
     copy.testcase = { ...copy.testcase, head: revisionOf(revision) };
-    return shown(copy);
+    const runCheck = await checkRuns(call, id);
+    return runCheck === undefined ? shown(copy) : { ...shown(copy), runCheck };
   }
 
   /**
@@ -840,12 +883,14 @@ export class ServerCopies {
     await takeLease(call, testcaseId, this.#holder, clientId);
     let revision: Revision | undefined;
     let saved: ServerTestcase;
+    let schedules: Schedule[] | undefined;
     try {
       const named =
         name === undefined || name === info.name ? info.name : await rename(call, testcaseId, name);
       revision = await putHead(call, testcaseId, info.head.content_sha256, archive);
       if (revision === undefined) throw headChanged(await newHead(call, testcaseId));
-      const execution = executionIn(await schedulesOf(call), testcaseId);
+      schedules = await schedulesOf(call);
+      const execution = executionIn(schedules, testcaseId);
       // The lease is the one of this window: nobody else is editing the test case.
       saved = testcaseOf({ id: testcaseId, name: named, head: revision, lease: null }, execution);
     } catch (error) {
@@ -853,7 +898,7 @@ export class ServerCopies {
       throw error;
     }
     this.#drafts.get(owner)?.delete(path);
-    return this.#replace(owner, {
+    const opened = await this.#replace(owner, {
       profile,
       path,
       clientId,
@@ -863,6 +908,8 @@ export class ServerCopies {
       newer: undefined,
       renewal: this.#renewal(call, testcaseId, clientId),
     });
+    const runCheck = await checkRuns(call, testcaseId, schedules);
+    return runCheck === undefined ? opened : { ...opened, runCheck };
   }
 
   /** The graph of the newer revision that the last save of a window found on the server. */

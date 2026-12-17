@@ -162,6 +162,11 @@ export interface TestcaseFile {
   readonly server: ShallowRef<ServerCopy | undefined>;
   /** A save to the server found a newer revision there; undefined once the user chose. */
   readonly conflict: ShallowRef<ServerConflict | undefined>;
+  /**
+   * What the server said about the scheduled runs of the test case at the last save or change of
+   * its runs, as a sentence for the user; empty when it said nothing.
+   */
+  readonly serverNotice: Ref<string>;
   newTestcase(): Promise<void>;
   /** Opens the file that the user chooses, or `location`: a file dropped on the editor. */
   open(location?: TestCaseLocation): Promise<void>;
@@ -209,8 +214,8 @@ export interface TestcaseFile {
   ): Promise<boolean>;
   /** The newer revision of the server that `conflict` is about. Rejects with a HostError. */
   newerRevision(): Promise<TestcaseModel>;
-  /** Changes how the server runs the open test case; resolves with the warnings of the server. */
-  setExecution(execution: ServerExecution): Promise<readonly string[]>;
+  /** Changes how the server runs the open test case; its warnings go into `serverNotice`. */
+  setExecution(execution: ServerExecution): Promise<void>;
   /** Does what the user chose about `conflict`. */
   resolveConflict(choice: ConflictChoice): Promise<void>;
   /**
@@ -283,6 +288,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const validationFailure = ref("");
   const server = shallowRef<ServerCopy>();
   const conflict = shallowRef<ServerConflict>();
+  const serverNotice = ref("");
   const conversion = shallowRef<readonly ConversionNote[]>();
 
   let session: RuntimeSession | undefined;
@@ -462,6 +468,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     if (busy.value) return;
     busy.value = true;
     failure.value = "";
+    serverNotice.value = "";
     try {
       await action();
     } catch (error) {
@@ -659,6 +666,13 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     hasFile.value = true;
     testcaseId.value = written;
     useServer(copy);
+    const check = copy?.runCheck;
+    if (check !== undefined) {
+      serverNotice.value =
+        "reason" in check
+          ? t("server.save.runs_unknown", { reason: check.reason })
+          : warningsNotice(check.warnings);
+    }
     name.value = copy?.testcase.name ?? (await host.testCases.displayName(target));
     // A change made while the file was written is not in the file.
     if (current.model === model) current.markSaved();
@@ -728,6 +742,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     if (busy.value) return false;
     busy.value = true;
     failure.value = "";
+    serverNotice.value = "";
     try {
       return await action();
     } catch (error) {
@@ -846,13 +861,17 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     }
   }
 
-  async function setExecution(execution: ServerExecution): Promise<readonly string[]> {
+  /** What the server says may go wrong with the scheduled runs; empty when it says nothing. */
+  const warningsNotice = (warnings: readonly string[]): string =>
+    warnings.length === 0 ? "" : t("server.save.warnings", { warnings: warnings.join(" ") });
+
+  async function setExecution(execution: ServerExecution): Promise<void> {
     const saved = await host.servers.setExecution(execution);
     const copy = server.value;
     if (copy !== undefined) {
       server.value = { ...copy, testcase: { ...copy.testcase, execution: saved.execution } };
     }
-    return saved.warnings;
+    serverNotice.value = warningsNotice(saved.warnings);
   }
 
   async function resolveConflict(choice: ConflictChoice): Promise<void> {
@@ -982,6 +1001,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     validationFailure,
     server,
     conflict,
+    serverNotice,
     newTestcase,
     open,
     openGiven,

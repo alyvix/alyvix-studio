@@ -1163,6 +1163,13 @@ releases it._
 - **Enabled for execution.** The oldest schedule of the test case: `PUT schedules/{id}` changes
   `enabled` and `interval_minutes` and keeps everything else; without one, turning it on makes a
   schedule with `POST schedules`. The warnings of the server are shown after the save.
+- **The warnings at each save.** The server says what may go wrong with the runs of a schedule
+  (a browser that no runner has, for one) only in the answer to `POST` and `PUT schedules`. After
+  each save of a test case (`saveTestcase`, `saveAsRevision`), each enabled schedule of the test
+  case is sent again with `PUT schedules/{id}` as the server has it: no field changes, and with the
+  same interval the server keeps the time of the next run. The answer of the save carries the
+  warnings in `runCheck`, or the reason when the server could not be asked; the save itself is done
+  either way. The window shows them in the save dialog and in the status bar.
 - **Limits.** A test case file is at most 64 MiB, both ways, and has five minutes; the graph of a
   revision for the compare is at most 32 MiB and has five minutes; any other JSON answer is at most
   1 MiB and has 30 seconds. A list stops after 200 pages of 500.

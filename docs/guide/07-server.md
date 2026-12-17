@@ -97,8 +97,10 @@ nodes in front: found or not, and the best score next to the threshold.
 ## When the server warns you
 
 The runners of a server do not have every browser. When the test case asks for a browser that no
-runner of the server has, the server says so when you save the schedule. The dialog shows the
-warning, for example that no runner can run Firefox. Change the **Browser engine** in the settings
+runner of the server has, the server says so each time you save a test case that it runs on a
+schedule, also when the schedule stays as it was. **Save to server** shows the warning in its
+dialog, and **Save** in the status bar at the bottom of the window: for example that no runner can
+run Firefox. Change the **Browser engine** in the settings
 of the test case ([chapter 4](04-edit.md#the-settings-of-the-test-case)), or ask the administrator
 for a runner with that browser.
 

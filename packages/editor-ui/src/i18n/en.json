@@ -1193,7 +1193,8 @@
       "decrease": "Fewer minutes",
       "runs_hidden": "Your role on this server does not show its runs, so they cannot be changed here.",
       "runs_failed": "The test case is saved, but its runs were not changed: {{reason}}",
-      "warnings": "The test case is saved. The server says: {{warnings}}"
+      "warnings": "The test case is saved. The server says: {{warnings}}",
+      "runs_unknown": "The test case is saved, but Studio could not ask the server whether its schedule can run this revision: {{reason}} Save the test case again to ask again."
     },
     "runs": {
       "title": "Runs on the server",

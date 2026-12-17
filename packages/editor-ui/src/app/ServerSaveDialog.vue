@@ -175,8 +175,8 @@ async function changeRuns(choice: Choice): Promise<string> {
     (!wanted.enabled || wanted.intervalMinutes === was.intervalMinutes);
   if (was === undefined || same) return "";
   try {
-    const warnings = await props.file.setExecution(wanted);
-    return warnings.length === 0 ? "" : t("server.save.warnings", { warnings: warnings.join(" ") });
+    await props.file.setExecution(wanted);
+    return "";
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
     return t("server.save.runs_failed", { reason: error.message });
@@ -193,7 +193,9 @@ async function save(choice: Choice): Promise<void> {
   busy.value = true;
   try {
     if (!(await send(choice))) return;
-    notice.value = await changeRuns(choice);
+    const runs = await changeRuns(choice);
+    // What the server said about the runs, at the save or at their change.
+    notice.value = runs !== "" ? runs : props.file.serverNotice.value;
     if (notice.value === "") emit("close");
   } finally {
     busy.value = false;

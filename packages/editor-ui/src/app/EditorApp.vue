@@ -173,6 +173,7 @@ const {
   validationFailure,
   server,
   conflict,
+  serverNotice,
   conversion,
 } = file;
 /** The dialog of a server that is open: "Open from server", "Save to server" or its runs. */
@@ -1907,6 +1908,9 @@ onBeforeUnmount(() => {
     <footer class="editor__status">
       <span role="status" data-test="runtime-status">{{ status }}</span>
       <span v-if="failure !== ''" role="alert" data-test="file-failure">{{ failure }}</span>
+      <span v-if="serverNotice !== ''" role="alert" data-test="server-notice">
+        {{ serverNotice }}
+      </span>
       <!-- Not while the recording starts: the browser may still be downloading. -->
       <span v-if="recordPhase === 'recording'" data-test="record-status">{{
         $t("record.recording")

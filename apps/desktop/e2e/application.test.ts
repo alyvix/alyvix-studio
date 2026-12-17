@@ -2660,6 +2660,8 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
   /** The bodies of the requests of "run now". */
   const runNowBodies: unknown[] = [];
   let locations: string[] = [];
+  /** What the server warns about the runs of a schedule each time a schedule is sent to it. */
+  let scheduleWarnings: string[] = [];
   /** How the server refuses a route of the runs: `runs`, `locations` or `run-now`. */
   const runRefusals = new Map<string, Refusal>();
   /** The report file of a real run, with a video of each of its two pages. */
@@ -2866,7 +2868,10 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
           const schedule = { ...fields, id: index === -1 ? schedules.length + 1 : Number(id) };
           if (index === -1) schedules.push(schedule);
           else schedules[index] = schedule;
-          json(index === -1 ? 201 : 200, { schedule, warnings: [] });
+          json(index === -1 ? 201 : 200, {
+            schedule,
+            warnings: scheduleWarnings.map((message) => ({ code: "capability_missing", message })),
+          });
         } else if (collection !== "testcases") {
           refuse(404, "not_found", "Not found.");
         } else if (id === undefined && method === "GET" && listRefusal === 401) {
@@ -3103,6 +3108,41 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
     expect(made.revisions).toHaveLength(2);
     expect(made.revisions[1]?.parent_revision_id).toBe(made.revisions[0]?.id);
+  });
+
+  test("each save of a test case that the server runs says what the server warns about its runs, also when the runs stay as they were", async () => {
+    const firefox =
+      "No runner of the tenant has the browser Firefox. An administrator can add it to a runner, or the test case can use another browser: its settings, Browser engine.";
+    scheduleWarnings = [firefox];
+    try {
+      await openFromServer("portal_login", true);
+      await expect.poll(name).toBe("portal_login");
+      await page.waitForSelector(canvasNode("n3"));
+      await addGoTo(page);
+      await page.waitForSelector('[data-test="unsaved"]');
+      changes.length = 0;
+      await page.click('[data-test="file-save"]');
+      await page.locator('[data-test="server-notice"]', { hasText: firefox }).waitFor();
+      // The schedule went again as it was: nothing of it changed.
+      const id = named("portal_login").id;
+      expect(changes).toEqual([`PUT testcases/${id}/head`, "PUT schedules/1"]);
+      expect(schedules[0]).toMatchObject({ interval_minutes: 10, enabled: true, location: null });
+
+      // Save to server with the runs as they were: the dialog says it too, and only closes.
+      await addGoTo(page);
+      await page.click('[data-test="file-save-to-server"]');
+      await page.waitForSelector('[data-test="server-save-update"]');
+      await page.click('[data-test="server-save-confirm"]');
+      await page.locator('[data-test="server-save-notice"]', { hasText: firefox }).waitFor();
+      await page.click('[data-test="server-save-close"]');
+      await page.waitForSelector('[data-test="server-save"]', { state: "detached" });
+    } finally {
+      scheduleWarnings = [];
+    }
+    // The next action of the file ends the sentence.
+    await page.click('[data-test="file-new"]');
+    await expect.poll(name).toBe("New test case");
+    expect(await page.locator('[data-test="server-notice"]').count()).toBe(0);
   });
 
   test("a save after somebody else saved says who; mine goes on top, theirs opens, or mine stays on this computer", async () => {

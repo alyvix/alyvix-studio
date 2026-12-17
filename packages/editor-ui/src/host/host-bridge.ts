@@ -505,6 +505,11 @@ export interface ServerCopy {
   readonly editing: boolean;
   /** The copy of its file that the host keeps, for the runtime to load and save. */
   readonly path: string;
+  /**
+   * Only in the answer of a save of a test case that an enabled schedule runs: what the server
+   * says may go wrong with the runs of the revision just saved, or why the host could not ask.
+   */
+  readonly runCheck?: { readonly warnings: readonly string[] } | { readonly reason: string };
 }
 
 /** The graph of a revision on a server: its `testcase.json` and `layout.json`. */

@@ -611,6 +611,70 @@ test("the execution changes the oldest schedule and keeps its other fields, or m
   await copies.close(owner);
 });
 
+test("a save of a test case with an enabled schedule sends the schedule again as it is, for the warnings about its runs", async () => {
+  const server = fakeServer();
+  const login = stored(server, "login");
+  const search = stored(server, "search");
+  const kept = { ...schedule(login.id, true, 15), id: 1 };
+  server.schedules.push(kept, { ...schedule(search.id, false, 5), id: 2 });
+  const copies = copiesOf(server);
+  const fields = {
+    testcase_id: login.id,
+    revision_id: null,
+    interval_minutes: 15,
+    timeperiod_id: 7,
+    location: "rome",
+    enabled: true,
+    parameters: { city: "Rome" },
+  };
+
+  // A new revision: the schedule goes again with every field it had, so nothing of it changes.
+  const copy = await copies.open(owner, "Lab", login.id, true);
+  await writeFile(copy.path, "firefox now");
+  server.asked.length = 0;
+  const saved = await copies.save(owner, false);
+  expect(saved.runCheck).toEqual({ warnings: ["The runs may go to any location."] });
+  const sent = server.asked.filter(({ method }) => method === "PUT").map(({ path }) => path);
+  expect(sent).toEqual([`testcases/${login.id}/head`, "schedules/1"]);
+  expect(server.asked.at(-1)?.body).toEqual(fields);
+  expect(server.schedules[0]).toMatchObject(fields);
+
+  // Saved as a revision with a file of this computer: the same.
+  await copies.close(owner);
+  const path = await copies.newCopy(owner);
+  await writeFile(path, "from a file");
+  const head = login.revisions.at(-1)?.id ?? "";
+  const revision = await copies.saveAsRevision(owner, "Lab", login.id, head, path, undefined);
+  expect(revision.runCheck).toEqual({ warnings: ["The runs may go to any location."] });
+
+  // A schedule that is turned off runs nothing: the server is not asked.
+  const other = await copies.open(owner, "Lab", search.id, true);
+  await writeFile(other.path, "no runs");
+  server.asked.length = 0;
+  expect((await copies.save(owner, false)).runCheck).toBeUndefined();
+  expect(server.asked.filter(({ path }) => path.startsWith("schedules/"))).toEqual([]);
+
+  await copies.close(owner);
+
+  // The save is done even when the server cannot be asked: the answer says why.
+  const busy = new ServerCopies(
+    folder,
+    () => async (route, init) =>
+      route.startsWith("schedules/")
+        ? failure(503, "busy", "The server is busy. Try again in a minute.")
+        : server.call(route, init),
+    HOLDER,
+  );
+  const again = await busy.open(owner, "Lab", login.id, true);
+  await writeFile(again.path, "while busy");
+  const revisions = login.revisions.length;
+  expect((await busy.save(owner, false)).runCheck).toEqual({
+    reason: "The server is busy. Try again in a minute.",
+  });
+  expect(login.revisions).toHaveLength(revisions + 1);
+  await busy.close(owner);
+});
+
 test("the application that quits gives every lease back, and does not wait long for a server", async () => {
   const server = fakeServer();
   const login = stored(server, "login");

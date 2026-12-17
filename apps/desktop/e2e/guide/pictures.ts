@@ -611,8 +611,7 @@ describe("a server", () => {
     await page.selectOption('select[data-test="testcase-engine"]', "firefox");
     await page.click('[data-test="file-save-to-server"]');
     await page.waitForSelector('[data-test="server-save"]');
-    // The server says what it cannot run when the runs of the test case change.
-    await page.fill('[data-test="server-save-interval"]', "30");
+    // The server says what it cannot run at each save of a test case that it runs.
     await page.click('[data-test="server-save-confirm"]');
     await page.waitForSelector('[data-test="server-save-notice"]', { timeout: 30_000 });
     await picture(page, "server-warning", page.locator('[data-test="server-save"]'));

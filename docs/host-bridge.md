@@ -71,7 +71,9 @@ Rules that every implementation follows:
   `name_taken`, `testcase_exists` (the server has the identity of the file: save with
   `new_identity`, or as a revision of that test case), and `head_changed` with `data.savedAt` and
   `data.savedBy` (somebody else saved after the revision the copy is based on: `saveTestcase(true)`
-  saves on top of it).
+  saves on top of it). The answer of `saveTestcase` and `saveAsRevision` of a test case that an
+  enabled schedule runs has `runCheck`: the warnings of the server about the runs of the revision
+  just saved, or the `reason` why the host could not ask.
 - **A file the server already has goes on top of its head.** `saveAsRevision` takes the editing
   lease of that test case, renames it first when `name` is given, and saves the copy as a new
   revision only when the head is still `headId`. The window then works on that test case.

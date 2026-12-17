@@ -700,6 +700,46 @@ describe("useTestcaseFile", () => {
     expect(file.modified.value).toBe(true);
   });
 
+  test("each save to the server of a scheduled test case says what the server warns about its runs", async () => {
+    const file = await opened();
+    const copy = {
+      profile: "neteye",
+      testcase: { id: "t1", name: "portal_login", head: { id: "r1", savedAt: "2026-12-01" } },
+      editing: true,
+      path: "C:\\copies\\t1\\testcase.alyvix",
+    };
+    const warning = "No runner of the tenant has the browser Firefox.";
+    let check: object | undefined = { warnings: [warning] };
+    Object.assign(runtime.host, {
+      servers: {
+        openTestcase: () => Promise.resolve(copy),
+        saveTestcase: () =>
+          Promise.resolve(check === undefined ? copy : { ...copy, runCheck: check }),
+      },
+    });
+    expect(await file.openFromServer("neteye", "t1", true)).toBe(true);
+    runtime.answers["save"] = () => ({ manifest: {} });
+
+    file.editor.value.execute(moveStart);
+    await file.save();
+    expect(file.serverNotice.value).toBe(t("server.save.warnings", { warnings: warning }));
+
+    // Studio could not ask: the test case is saved all the same, and the sentence says so.
+    check = { reason: "Studio could not reach the server." };
+    file.editor.value.execute(moveStart);
+    await file.save();
+    expect(file.modified.value).toBe(false);
+    expect(file.serverNotice.value).toBe(
+      t("server.save.runs_unknown", { reason: "Studio could not reach the server." }),
+    );
+
+    // No enabled schedule: nothing to say, and the sentence of the save before goes.
+    check = undefined;
+    file.editor.value.execute(moveStart);
+    await file.save();
+    expect(file.serverNotice.value).toBe("");
+  });
+
   test("a report, a file the runtime refuses and a test case that is not valid leave the open one", async () => {
     const file = await opened();
     const before = file.editor.value;
