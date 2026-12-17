@@ -79,7 +79,7 @@ type EditableNodeProperty = (typeof editableNodeProperties)[number];
 
 /** A new value for each property to change; null takes the property away. */
 export type NodeChanges = {
-  readonly [Property in EditableNodeProperty]?: NonNullable<Node[Property]> | null;
+  readonly [Property in EditableNodeProperty]?: Exclude<Node[Property], undefined> | null;
 };
 
 const editableGroupProperties = ["name", "nodes", "measure", "budget_ms"] as const;

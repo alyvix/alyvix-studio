@@ -734,13 +734,31 @@ export const generatedTools: readonly GeneratedTool[] = [
         changes: {
           type: "object",
           properties: {
-            title: { type: ["string", "null"] },
-            config: { anyOf: [{ type: "object", properties: {} }, { type: "null" }] },
+            title: {
+              anyOf: [
+                {
+                  type: "string",
+                  description:
+                    "Label chosen by the user, shown instead of the title of the node type.",
+                },
+                { type: "null" },
+              ],
+            },
+            config: {
+              anyOf: [
+                {
+                  type: "object",
+                  additionalProperties: {},
+                  description:
+                    "Fixed settings of the node that are not pins. Their names and types are in the descriptor of the node type.",
+                },
+                { type: "null" },
+              ],
+            },
             measure: {
               anyOf: [
                 {
                   type: "object",
-                  additionalProperties: false,
                   properties: {
                     enabled: { type: "boolean" },
                     name: { type: "string" },
@@ -768,25 +786,52 @@ export const generatedTools: readonly GeneratedTool[] = [
                     },
                   },
                   required: ["enabled"],
+                  additionalProperties: false,
+                  description:
+                    "Measure of a node, group, function or event graph. Missing limits come from the test case settings.",
                 },
                 { type: "null" },
               ],
             },
-            timeout_ms: { type: ["number", "null"] },
-            on_failure: {
+            timeout_ms: {
               anyOf: [
-                { type: "object", properties: {} },
-                { type: "object", properties: {} },
+                {
+                  type: "number",
+                  description:
+                    "Longest wait of the node. On a flow.call_function node it is the time budget of the whole call.",
+                },
                 { type: "null" },
               ],
             },
-            screenshot_id: { type: ["string", "null"] },
+            on_failure: {
+              anyOf: [
+                {
+                  type: "string",
+                  enum: ["break", "continue"],
+                  description:
+                    'What happens on a failure when the "on failure" output is not connected. Missing means break.',
+                },
+                { type: "null" },
+              ],
+            },
+            screenshot_id: {
+              anyOf: [
+                {
+                  type: "string",
+                  description:
+                    "Id of a node, pin, group, function, variable, parameter or screenshot.",
+                },
+                { type: "null" },
+              ],
+            },
             screenshots: {
               anyOf: [
                 {
                   type: "object",
-                  additionalProperties: false,
                   properties: { on_success: { type: "boolean" }, on_failure: { type: "boolean" } },
+                  additionalProperties: false,
+                  description:
+                    "Run screenshots of this node, when they differ from the test case settings.",
                 },
                 { type: "null" },
               ],
