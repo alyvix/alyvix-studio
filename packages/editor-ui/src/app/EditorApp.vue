@@ -66,7 +66,7 @@ import { inspectorAvailability } from "./inspector.js";
 import RecordForm from "./RecordForm.vue";
 import { browserSettings, startAddress } from "./record-nodes.js";
 import RecoveryNotice from "./RecoveryNotice.vue";
-import { isWaiting, statusesOf } from "./run-record.js";
+import { isWaiting, statusesOf, type RunSpan } from "./run-record.js";
 import RunForm from "./RunForm.vue";
 import RunPanel from "./RunPanel.vue";
 import { useRunVariables } from "./run-variables.js";
@@ -903,6 +903,25 @@ watch(recorder.added, async (added) => {
 function showProblem(problem: Pick<Problem, "graph" | "node">): void {
   const target = graphOfProblem(problem, editor.value.model);
   if (target !== undefined && problem.node !== undefined) void showNode(target, problem.node);
+}
+
+/**
+ * The setting that keeps the node of a failed span from taking a picture of the page, as the
+ * runtime reads them: the one of the node comes before the one of the test case.
+ */
+function pictureOff(span: RunSpan): "testcase" | "node" | undefined {
+  const model = editor.value.model;
+  const graph = graphOfProblem(span, model);
+  const node =
+    graph === undefined || span.node === undefined
+      ? undefined
+      : model.graph(graph)?.node(span.node);
+  if (node === undefined || model.catalog.get(node.type)?.screenshot !== true) return undefined;
+  const own = node.screenshots?.on_failure;
+  if (own === false) return "node";
+  return own === undefined && !model.testcase.settings.screenshots.on_failure
+    ? "testcase"
+    : undefined;
 }
 
 /** Shows the node that a note of the conversion is about, in the graph that has it. */
@@ -1772,6 +1791,7 @@ onBeforeUnmount(() => {
         <RunPanel
           :run="runState"
           :replayable="hasRuntime && !running && !recording && !busy"
+          :picture-off="pictureOff"
           @choose="showProblem"
           @replay="file.openReport"
           @pytest-settings="openPytestSettings"

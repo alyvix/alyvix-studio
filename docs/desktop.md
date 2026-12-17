@@ -357,6 +357,13 @@ cannot send `run` or `debug` through `runtime.request`, so this is the only way 
 - **The report of the last run.** When `run.finished` names a report inside the folder of the
   window, the main process keeps it as a file that the window may name, as if a dialog had given
   it: "Replay on the graph" sends `load` with that path. A path outside that folder is not kept.
+- **How to see the page of a failed step.** The runtime keeps the texts of the page out of the
+  sentence of a failure. Under the sentence of a failed run, the run panel says how to see the page
+  at the step that failed, when that sentence is the one of a failed node (`failedStep`): with a
+  picture in the report (`screenshots` of its `span.finished`), Replay on the graph and Show where
+  it failed; without one, the setting that kept it (`pictureOff`: the one of the node comes
+  before the one of the test case). Nodes whose type takes no picture of the page (`screenshot` of
+  their descriptor) get no line, whatever the error code.
 - **Stop** ends the run after the node that is running; the runtime still runs the exit graph. If
   that node fails on its own before it ends, the run failed and was not stopped: the run panel
   says what the runtime says (`error_code` `stop_requested` or not).

@@ -4196,6 +4196,112 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
   });
 });
 
+// A test case with 30 measures whose names have 5, 25 and 60 characters, and a check of the page
+// that fails; `screenshots` turns the pictures of a failed node on or off.
+const MEASURED_CASE = `
+import json, sys
+from pathlib import Path
+from alyvix import testcase
+site, file, screenshots = sys.argv[1], sys.argv[2], sys.argv[3] == "on"
+def measured(index):
+    if index % 3 == 0:
+        return f"cart{index % 10}"
+    if index % 3 == 1:
+        return f"Open the cart, step {index:02d} ok"
+    return f"Check that the total of the order matches the cart lines, {index:02d}"
+assert {len(measured(index)) for index in range(30)} == {5, 25, 60}
+nodes = [{"id": "start", "type": "flow.start"},
+         {"id": "open", "type": "web.goto", "inputs": {"url": {"value": site}}}]
+for index in range(30):
+    nodes.append({"id": f"b{index}", "type": "perf.scope_begin",
+                  "measure": {"enabled": True, "name": measured(index)}})
+    nodes.append({"id": f"e{index}", "type": "perf.scope_end", "config": {"scope": f"b{index}"}})
+nodes.append({"id": "check", "type": "web.assert_text", "title": "The cart has the product",
+              "inputs": {"locator": {"value": {"strategy": "css", "value": "main p"}},
+                         "expected": {"value": "teapot"}}})
+edges = [{"kind": "exec", "from": [a["id"], "then"], "to": [b["id"], "in"]}
+         for a, b in zip(nodes, nodes[1:])]
+def only_start(name):
+    return {"nodes": [{"id": name, "type": "flow.start"}], "edges": []}
+logic = {
+    "format": 1,
+    "settings": {
+        "browser": {"engine": "chromium", "viewport": {"width": 800, "height": 600},
+                    "device_scale_factor": 1, "locale": "en-US"},
+        "screenshots": {"on_success": False, "on_failure": screenshots, "definition": False},
+        "artifacts": {"video": "off", "network_log": "off", "diagnostic_trace": "off"},
+        "measures": {"default_detail": "basic", "timing_source": "wall", "declared_from_code": True},
+    },
+    "parameters": [], "variables": [],
+    "graphs": {"main": {"nodes": nodes, "edges": edges}, "fail": only_start("f1"), "exit": only_start("x1")},
+    "functions": {},
+}
+testcase.save(testcase.new(logic), Path(file))
+`;
+
+describe.skipIf(realPython === "")("the report of a run of this computer, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let site: string;
+  const server = createServer((_request, response) => {
+    response
+      .writeHead(200, { "content-type": "text/html" })
+      .end("<!doctype html><title>Cart</title><main><p>The cart is empty.</p></main>");
+  });
+  const name = (): Promise<string | null> => page.textContent('[data-test="testcase-name"]');
+
+  /** Makes the test case with the pictures of a failure on or off, opens it and runs it. */
+  async function runCase(file: string, screenshots: "on" | "off"): Promise<void> {
+    await promisify(execFile)(realPython, ["-I", "-c", MEASURED_CASE, site, file, screenshots]);
+    await answerDialogs(started.application, { open: file, discard: true });
+    await page.click('[data-test="file-open"]');
+    await page.waitForSelector(canvasNode("check"), { timeout: 30_000 });
+    await page.click('[data-test="run-start"]');
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 90_000,
+    });
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Failed");
+    expect(await page.textContent('[data-test="run-failure"]')).toContain(
+      "The text of the element does not contain the expected text.",
+    );
+  }
+
+  beforeAll(async () => {
+    site = await listen(server);
+    folder = await mkdtemp(join(tmpdir(), "studio-report-"));
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+  });
+  afterAll(async () => {
+    await started.stop();
+    server.closeAllConnections();
+    server.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("a failed check of the page says how to see the page: its picture in the report, or the setting that keeps it", async () => {
+    await runCase(join(folder, "no pictures.alyvix"), "off");
+    await expect.poll(name).toBe("no pictures");
+    expect(await page.textContent('[data-test="run-page-hint"]')).toContain(
+      "turn on Screenshot when a node fails in the settings of the test case",
+    );
+
+    await runCase(join(folder, "cart.alyvix"), "on");
+    expect(await page.textContent('[data-test="run-page-hint"]')).toContain(
+      "choose Replay on the graph, then Show where it failed",
+    );
+    // What the line says is there: the step of the failure, with the picture of the page.
+    await page.click('[data-test="run-replay"]');
+    await page.waitForSelector('[data-test="report-view"]', { timeout: 30_000 });
+    await page.click('[data-test="report-show-failure"]');
+    await page.waitForSelector('[data-test="report-picture-on_failure"]', { timeout: 30_000 });
+  });
+
+});
+
 describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () => {
   let started: Started;
   let page: Page;

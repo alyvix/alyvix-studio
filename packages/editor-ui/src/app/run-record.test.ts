@@ -4,6 +4,7 @@
 import { expect, test } from "vitest";
 import { IDE_NOT_OPENED_EVENT, type JsonObject, type SessionEvent } from "../host/index.js";
 import {
+  failedStep,
   isActive,
   isWaiting,
   MAX_LOG_LINES,
@@ -196,6 +197,35 @@ test("a run that fails keeps the sentence of the runtime, and the nodes it did n
   });
   expect(state.spans[2]).toMatchObject({ id: 3, depth: 1, status: "not_executed" });
   expect(state.end).toMatchObject({ exit: "failed", state: 3, errorMessage: sentence });
+});
+
+test("the step where a run failed is the innermost failed node, with whether the page has a picture", () => {
+  const sentence = "The text of the element does not contain the expected text.";
+  const failure = { error_code: "assertion_failed", error_message: sentence };
+  const call = { graph: "main", node: "n4" };
+  const state = play([
+    started(1, null, {}, "run"),
+    finished(2, 1, main("n2"), "ok", { screenshots: { on_success: 0 } }),
+    started(3, 1, call, "function_call"),
+    finished(4, 3, { graph: "f1", node: "check" }, "failed", {
+      ...failure,
+      screenshots: { on_failure: 1 },
+    }),
+    finished(3, 1, call, "failed", failure, "function_call"),
+    finished(5, 1, main("n5"), "not_executed"),
+    runFinished("failed", 3, failure),
+  ]);
+  expect(failedStep(state)).toMatchObject({ id: 4, node: "check", picture: true });
+  expect(state.spans.find(({ id }) => id === 3)?.picture).toBe(false);
+
+  // A check of the page whose test case takes no pictures, and a run where no node failed.
+  const without = play([
+    started(1, null, {}, "run"),
+    finished(2, 1, main("n2"), "failed", failure),
+    runFinished("failed", 3, failure),
+  ]);
+  expect(failedStep(without)).toMatchObject({ id: 2, picture: false });
+  expect(failedStep(play([started(1, null, {}, "run"), runFinished("ok", 0)]))).toBeUndefined();
 });
 
 test("a node of a function is named by its graph, a collapsed group by its id on the canvas", () => {

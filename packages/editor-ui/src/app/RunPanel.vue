@@ -7,7 +7,13 @@ import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { statusLabel } from "../canvas/run-status.js";
 import { failedBySettings } from "./pytest-settings.js";
-import { displayStatus, type NodeReference, type RunSpan, type RunState } from "./run-record.js";
+import {
+  displayStatus,
+  failedStep,
+  type NodeReference,
+  type RunSpan,
+  type RunState,
+} from "./run-record.js";
 
 // The run that is going on, or the last one: its state, its spans with their durations, and its
 // log. A span of a node leads to the node. While the run waits inside a function, the calls that
@@ -17,6 +23,11 @@ const props = defineProps<{
   run: RunState | undefined;
   /** The report of the run can be opened now: nothing else is going on. */
   replayable?: boolean;
+  /**
+   * The setting that keeps the node of a failed span from taking a picture of the page: of the
+   * test case, or of the node. Undefined when its type takes none, or the settings ask for one.
+   */
+  pictureOff?: (span: RunSpan) => "testcase" | "node" | undefined;
 }>();
 const emit = defineEmits<{
   /** The user chose a span that belongs to a node, or a call of the call stack. */
@@ -73,6 +84,27 @@ const failure = computed(() =>
     : (props.run?.refusal ?? props.run?.end?.errorMessage),
 );
 
+/**
+ * How to see the page at the step that failed: the runtime keeps the texts of the page out of its
+ * sentence, and the report keeps the picture of the page when the settings ask for one.
+ */
+const pageHint = computed(() => {
+  const run = props.run;
+  if (failure.value === undefined || run?.end?.reportPath === undefined) return undefined;
+  // Only when the sentence above is the one of that step.
+  const step = failedStep(run);
+  if (step === undefined || step.errorMessage !== failure.value) return undefined;
+  if (step.picture === true) return t("run.panel.see_page");
+  switch (props.pictureOff?.(step)) {
+    case "testcase":
+      return t("run.panel.no_picture_testcase");
+    case "node":
+      return t("run.panel.no_picture_node");
+    default:
+      return undefined;
+  }
+});
+
 const milliseconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 </script>
@@ -119,6 +151,9 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
     <div v-if="failure !== undefined" class="run-panel__ending">
       <p class="run-panel__failure" role="alert" data-test="run-failure">
         {{ failure }}
+      </p>
+      <p v-if="pageHint !== undefined" class="run-panel__hint" data-test="run-page-hint">
+        {{ pageHint }}
       </p>
       <!-- What the window offers after this failure, when it offers something. -->
       <slot />
@@ -187,6 +222,10 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 .run-panel__failure,
 .run-panel__error {
   color: var(--cds-text-error);
+}
+
+.run-panel__hint {
+  color: var(--cds-text-02);
 }
 
 .run-panel__ending {

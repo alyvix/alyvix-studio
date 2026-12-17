@@ -46,6 +46,8 @@ export interface RunSpan {
   readonly errorCode?: string | undefined;
   /** The sentence of the runtime when the span failed: safe to show, by the protocol. */
   readonly errorMessage?: string | undefined;
+  /** The run took a picture of the page at the end of the span, for its report. */
+  readonly picture?: boolean | undefined;
 }
 
 export interface RunLogLine {
@@ -318,7 +320,18 @@ function spanOf(params: JsonObject, finished: boolean): ReportedSpan | undefined
     criticalMs: count(params["critical_ms"]),
     errorCode: text(params["error_code"]),
     errorMessage: text(params["error_message"]),
+    picture: isObject(params["screenshots"]) && Object.keys(params["screenshots"]).length > 0,
   };
+}
+
+/**
+ * The span of the node where the run failed: the last failed span of a node, which is the
+ * innermost one, since a span starts after the spans it is inside. Undefined when no node failed.
+ */
+export function failedStep(run: RunState): RunSpan | undefined {
+  return run.spans.findLast(
+    ({ node, status }) => node !== undefined && (status === "failed" || status === "timed_out"),
+  );
 }
 
 const NODE_ENDS: readonly SpanStatus[] = ["ok", "failed", "timed_out"];
