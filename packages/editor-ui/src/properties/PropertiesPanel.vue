@@ -43,6 +43,8 @@ const props = withDefaults(
     nodes: readonly string[];
     /** The pins of the code nodes as their files have them, from the last validation. */
     codePins?: readonly CodePins[];
+    /** Why the panel takes no change now: a run goes on, or changes of the assistant wait. */
+    locked?: "run" | "review" | undefined;
   }>(),
   { codePins: () => [] },
 );
@@ -284,187 +286,202 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
 
 <template>
   <aside class="properties" data-test="properties" :aria-label="t('properties.title')">
-    <h2 class="properties__title">{{ t("properties.title") }}</h2>
-    <GroupProperties v-if="group !== undefined" :editor="editor" :graph="graph" :group="group" />
-    <FunctionProperties
-      v-else-if="definition !== undefined"
-      :id="graph.id"
-      :editor="editor"
-      :definition="definition"
-    />
-    <TestcaseSettings v-else-if="nodes.length === 0" :editor="editor" :testcase="model.testcase" />
-    <p v-else-if="nodes.length > 1" class="properties__note">
-      {{ t("properties.several_selected", { count: nodes.length }) }}
-    </p>
-    <template v-else-if="node !== undefined">
-      <p class="properties__type" data-test="node-type">
-        {{ descriptor?.title ?? node.type }} <code>{{ node.type }}</code>
-      </p>
-      <p v-if="descriptor === undefined" class="properties__note">
-        {{ t("properties.unknown_node") }}
-      </p>
-      <ValueEditor
-        kind="text"
-        data-test="node-title"
-        :label="t('properties.node_title')"
-        :helper="t('properties.node_title_help')"
-        :value="node.title ?? ''"
-        :error="errors['title']"
-        @commit="
-          (text: unknown) =>
-            withName('title', text, (title) => update('title', { title: title ?? null }))
-        "
+    <header class="properties__header">
+      <h2 class="properties__title">{{ t("properties.title") }}</h2>
+      <!-- Outside the inert part, so that a screen reader announces it. -->
+      <div role="status">
+        <p v-if="locked !== undefined" class="properties__locked" data-test="properties-locked">
+          {{ locked === "run" ? t("properties.locked_run") : t("properties.locked_review") }}
+        </p>
+      </div>
+    </header>
+    <div class="properties__body" :inert="locked !== undefined">
+      <GroupProperties v-if="group !== undefined" :editor="editor" :graph="graph" :group="group" />
+      <FunctionProperties
+        v-else-if="definition !== undefined"
+        :id="graph.id"
+        :editor="editor"
+        :definition="definition"
       />
+      <TestcaseSettings
+        v-else-if="nodes.length === 0"
+        :editor="editor"
+        :testcase="model.testcase"
+      />
+      <p v-else-if="nodes.length > 1" class="properties__note">
+        {{ t("properties.several_selected", { count: nodes.length }) }}
+      </p>
+      <template v-else-if="node !== undefined">
+        <p class="properties__type" data-test="node-type">
+          {{ descriptor?.title ?? node.type }} <code>{{ node.type }}</code>
+        </p>
+        <p v-if="descriptor === undefined" class="properties__note">
+          {{ t("properties.unknown_node") }}
+        </p>
+        <ValueEditor
+          kind="text"
+          data-test="node-title"
+          :label="t('properties.node_title')"
+          :helper="t('properties.node_title_help')"
+          :value="node.title ?? ''"
+          :error="errors['title']"
+          @commit="
+            (text: unknown) =>
+              withName('title', text, (title) => update('title', { title: title ?? null }))
+          "
+        />
 
-      <section v-if="isCode" class="properties__section">
-        <cv-button
-          kind="secondary"
-          size="sm"
-          data-test="edit-code"
-          @click="emit('edit-code', node.id)"
-        >
-          {{ t("code.edit") }}
-        </cv-button>
-        <template v-if="pinsOfCode !== undefined">
-          <p class="properties__note" data-test="properties-pins-changed">
-            {{ t("code.pins_changed") }}
-          </p>
+        <section v-if="isCode" class="properties__section">
           <cv-button
             kind="secondary"
             size="sm"
-            data-test="properties-update-pins"
-            @click="takePinsOfCode"
+            data-test="edit-code"
+            @click="emit('edit-code', node.id)"
           >
-            {{ t("code.update_pins") }}
+            {{ t("code.edit") }}
           </cv-button>
-        </template>
-        <p v-if="errors['pins'] !== undefined" class="properties__error">{{ errors["pins"] }}</p>
-      </section>
-      <!-- What belongs to the code of the whole test case, shown with every code node. -->
-      <slot v-if="isCode" name="code" />
-
-      <section v-if="node.type === VISION_OBJECT" class="properties__section">
-        <cv-button
-          kind="secondary"
-          size="sm"
-          data-test="edit-picture"
-          @click="emit('edit-picture', node.id)"
-        >
-          {{ t("vision.edit") }}
-        </cv-button>
-      </section>
-
-      <section v-if="preview !== undefined" class="properties__section">
-        <h3 class="properties__heading">{{ t("screenshots.preview") }}</h3>
-        <ScreenshotPicture
-          data-test="screenshot-preview"
-          :screenshot="preview"
-          :src="shots?.pictureOf(preview)"
-          :label="t('screenshots.picture', { id: preview.id })"
-          :max-height="240"
-          mark
-        />
-      </section>
-
-      <template v-if="descriptor !== undefined && view !== undefined">
-        <section v-if="inputs.length > 0" class="properties__section">
-          <h3 class="properties__heading">{{ t("properties.inputs") }}</h3>
-          <InputField
-            v-for="pin in inputs"
-            :key="`${node.id}:${pin.id}`"
-            :editor="editor"
-            :graph="view"
-            :node="node.id"
-            :pin="pin"
-            :listed="descriptor.data_inputs.find((listed) => listed.id === pin.id)"
-            :limits="descriptor.type_variables"
-          />
-        </section>
-
-        <section v-if="config.length > 0" class="properties__section">
-          <h3 class="properties__heading">{{ t("properties.config") }}</h3>
-          <ValueEditor
-            v-for="setting in config"
-            :key="`${node.id}:${setting.name}`"
-            :data-test="`config-${setting.name}`"
-            :kind="setting.editor.kind"
-            :label="setting.label"
-            :values="setting.editor.values"
-            :minimum="setting.editor.minimum"
-            :maximum="setting.editor.maximum"
-            :helper="setting.description"
-            :value="node.config?.[setting.name]"
-            :error="errors[`config.${setting.name}`]"
-            @commit="(value: unknown) => setConfig(setting.name, value)"
-          />
-        </section>
-
-        <section v-if="descriptor.timeout === true || canFail" class="properties__section">
-          <h3 class="properties__heading">{{ t("properties.run") }}</h3>
-          <ValueEditor
-            v-if="descriptor.timeout === true"
-            kind="integer"
-            data-test="timeout"
-            :label="t('properties.timeout')"
-            :helper="t('properties.timeout_help')"
-            :minimum="0"
-            :value="node.timeout_ms"
-            :error="errors['timeout_ms']"
-            @commit="
-              (value: unknown) =>
-                update('timeout_ms', { timeout_ms: typeof value === 'number' ? value : null })
-            "
-          />
-          <cv-select
-            v-if="canFail"
-            data-test="on-failure"
-            :label="t('properties.on_failure')"
-            :model-value="node.on_failure ?? 'break'"
-            @change="
-              (choice: string) =>
-                update('on_failure', { on_failure: choice === 'continue' ? 'continue' : null })
-            "
-          >
-            <cv-select-option value="break">{{
-              t("properties.on_failure_break")
-            }}</cv-select-option>
-            <cv-select-option value="continue">
-              {{ t("properties.on_failure_continue") }}
-            </cv-select-option>
-          </cv-select>
-        </section>
-
-        <MeasureFields
-          v-if="descriptor.measurable === true"
-          :measure="measure"
-          :errors="errors"
-          @change="setMeasure"
-        />
-
-        <section v-if="descriptor.screenshot === true" class="properties__section">
-          <h3 class="properties__heading">{{ t("properties.screenshots.title") }}</h3>
-          <cv-select
-            v-for="field in ['on_success', 'on_failure'] as const"
-            :key="field"
-            :data-test="`screenshots-${field}`"
-            :label="
-              field === 'on_success'
-                ? t('properties.screenshots.on_success')
-                : t('properties.screenshots.on_failure')
-            "
-            :model-value="screenshotOf(field)"
-            @change="(choice: string) => setScreenshot(field, choice)"
-          >
-            <cv-select-option
-              v-for="choice in screenshotChoices(field)"
-              :key="choice.id"
-              :value="choice.id"
+          <template v-if="pinsOfCode !== undefined">
+            <p class="properties__note" data-test="properties-pins-changed">
+              {{ t("code.pins_changed") }}
+            </p>
+            <cv-button
+              kind="secondary"
+              size="sm"
+              data-test="properties-update-pins"
+              @click="takePinsOfCode"
             >
-              {{ choice.label }}
-            </cv-select-option>
-          </cv-select>
+              {{ t("code.update_pins") }}
+            </cv-button>
+          </template>
+          <p v-if="errors['pins'] !== undefined" class="properties__error">{{ errors["pins"] }}</p>
         </section>
+        <!-- What belongs to the code of the whole test case, shown with every code node. -->
+        <slot v-if="isCode" name="code" />
+
+        <section v-if="node.type === VISION_OBJECT" class="properties__section">
+          <cv-button
+            kind="secondary"
+            size="sm"
+            data-test="edit-picture"
+            @click="emit('edit-picture', node.id)"
+          >
+            {{ t("vision.edit") }}
+          </cv-button>
+        </section>
+
+        <section v-if="preview !== undefined" class="properties__section">
+          <h3 class="properties__heading">{{ t("screenshots.preview") }}</h3>
+          <ScreenshotPicture
+            data-test="screenshot-preview"
+            :screenshot="preview"
+            :src="shots?.pictureOf(preview)"
+            :label="t('screenshots.picture', { id: preview.id })"
+            :max-height="240"
+            mark
+          />
+        </section>
+
+        <template v-if="descriptor !== undefined && view !== undefined">
+          <section v-if="inputs.length > 0" class="properties__section">
+            <h3 class="properties__heading">{{ t("properties.inputs") }}</h3>
+            <InputField
+              v-for="pin in inputs"
+              :key="`${node.id}:${pin.id}`"
+              :editor="editor"
+              :graph="view"
+              :node="node.id"
+              :pin="pin"
+              :listed="descriptor.data_inputs.find((listed) => listed.id === pin.id)"
+              :limits="descriptor.type_variables"
+            />
+          </section>
+
+          <section v-if="config.length > 0" class="properties__section">
+            <h3 class="properties__heading">{{ t("properties.config") }}</h3>
+            <ValueEditor
+              v-for="setting in config"
+              :key="`${node.id}:${setting.name}`"
+              :data-test="`config-${setting.name}`"
+              :kind="setting.editor.kind"
+              :label="setting.label"
+              :values="setting.editor.values"
+              :minimum="setting.editor.minimum"
+              :maximum="setting.editor.maximum"
+              :helper="setting.description"
+              :value="node.config?.[setting.name]"
+              :error="errors[`config.${setting.name}`]"
+              @commit="(value: unknown) => setConfig(setting.name, value)"
+            />
+          </section>
+
+          <section v-if="descriptor.timeout === true || canFail" class="properties__section">
+            <h3 class="properties__heading">{{ t("properties.run") }}</h3>
+            <ValueEditor
+              v-if="descriptor.timeout === true"
+              kind="integer"
+              data-test="timeout"
+              :label="t('properties.timeout')"
+              :helper="t('properties.timeout_help')"
+              :minimum="0"
+              :value="node.timeout_ms"
+              :error="errors['timeout_ms']"
+              @commit="
+                (value: unknown) =>
+                  update('timeout_ms', { timeout_ms: typeof value === 'number' ? value : null })
+              "
+            />
+            <cv-select
+              v-if="canFail"
+              data-test="on-failure"
+              :label="t('properties.on_failure')"
+              :model-value="node.on_failure ?? 'break'"
+              @change="
+                (choice: string) =>
+                  update('on_failure', { on_failure: choice === 'continue' ? 'continue' : null })
+              "
+            >
+              <cv-select-option value="break">{{
+                t("properties.on_failure_break")
+              }}</cv-select-option>
+              <cv-select-option value="continue">
+                {{ t("properties.on_failure_continue") }}
+              </cv-select-option>
+            </cv-select>
+          </section>
+
+          <MeasureFields
+            v-if="descriptor.measurable === true"
+            :measure="measure"
+            :testcase-detail="model.testcase.settings.measures.default_detail"
+            :errors="errors"
+            @change="setMeasure"
+          />
+
+          <section v-if="descriptor.screenshot === true" class="properties__section">
+            <h3 class="properties__heading">{{ t("properties.screenshots.title") }}</h3>
+            <cv-select
+              v-for="field in ['on_success', 'on_failure'] as const"
+              :key="field"
+              :data-test="`screenshots-${field}`"
+              :label="
+                field === 'on_success'
+                  ? t('properties.screenshots.on_success')
+                  : t('properties.screenshots.on_failure')
+              "
+              :model-value="screenshotOf(field)"
+              @change="(choice: string) => setScreenshot(field, choice)"
+            >
+              <cv-select-option
+                v-for="choice in screenshotChoices(field)"
+                :key="choice.id"
+                :value="choice.id"
+              >
+                {{ choice.label }}
+              </cv-select-option>
+            </cv-select>
+          </section>
+        </template>
       </template>
-    </template>
+    </div>
   </aside>
 </template>

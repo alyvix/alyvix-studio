@@ -14,6 +14,26 @@
   padding: var(--cds-spacing-05);
 }
 
+.properties__header {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The inert part of the panel keeps the layout of the panel itself. */
+.properties__body {
+  display: contents;
+}
+
+/* Why the panel takes no change now: it stands out from the notes, it is not an error. */
+.properties__locked {
+  margin-top: var(--cds-spacing-03);
+  padding: var(--cds-spacing-03) var(--cds-spacing-04);
+  border-left: 3px solid var(--cds-support-04);
+  background: var(--cds-ui-01);
+  color: var(--cds-text-01);
+  font-size: 0.875rem;
+}
+
 .properties__title {
   font-size: 1rem;
   font-weight: 600;

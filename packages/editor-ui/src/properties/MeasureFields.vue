@@ -18,6 +18,8 @@ const props = defineProps<{
   measure: MeasureSettings | undefined;
   /** A group or a function. */
   scope?: boolean;
+  /** The detail level of the settings of the test case, which a node without its own takes. */
+  testcaseDetail?: NonNullable<MeasureSettings["detail"]>;
   /** Why the last change of a setting was not written, by `measure.<setting>`. */
   errors: Partial<Record<string, string>>;
 }>();
@@ -41,14 +43,21 @@ function setName(text: unknown): void {
   if (!nameTooLong.value) emit("change", "name", name === "" ? undefined : name);
 }
 
-const detailLevels = computed(() => [
-  { id: "default", label: t("properties.measure.detail_default") },
-  { id: "none", label: t("properties.measure.detail_none") },
-  { id: "basic", label: t("properties.measure.detail_basic") },
-  { id: "web_vitals", label: t("properties.measure.detail_web_vitals") },
-  { id: "network", label: t("properties.measure.detail_network") },
-  { id: "full", label: t("properties.measure.detail_full") },
-]);
+const detailLevels = computed(() => {
+  const levels = [
+    { id: "none", label: t("properties.measure.detail_none") },
+    { id: "basic", label: t("properties.measure.detail_basic") },
+    { id: "web_vitals", label: t("properties.measure.detail_web_vitals") },
+    { id: "network", label: t("properties.measure.detail_network") },
+    { id: "full", label: t("properties.measure.detail_full") },
+  ];
+  const inherited = levels.find(({ id }) => id === props.testcaseDetail)?.label;
+  const label =
+    inherited === undefined
+      ? t("properties.measure.detail_default")
+      : t("properties.measure.detail_default_is", { level: inherited });
+  return [{ id: "default", label }, ...levels];
+});
 </script>
 
 <template>

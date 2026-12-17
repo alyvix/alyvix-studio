@@ -608,6 +608,8 @@
   "properties": {
     "title": "Properties",
     "none_selected": "Select a node on the canvas to see its properties.",
+    "locked_run": "A run is going on: the properties can be changed when it ends.",
+    "locked_review": "Changes of the assistant wait for your review: accept or reject them to edit the properties.",
     "several_selected": "{{count}} nodes are selected. Select one node to see its properties.",
     "unknown_node": "This version of Alyvix Studio does not know this node type, so only its title can be changed.",
     "node_title": "Title",
@@ -631,6 +633,7 @@
       "critical": "Critical after",
       "detail": "Detail level",
       "detail_default": "As in the settings of the test case",
+      "detail_default_is": "As in the settings of the test case ({{level}})",
       "detail_none": "None",
       "detail_basic": "Basic",
       "detail_web_vitals": "Web vitals",

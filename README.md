@@ -579,8 +579,14 @@ write through the canvas._
 | Measure           | the descriptor is `measurable`                          | `measure`: on or off, name, warning, critical, detail level, always reported  |
 | Screenshots       | the descriptor has `screenshot`                         | `screenshots`: after success, after a failure, each as the test case or not   |
 
-The choice "As in the test case" of a screenshot of a node says what the test case has now, "(yes)"
-or "(no)", and follows a change of the settings at once.
+The choices that a node takes from the test case say what the test case has now, and follow a
+change of the settings at once: a screenshot is "As in the test case (yes)" or "(no)", the detail
+level of a measure "As in the settings of the test case (Basic)".
+
+While a run goes on (without a recording that takes changes), or while the changes of the
+assistant wait for the review, the panel takes no change. A line at its top says why and when it
+ends; it is a `role="status"` region outside the inert part, so a screen reader announces it, and
+the focus does not move.
 
 | Value                                                      | Editor                                                                 |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -647,8 +653,9 @@ when the user leaves it, so one Undo takes one change back.
   cannot be removed while the credentials name it.
 - **A new viewport or scale factor** makes the pictures of the vision nodes no longer fit: those
   nodes show their warning until their pictures are taken again.
-- **Read-only** follows the properties of a node: the panel takes no change while a run goes on
-  or the changes of an assistant wait for the review. A report and a comparison have no panel.
+- **Read-only** follows the properties of a node: the panel takes no change, and says why, while
+  a run goes on or the changes of an assistant wait for the review. A report and a comparison
+  have no panel.
 - **Nothing keeps a copy.** A recording and the inspector read the browser settings from the
   model when they start, and a run saves the test case first, so a change counts at once.
 - `screenshots.definition` is not shown: neither the runtime nor Studio reads it. Whether a

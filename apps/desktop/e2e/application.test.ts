@@ -602,24 +602,42 @@ describe("the window", () => {
     await page.click('[data-test="undo"]');
     await expect.poll(() => width.inputValue()).toBe("1280");
 
-    // "As in the test case" of a node says what the test case has, and follows a change.
+    // "As in the test case" of a node says what the test case has, and follows a change: the
+    // screenshot after a success, and the detail level of its measure.
     await page
       .locator('aside [data-test="palette"] [data-type="web.screenshot"]')
       .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 160 } });
     const inherited = page.locator(
       'select[data-test="screenshots-on_success"] option[value="inherit"]',
     );
+    const detail = page.locator('select[data-test="measure-detail"] option[value="default"]');
     await page.click(`${canvasNode("n2")} .testcase-node__title`);
     await expect.poll(() => inherited.textContent()).toContain("As in the test case (no)");
+    const measure = page.locator('[data-test="properties"] input[data-test="measure-enabled"]');
+    await page.click(`label[for="${await measure.getAttribute("id")}"]`);
+    await expect
+      .poll(() => detail.textContent())
+      .toContain("As in the settings of the test case (Basic)");
     // A graph that opens again has nothing selected.
     await page.click('[data-test="graph-exit"]');
     await page.click('[data-test="graph-main"]');
     await page.click('[data-test="testcase-screenshots"] > button');
     await page.locator('[data-test="testcase-screenshots-on_success"] + label').click();
+    await page.click('[data-test="testcase-measures"] > button');
+    await page.selectOption('select[data-test="testcase-detail"]', "full");
     await page.click(`${canvasNode("n2")} .testcase-node__title`);
     await expect.poll(() => inherited.textContent()).toContain("As in the test case (yes)");
+    await expect
+      .poll(() => detail.textContent())
+      .toContain("As in the settings of the test case (Full)");
+    await page.click('[data-test="undo"]');
+    await expect
+      .poll(() => detail.textContent())
+      .toContain("As in the settings of the test case (Basic)");
     await page.click('[data-test="undo"]');
     await expect.poll(() => inherited.textContent()).toContain("As in the test case (no)");
+    // The measure that was turned on, then the node.
+    await page.click('[data-test="undo"]');
     await page.click('[data-test="undo"]');
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
 
@@ -1239,6 +1257,10 @@ describe("the panel of the assistant", () => {
       "One undo takes all of it back.",
     );
     expect(await activeTest()).toBe("assistant-review");
+    const locked = '[data-test="properties"] [role="status"] [data-test="properties-locked"]';
+    expect(await page.textContent(locked)).toContain(
+      "Changes of the assistant wait for your review: accept or reject them to edit the properties.",
+    );
     // The test case waits for the answer: nothing has changed yet.
     expect(await page.locator(editorNode("open")).count()).toBe(0);
     expect(await page.isVisible('[data-test="assistant-reviewing"]')).toBe(true);
@@ -1246,6 +1268,7 @@ describe("the panel of the assistant", () => {
 
     await page.click('[data-test="assistant-accept"]');
     await page.waitForSelector('[data-test="assistant-review"]', { state: "detached" });
+    expect(await page.locator(locked).count()).toBe(0);
     await expect.poll(activeTest).toBe("assistant-text");
     // The canvas beside the panel is narrow: the whole graph shows the new nodes.
     await page.click('main [data-test="zoom-to-fit"]');
@@ -4317,6 +4340,11 @@ describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () =
     // The canvas went to the node.
     await page.waitForSelector(`${canvasNode("n2")}.selected`);
     expect(await page.isDisabled('[data-test="file-open"]')).toBe(true);
+    // The properties say why they take no change, until the run ends.
+    const locked = '[data-test="properties"] [role="status"] [data-test="properties-locked"]';
+    expect(await page.textContent(locked)).toContain(
+      "A run is going on: the properties can be changed when it ends.",
+    );
 
     await page.click('[data-test="bottom-variables"]');
     await expect.poll(() => page.locator(variable).inputValue()).toBe("0");
@@ -4340,6 +4368,7 @@ describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () =
     await page.click('[data-test="debug-continue"]');
     await page.click('[data-test="bottom-run"]');
     expect(await finished()).toBe("Passed");
+    expect(await page.locator(locked).count()).toBe(0);
     expect(await nodeStatus("n3")).toBe("ok");
     expect(await page.getAttribute(group, "aria-pressed")).toBe("true");
     // The canvas followed the run to the node it waited at last: the whole graph again.

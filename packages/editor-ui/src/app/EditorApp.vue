@@ -1627,7 +1627,7 @@ onBeforeUnmount(() => {
       <PropertiesPanel
         v-show="panels.right > 0"
         class="editor__properties"
-        :inert="locked"
+        :locked="review !== undefined ? 'review' : locked ? 'run' : undefined"
         :editor="editor"
         :graph="graph"
         :nodes="selection"
