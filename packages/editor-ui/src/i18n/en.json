@@ -1184,6 +1184,7 @@
       "lease_held": "{{holder}} is editing “{{server}}” on the server, so your file was not saved. Try again when they finish, or save your file as a new test case.",
       "head_changed": "Somebody saved a newer revision of the test case meanwhile, so your file was not saved. The line above shows the newest revision now: choose again.",
       "failed": "The test case was not saved: {{reason}}",
+      "archive_invalid": "the server did not take the file. It says: “{{reason}}”. The server is probably older than this version of Alyvix Studio and does not know every part of its test cases yet: ask the administrator of the server to update it, then save again.",
       "enabled": "Enabled for execution",
       "enabled_help": "The server runs the test case at this interval.",
       "interval": "Every how many minutes",

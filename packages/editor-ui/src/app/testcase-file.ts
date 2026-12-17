@@ -694,12 +694,29 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
    */
   async function sendToServer(target: FileLocation, onTop: boolean): Promise<void> {
     try {
-      await write(target, { upload: () => host.servers.saveTestcase(onTop) });
+      await write(target, { upload: () => uploaded(host.servers.saveTestcase(onTop)) });
     } catch (error) {
       if (!(error instanceof HostError) || error.code !== "head_changed") throw error;
       const savedAt = text(error.data?.["savedAt"]) ?? "";
       const savedBy = text(error.data?.["savedBy"]);
       conflict.value = savedBy === undefined ? { savedAt } : { savedAt, savedBy };
+    }
+  }
+
+  /**
+   * A file that the server refuses to read: a server older than this Studio refuses the parts of
+   * a test case that it does not know yet. The sentence follows "The test case was not saved:".
+   */
+  async function uploaded<Value>(upload: Promise<Value>): Promise<Value> {
+    try {
+      return await upload;
+    } catch (error) {
+      if (!(error instanceof HostError) || error.code !== "archive_invalid") throw error;
+      throw new HostError(
+        error.code,
+        t("server.save.archive_invalid", { reason: error.message }),
+        error.data,
+      );
     }
   }
 
@@ -781,7 +798,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     written: string | undefined,
   ): Promise<ServerCopy> {
     try {
-      return await host.servers.createTestcase(profile, serverName, path);
+      return await uploaded(host.servers.createTestcase(profile, serverName, path));
     } catch (error) {
       const exists = error instanceof HostError && error.code === "testcase_exists";
       if (!exists || written === undefined) throw error;
@@ -811,7 +828,10 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       const path = await host.servers.newCopy();
       await write(
         { kind: "file", path },
-        { upload: () => host.servers.saveAsRevision(profile, id, headId, path, serverName) },
+        {
+          upload: () =>
+            uploaded(host.servers.saveAsRevision(profile, id, headId, path, serverName)),
+        },
       );
       return true;
     });

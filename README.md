@@ -1640,6 +1640,11 @@ offers three choices, each with one line that says what happens: **Rename it on 
 editing lease first (when somebody else holds it, Studio says who and saves nothing) and save
 the file on top of the newest revision of the server.
 
+A server older than Studio may not take a file that has parts it does not know yet (a server
+answers `archive_invalid`). Every save to a server then says that the server did not take the
+file, with the reason of the server, and that the server is probably older than Studio: its
+administrator updates it, and the save is done again.
+
 ```mermaid
 sequenceDiagram
     participant U as User

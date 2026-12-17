@@ -661,6 +661,45 @@ describe("useTestcaseFile", () => {
     expect(file.name.value).toBe("portal_login");
   });
 
+  test("a file the server refuses to read says that the server is probably older, on every save to a server", async () => {
+    const file = await opened();
+    const reason = 'the entry name "code/pytest.ini" is not allowed in this kind of archive';
+    const refused = (): Promise<never> => Promise.reject(new HostError("archive_invalid", reason));
+    const copy = {
+      profile: "neteye",
+      testcase: { id: "t1", name: "portal_login", head: { id: "r1", savedAt: "2026-12-01" } },
+      editing: true,
+      path: "C:\\copies\\t1\\testcase.alyvix",
+    };
+    Object.assign(runtime.host, {
+      servers: {
+        newCopy: () => Promise.resolve("C:\\copies\\new\\testcase.alyvix"),
+        createTestcase: refused,
+        saveAsRevision: refused,
+        saveTestcase: refused,
+        openTestcase: () => Promise.resolve(copy),
+      },
+    });
+    const said = t("server.save.archive_invalid", { reason });
+    expect(said).toContain(`“${reason}”`);
+    expect(said).toContain("ask the administrator of the server to update it");
+    // Save to server, as a new test case and as a revision: the dialog shows the sentence.
+    await expect(file.saveToServer("neteye", "portal_login", false)).rejects.toMatchObject({
+      code: "archive_invalid",
+      message: said,
+    });
+    await expect(file.saveAsRevision("neteye", "t1", "r1", undefined)).rejects.toMatchObject({
+      message: said,
+    });
+
+    // Save of a test case of the server: the status bar shows it.
+    expect(await file.openFromServer("neteye", "t1", true)).toBe(true);
+    expect(file.editor.value.execute(moveStart).ok).toBe(true);
+    await file.save();
+    expect(file.failure.value).toBe(t("file.save_failed", { reason: said }));
+    expect(file.modified.value).toBe(true);
+  });
+
   test("a report, a file the runtime refuses and a test case that is not valid leave the open one", async () => {
     const file = await opened();
     const before = file.editor.value;
