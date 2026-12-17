@@ -5,6 +5,7 @@
 ; - the folder of the command `alyvix-studio` (resources\bin) goes on the path: the path of the
 ;   user for an installation for the current user, the path of the machine for one for all
 ;   users. The uninstaller takes it away again, but not during an update.
+; - the uninstaller also takes away the key of the extension .alyvix (alyvixForgetExtension).
 ; - the last page of the uninstaller says where the data of the user stay.
 
 !include "WinMessages.nsh"
@@ -12,6 +13,9 @@
 
 !define ALYVIX_USER_ENVIRONMENT "Environment"
 !define ALYVIX_MACHINE_ENVIRONMENT "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+; The file association of electron-builder.ts: ext, and name, which is the program class.
+!define ALYVIX_EXTENSION "alyvix"
+!define ALYVIX_PROGRAM_CLASS "Alyvix test case"
 
 !define MUI_UNFINISHPAGE_TEXT "Alyvix Studio has been removed from this computer.$\r$\n$\r$\nYour data are kept: the settings, the server profiles, the vault and the recovery copies in %APPDATA%\Alyvix Studio, and the browser and the Python packages of your test cases in %LOCALAPPDATA%\alyvix-alpha. Delete these folders if you do not need them any more."
 
@@ -60,6 +64,19 @@
   ${EndIf}
   ; Programs started from now on, a new terminal too, see the new path.
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+!macroend
+
+; The uninstaller of electron-builder removes the program class of the test cases and its entry
+; under OpenWithProgids, but leaves the key .alyvix that names the class it removed. This takes
+; the key away too, unless another program has taken the extension since.
+!macro alyvixForgetExtension
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.${ALYVIX_EXTENSION}\OpenWithProgids" "${ALYVIX_PROGRAM_CLASS}"
+  DeleteRegKey /ifempty SHELL_CONTEXT "Software\Classes\.${ALYVIX_EXTENSION}\OpenWithProgids"
+  ReadRegStr $R5 SHELL_CONTEXT "Software\Classes\.${ALYVIX_EXTENSION}" ""
+  ${If} $R5 == "${ALYVIX_PROGRAM_CLASS}"
+    DeleteRegValue SHELL_CONTEXT "Software\Classes\.${ALYVIX_EXTENSION}" ""
+  ${EndIf}
+  DeleteRegKey /ifempty SHELL_CONTEXT "Software\Classes\.${ALYVIX_EXTENSION}"
 !macroend
 
 !macro alyvixSaveRegisters
@@ -139,6 +156,7 @@
         !insertmacro alyvixWritePath
       ${EndIf}
     ${EndIf}
+    !insertmacro alyvixForgetExtension
   ${EndIf}
   !insertmacro alyvixRestoreRegisters
 !macroend

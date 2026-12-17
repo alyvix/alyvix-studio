@@ -237,8 +237,12 @@ jobs:
           if (([Environment]::GetEnvironmentVariable('Path', $target) -split ';') -notcontains $bin) {
             throw "$bin is not in the Path of the $target."
           }
-          $classes = if ($machine) { 'HKLM:\Software\Classes\.alyvix' } else { 'HKCU:\Software\Classes\.alyvix' }
-          if (-not (Test-Path $classes)) { throw 'The .alyvix files are not given to Studio.' }
+          $classes = if ($machine) { 'HKLM:\Software\Classes' } else { 'HKCU:\Software\Classes' }
+          $open = (Get-Item -LiteralPath "$classes\Alyvix test case\shell\open\command" -ErrorAction SilentlyContinue)?.GetValue('')
+          if ((Get-Item -LiteralPath "$classes\.alyvix" -ErrorAction SilentlyContinue)?.GetValue('') -ne 'Alyvix test case' -or
+              $open -notlike "*$studio\Alyvix Studio.exe*") {
+            throw 'The .alyvix files are not given to Studio.'
+          }
           # A new terminal finds the launcher by its name.
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
           $launcher = (Get-Command alyvix-studio -CommandType Application).Source
@@ -294,8 +298,10 @@ jobs:
           if (([Environment]::GetEnvironmentVariable('Path', $target) -split ';') -contains $bin) {
             throw "$bin is still in the Path of the $target."
           }
-          $classes = if ($machine) { 'HKLM:\Software\Classes\.alyvix' } else { 'HKCU:\Software\Classes\.alyvix' }
-          if (Test-Path $classes) { throw 'The .alyvix files are still given to Studio.' }
+          $classes = if ($machine) { 'HKLM:\Software\Classes' } else { 'HKCU:\Software\Classes' }
+          foreach ($key in '.alyvix', 'Alyvix test case') {
+            if (Test-Path -LiteralPath "$classes\$key") { throw "The key $classes\$key is still there." }
+          }
           if (-not (Test-Path (Join-Path $env:USER_DATA 'recovery'))) { throw 'The user data are gone.' }
 
   linux-package:

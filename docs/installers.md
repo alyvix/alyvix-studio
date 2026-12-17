@@ -294,8 +294,11 @@ its own processor.
 | macOS   | Move Alyvix Studio from Applications to the trash; remove `/usr/local/bin/alyvix-studio` if the menu command made it |
 
 The removal takes away the program, the command `alyvix-studio` (on Windows its folder leaves the
-path again) and the association of `.alyvix` files. It leaves the data of Studio and of the
-runtime; the last page of the uninstaller of Windows says where they are.
+path again) and the association of `.alyvix` files: on Windows both the class "Alyvix test case"
+and the key `.alyvix` (which electron-builder alone leaves, `alyvixForgetExtension` in
+`packaging/installer.nsh`), unless another program has taken the extension since. It leaves the
+data of Studio and of the runtime; the last page of the uninstaller of Windows says where they
+are.
 
 ## How the installers are built
 
