@@ -27,7 +27,11 @@ const suffix = `${offline ? "-offline" : ""}${unsigned ? "-unsigned" : ""}`;
 
 const config: Configuration = {
   appId: "com.alyvix.studio",
-  productName: "Alyvix Studio",
+  // The packages of Linux install into /opt/<product name>, which must have no space: where the
+  // system gives no user namespaces, Chromium starts its helpers through the setuid sandbox, and
+  // it cuts the path of the sandbox at a space, so the program would not start. The menu entry
+  // keeps the name (linux.desktop); the program reads its name from package.json.
+  productName: process.platform === "linux" ? "alyvix-studio" : "Alyvix Studio",
   copyright: "Copyright © 2026 Alan Pipitone",
   electronVersion: electron.version,
   artifactName: `Alyvix-Studio-\${version}-\${os}-\${arch}${suffix}.\${ext}`,
@@ -95,6 +99,7 @@ const config: Configuration = {
     // to its windows: the desktop ties a window to its entry.
     syncDesktopName: true,
     category: "Development",
+    desktop: { entry: { Name: "Alyvix Studio" } },
     maintainer: "Alyvix <info@alyvix.com>",
     vendor: "Alyvix",
     extraResources: [{ from: "packaging/alyvix-studio", to: "bin/alyvix-studio" }],
@@ -102,6 +107,10 @@ const config: Configuration = {
   // The menu entry of the AppImage starts it without --no-sandbox: the window keeps its sandbox
   // where the system allows it, and Studio says what to install where it does not (main.ts).
   appImage: { executableArgs: [] },
+  // The static runtime of the AppImage: it needs no libfuse.so.2, and with
+  // APPIMAGE_EXTRACT_AND_RUN it unpacks without listing the files on the standard output, which
+  // the tool server keeps for the protocol (the older runtime lists them).
+  toolsets: { appimage: "1.0.3" },
   // /usr/bin/alyvix-studio is the launcher, not the program: these are the scripts of
   // electron-builder with that one change. The dependencies are the ones of electron-builder and
   // the libraries that Electron and the browser of the runtime load and a minimal system lacks.
@@ -121,6 +130,8 @@ const config: Configuration = {
       "libsecret-1-0",
       "libgbm1",
       "libasound2t64 | libasound2",
+      // The Node.js of the browser library, inside the private Python.
+      "libatomic1",
     ],
   },
   rpm: {
@@ -138,6 +149,7 @@ const config: Configuration = {
       "(libuuid or libuuid1)",
       "mesa-libgbm",
       "alsa-lib",
+      "(libatomic or libatomic1)",
     ],
   },
   mac: {

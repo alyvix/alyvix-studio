@@ -30,7 +30,7 @@ below). A release has these files, the files that the updates read (`latest.yml`
 
 | What                        | Windows                                                                                          | Linux packages                             | macOS                                             |
 | --------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------ | ------------------------------------------------- |
-| The program                 | `%LOCALAPPDATA%\Programs\Alyvix Studio` (one user) or `%ProgramFiles%\Alyvix Studio` (all users) | `/opt/Alyvix Studio`                       | `/Applications/Alyvix Studio.app`                 |
+| The program                 | `%LOCALAPPDATA%\Programs\Alyvix Studio` (one user) or `%ProgramFiles%\Alyvix Studio` (all users) | `/opt/alyvix-studio`                       | `/Applications/Alyvix Studio.app`                 |
 | The command `alyvix-studio` | `resources\bin\alyvix-studio.exe` of the program, on the path of the user or of the machine      | `/usr/bin/alyvix-studio`                   | `Contents/Resources/bin/alyvix-studio`, see below |
 | The private Python          | `resources\python\python.exe` of the program                                                     | `resources/python/python3` of the program  | `Contents/Resources/python/python3`               |
 | The browser (offline only)  | `resources\python\browsers` of the program                                                       | `resources/python/browsers` of the program | `Contents/Resources/python/browsers`              |
@@ -59,17 +59,30 @@ Without questions: `Alyvix-Studio-<version>-win-x64.exe /S` installs for the cur
 **Linux.** `sudo apt install ./Alyvix-Studio-<version>-linux-amd64.deb` on Debian and Ubuntu,
 `sudo dnf install ./Alyvix-Studio-<version>-linux-x86_64.rpm` on Red Hat Enterprise Linux,
 AlmaLinux, Rocky Linux and Fedora. The package manager installs the libraries of the system that
-Studio and the browser need. The AppImage needs `chmod +x` and starts with a double click. Its window needs
+Studio, the private Python and the browser need, `libatomic1` (`libatomic` on Red Hat systems)
+for the Node.js of the browser library too; the installers workflow checks on minimal images that
+no program or library of the package misses one (`packaging/missing-libraries.sh`). The folder of
+the program is `/opt/alyvix-studio`, without a space: where the system gives no user namespaces,
+the window starts through the setuid sandbox of Chromium, which cannot start from a folder whose
+name has a space.
+
+The AppImage needs `chmod +x` and starts with a double click. It brings no dependency of its own:
+on a minimal system without `libatomic.so.1` its browser library cannot start. Its window needs
 user namespaces for its sandbox, and Ubuntu 24.04 and later give them only to programs with a
 profile of their own, which an AppImage does not have. There the AppImage does not start: Studio
 says so on the terminal and in a window, and names the `.deb` and `.rpm` files of the same
 release to install instead. Studio never shows its window without the sandbox, also when
 `--no-sandbox` is given; the tool server (`--mcp`) has no window and starts in any case.
 
-The AppImage also needs FUSE 2 (`libfuse.so.2`), which Ubuntu 22.04 and later and other recent
-systems do not install by default. Without it the AppImage stops before Studio starts, with the
-message of the AppImage itself: "dlopen(): error loading libfuse.so.2" and "AppImages require
-FUSE to run". On such a system install the `.deb` or `.rpm` package instead; it needs no FUSE.
+The AppImage mounts itself with FUSE. Its runtime is the static one (`toolsets.appimage` in
+`electron-builder.ts`): it needs no `libfuse.so.2`, only the program `fusermount3` (package
+`fuse3`) or `fusermount` and the device `/dev/fuse`, which desktop systems have. Without them the
+AppImage stops before Studio starts, with the message of the AppImage itself: "Cannot mount
+AppImage, please check your FUSE setup". There, install the `.deb` or `.rpm` package, which needs
+no FUSE, or set `APPIMAGE_EXTRACT_AND_RUN=1`: the AppImage then unpacks itself into a temporary
+folder at each start, slower but complete. The unpacking writes nothing on the standard output,
+so `<the AppImage> --mcp` serves the tool server this way too; the installers workflow
+runs the AppImage only like this.
 
 **macOS.** Open the `.dmg` and drag Alyvix Studio into Applications. The command `alyvix-studio`
 is inside the application; the menu command **Alyvix Studio, Install the Command Line Tool…**
@@ -182,7 +195,7 @@ and never downloads one. The runtime finds it there by itself, so `alyvix run` i
 with that Python needs nothing more:
 
 ```sh
-"/opt/Alyvix Studio/resources/python/python3" -m alyvix run case.alyvix
+/opt/alyvix-studio/resources/python/python3 -m alyvix run case.alyvix
 ```
 
 Once the user has a browser folder of their own (after `alyvix browsers install`), the runtime
@@ -382,7 +395,7 @@ only the files it installed.
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `build`         | On each system: the wheel of the submodule, the private Python twice with the same result, both installers, and the files of the updates                                                                                                 |
 | `windows`       | On a clean machine, for the user and for all users, and offline: a silent installation with the files, the path, the association and `app-update.yml` (standard only); the checks below; a silent removal that leaves only the user data |
-| `linux-package` | The same with the `.deb` in Debian 13 and Ubuntu 24.04 and the `.rpm` in AlmaLinux 9 (containers with a virtual display), the checks run by a user that is not root                                                                      |
+| `linux-package` | The same with the `.deb` in Debian 13 and Ubuntu 24.04 and the `.rpm` in AlmaLinux 9 (containers with a virtual display), the checks run by a user that is not root, and no library missing (`packaging/missing-libraries.sh`)           |
 | `appimage`      | The checks with the AppImage on the runner; before them, that the AppImage names the packages to install where its sandbox is not allowed                                                                                                |
 | `macos`         | The same with the `.dmg` on a Mac with Apple silicon and one with Intel, with the signature of the application checked                                                                                                                   |
 | `release`       | Only for a tag: one `latest-mac.yml` for both Macs, and a draft release with the installers, the files of the updates and `SHA256SUMS.txt`; the only job that may write to the repository                                                |
@@ -402,7 +415,9 @@ Node.js:
   lists its tools, and builds, saves and runs a small test case to its end against a page served
   on the machine. For the offline installer the run has an empty data folder of the runtime and
   a proxy that refuses every connection: it passes only with the browser inside, and the check
-  makes sure nothing was downloaded.
+  makes sure nothing was downloaded. When the run fails, the check prints the standard error of
+  the tool server and runs the saved test case again with `alyvix run --verbose` of the private
+  Python, so that the log of the job has the technical cause.
 - **window**: the program starts with a new user data folder, shows the editor, and ends with
   exit code 0 when its window is closed. The check reaches the window with the remote debugging
   of Chromium (`--remote-debugging-port`), a switch of the browser engine; Studio has no switch

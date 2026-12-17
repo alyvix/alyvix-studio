@@ -5,7 +5,7 @@
 // machine (docs/installers.md). It uses only Node.js, so the installed program runs it:
 //
 //   ELECTRON_RUN_AS_NODE=1 <Studio program> scripts/check-installed.ts python <interpreter>
-//   ELECTRON_RUN_AS_NODE=1 <Studio program> scripts/check-installed.ts tools <launcher> [--offline]
+//   ELECTRON_RUN_AS_NODE=1 <Studio program> scripts/check-installed.ts tools <launcher> <interpreter> [--offline]
 //   ELECTRON_RUN_AS_NODE=1 <Studio program> scripts/check-installed.ts window <Studio program> <user data>
 //
 // python: the private Python imports its own alyvix, with PYTHONPATH, PYTHONHOME and
@@ -14,6 +14,9 @@
 //   its tools, and builds, saves and runs a test case that opens a page of this machine. With
 //   --offline the run has an empty data folder of the runtime and a proxy that refuses every
 //   connection: it passes only with the browser of the installation, and nothing is downloaded.
+//   When the run fails, the private Python (<interpreter>) runs the saved test case again with
+//   `alyvix run --verbose`, whose technical log says why: the session of the tool server keeps
+//   that log to itself.
 // window: the program opens its window with the user data folder given, which must be new
 //   (the workflow gives the one of the system), shows the editor, and ends with exit code 0 when
 //   the window is closed. The window is reached with the remote debugging
@@ -38,14 +41,20 @@ async function main(argv: readonly string[]): Promise<void> {
   const [check, program, ...options] = argv;
   if (program === undefined || !isAbsolute(program)) {
     throw new Error(
-      "usage: check-installed.ts python|tools|window <absolute path> [--offline | <user data>]",
+      "usage: check-installed.ts python|tools|window <absolute path> [<interpreter>] [--offline | <user data>]",
     );
   }
   if (check === "python" && options.length === 0) return checkPython(program);
-  if (check === "tools" && options.every((option) => option === "--offline")) {
-    return checkTools(program, options.includes("--offline"));
+  const [second, ...rest] = options;
+  if (
+    check === "tools" &&
+    second !== undefined &&
+    isAbsolute(second) &&
+    rest.every((option) => option === "--offline")
+  ) {
+    return checkTools(program, second, rest.includes("--offline"));
   }
-  const [userData] = options;
+  const userData = second;
   if (
     check === "window" &&
     options.length === 1 &&
@@ -139,6 +148,11 @@ class ToolClient {
     });
   }
 
+  /** What the tool server and the programs it started wrote on the standard error. */
+  get errorOutput(): string {
+    return this.errors;
+  }
+
   async request(method: string, params: object): Promise<unknown> {
     const id = this.nextId++;
     const answer = new Promise<Message>((resolve) => this.waiting.set(id, resolve));
@@ -170,7 +184,7 @@ class ToolClient {
   }
 }
 
-async function checkTools(launcher: string, offline: boolean): Promise<void> {
+async function checkTools(launcher: string, interpreter: string, offline: boolean): Promise<void> {
   const work = await mkdtemp(join(tmpdir(), "tools-"));
   const runtimeData = join(work, "runtime-data");
   const env: NodeJS.ProcessEnv = {
@@ -226,7 +240,8 @@ async function checkTools(launcher: string, offline: boolean): Promise<void> {
       input: "url",
       source: { value: `http://127.0.0.1:${port}/` },
     });
-    await client.call("save_testcase", { path: join(work, "installed.alyvix") });
+    const testcase = join(work, "installed.alyvix");
+    await client.call("save_testcase", { path: testcase });
     await client.call("run");
     const deadline = Date.now() + RUN_TIMEOUT_MS;
     let result: { state: string; exit?: string; message?: string };
@@ -235,7 +250,12 @@ async function checkTools(launcher: string, offline: boolean): Promise<void> {
       await sleep(1000);
       result = (await client.call("get_run_result")) as typeof result;
     } while (result.state !== "finished");
-    if (result.exit !== "ok") throw new Error(`the run ended with ${JSON.stringify(result)}`);
+    if (result.exit !== "ok") {
+      throw new Error(
+        `the run ended with ${JSON.stringify(result)}\nstandard error of the tool server:\n` +
+          `${client.errorOutput}\n${verboseRun(interpreter, testcase, env)}`,
+      );
+    }
     console.log(`tools: ${tools.length} tools; the run ended with ${result.exit}`);
   } finally {
     // The tool server ends when its client closes the standard input.
@@ -250,6 +270,16 @@ async function checkTools(launcher: string, offline: boolean): Promise<void> {
     if (downloaded.length > 0) throw new Error(`a browser was downloaded: ${downloaded.join()}`);
     console.log("tools: nothing was downloaded");
   }
+}
+
+/** The output of `alyvix run --verbose` on a test case: the technical log of a failed run. */
+function verboseRun(interpreter: string, testcase: string, env: NodeJS.ProcessEnv): string {
+  const done = spawnSync(interpreter, ["-P", "-m", "alyvix", "run", "--verbose", testcase], {
+    encoding: "utf8",
+    timeout: RUN_TIMEOUT_MS,
+    env,
+  });
+  return `alyvix run --verbose ended with ${done.status}:\n${done.stdout}${done.stderr}`;
 }
 
 /** Waits for the end of a process that was asked to end, and gives its exit code. */

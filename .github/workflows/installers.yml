@@ -278,7 +278,7 @@ jobs:
         if: matrix.installer == 'standard'
         run: '"$STUDIO/resources/python/python.exe" -m alyvix browsers install'
       - name: Check the tool server and a run
-        run: ELECTRON_RUN_AS_NODE=1 "$STUDIO/Alyvix Studio.exe" apps/desktop/scripts/check-installed.ts tools "$LAUNCHER" ${{ matrix.installer == 'offline' && '--offline' || '' }}
+        run: ELECTRON_RUN_AS_NODE=1 "$STUDIO/Alyvix Studio.exe" apps/desktop/scripts/check-installed.ts tools "$LAUNCHER" "$STUDIO\\resources\\python\\python.exe" ${{ matrix.installer == 'offline' && '--offline' || '' }}
       - name: Check the window
         run: ELECTRON_RUN_AS_NODE=1 "$STUDIO/Alyvix Studio.exe" apps/desktop/scripts/check-installed.ts window "$STUDIO\\Alyvix Studio.exe" "$USER_DATA"
       - name: Remove without questions, and check that only the user data stay
@@ -323,7 +323,7 @@ jobs:
     env:
       INSTALLER: ${{ matrix.installer }}
       FORMAT: ${{ matrix.system.format }}
-      STUDIO: /opt/Alyvix Studio
+      STUDIO: /opt/alyvix-studio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -346,13 +346,16 @@ jobs:
             apt-get update
             DEBIAN_FRONTEND=noninteractive apt-get install --yes "./$package" xvfb
           else
-            dnf install --assumeyes "./$package" xorg-x11-server-Xvfb util-linux
+            dnf install --assumeyes "./$package" xorg-x11-server-Xvfb util-linux findutils
           fi
           test -x "$STUDIO/alyvix-studio"
           test -f "$STUDIO/resources/python/python3._pth"
           test "$(readlink -f /usr/bin/alyvix-studio)" = "$STUDIO/resources/bin/alyvix-studio"
           grep -l 'MimeType=.*application/vnd.alyvix.testcase+zip' /usr/share/applications/*.desktop
           if [ "$INSTALLER" = offline ]; then test -d "$STUDIO/resources/python/browsers"; else test ! -e "$STUDIO/resources/python/browsers"; fi
+          # The dependencies of the package bring every library of the program, the private Python,
+          # the Node.js of the browser library and the browser of the offline installer.
+          bash apps/desktop/packaging/missing-libraries.sh "$STUDIO"
       # As a user, not as root: the window of a program run by root has no sandbox.
       - name: Check the private Python, the tool server, a run and the window, as a user
         run: |
@@ -363,10 +366,11 @@ jobs:
           check() { as_tester env ELECTRON_RUN_AS_NODE=1 "$STUDIO/alyvix-studio" /tmp/check-installed.ts "$@"; }
           check python "$STUDIO/resources/python/python3"
           if [ "$INSTALLER" = offline ]; then
-            check tools /usr/bin/alyvix-studio --offline
+            check tools /usr/bin/alyvix-studio "$STUDIO/resources/python/python3" --offline
           else
             as_tester "$STUDIO/resources/python/python3" -m alyvix browsers install
-            check tools /usr/bin/alyvix-studio
+            bash apps/desktop/packaging/missing-libraries.sh /home/tester/.local/share/alyvix-alpha/browsers
+            check tools /usr/bin/alyvix-studio "$STUDIO/resources/python/python3"
           fi
           check window "$STUDIO/alyvix-studio" "/home/tester/.config/Alyvix Studio"
       - name: Remove the package, and check that only the user data stay
@@ -440,10 +444,10 @@ jobs:
           check() { xvfb-run --auto-servernum node --experimental-strip-types apps/desktop/scripts/check-installed.ts "$@"; }
           check python "$python"
           if [ "$INSTALLER" = offline ]; then
-            check tools "$image" --offline
+            check tools "$image" "$python" --offline
           else
             "$python" -m alyvix browsers install
-            check tools "$image"
+            check tools "$image" "$python"
           fi
           check window "$image" "$HOME/.config/Alyvix Studio"
           rm "$image"
@@ -498,10 +502,10 @@ jobs:
           check() { ELECTRON_RUN_AS_NODE=1 "$program" apps/desktop/scripts/check-installed.ts "$@"; }
           check python "$python"
           if [ "$INSTALLER" = offline ]; then
-            check tools "$APP/Contents/Resources/bin/alyvix-studio" --offline
+            check tools "$APP/Contents/Resources/bin/alyvix-studio" "$python" --offline
           else
             "$python" -m alyvix browsers install
-            check tools "$APP/Contents/Resources/bin/alyvix-studio"
+            check tools "$APP/Contents/Resources/bin/alyvix-studio" "$python"
           fi
           check window "$program" "$HOME/Library/Application Support/Alyvix Studio"
       - name: Remove the application, and check that only the user data stay
