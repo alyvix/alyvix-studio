@@ -156,7 +156,11 @@ function restoreAdvanced(): void {
       :invalid-message="pythonValid ? undefined : $t('settings.runtime.python_invalid')"
       @change="savePython"
     />
-    <p v-if="interpreterInUse !== ''" class="settings__note" data-test="runtime-in-use">
+    <p
+      v-if="interpreterInUse !== ''"
+      class="bx--form__helper-text settings__note"
+      data-test="runtime-in-use"
+    >
       {{ interpreterInUse }}
     </p>
 
@@ -292,8 +296,8 @@ function restoreAdvanced(): void {
   color: var(--cds-text-error);
 }
 
+/* A path has no spaces: it breaks anywhere instead of leaving the column. */
 .settings__note {
-  color: var(--cds-text-02);
   overflow-wrap: anywhere;
 }
 </style>

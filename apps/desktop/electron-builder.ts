@@ -91,14 +91,42 @@ const config: Configuration = {
     extraResources: [{ from: "packaging/alyvix-studio", to: "bin/alyvix-studio" }],
   },
   // /usr/bin/alyvix-studio is the launcher, not the program: these are the scripts of
-  // electron-builder with that one change.
+  // electron-builder with that one change. The dependencies are the ones of electron-builder and
+  // the libraries that Electron and the browser of the runtime load and a minimal system lacks.
   deb: {
+    packageName: "alyvix-studio",
     afterInstall: "packaging/linux-after-install.sh",
     afterRemove: "packaging/linux-after-remove.sh",
+    depends: [
+      "libgtk-3-0",
+      "libnotify4",
+      "libnss3",
+      "libxss1",
+      "libxtst6",
+      "xdg-utils",
+      "libatspi2.0-0",
+      "libuuid1",
+      "libsecret-1-0",
+      "libgbm1",
+      "libasound2t64 | libasound2",
+    ],
   },
   rpm: {
+    packageName: "alyvix-studio",
     afterInstall: "packaging/linux-after-install.sh",
     afterRemove: "packaging/linux-after-remove.sh",
+    depends: [
+      "gtk3",
+      "libnotify",
+      "nss",
+      "libXScrnSaver",
+      "(libXtst or libXtst6)",
+      "xdg-utils",
+      "at-spi2-core",
+      "(libuuid or libuuid1)",
+      "mesa-libgbm",
+      "alsa-lib",
+    ],
   },
   mac: {
     target: ["dmg", "zip"],
