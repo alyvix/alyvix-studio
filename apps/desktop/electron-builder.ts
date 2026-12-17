@@ -85,6 +85,9 @@ const config: Configuration = {
       { target: "rpm", arch: "x64" },
     ],
     executableName: "alyvix-studio",
+    // The entry is alyvix-studio.desktop, the desktopName of package.json, which Electron gives
+    // to its windows: the desktop ties a window to its entry.
+    syncDesktopName: true,
     category: "Development",
     maintainer: "Alyvix <info@alyvix.com>",
     vendor: "Alyvix",

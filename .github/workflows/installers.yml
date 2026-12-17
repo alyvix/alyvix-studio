@@ -127,6 +127,10 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          # A secret that is not set is an empty text, which electron-builder would take as a path.
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then unset "$name"; fi
+          done
           node --experimental-strip-types scripts/private-python.ts ../../alyvix-alpha/dist
           bash packaging/list-files.sh staging/python > "$RUNNER_TEMP/python-first.txt"
           npx electron-builder --publish never
@@ -140,6 +144,10 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          # A secret that is not set is an empty text, which electron-builder would take as a path.
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then unset "$name"; fi
+          done
           node --experimental-strip-types scripts/private-python.ts ../../alyvix-alpha/dist --browser
           # The private Python is made a second time from the same files: it must not differ.
           bash packaging/list-files.sh staging/python > "$RUNNER_TEMP/python-second.txt"

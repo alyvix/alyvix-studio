@@ -5,6 +5,9 @@
   "description": "Alyvix Studio as a desktop application: Electron main process, preload script and window",
   "private": true,
   "license": "GPL-3.0-or-later",
+  "author": "Alyvix <info@alyvix.com>",
+  "homepage": "https://alyvix.com",
+  "desktopName": "alyvix-studio.desktop",
   "type": "module",
   "main": "dist/main/main.js",
   "scripts": {
