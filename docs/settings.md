@@ -29,7 +29,7 @@ The file has one object per section. A setting that is not in the file has its d
 | Setting                             | Values                                                     | Default    | Meaning                                                                                                                                                 |
 | ----------------------------------- | ---------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `appearance.theme`                  | `"light"`, `"dark"`, `"system"`                            | `"system"` | The theme of the window; `system` follows the operating system                                                                                          |
-| `runtime.python`                    | `""` or a full path                                        | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the environment variable `ALYVIX_STUDIO_PYTHON`                |
+| `runtime.python`                    | `""` or a full path                                        | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the variable `ALYVIX_STUDIO_PYTHON`, else the private Python   |
 | `debug.ide`                         | `"folder"`, `"vscode"`, `"cursor"`, `"pycharm"`, `"other"` | `"folder"` | The IDE that opens a code file when a debug run stops on one of its lines, or from the code view. `folder`: no IDE, the file is shown in its folder     |
 | `debug.ide_command`                 | a text, at most 1024 characters                            | `""`       | The command of the IDE `other`: a program and its arguments (see below)                                                                                 |
 | `editor.minimap`                    | `true`, `false`                                            | `true`     | The small map of the graph in a corner of the canvas. The far view never shows it                                                                       |
@@ -104,7 +104,10 @@ The Delete key of the canvas and the arrow keys of the lists (palette, outline, 
 the table: they are the keys of those widgets.
 
 The environment variable `ALYVIX_STUDIO_PYTHON` is only for development and tests: an interpreter
-set in the file wins over it.
+set in the file wins over it. When both are empty, an installed Studio uses its private Python,
+the one that comes with the installer ([installers.md](installers.md)); in a clone of the
+repository there is none, and the window says where to set the interpreter. Under the field of
+the interpreter, **Settings, Runtime** says which interpreter is in use and why.
 
 ## Wrong values and keys of your own
 

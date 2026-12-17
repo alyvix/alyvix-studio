@@ -103,9 +103,9 @@ sequenceDiagram
     participant T as tool-server-main.ts (Node.js)
     participant S as ToolSession
     participant P as Alyvix runtime
-    alt the client starts the tool server as Node.js
-        C->>T: starts the Studio program with ELECTRON_RUN_AS_NODE and tool-server.js
-    else the client starts alyvix-studio --mcp
+    alt the client starts alyvix-studio --mcp (the launcher of an installation)
+        C->>T: the launcher starts the Studio program with ELECTRON_RUN_AS_NODE and tool-server.js
+    else the client starts the Studio program with --mcp (the AppImage)
         C->>M: starts the Studio program with --mcp
         Note over M: no single-instance lock: a Studio window may be open
         M->>T: starts itself again as Node.js on tool-server.js, with its own streams and its user data folder
@@ -135,8 +135,9 @@ protocol says._
 - **Why plain Node.js.** On Windows, the graphical start of Electron writes one empty line on
   standard output before any code of an application runs, and no option turns that off. Started
   as Node.js, the Studio program writes nothing of its own. With `--mcp` the graphical start
-  comes first and only then starts the tool server, so on Windows that one line is still there:
-  use the Node.js way there (see "Registering the server in a client").
+  comes first and only then starts the tool server, so on Windows that one line is still there.
+  The command `alyvix-studio` of an installation always takes the Node.js way (see "Registering
+  the server in a client").
 - **Another Studio at the same time.** The tool server takes no single-instance lock, opens no
   window and keeps no recovery copy, so it works while a Studio window of the same user is open.
   It reads the same `settings.json` as the window: the one of the user data folder that Electron
@@ -236,45 +237,39 @@ How the tools behave without a window:
 ## Registering the server in a client
 
 A client starts the server as a program with arguments and variables. The way to write it down
-differs from one client to another; most take an entry like this one, which works on every
-system and is the one to use on Windows:
+differs from one client to another; most take an entry like this one, on every system:
 
 ```json
 {
   "servers": {
     "alyvix": {
-      "command": "<the full path of the Alyvix Studio program>",
-      "args": ["<the full path of dist/main/tool-server.js in apps/desktop>"],
-      "env": { "ELECTRON_RUN_AS_NODE": "1" }
+      "command": "alyvix-studio",
+      "args": ["--mcp"]
     }
   }
 }
 ```
 
-On macOS and Linux the short form does the same:
-
-```json
-{
-  "servers": {
-    "alyvix": {
-      "command": "<the full path of the Alyvix Studio program>",
-      "args": ["<the full path of apps/desktop>", "--mcp"]
-    }
-  }
-}
-```
+`alyvix-studio` is the command that the installers put on the path ([installers.md](installers.md));
+on macOS the menu command **Install the Command Line Tool…** puts it there, or write its full path,
+`/Applications/Alyvix Studio.app/Contents/Resources/bin/alyvix-studio`. The command runs the
+Studio program as Node.js on the tool server, so its standard output carries only the protocol.
 
 | Argument                   | Meaning                                                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `--mcp`                    | Short form only: start the tool server instead of a window                                                         |
+| `--mcp`                    | Start the tool server instead of a window                                                                          |
 | `--allow-page-content`     | `inspect_page` and `test_locator` tell the client what pages hold; without it, they refuse and say how to allow it |
 | `--user-data-dir=<folder>` | Read `settings.json` in this folder instead of the user data folder of Studio                                      |
 
-The runtime is the one of the settings of Studio (**Settings, Runtime**); the variable
-`ALYVIX_STUDIO_PYTHON` can name it when the setting is empty. Studio has no installer yet, so the
-paths are the ones of a clone of this repository after `npm run build`: the Studio program is the
-Electron program of the repository (the path that `node -e "console.log(require('electron'))"`
-prints in `apps/desktop`).
+The runtime is the one of the settings of Studio (**Settings, Runtime**); when the setting is
+empty, the variable `ALYVIX_STUDIO_PYTHON`, and without it the private Python of the installation.
+
+The AppImage of Linux puts no command on the path: its entry is the full path of the AppImage with
+`--mcp`, which starts the tool server through the graphical start of the program. In a clone of
+this repository, after `npm run build`, the entry names the Electron program of the repository
+(the path that `node -e "console.log(require('electron'))"` prints in `apps/desktop`), with
+`"args": ["<the full path of dist/main/tool-server.js in apps/desktop>"]` and
+`"env": { "ELECTRON_RUN_AS_NODE": "1" }`.
 
 ## What leaves the machine
 

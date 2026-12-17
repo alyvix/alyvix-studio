@@ -209,7 +209,14 @@ in the settings file is not asked about: whoever can write that file can already
 **One process, several windows.** The main process takes the single-instance lock of Electron
 (`requestSingleInstanceLock` in `main.ts`). A second start of Studio with the same user data
 folder ends at once, and the first process opens one more window. Each window has its own test
-case, runtime and recovery copy; the settings are shared. Two processes on one folder would write
+case, runtime and recovery copy; the settings are shared.
+
+**A file opened with Studio.** The files that a start names (a double click on an `.alyvix` file,
+**Open with**, `alyvix-studio <file>`), or that macOS gives with its `open-file` event, open each
+in a window of their own; a second start gives them to the first process
+(`filesOfArguments` in `arguments.ts`, `main.ts`). The main process keeps the file for its window
+(`giveFile` in `host.ts`), and the editor asks for it once, after its runtime started
+(`testCases.givenFile`); the file then counts as chosen by the user, as one of the open dialog. Two processes on one folder would write
 the settings over each other, and each would take the recovery copy of the other for what a crash
 left.
 
@@ -1279,10 +1286,12 @@ gets._
 - **Where the runtime is.** The setting `runtime.python` ([settings.md](settings.md)) holds the
   full path of the Python interpreter of an environment where the `alyvix` package is installed;
   when it is empty, the environment variable `ALYVIX_STUDIO_PYTHON` does, for development and
-  tests. Studio starts `<that interpreter> -P -m alyvix session --stdio`, without a shell; `-P`
-  keeps the folder Studio was started in out of the places where Python looks for modules. When the
-  setting changes, the editor closes its runtime and starts the new one. The private Python of
-  the installer will come with the task that builds it.
+  tests, and without it the private Python of an installed Studio (`resources/python`, see
+  [installers.md](installers.md)). Studio starts `<that interpreter> -P -m alyvix session --stdio`,
+  without a shell; `-P` keeps the folder Studio was started in out of the places where Python
+  looks for modules. When the setting changes, the editor closes its runtime and starts the new
+  one. The private Python of the offline installer also gets the folder of its browser,
+  `resources/browsers`, in `PLAYWRIGHT_BROWSERS_PATH`, unless that variable is set already.
 - **Time limits.** A command without an answer for 60 seconds means a runtime that hangs: the
   command fails with `runtime_timeout` and the process is ended. `shutdown` has 10 seconds.
 - **Ending a process ends what it started**, the browsers too. On Windows this is done with the

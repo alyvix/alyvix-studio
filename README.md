@@ -19,8 +19,9 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > the IDE of the user, and installs the Python packages that the code imports, after it asked the
 > user; a panel in which an assistant changes the test case, after the user reviewed each change;
 > and a small view of the settings of the user. Started with `--mcp`, the same application
-> opens no window and gives the tools of an assistant to other programs. The other packages below
-> are added step by step.
+> opens no window and gives the tools of an assistant to other programs. Installers for Windows,
+> Linux and macOS bring all of it with a Python of their own. The other packages below are added
+> step by step.
 
 ## Architecture
 
@@ -1513,9 +1514,8 @@ says so with a button to the settings. A host that offers no assistant at all se
 `alyvix-studio --mcp` serves the same tools through the Model Context Protocol on standard input
 and output, with no window (`packages/mcp-server`, `apps/desktop/src/main/tool-server.ts`). The
 tool server is a plain Node.js program that the Studio program runs as Node.js, so that its
-standard output carries only messages of the protocol; on Windows a client starts it that way
-itself. A
-program in which a user talks with an assistant (the client) starts it and calls the tools; three
+standard output carries only messages of the protocol; the command `alyvix-studio` of an
+installation starts it that way. A program in which a user talks with an assistant (the client) starts it and calls the tools; three
 more tools open, start and save a test case, because there is no window with an open one. The
 server starts the runtime as Studio does, applies a change as soon as it is called (the client
 asks its user before each call), and ends with its runtime when the client closes its input.
@@ -1718,13 +1718,23 @@ server; closing the dialog stops the questions, not the run. The details are in
 
 ## Getting started
 
-### Requirements
+### Installing a release
+
+The releases of this repository have an installer for each system: Windows x64 (`.exe`), Linux
+x64 (`.deb`, `.rpm`, `.AppImage`) and macOS (`.dmg`, for Apple silicon and Intel), each also as
+an offline installer with the browser inside. An installer brings the program, a Python of its
+own with the runtime, the command `alyvix-studio` and the association of `.alyvix` files; nothing
+else is needed. What goes where, the first start, signatures and removal are in
+[docs/installers.md](docs/installers.md).
+
+### Requirements for working on Studio
 
 - Node.js 22.12 or newer in the 22 line
 - npm 10
-- To start the application: a Python environment where the `alyvix` package is installed
+- To start the application from a clone: a Python environment where the `alyvix` package is
+  installed
 
-### Installation
+### Installation from the sources
 
 Clone with the submodule, then install the locked dependencies:
 
@@ -1877,16 +1887,24 @@ apps/desktop/               the desktop application (Electron)
   src/shared/               the channels between the window and the main process
   e2e/                      tests that start the built application; fake-ide.mjs stands in for an IDE,
                             certificate.ts makes a self-signed certificate for a test server
+  electron-builder.ts       how the installers are made: contents, fuses, file association, signing
+  launcher/                 the command alyvix-studio of Windows (Rust): a window, or --mcp as Node.js
+  packaging/                the command of Linux and macOS, the scripts of the Linux packages and of the
+                            Windows installer, the hashed list of the packages of the private Python
+  scripts/                  private-python.ts makes the private Python; check-installed.ts checks an
+                            installed Studio
 docs/host-bridge.md         the interface between the editor and its host, the companion pairing
 docs/desktop.md             the desktop application: processes, rules of the window, runtime process
 docs/settings.md            the settings file of the user: where it is, its sections, wrong values
 docs/tool-server.md         the tool server: parts, one tool call, start and end, the tools, privacy
+docs/installers.md          the installers: contents, places, first start, signatures, removal, build
 tests/                      repository checks: SPDX headers, licenses of the dependencies
 eslint.config.js            lint rules
 tsconfig.json               strict TypeScript settings for the whole repository
 vitest.config.ts            unit tests; vitest.e2e.config.ts: the tests of apps/desktop/e2e and packages/editor-ui/e2e
 package.json                workspaces, scripts, tool versions
-.github/workflows/ci.yml    checks on Windows and Linux
+.github/workflows/ci.yml    checks on Windows, Linux and macOS
+.github/workflows/installers.yml  the installers: built, installed, checked and removed on each system
 ```
 
 ## Testing
@@ -2009,6 +2027,12 @@ The continuous integration runs the same commands on Windows and Linux, and then
 built desktop application (on Linux inside a virtual display). The submodule is checked out at the
 commit this repository pins; the runtime repository is public, so the workflow needs no secret.
 
+The workflow of the installers (`.github/workflows/installers.yml`) runs on demand, for a tag `v*`
+and for a push to a branch `ci/installer…`. It builds both installers on each system, installs
+them on clean machines (Windows, Debian, Ubuntu, AlmaLinux, the AppImage, macOS on Apple silicon
+and on Intel), checks the private Python, the tool server with a run and the window, removes them
+again, and for a tag makes a draft release; see [docs/installers.md](docs/installers.md).
+
 ## Security
 
 [SECURITY.md](SECURITY.md) says what Studio protects, whom it trusts with what (the window, a
@@ -2026,13 +2050,16 @@ checks this.
 A test (`tests/dependency-licenses.test.ts`) reads the license of every installed dependency and
 allows only licenses that can be combined with GPL-3.0-or-later. These parts need a word more:
 
-| Part                                                  | Where                                                                                                                                  | License                             | Note                                                                                                                                                                                              |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The fonts IBM Plex Sans and IBM Plex Mono             | `@ibm/plex-sans`, `@ibm/plex-mono`                                                                                                     | SIL Open Font License 1.1 (OFL-1.1) | Copyright © 2017 IBM Corp. with Reserved Font Name "Plex". Shipped unchanged, as font files next to the program and never linked into it; allowed for these two packages only                     |
-| The theme: tokens, themes and overrides of components | `packages/theme/scss`                                                                                                                  | GPL v3                              | Copied from the Alyvix module for NetEye of Würth Phoenix (`src/alyvix-ui/src/styles/scss` of that module), whose authors keep the copyright of the copied parts. Each file says what was changed |
-| The components Carbon 10                              | `carbon-components`, `@carbon/vue`                                                                                                     | Apache-2.0                          |                                                                                                                                                                                                   |
-| Starting the program of an IDE                        | `cross-spawn`                                                                                                                          | MIT                                 | On Windows the launcher of an IDE is often a command script (`code` is `code.cmd`), which Node.js does not start without a shell; this library starts it and escapes each argument                |
-| Argon2id for the passphrase of the vault              | `@noble/hashes`                                                                                                                        | MIT                                 | Electron builds Node.js with BoringSSL, which has no Argon2, so `crypto.argon2` fails there; this library has no dependencies, and a test checks it with a vector of the reference code           |
-| The canvas library Vue Flow                           | `@xyflow/vue`                                                                                                                          | MIT                                 | Its name is not drawn on the canvas (`hideAttribution`); it is named here                                                                                                                         |
-| The layout engine ELK                                 | `elkjs`                                                                                                                                | EPL-2.0 OR GPL-3.0-or-later         | Used under GPL-3.0-or-later, the second of the two licenses its authors offer                                                                                                                     |
-| The text editor of the code view, CodeMirror 6        | `@codemirror/state`, `@codemirror/view`, `@codemirror/commands`, `@codemirror/language`, `@codemirror/lang-python`, `@lezer/highlight` | MIT                                 | It takes the nonce of the page for its style elements (`EditorView.cspNonce`), so the content security policy needs no `'unsafe-inline'`; Monaco makes style elements without a nonce             |
+| Part                                                   | Where                                                                                                                                  | License                                                                            | Note                                                                                                                                                                                              |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The fonts IBM Plex Sans and IBM Plex Mono              | `@ibm/plex-sans`, `@ibm/plex-mono`                                                                                                     | SIL Open Font License 1.1 (OFL-1.1)                                                | Copyright © 2017 IBM Corp. with Reserved Font Name "Plex". Shipped unchanged, as font files next to the program and never linked into it; allowed for these two packages only                     |
+| The theme: tokens, themes and overrides of components  | `packages/theme/scss`                                                                                                                  | GPL v3                                                                             | Copied from the Alyvix module for NetEye of Würth Phoenix (`src/alyvix-ui/src/styles/scss` of that module), whose authors keep the copyright of the copied parts. Each file says what was changed |
+| The components Carbon 10                               | `carbon-components`, `@carbon/vue`                                                                                                     | Apache-2.0                                                                         |                                                                                                                                                                                                   |
+| Starting the program of an IDE                         | `cross-spawn`                                                                                                                          | MIT                                                                                | On Windows the launcher of an IDE is often a command script (`code` is `code.cmd`), which Node.js does not start without a shell; this library starts it and escapes each argument                |
+| Argon2id for the passphrase of the vault               | `@noble/hashes`                                                                                                                        | MIT                                                                                | Electron builds Node.js with BoringSSL, which has no Argon2, so `crypto.argon2` fails there; this library has no dependencies, and a test checks it with a vector of the reference code           |
+| The canvas library Vue Flow                            | `@xyflow/vue`                                                                                                                          | MIT                                                                                | Its name is not drawn on the canvas (`hideAttribution`); it is named here                                                                                                                         |
+| The layout engine ELK                                  | `elkjs`                                                                                                                                | EPL-2.0 OR GPL-3.0-or-later                                                        | Used under GPL-3.0-or-later, the second of the two licenses its authors offer                                                                                                                     |
+| The text editor of the code view, CodeMirror 6         | `@codemirror/state`, `@codemirror/view`, `@codemirror/commands`, `@codemirror/language`, `@codemirror/lang-python`, `@lezer/highlight` | MIT                                                                                | It takes the nonce of the page for its style elements (`EditorView.cspNonce`), so the content security policy needs no `'unsafe-inline'`; Monaco makes style elements without a nonce             |
+| The private Python of the installers                   | Python of python-build-standalone, release 20261215, in `resources/python`                                                             | PSF-2.0; `resources/python/LICENSE.txt` holds it with the notices of its libraries | Shipped unchanged, with the runtime and its dependencies of `apps/desktop/packaging/python-requirements.txt`, which come with their own license files                                             |
+| The browser of the offline installers                  | Chromium of Playwright, in `resources/browsers`                                                                                        | BSD-3-Clause and the licenses of its parts                                         | Shipped unchanged, as the runtime downloads it                                                                                                                                                    |
+| A part of electron-builder, which makes the installers | `truncate-utf8-bytes`                                                                                                                  | WTFPL                                                                              | A tool of the build only: nothing of it is in an installer                                                                                                                                        |

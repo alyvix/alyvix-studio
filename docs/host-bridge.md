@@ -33,17 +33,17 @@ flowchart LR
 _The editor depends only on the interface. Each host implements it with what it has. The dotted
 arrow is not built yet: the desktop host has no assistant to offer so far._
 
-| Part           | What the editor can ask                                                                                                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `capabilities` | Whether files of this machine, a runtime, an IDE and assistants are available; the editor hides what is not                                                                                                              |
-| `testCases`    | Choose a file to open or save, or a script to import; the location of a dropped file; the name of a location; ask before unsaved changes are lost                                                                        |
-| `runtime`      | Start a session with a runtime process; pair with the companion when the host needs one; open the code in the IDE of the user and be told when a code file changes there; install the Python packages of the test case   |
-| `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes                                                                                                                           |
-| `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes                                                                                                                               |
-| `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used                                                                                                                                   |
-| `secrets`      | Store a secret, ask whether it exists, remove it; the state of the vault, its passphrase, its deletion. **There is no method to read one**                                                                               |
-| `servers`      | List, save and remove the profiles; sign in (with a token, or at the identity provider) and out; take back the trust of a certificate; list, open, create and save the test cases of a server; turn their runs on or off |
-| `assistant`    | The models of assistants that the user set up; one request to an assistant, whose answer comes as events and which can be cancelled                                                                                      |
+| Part           | What the editor can ask                                                                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilities` | Whether files of this machine, a runtime, an IDE and assistants are available; the editor hides what is not                                                                                                                                                       |
+| `testCases`    | Choose a file to open or save, or a script to import; the location of a dropped file; the file the window was opened for; the name of a location; ask before unsaved changes are lost                                                                             |
+| `runtime`      | Start a session with a runtime process; which interpreter a session gets, and why; pair with the companion when the host needs one; open the code in the IDE of the user and be told when a code file changes there; install the Python packages of the test case |
+| `settings`     | Read and write the settings of the user by dotted name (null: the default); be told of changes                                                                                                                                                                    |
+| `clipboard`    | Read and write the plain text of the clipboard of the system: copy, cut and paste of nodes                                                                                                                                                                        |
+| `recovery`     | Keep a copy of unsaved changes; find the copy a crash left; discard it once it is used                                                                                                                                                                            |
+| `secrets`      | Store a secret, ask whether it exists, remove it; the state of the vault, its passphrase, its deletion. **There is no method to read one**                                                                                                                        |
+| `servers`      | List, save and remove the profiles; sign in (with a token, or at the identity provider) and out; take back the trust of a certificate; list, open, create and save the test cases of a server; turn their runs on or off                                          |
+| `assistant`    | The models of assistants that the user set up; one request to an assistant, whose answer comes as events and which can be cancelled                                                                                                                               |
 
 Rules that every implementation follows:
 
@@ -113,10 +113,15 @@ Rules that every implementation follows:
   `not_saved`, `install_running`, `requirements_invalid`, or `packages_not_installed` with the
   last lines of the installer in `data.output`.
 - **The editor names only locations its host gave it.** A path for `load`, `convert`, `save` or
-  `capture.report` comes from `pickToOpen`, `pickScript`, `pickToSave` or `droppedFile`, or is the
-  report of the last run or of a run of a server that the host wrote; the desktop host refuses any
+  `capture.report` comes from `pickToOpen`, `pickScript`, `pickToSave`, `droppedFile` or
+  `givenFile`, or is the report of the last run or of a run of a server that the host wrote; the desktop host refuses any
   other one (`not_allowed`). `droppedFile` takes the `File` of a drop and gives null for a file
-  that has no path on the machine, such as one that the page made itself.
+  that has no path on the machine, such as one that the page made itself. `givenFile` gives the
+  file that the user opened with Studio (a double click, **Open with**, or an argument of
+  `alyvix-studio`), once: a second call gives null.
+- **`runtime.interpreter`** says which Python a session gets and why: `setting`, `variable`
+  (`ALYVIX_STUDIO_PYTHON`), `bundled` (the private Python of the installation) or `none`, with
+  its path. The settings view shows it under the field of the interpreter.
 - **The editor never reads a file.** `RuntimeSession.readPicture` gives a picture as a `data:`
   address, and only for a path that the runtime named to that session (in `record.action` or in
   the answer of `screenshot.read`, `capture.screenshot`, `capture.report` or `report.picture`); the desktop host

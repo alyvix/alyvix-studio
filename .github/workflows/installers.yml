@@ -1,0 +1,437 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The installers of Studio (docs/installers.md): built on each system, then installed, checked
+# and removed again on clean machines. For a version tag, a draft release gets the installers
+# and the list of their SHA-256.
+#
+# Only on demand, for a version tag and for a push to a branch ci/installer...: a build takes
+# long, and ci.yml checks every push.
+#
+# Signing uses these secrets of the repository when they are set (docs/installers.md):
+#   CSC_LINK, CSC_KEY_PASSWORD                         the certificate, for Windows and macOS
+#   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID  the notarisation of macOS
+# Without CSC_LINK the installers are not signed, and their names end with "-unsigned".
+name: Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: ["ci/installer**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+# The Carbon and IBM Plex packages send a report of their use to IBM when they are installed on a
+# server of continuous integration; this turns that off.
+env:
+  IBM_TELEMETRY_DISABLED: "true"
+
+jobs:
+  build:
+    name: Build for ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    # The first run on a machine compiles OpenCV and Tesseract.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            runner: windows-latest
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: macos-arm64
+            runner: macos-latest
+          - target: macos-x64
+            runner: macos-26-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The runtime is the submodule alyvix-alpha, at the commit that this repository pins.
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      # On Linux the wheel is built in a manylinux_2_28 container, which gets its own Rust. On
+      # Windows Rust also builds the launcher.
+      - name: Install the Rust toolchain
+        if: runner.os != 'Linux'
+        run: rustup toolchain install stable --no-self-update --profile minimal && rustup default stable
+      # The wheel is built as the runtime builds it (wheels.yml of the runtime), with the same
+      # key for the libraries that Conan built.
+      - name: Install Conan, which brings OpenCV and Tesseract to the vision kernels
+        working-directory: alyvix-alpha
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --group native
+      # A folder that the container of the Linux build sees at the same path.
+      - name: Put the Conan cache in the temporary folder of the runner
+        run: echo "CONAN_HOME=$RUNNER_TEMP/conan" >> "$GITHUB_ENV"
+      - name: Keep the libraries that Conan built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CONAN_HOME }}/p
+          key: conan-wheel-${{ matrix.target }}-${{ hashFiles('alyvix-alpha/native/conan/**', 'alyvix-alpha/native/crates/alyvix-vision-sys/build.rs') }}
+      - name: Build the wheel of the runtime
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        env:
+          # The oldest macOS the wheel runs on. Ignored on the other systems.
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        with:
+          maturin-version: v1.16.0
+          working-directory: alyvix-alpha
+          args: --release --locked --out dist
+          manylinux: "2_28"
+          docker-options: --volume ${{ env.CONAN_HOME }}:${{ env.CONAN_HOME }} --env CONAN_HOME=${{ env.CONAN_HOME }}
+          before-script-linux: |
+            export PATH="/opt/python/cp312-cp312/bin:$PATH"
+            python -m pip install --upgrade pip
+            python -m pip install --group native
+      - name: Leave only the built packages in the Conan cache
+        run: |
+          # The container of the Linux build wrote the cache as root.
+          if [ "$RUNNER_OS" = Linux ]; then sudo chown -R "$(id -u):$(id -g)" "$CONAN_HOME"; fi
+          conan cache clean "*" --source --build --download
+      - name: Install the locked dependencies
+        run: npm ci
+      - name: Build the application
+        run: npm run build
+      - name: Build the launcher
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop/launcher
+        run: cargo build --release --locked
+      - name: Install the tool that makes the .rpm package
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes rpm
+      - name: Build the standard installer
+        working-directory: apps/desktop
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          node --experimental-strip-types scripts/private-python.ts ../../alyvix-alpha/dist
+          bash packaging/list-files.sh staging/python > "$RUNNER_TEMP/python-first.txt"
+          npx electron-builder --publish never
+      - name: Build the offline installer, with the browser inside
+        working-directory: apps/desktop
+        env:
+          ALYVIX_STUDIO_OFFLINE: "1"
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          node --experimental-strip-types scripts/private-python.ts ../../alyvix-alpha/dist --browser
+          # The private Python is made a second time from the same files: it must not differ.
+          bash packaging/list-files.sh staging/python > "$RUNNER_TEMP/python-second.txt"
+          diff "$RUNNER_TEMP/python-first.txt" "$RUNNER_TEMP/python-second.txt"
+          npx electron-builder --publish never
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ matrix.target }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.rpm
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+          if-no-files-found: error
+
+  # The checks of an installed Studio are scripts/check-installed.ts, run by the installed program
+  # as Node.js: python, tools and window. The standard installer first gets its browser as the
+  # first run does; the offline installer must run with no browser of the user and no network.
+  windows:
+    name: Windows, ${{ matrix.installer }} installer for ${{ matrix.scope }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { installer: standard, scope: user }
+          - { installer: standard, scope: machine }
+          - { installer: offline, scope: user }
+    env:
+      INSTALLER: ${{ matrix.installer }}
+      SCOPE: ${{ matrix.scope }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-windows-x64
+          path: installers
+      - name: Install without questions, and check what the installer wrote
+        shell: pwsh
+        run: |
+          $setup = @(Get-ChildItem installers -Filter *.exe |
+            Where-Object { ($_.Name -like '*-offline*') -eq ($env:INSTALLER -eq 'offline') })
+          if ($setup.Count -ne 1) { throw "Expected one $env:INSTALLER installer, found $($setup.Count)." }
+          $machine = $env:SCOPE -eq 'machine'
+          $arguments = @('/S') + $(if ($machine) { @('/allusers') } else { @() })
+          $process = Start-Process -FilePath $setup[0].FullName -ArgumentList $arguments -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "The installer ended with $($process.ExitCode)." }
+          $studio = if ($machine) { Join-Path $env:ProgramFiles 'Alyvix Studio' } else { Join-Path $env:LOCALAPPDATA 'Programs\Alyvix Studio' }
+          $files = 'Alyvix Studio.exe', 'Uninstall Alyvix Studio.exe', 'resources\app.asar',
+            'resources\python\python.exe', 'resources\python\python312._pth', 'resources\bin\alyvix-studio.exe'
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath (Join-Path $studio $file))) { throw "Missing: $file" }
+          }
+          if ((Test-Path (Join-Path $studio 'resources\browsers')) -ne ($env:INSTALLER -eq 'offline')) {
+            throw "Only the offline installer has the browser inside."
+          }
+          $target = if ($machine) { 'Machine' } else { 'User' }
+          $bin = Join-Path $studio 'resources\bin'
+          if (([Environment]::GetEnvironmentVariable('Path', $target) -split ';') -notcontains $bin) {
+            throw "$bin is not in the Path of the $target."
+          }
+          $classes = if ($machine) { 'HKLM:\Software\Classes\.alyvix' } else { 'HKCU:\Software\Classes\.alyvix' }
+          if (-not (Test-Path $classes)) { throw 'The .alyvix files are not given to Studio.' }
+          # A new terminal finds the launcher by its name.
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          $launcher = (Get-Command alyvix-studio -CommandType Application).Source
+          if ($launcher -ne (Join-Path $bin 'alyvix-studio.exe')) { throw "alyvix-studio is $launcher" }
+          $userData = Join-Path $env:APPDATA 'Alyvix Studio'
+          if (Test-Path $userData) { throw 'The user data folder exists before the first start.' }
+          "STUDIO=$studio" >> $env:GITHUB_ENV
+          "LAUNCHER=$launcher" >> $env:GITHUB_ENV
+          "USER_DATA=$userData" >> $env:GITHUB_ENV
+      - name: Check the private Python
+        run: ELECTRON_RUN_AS_NODE=1 "$STUDIO/Alyvix Studio.exe" apps/desktop/scripts/check-installed.ts python "$STUDIO\\resources\\python\\python.exe"
+      - name: Get the browser, as the first run of the standard installer does
+        if: matrix.installer == 'standard'
+        run: '"$STUDIO/resources/python/python.exe" -m alyvix browsers install'
+      - name: Check the tool server and a run
+        run: ELECTRON_RUN_AS_NODE=1 "$STUDIO/Alyvix Studio.exe" apps/desktop/scripts/check-installed.ts tools "$LAUNCHER" ${{ matrix.installer == 'offline' && '--offline' || '' }}
+      - name: Check the window
+        run: ELECTRON_RUN_AS_NODE=1 "$STUDIO/Alyvix Studio.exe" apps/desktop/scripts/check-installed.ts window "$STUDIO\\Alyvix Studio.exe" "$USER_DATA"
+      - name: Remove without questions, and check that only the user data stay
+        shell: pwsh
+        run: |
+          $machine = $env:SCOPE -eq 'machine'
+          $arguments = @('/S') + $(if ($machine) { @('/allusers') } else { @() })
+          Start-Process -FilePath (Join-Path $env:STUDIO 'Uninstall Alyvix Studio.exe') -ArgumentList $arguments -Wait
+          # The uninstaller goes on from a copy of itself in the temporary folder.
+          $deadline = (Get-Date).AddMinutes(3)
+          while (Test-Path -LiteralPath $env:STUDIO) {
+            if ((Get-Date) -gt $deadline) { throw "$env:STUDIO is still there." }
+            Start-Sleep -Seconds 2
+          }
+          $target = if ($machine) { 'Machine' } else { 'User' }
+          $bin = Join-Path $env:STUDIO 'resources\bin'
+          if (([Environment]::GetEnvironmentVariable('Path', $target) -split ';') -contains $bin) {
+            throw "$bin is still in the Path of the $target."
+          }
+          $classes = if ($machine) { 'HKLM:\Software\Classes\.alyvix' } else { 'HKCU:\Software\Classes\.alyvix' }
+          if (Test-Path $classes) { throw 'The .alyvix files are still given to Studio.' }
+          if (-not (Test-Path (Join-Path $env:USER_DATA 'recovery'))) { throw 'The user data are gone.' }
+
+  linux-package:
+    name: ${{ matrix.system.image }}, ${{ matrix.installer }} ${{ matrix.system.format }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: ${{ matrix.system.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system:
+          - { image: "debian:13", format: deb }
+          - { image: "ubuntu:24.04", format: deb }
+          - { image: "almalinux:9", format: rpm }
+        installer: [standard, offline]
+    env:
+      INSTALLER: ${{ matrix.installer }}
+      FORMAT: ${{ matrix.system.format }}
+      STUDIO: /opt/Alyvix Studio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-linux-x64
+          path: installers
+      - name: Install the package, and check what it wrote
+        run: |
+          package=$(bash apps/desktop/packaging/pick-installer.sh installers "$FORMAT" "$INSTALLER")
+          if [ "$FORMAT" = deb ]; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install --yes "./$package" xvfb
+          else
+            dnf install --assumeyes "./$package" xorg-x11-server-Xvfb util-linux
+          fi
+          test -x "$STUDIO/alyvix-studio"
+          test -f "$STUDIO/resources/python/python3._pth"
+          test "$(readlink -f /usr/bin/alyvix-studio)" = "$STUDIO/resources/bin/alyvix-studio"
+          grep -l 'MimeType=.*application/vnd.alyvix.testcase+zip' /usr/share/applications/*.desktop
+          if [ "$INSTALLER" = offline ]; then test -d "$STUDIO/resources/browsers"; else test ! -e "$STUDIO/resources/browsers"; fi
+      # As a user, not as root: the window of a program run by root has no sandbox.
+      - name: Check the private Python, the tool server, a run and the window, as a user
+        run: |
+          useradd --create-home tester
+          install -m 644 apps/desktop/scripts/check-installed.ts /tmp/check-installed.ts
+          Xvfb :99 -screen 0 1920x1080x24 &
+          as_tester() { runuser -u tester -- env HOME=/home/tester DISPLAY=:99 "$@"; }
+          check() { as_tester env ELECTRON_RUN_AS_NODE=1 "$STUDIO/alyvix-studio" /tmp/check-installed.ts "$@"; }
+          check python "$STUDIO/resources/python/python3"
+          if [ "$INSTALLER" = offline ]; then
+            check tools /usr/bin/alyvix-studio --offline
+          else
+            as_tester "$STUDIO/resources/python/python3" -m alyvix browsers install
+            check tools /usr/bin/alyvix-studio
+          fi
+          check window "$STUDIO/alyvix-studio" "/home/tester/.config/Alyvix Studio"
+      - name: Remove the package, and check that only the user data stay
+        run: |
+          if [ "$FORMAT" = deb ]; then apt-get remove --yes alyvix-studio; else dnf remove --assumeyes alyvix-studio; fi
+          test ! -e "$STUDIO"
+          test ! -e /usr/bin/alyvix-studio
+          if grep -l 'application/vnd.alyvix.testcase+zip' /usr/share/applications/*.desktop; then
+            echo "The .alyvix files are still given to Studio." >&2
+            exit 1
+          fi
+          test -d "/home/tester/.config/Alyvix Studio/recovery"
+
+  appimage:
+    name: AppImage, ${{ matrix.installer }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        installer: [standard, offline]
+    env:
+      INSTALLER: ${{ matrix.installer }}
+      # The runner has no FUSE: the AppImage unpacks itself into a temporary folder.
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-linux-x64
+          path: installers
+      # The sandbox of the window needs user namespaces, which the Linux image gives only to
+      # programs with a profile of their own; an AppImage brings none (docs/installers.md).
+      - name: Let the sandbox of the window start
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Check the private Python, the tool server, a run and the window
+        run: |
+          image="$PWD/$(bash apps/desktop/packaging/pick-installer.sh installers AppImage "$INSTALLER")"
+          chmod +x "$image"
+          (cd "$RUNNER_TEMP" && "$image" --appimage-extract > /dev/null)
+          python="$RUNNER_TEMP/squashfs-root/resources/python/python3"
+          check() { xvfb-run --auto-servernum node --experimental-strip-types apps/desktop/scripts/check-installed.ts "$@"; }
+          check python "$python"
+          if [ "$INSTALLER" = offline ]; then
+            check tools "$image" --offline
+          else
+            "$python" -m alyvix browsers install
+            check tools "$image"
+          fi
+          check window "$image" "$HOME/.config/Alyvix Studio"
+          rm "$image"
+          test -d "$HOME/.config/Alyvix Studio/recovery"
+
+  macos:
+    name: ${{ matrix.system.target }}, ${{ matrix.installer }} dmg
+    needs: build
+    runs-on: ${{ matrix.system.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        system:
+          - { target: macos-arm64, runner: macos-latest }
+          - { target: macos-x64, runner: macos-26-intel }
+        installer: [standard, offline]
+    env:
+      INSTALLER: ${{ matrix.installer }}
+      APP: /Applications/Alyvix Studio.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-${{ matrix.system.target }}
+          path: installers
+      - name: Install from the disk image, and check what it holds
+        run: |
+          image=$(bash apps/desktop/packaging/pick-installer.sh installers dmg "$INSTALLER")
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$image"
+          cp -R "$RUNNER_TEMP/image/Alyvix Studio.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/image"
+          codesign --verify --deep --strict "$APP"
+          plutil -convert json -o - "$APP/Contents/Info.plist" | grep -q '"alyvix"'
+          test -f "$APP/Contents/Resources/python/python3._pth"
+          if [ "$INSTALLER" = offline ]; then test -d "$APP/Contents/Resources/browsers"; else test ! -e "$APP/Contents/Resources/browsers"; fi
+      - name: Check the private Python, the tool server, a run and the window
+        run: |
+          program="$APP/Contents/MacOS/Alyvix Studio"
+          python="$APP/Contents/Resources/python/python3"
+          check() { ELECTRON_RUN_AS_NODE=1 "$program" apps/desktop/scripts/check-installed.ts "$@"; }
+          check python "$python"
+          if [ "$INSTALLER" = offline ]; then
+            check tools "$APP/Contents/Resources/bin/alyvix-studio" --offline
+          else
+            "$python" -m alyvix browsers install
+            check tools "$APP/Contents/Resources/bin/alyvix-studio"
+          fi
+          check window "$program" "$HOME/Library/Application Support/Alyvix Studio"
+      - name: Remove the application, and check that only the user data stay
+        run: |
+          rm -rf "$APP"
+          test -d "$HOME/Library/Application Support/Alyvix Studio/recovery"
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, windows, linux-package, appimage, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The only job that writes: it makes the draft release.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: installers
+      - name: Make a draft release with the installers and their SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd installers
+          sha256sum -- * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Alyvix Studio ${GITHUB_REF_NAME#v}" -- *

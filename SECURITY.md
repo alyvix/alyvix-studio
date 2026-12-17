@@ -122,8 +122,9 @@ The main process treats the window as a caller that may lie (`host.ts`, the tabl
 
 ### Starting programs
 
-- **The runtime and the installer of packages** are the Python interpreter of the settings, with
-  fixed arguments and without a shell. Python starts with `-P`, so the folder Studio was started
+- **The runtime and the installer of packages** are the Python interpreter of the settings, or
+  the private Python of the installation when no interpreter is set, with fixed arguments and
+  without a shell. Python starts with `-P`, so the folder Studio was started
   in is not searched for modules: a file named `json.py` in a project somebody else wrote cannot
   run in the place of the real module.
 - **The IDE of the user** is one of a closed list of programs, started with a file of the
@@ -150,6 +151,31 @@ its tool calls are requests of a caller that is not trusted (`packages/assistant
   must have a drive letter: a network share would make the computer sign in to another machine.
 - What an assistant gets is the test case (nodes, settings, code) and what the tools answer;
   never the value of a secret, never a picture.
+
+### The installed program
+
+The installers ([docs/installers.md](docs/installers.md)) set these options of Electron (fuses)
+in the program, where nothing at run time can change them:
+
+- `NODE_OPTIONS` and the switches `--inspect` are ignored: no variable or argument can load code
+  into the program or attach a debugger to it.
+- The program loads only its own archive (`app.asar`), and on Windows and macOS checks that the
+  archive has the hash written into the program at the build.
+- The cookies of the window are encrypted with the key of the system, and `file:` has no more
+  rights than any other address (the window is served from `alyvix-studio://`).
+- `RunAsNode` stays on, for the tool server (see "Known limits").
+
+**The private Python** of an installation reads nothing of another Python of the computer: a
+`._pth` file fixes where it looks for modules and makes it ignore `PYTHONPATH`, `PYTHONHOME`, the
+other `PYTHON*` variables, the registry, the packages of the user and `.pth` files. Its packages
+come from a list with the SHA-256 of each file, and Python itself from one release of
+python-build-standalone with a checked SHA-256. An installation for all users can be changed by
+an administrator only; one for the current user by that user, as any program in the user's
+folders.
+
+**Signatures.** An installer is signed and, on macOS, notarised when the build has the
+certificate; otherwise its name says `-unsigned`, and macOS gets an ad hoc signature, which only
+lets the program start.
 
 ### The user data folder
 
@@ -182,9 +208,12 @@ A recovery copy names only a file the user chose, and the window never learns wh
 - **The debug port.** A debug run opens the debug adapter of Python on a port of this computer
   without a password, while the run lasts. Another user of the same computer could attach to it.
   See the document of the runtime.
-- **The packaged application** does not exist yet. The tool server runs the Studio program as
-  Node.js, so the option of Electron that allows this must stay on in a packaged build, while
-  the options for `--inspect` and `NODE_OPTIONS` must be off and the integrity check of the
-  application archive on. On macOS, running as Node.js lets another program of the user act
-  with the identity of Studio towards the Keychain; a helper program of its own for the tool
-  server would close this.
+- **The installed program can run as Node.js.** The tool server needs it, so the fuse
+  `RunAsNode` is on: any program of the user can start the Studio program with
+  `ELECTRON_RUN_AS_NODE` and run its own script in it. That gives it nothing the user's own
+  programs do not have already, except on macOS: there it acts with the identity of Studio
+  towards the Keychain. A helper program of its own for the tool server would close this.
+- **An installer without a signature** (its name ends with `-unsigned`) says nothing about who
+  made it. Compare its SHA-256 with `SHA256SUMS.txt` of the release before installing it.
+- **The integrity check of the archive** works on Windows and macOS only: on Linux, whoever can
+  write the installation folder (root, for the packages) can change the program.

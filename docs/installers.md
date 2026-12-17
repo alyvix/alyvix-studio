@@ -1,0 +1,271 @@
+# The installers
+
+Studio comes as an installer for each system. An installer holds the whole program: the
+application, a Python of its own with the Alyvix runtime in it (the private Python), the command
+`alyvix-studio`, and the association of `.alyvix` files with Studio. Nothing else has to be
+installed first.
+
+Each system has two installers:
+
+- **The standard installer** has no browser. The runtime needs one for the nodes of a web page;
+  it is downloaded once per user (see "The browser" below).
+- **The offline installer** has the browser inside and never downloads it. It is for a computer
+  without access to the internet. Its names have `-offline` in them.
+
+| System        | Standard installer                                 | What it is                                          |
+| ------------- | -------------------------------------------------- | --------------------------------------------------- |
+| Windows x64   | `Alyvix-Studio-<version>-win-x64.exe`              | An installer with pages, for the user or all users  |
+| Linux x64     | `Alyvix-Studio-<version>-linux-amd64.deb`          | The package for Debian and Ubuntu                   |
+| Linux x64     | `Alyvix-Studio-<version>-linux-x86_64.rpm`         | The package for Red Hat Enterprise Linux and others |
+| Linux x64     | `Alyvix-Studio-<version>-linux-x86_64.AppImage`    | One file that runs without installation             |
+| macOS (arm64) | `Alyvix-Studio-<version>-mac-arm64.dmg` and `.zip` | The application, for a Mac with Apple silicon       |
+| macOS (x64)   | `Alyvix-Studio-<version>-mac-x64.dmg` and `.zip`   | The application, for a Mac with an Intel processor  |
+
+A name that ends with `-unsigned` belongs to an installer without a signature (see "Signatures"
+below). A release has these files and `SHA256SUMS.txt`, the SHA-256 of each of them.
+
+## Where everything is
+
+| What                        | Windows                                                                                          | Linux packages                            | macOS                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------------------- |
+| The program                 | `%LOCALAPPDATA%\Programs\Alyvix Studio` (one user) or `%ProgramFiles%\Alyvix Studio` (all users) | `/opt/Alyvix Studio`                      | `/Applications/Alyvix Studio.app`                 |
+| The command `alyvix-studio` | `resources\bin\alyvix-studio.exe` of the program, on the path of the user or of the machine      | `/usr/bin/alyvix-studio`                  | `Contents/Resources/bin/alyvix-studio`, see below |
+| The private Python          | `resources\python\python.exe` of the program                                                     | `resources/python/python3` of the program | `Contents/Resources/python/python3`               |
+| The browser (offline only)  | `resources\browsers` of the program                                                              | `resources/browsers` of the program       | `Contents/Resources/browsers`                     |
+| The data of Studio          | `%APPDATA%\Alyvix Studio`                                                                        | `~/.config/Alyvix Studio`                 | `~/Library/Application Support/Alyvix Studio`     |
+| The data of the runtime     | `%LOCALAPPDATA%\alyvix-alpha`                                                                    | `~/.local/share/alyvix-alpha`             | `~/Library/Application Support/alyvix-alpha`      |
+
+The data of Studio are the settings, the server profiles, the vault and the recovery copies
+([settings.md](settings.md)). The data of the runtime are the downloaded browser and the Python
+packages that the code of test cases imports. The installation never writes into them, and the
+removal leaves them.
+
+The AppImage is one file: the program, the private Python and the browser of the offline AppImage
+are inside it. It puts no command on the path.
+
+## Installing
+
+**Windows.** The installer asks whether Studio is for the current user (the default, no
+administrator needed) or for all users of the computer, and in which folder. An update keeps the
+choice. The folder of the command `alyvix-studio` goes on the path of the user or of the machine;
+a terminal opened after the installation finds it. When the path cannot be changed safely (it is
+longer than 8 000 characters), the installer says so and names the folder to add by hand.
+
+Without questions: `Alyvix-Studio-<version>-win-x64.exe /S` installs for the current user,
+`/S /allusers` for all users, and `/D=<folder>` (the last argument) chooses the folder.
+
+**Linux.** `sudo apt install ./Alyvix-Studio-<version>-linux-amd64.deb` on Debian and Ubuntu,
+`sudo dnf install ./Alyvix-Studio-<version>-linux-x86_64.rpm` on Red Hat Enterprise Linux,
+AlmaLinux, Rocky Linux and Fedora. The package manager installs the libraries of the system that
+Studio and the browser need. The AppImage needs `chmod +x` and starts with a double click; on
+Ubuntu 24.04 and later it starts only where the system lets programs without a profile of their
+own use user namespaces, which the window needs for its sandbox: use the `.deb` package there.
+
+**macOS.** Open the `.dmg` and drag Alyvix Studio into Applications. The command `alyvix-studio`
+is inside the application; the menu command **Alyvix Studio, Install the Command Line Tool…**
+links it as `/usr/local/bin/alyvix-studio`, after asking for the password of an administrator
+when that folder is not writable. To do it by hand:
+
+```sh
+sudo ln -sfn "/Applications/Alyvix Studio.app/Contents/Resources/bin/alyvix-studio" /usr/local/bin/alyvix-studio
+```
+
+## Opening a file
+
+A double click on an `.alyvix` file, or **Open with** Alyvix Studio, opens it in Studio. When
+Studio is open already, the file opens in a new window of the running Studio (on macOS through
+the event of the system that opens a file). `alyvix-studio <file>` does the same from a terminal.
+A file of Alyvix 4 (a JSON file) is refused with the message of the runtime that names it.
+
+## The first start
+
+```mermaid
+flowchart TD
+    START["the window or the tool server starts a runtime"] --> SET{"setting runtime.python"}
+    SET -->|"a full path"| USER["that interpreter"]
+    SET -->|"empty"| VAR{"variable ALYVIX_STUDIO_PYTHON"}
+    VAR -->|"set"| ENV["that interpreter"]
+    VAR -->|"not set"| OWN{"resources/python of the installation"}
+    OWN -->|"there"| PRIVATE["the private Python"]
+    OWN -->|"not there: a clone of the repository"| NONE["no runtime: the window says where to set it"]
+    PRIVATE --> BROWSER{"resources/browsers of the installation"}
+    BROWSER -->|"there: offline installer"| INSIDE["PLAYWRIGHT_BROWSERS_PATH = that folder"]
+    BROWSER -->|"not there"| DATA["the browser of the data folder of the runtime"]
+```
+
+_Which Python and which browser a runtime gets (`runtimeInterpreter` and `runtimeCommand` in
+`apps/desktop/src/main/runtime/process.ts`, `bundledRuntime` for the folders of the
+installation). The browser folder of the offline installer is given only to the private Python,
+and only when `PLAYWRIGHT_BROWSERS_PATH` is not set already. **Settings, Runtime** says which
+interpreter is in use and why._
+
+The private Python reads nothing of another Python of the computer. Its `._pth` file (next to
+`python312.dll` on Windows, `python/python3._pth` elsewhere) fixes the folders where it looks
+for modules, and makes Python ignore `PYTHONPATH`, `PYTHONHOME`, the other `PYTHON*` variables
+and the registry. The file has no line `import site`, so the packages of the user
+(`site.USER_SITE`, `PYTHONUSERBASE`) and `.pth` files are not read either; the cost is that the
+interactive helpers `exit()` and `quit()` do not exist in it. Studio starts it as any runtime:
+`python -P -m alyvix session --stdio`.
+
+## The browser
+
+The runtime keeps its browser in its data folder (the table above), for Studio and for
+`alyvix run` alike. With the standard installer the folder is empty at first; the private Python
+downloads the browser into it with
+
+```sh
+<the private Python> -m alyvix browsers install
+```
+
+The offline installer has the browser in `resources/browsers` and never downloads one: Studio
+gives that folder to the runtime in `PLAYWRIGHT_BROWSERS_PATH`. A run of `alyvix run` in a
+terminal with the private Python of the offline installer needs the same variable:
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH="/opt/Alyvix Studio/resources/browsers" "/opt/Alyvix Studio/resources/python/python3" -m alyvix run case.alyvix
+```
+
+## The tool server
+
+`alyvix-studio --mcp` starts the tool server ([tool-server.md](tool-server.md)). The command is
+a launcher that runs the Studio program as plain Node.js on `resources/app.asar/dist/main/tool-server.js`
+(with `ELECTRON_RUN_AS_NODE`), so its standard output carries only messages of the protocol, on
+every system. Any other use of the command starts Studio with its arguments. On Windows the
+launcher is a small program (`apps/desktop/launcher`), because a client of the protocol starts a
+server without a shell, and a `.cmd` file needs one; on Linux and macOS it is a shell script
+(`apps/desktop/packaging/alyvix-studio`).
+
+## Signatures
+
+An installer is signed when the build has a certificate, in the variables of electron-builder:
+
+| Variable                      | Meaning                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| `CSC_LINK`                    | The certificate (a `.p12` or `.pfx` file, its path or its content in base64) |
+| `CSC_KEY_PASSWORD`            | The password of the certificate                                              |
+| `APPLE_ID`                    | macOS: the Apple ID that notarises the application                           |
+| `APPLE_APP_SPECIFIC_PASSWORD` | macOS: an app-specific password of that Apple ID                             |
+| `APPLE_TEAM_ID`               | macOS: the team of the Developer ID certificate                              |
+
+The workflow takes them from the secrets of the repository with the same names. Without
+`CSC_LINK` the build says "No CSC_LINK: this build is not signed." and the names of the Windows
+and macOS installers end with `-unsigned`. What that means for a user:
+
+- **Windows** shows a warning of SmartScreen before the installer starts ("More info, Run
+  anyway").
+- **macOS** signs the application ad hoc, without an identity, because a Mac with Apple silicon
+  starts nothing without a signature. Gatekeeper refuses to open a downloaded application that is
+  not notarised: open it the first time with a right click, **Open**, or allow it in **System
+  Settings, Privacy & Security**.
+- **Linux** packages are not signed by electron-builder; their names never end with `-unsigned`.
+
+## Removing
+
+| System  | How                                                                                                                  |
+| ------- | -------------------------------------------------------------------------------------------------------------------- |
+| Windows | **Settings, Apps**, Alyvix Studio, Uninstall; without questions `"<program folder>\Uninstall Alyvix Studio.exe" /S`  |
+| Linux   | `sudo apt remove alyvix-studio` or `sudo dnf remove alyvix-studio`; the AppImage: delete the file                    |
+| macOS   | Move Alyvix Studio from Applications to the trash; remove `/usr/local/bin/alyvix-studio` if the menu command made it |
+
+The removal takes away the program, the command `alyvix-studio` (on Windows its folder leaves the
+path again) and the association of `.alyvix` files. It leaves the data of Studio and of the
+runtime; the last page of the uninstaller of Windows says where they are.
+
+## How the installers are built
+
+```mermaid
+flowchart LR
+    COMMIT["a commit of this repository"] -->|"submodule alyvix-alpha, pinned"| WHEEL["the alyvix wheel (maturin)"]
+    COMMIT -->|"npm run build"| DIST["apps/desktop/dist"]
+    COMMIT -->|"cargo build, Windows only"| LAUNCHER["launcher/target/release/alyvix-studio.exe"]
+    PBS["python-build-standalone, one release, SHA-256 checked"] -->|"scripts/private-python.ts"| PY["staging/python"]
+    REQS["packaging/python-requirements.txt, with hashes"] -->|"pip --require-hashes"| PY
+    WHEEL -->|"pip --no-index"| PY
+    PY -->|"--browser: alyvix browsers install"| BR["staging/browsers"]
+    DIST -->|"electron-builder.ts"| EB["electron-builder"]
+    LAUNCHER --> EB
+    PY --> EB
+    BR -->|"ALYVIX_STUDIO_OFFLINE=1 only"| EB
+    EB -->|"fuses, asar with its integrity, signature if CSC_LINK"| OUT["release/: the installers"]
+```
+
+_From a commit to the installers of one system. The private Python is made on the system it is
+for; the browser goes only into the offline installer._
+
+The application archive (`app.asar`) holds `dist/` without source maps, and `package.json`; Vite
+puts every module into `dist/`, so the archive needs no `node_modules`. electron-builder turns
+these options of Electron (its fuses) in the program:
+
+| Fuse                                    | State | Why                                                                 |
+| --------------------------------------- | ----- | ------------------------------------------------------------------- |
+| `RunAsNode`                             | on    | The tool server and the checks run the program as Node.js           |
+| `EnableNodeOptionsEnvironmentVariable`  | off   | `NODE_OPTIONS` cannot change the program                            |
+| `EnableNodeCliInspectArguments`         | off   | `--inspect` cannot open a debugger in it                            |
+| `OnlyLoadAppFromAsar`                   | on    | The program loads only its archive                                  |
+| `EnableEmbeddedAsarIntegrityValidation` | on    | Windows and macOS check the archive against its hash in the program |
+| `EnableCookieEncryption`                | on    | The cookies of the window are encrypted with the key of the system  |
+| `GrantFileProtocolExtraPrivileges`      | off   | The window is served from `alyvix-studio://`, never from `file:`    |
+
+The tests of the application run against the program of the repository, which has none of
+these fuses.
+
+To build the installers of this system by hand, from the root of a clone with its submodule:
+
+```sh
+npm ci
+npm run build
+# The alyvix wheel of the submodule into alyvix-alpha/dist (see the runtime repository).
+cd apps/desktop
+cargo build --release --locked --manifest-path launcher/Cargo.toml   # Windows only
+node --experimental-strip-types scripts/private-python.ts ../../alyvix-alpha/dist
+npx electron-builder --publish never
+node --experimental-strip-types scripts/private-python.ts ../../alyvix-alpha/dist --browser
+ALYVIX_STUDIO_OFFLINE=1 npx electron-builder --publish never
+```
+
+`npx electron-builder --dir` makes only the unpacked program (`release/win-unpacked`,
+`release/linux-unpacked` or `release/mac*/Alyvix Studio.app`), which is enough to try it.
+
+**The packages of the private Python** are listed with their SHA-256 in
+`apps/desktop/packaging/python-requirements.txt`: the dependencies of the runtime of the
+submodule, with its extra `pytest`, for every system. When the submodule moves, write the list
+again with [uv](https://docs.astral.sh/uv/) and commit it with the submodule:
+
+```sh
+uv pip compile alyvix-alpha/pyproject.toml --extra pytest --universal --python-version 3.12 \
+  --generate-hashes --no-header --no-annotate -o apps/desktop/packaging/python-requirements.txt
+```
+
+`scripts/private-python.ts` stops with `pip check` when the list and the runtime do not agree.
+Two builds of one commit give the same private Python, file by file: compiled files carry the hash
+of their source, not a time (`SOURCE_DATE_EPOCH`).
+
+## The workflow
+
+`.github/workflows/installers.yml` runs on demand, for a tag `v*` and for a push to a branch
+`ci/installer…`. Its jobs:
+
+| Job             | What it proves                                                                                                                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `build`         | On each system: the wheel of the submodule, the private Python twice with the same result, both installers                                                                                             |
+| `windows`       | On a clean machine, for the user and for all users, and offline: a silent installation with the files, the path and the association; the checks below; a silent removal that leaves only the user data |
+| `linux-package` | The same with the `.deb` in Debian 13 and Ubuntu 24.04 and the `.rpm` in AlmaLinux 9 (containers with a virtual display), the checks run by a user that is not root                                    |
+| `appimage`      | The checks with the AppImage on the runner                                                                                                                                                             |
+| `macos`         | The same with the `.dmg` on a Mac with Apple silicon and one with Intel, with the signature of the application checked                                                                                 |
+| `release`       | Only for a tag: a draft release with the installers and `SHA256SUMS.txt`; the only job that may write to the repository                                                                                |
+
+The checks are `apps/desktop/scripts/check-installed.ts`, run by the installed program as
+Node.js:
+
+- **python**: the private Python imports its own `alyvix` and looks only into its own folder,
+  with `PYTHONPATH`, `PYTHONHOME` and `PYTHONUSERBASE` leading to a folder whose `alyvix`,
+  `sitecustomize` and `usercustomize` stop Python.
+- **tools**: `alyvix-studio --mcp` writes only messages of the protocol on its standard output,
+  lists its tools, and builds, saves and runs a small test case to its end against a page served
+  on the machine. For the offline installer the run has an empty data folder of the runtime and
+  a proxy that refuses every connection: it passes only with the browser inside, and the check
+  makes sure nothing was downloaded.
+- **window**: the program starts with a new user data folder, shows the editor, and ends with
+  exit code 0 when its window is closed. The check reaches the window with the remote debugging
+  of Chromium (`--remote-debugging-port`), a switch of the browser engine; Studio has no switch
+  of its own for it.
