@@ -2134,8 +2134,12 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+/* Not wider than the window, also when the panels are: a long sentence wraps on more lines and
+   stays whole. */
 .editor__status {
   display: flex;
+  box-sizing: border-box;
+  max-width: 100vw;
   justify-content: space-between;
   gap: var(--cds-spacing-05);
   padding: var(--cds-spacing-02) var(--cds-spacing-05);

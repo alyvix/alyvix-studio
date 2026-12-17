@@ -1519,4 +1519,9 @@ sets `nativeTheme.themeSource` to the same value, so the frame of the window fol
 forms are Carbon components of `@carbon/vue`, and every sentence comes from
 `packages/editor-ui/src/i18n/en.json` through `i18next`.
 
+The window opens at 1280 x 800 pixels and cannot be made smaller than 800 x 600 (`openWindow` in
+`main.ts`): below that the bar, the panels and the canvas no longer fit. The status bar is never
+wider than the window: a long sentence there, such as a warning of the server, wraps on more
+lines and stays whole.
+
 Not tried yet: Linux and macOS.

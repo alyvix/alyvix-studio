@@ -3877,6 +3877,32 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
       expect(changes).toEqual([`PUT testcases/${id}/head`, "PUT schedules/1"]);
       expect(schedules[0]).toMatchObject({ interval_minutes: 10, enabled: true, location: null });
 
+      // In the narrowest window, the sentence wraps and stays whole.
+      const notice = page.locator('[data-test="server-notice"]');
+      const sizes = await started.application.evaluate(({ BrowserWindow }) => {
+        const [window] = BrowserWindow.getAllWindows();
+        if (window === undefined) throw new Error("Studio has no window");
+        const before = window.getSize();
+        window.setSize(1, before[1] ?? 800);
+        return { before, narrowest: window.getSize() };
+      });
+      try {
+        expect(sizes.narrowest[0]).toBe(800);
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(800);
+        const shown = await notice.evaluate((element) => ({
+          whole: element.scrollWidth <= element.clientWidth,
+          inside: element.getBoundingClientRect().right <= window.innerWidth,
+          lines: Math.round(element.getBoundingClientRect().height / 15),
+        }));
+        expect(shown.whole).toBe(true);
+        expect(shown.inside).toBe(true);
+        expect(shown.lines).toBeGreaterThan(1);
+      } finally {
+        await started.application.evaluate(({ BrowserWindow }, [width, height]) => {
+          BrowserWindow.getAllWindows()[0]?.setSize(width ?? 1280, height ?? 800);
+        }, sizes.before);
+      }
+
       // Save to server with the runs as they were: the dialog says it too, and only closes.
       await addGoTo(page);
       await page.click('[data-test="file-save-to-server"]');

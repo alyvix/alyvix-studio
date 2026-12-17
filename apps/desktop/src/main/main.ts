@@ -175,6 +175,9 @@ function openWindow(recovery: RecoveryStore, file: string | undefined): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
+    // Narrower or lower, the panels, the bar and the sentences of the status bar no longer fit.
+    minWidth: 800,
+    minHeight: 600,
     // macOS: a program may give the window a size that its screen does not hold, as on the
     // other systems. The tests of the application do so on a small screen.
     enableLargerThanScreen: true,
