@@ -1290,8 +1290,8 @@ gets._
   [installers.md](installers.md)). Studio starts `<that interpreter> -P -m alyvix session --stdio`,
   without a shell; `-P` keeps the folder Studio was started in out of the places where Python
   looks for modules. When the setting changes, the editor closes its runtime and starts the new
-  one. The private Python of the offline installer also gets the folder of its browser,
-  `resources/browsers`, in `PLAYWRIGHT_BROWSERS_PATH`, unless that variable is set already.
+  one. The browser of the offline installer is inside its private Python, where the runtime finds
+  it by itself; Studio passes nothing for it.
 - **Time limits.** A command without an answer for 60 seconds means a runtime that hangs: the
   command fails with `runtime_timeout` and the process is ended. `shutdown` has 10 seconds.
 - **Ending a process ends what it started**, the browsers too. On Windows this is done with the

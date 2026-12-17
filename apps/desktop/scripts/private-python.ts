@@ -167,8 +167,9 @@ function pip(...args: string[]): void {
 }
 
 /**
- * The browser of the offline installer, with the command of the runtime: Studio gives its folder
- * (resources/browsers) to the runtime in PLAYWRIGHT_BROWSERS_PATH.
+ * The browser of the offline installer, with the command of the runtime. It is kept apart from
+ * staging/python, so two builds of the Python compare alike; the installer puts it into the
+ * Python (resources/python/browsers), where the runtime looks before the folder of the user.
  */
 function addBrowser(): void {
   run(interpreter, ["-m", "alyvix", "browsers", "install"], {

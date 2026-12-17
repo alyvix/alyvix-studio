@@ -199,7 +199,7 @@ jobs:
           foreach ($file in $files) {
             if (-not (Test-Path -LiteralPath (Join-Path $studio $file))) { throw "Missing: $file" }
           }
-          if ((Test-Path (Join-Path $studio 'resources\browsers')) -ne ($env:INSTALLER -eq 'offline')) {
+          if ((Test-Path (Join-Path $studio 'resources\python\browsers')) -ne ($env:INSTALLER -eq 'offline')) {
             throw "Only the offline installer has the browser inside."
           }
           $target = if ($machine) { 'Machine' } else { 'User' }
@@ -287,7 +287,7 @@ jobs:
           test -f "$STUDIO/resources/python/python3._pth"
           test "$(readlink -f /usr/bin/alyvix-studio)" = "$STUDIO/resources/bin/alyvix-studio"
           grep -l 'MimeType=.*application/vnd.alyvix.testcase+zip' /usr/share/applications/*.desktop
-          if [ "$INSTALLER" = offline ]; then test -d "$STUDIO/resources/browsers"; else test ! -e "$STUDIO/resources/browsers"; fi
+          if [ "$INSTALLER" = offline ]; then test -d "$STUDIO/resources/python/browsers"; else test ! -e "$STUDIO/resources/python/browsers"; fi
       # As a user, not as root: the window of a program run by root has no sandbox.
       - name: Check the private Python, the tool server, a run and the window, as a user
         run: |
@@ -393,7 +393,7 @@ jobs:
           codesign --verify --deep --strict "$APP"
           plutil -convert json -o - "$APP/Contents/Info.plist" | grep -q '"alyvix"'
           test -f "$APP/Contents/Resources/python/python3._pth"
-          if [ "$INSTALLER" = offline ]; then test -d "$APP/Contents/Resources/browsers"; else test ! -e "$APP/Contents/Resources/browsers"; fi
+          if [ "$INSTALLER" = offline ]; then test -d "$APP/Contents/Resources/python/browsers"; else test ! -e "$APP/Contents/Resources/python/browsers"; fi
       - name: Check the private Python, the tool server, a run and the window
         run: |
           program="$APP/Contents/MacOS/Alyvix Studio"

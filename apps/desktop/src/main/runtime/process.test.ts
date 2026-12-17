@@ -170,18 +170,7 @@ test("without a setting and a variable, the private Python of the installation i
   });
 });
 
-test("the browser of the offline installer goes to the private Python only, unless one is named", () => {
-  const bundled = { python: process.execPath, browsers: dirname(process.execPath) };
-  expect(runtimeCommand("", {}, bundled).env).toEqual({
-    PLAYWRIGHT_BROWSERS_PATH: bundled.browsers,
-  });
-  expect(
-    runtimeCommand("", { PLAYWRIGHT_BROWSERS_PATH: "elsewhere" }, bundled).env,
-  ).toBeUndefined();
-  expect(runtimeCommand(process.execPath, {}, bundled).env).toBeUndefined();
-});
-
-test("the bundled runtime is found next to the application, with or without a browser", async () => {
+test("the bundled runtime is found next to the application", async () => {
   const resources = await mkdtemp(join(tmpdir(), "resources-"));
   try {
     expect(bundledRuntime(resources, "linux")).toBeUndefined();
@@ -189,11 +178,6 @@ test("the bundled runtime is found next to the application, with or without a br
     await writeFile(join(resources, "python", "python3"), "");
     const python = join(resources, "python", "python3");
     expect(bundledRuntime(resources, "linux")).toEqual({ python });
-    await mkdir(join(resources, "browsers"));
-    expect(bundledRuntime(resources, "linux")).toEqual({
-      python,
-      browsers: join(resources, "browsers"),
-    });
     expect(bundledRuntime(resources, "win32")).toBeUndefined();
   } finally {
     await rm(resources, { recursive: true, force: true });

@@ -26,14 +26,14 @@ below). A release has these files and `SHA256SUMS.txt`, the SHA-256 of each of t
 
 ## Where everything is
 
-| What                        | Windows                                                                                          | Linux packages                            | macOS                                             |
-| --------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------------------- |
-| The program                 | `%LOCALAPPDATA%\Programs\Alyvix Studio` (one user) or `%ProgramFiles%\Alyvix Studio` (all users) | `/opt/Alyvix Studio`                      | `/Applications/Alyvix Studio.app`                 |
-| The command `alyvix-studio` | `resources\bin\alyvix-studio.exe` of the program, on the path of the user or of the machine      | `/usr/bin/alyvix-studio`                  | `Contents/Resources/bin/alyvix-studio`, see below |
-| The private Python          | `resources\python\python.exe` of the program                                                     | `resources/python/python3` of the program | `Contents/Resources/python/python3`               |
-| The browser (offline only)  | `resources\browsers` of the program                                                              | `resources/browsers` of the program       | `Contents/Resources/browsers`                     |
-| The data of Studio          | `%APPDATA%\Alyvix Studio`                                                                        | `~/.config/Alyvix Studio`                 | `~/Library/Application Support/Alyvix Studio`     |
-| The data of the runtime     | `%LOCALAPPDATA%\alyvix-alpha`                                                                    | `~/.local/share/alyvix-alpha`             | `~/Library/Application Support/alyvix-alpha`      |
+| What                        | Windows                                                                                          | Linux packages                             | macOS                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------ | ------------------------------------------------- |
+| The program                 | `%LOCALAPPDATA%\Programs\Alyvix Studio` (one user) or `%ProgramFiles%\Alyvix Studio` (all users) | `/opt/Alyvix Studio`                       | `/Applications/Alyvix Studio.app`                 |
+| The command `alyvix-studio` | `resources\bin\alyvix-studio.exe` of the program, on the path of the user or of the machine      | `/usr/bin/alyvix-studio`                   | `Contents/Resources/bin/alyvix-studio`, see below |
+| The private Python          | `resources\python\python.exe` of the program                                                     | `resources/python/python3` of the program  | `Contents/Resources/python/python3`               |
+| The browser (offline only)  | `resources\python\browsers` of the program                                                       | `resources/python/browsers` of the program | `Contents/Resources/python/browsers`              |
+| The data of Studio          | `%APPDATA%\Alyvix Studio`                                                                        | `~/.config/Alyvix Studio`                  | `~/Library/Application Support/Alyvix Studio`     |
+| The data of the runtime     | `%LOCALAPPDATA%\alyvix-alpha`                                                                    | `~/.local/share/alyvix-alpha`              | `~/Library/Application Support/alyvix-alpha`      |
 
 The data of Studio are the settings, the server profiles, the vault and the recovery copies
 ([settings.md](settings.md)). The data of the runtime are the downloaded browser and the Python
@@ -88,16 +88,19 @@ flowchart TD
     VAR -->|"not set"| OWN{"resources/python of the installation"}
     OWN -->|"there"| PRIVATE["the private Python"]
     OWN -->|"not there: a clone of the repository"| NONE["no runtime: the window says where to set it"]
-    PRIVATE --> BROWSER{"resources/browsers of the installation"}
-    BROWSER -->|"there: offline installer"| INSIDE["PLAYWRIGHT_BROWSERS_PATH = that folder"]
-    BROWSER -->|"not there"| DATA["the browser of the data folder of the runtime"]
+    USER & ENV & PRIVATE -->|"the runtime needs a browser"| BROWSER{"browsers folder of the user"}
+    BROWSER -->|"there"| DATA["the browser of the data folder of the runtime"]
+    BROWSER -->|"not there"| INSIDE{"browsers folder inside its Python"}
+    INSIDE -->|"there: offline installer"| BUNDLED["the browser of the installation"]
+    INSIDE -->|"not there"| DATA
 ```
 
-_Which Python and which browser a runtime gets (`runtimeInterpreter` and `runtimeCommand` in
-`apps/desktop/src/main/runtime/process.ts`, `bundledRuntime` for the folders of the
-installation). The browser folder of the offline installer is given only to the private Python,
-and only when `PLAYWRIGHT_BROWSERS_PATH` is not set already. **Settings, Runtime** says which
-interpreter is in use and why._
+_Which Python and which browser a runtime gets. Studio chooses the Python (`runtimeInterpreter`
+and `runtimeCommand` in `apps/desktop/src/main/runtime/process.ts`, `bundledRuntime` for the
+folder of the installation); **Settings, Runtime** says which interpreter is in use and why. The
+runtime chooses the browser by itself (`browsers_dir` in `alyvix/web/browsers.py`): the
+`browsers` folder of the user comes first, then the one inside the Python that runs it, which
+only the private Python of the offline installer has._
 
 The private Python reads nothing of another Python of the computer. Its `._pth` file (next to
 `python312.dll` on Windows, `python/python3._pth` elsewhere) fixes the folders where it looks
@@ -117,13 +120,16 @@ downloads the browser into it with
 <the private Python> -m alyvix browsers install
 ```
 
-The offline installer has the browser in `resources/browsers` and never downloads one: Studio
-gives that folder to the runtime in `PLAYWRIGHT_BROWSERS_PATH`. A run of `alyvix run` in a
-terminal with the private Python of the offline installer needs the same variable:
+The offline installer has the browser inside its private Python (`resources/python/browsers`)
+and never downloads one. The runtime finds it there by itself, so `alyvix run` in a terminal
+with that Python needs nothing more:
 
 ```sh
-PLAYWRIGHT_BROWSERS_PATH="/opt/Alyvix Studio/resources/browsers" "/opt/Alyvix Studio/resources/python/python3" -m alyvix run case.alyvix
+"/opt/Alyvix Studio/resources/python/python3" -m alyvix run case.alyvix
 ```
+
+Once the user has a browser folder of their own (after `alyvix browsers install`), the runtime
+uses that one; the command also copies there the browser that the Python brought.
 
 ## The tool server
 
@@ -185,7 +191,7 @@ flowchart LR
     DIST -->|"electron-builder.ts"| EB["electron-builder"]
     LAUNCHER --> EB
     PY --> EB
-    BR -->|"ALYVIX_STUDIO_OFFLINE=1 only"| EB
+    BR -->|"ALYVIX_STUDIO_OFFLINE=1 only, into python/browsers"| EB
     EB -->|"fuses, asar with its integrity, signature if CSC_LINK"| OUT["release/: the installers"]
 ```
 

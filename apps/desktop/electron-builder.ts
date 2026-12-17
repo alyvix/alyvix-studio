@@ -39,7 +39,7 @@ const config: Configuration = {
   npmRebuild: false,
   extraResources: [
     { from: "staging/python", to: "python" },
-    ...(offline ? [{ from: "staging/browsers", to: "browsers" }] : []),
+    ...(offline ? [{ from: "staging/browsers", to: "python/browsers" }] : []),
   ],
   electronFuses: {
     // The tool server is the Studio program run as Node.js (`alyvix-studio --mcp`).

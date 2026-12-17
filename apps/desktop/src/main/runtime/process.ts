@@ -18,8 +18,6 @@ import { encodeFrame, FrameDecoder } from "./framing.js";
 export interface RuntimeCommand {
   readonly file: string;
   readonly args: readonly string[];
-  /** Variables for the process beside those of this program. */
-  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface RuntimeListeners {
@@ -50,17 +48,13 @@ export const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
  */
 export const SAFE_PATH = "-P";
 
-/** The variable of the browser library that names the folder of its browsers. */
-const BROWSERS_VARIABLE = "PLAYWRIGHT_BROWSERS_PATH";
-
 /**
  * What an installer put next to Studio, in its folder `resources`: the private Python with the
- * runtime (docs/installers.md) and, in the offline installer, the browser.
+ * runtime (docs/installers.md). The browser of the offline installer is inside that Python, where
+ * the runtime finds it by itself.
  */
 export interface BundledRuntime {
   readonly python: string;
-  /** The folder of the browser of the offline installer. */
-  readonly browsers?: string;
 }
 
 /** The runtime that came with an installed Studio; undefined for a build that is not installed. */
@@ -69,9 +63,7 @@ export function bundledRuntime(
   platform: NodeJS.Platform = process.platform,
 ): BundledRuntime | undefined {
   const python = join(resources, "python", platform === "win32" ? "python.exe" : "python3");
-  if (!existsSync(python)) return undefined;
-  const browsers = join(resources, "browsers");
-  return existsSync(browsers) ? { python, browsers } : { python };
+  return existsSync(python) ? { python } : undefined;
 }
 
 /**
@@ -103,13 +95,7 @@ export function runtimeCommand(
       "Studio does not know where the Alyvix runtime is. In the settings, under Runtime, enter the full path of the Python interpreter of an environment where the alyvix package is installed.",
     );
   }
-  const args = [SAFE_PATH, "-m", "alyvix", "session", "--stdio"];
-  // The browser of the offline installer fits the browser library of the private Python only.
-  const browsers = source === "bundled" ? bundled?.browsers : undefined;
-  if (browsers !== undefined && environment[BROWSERS_VARIABLE] === undefined) {
-    return { file: path, args, env: { [BROWSERS_VARIABLE]: browsers } };
-  }
-  return { file: path, args };
+  return { file: path, args: [SAFE_PATH, "-m", "alyvix", "session", "--stdio"] };
 }
 
 type RuntimeMessage =
@@ -200,7 +186,6 @@ export class RuntimeProcess {
     const child = spawn(command.file, command.args, {
       stdio: ["pipe", "pipe", "inherit"],
       windowsHide: true,
-      ...(command.env === undefined ? {} : { env: { ...process.env, ...command.env } }),
       // Elsewhere than on Windows the process leads a group of its own, so that the browsers it
       // started can be ended with it.
       detached: process.platform !== "win32",
