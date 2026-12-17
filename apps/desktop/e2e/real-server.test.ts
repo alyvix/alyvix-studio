@@ -859,8 +859,8 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
   );
 
   step(
-    "14. Browsers: a test case set to Firefox is warned at the save and does not run, since the runner has Chromium only",
-    180,
+    "14. Browsers: a test case set to Firefox is warned at each save and does not run, since the runner has Chromium only",
+    240,
     async () => {
       // The recorded test case of this computer, with another browser in its settings.
       await answerDialogs(started.application, { open: localFile });
@@ -902,6 +902,22 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
         message: NO_FIREFOX,
       });
       await page.click('[data-test="server-runs-close"]');
+      await page.waitForSelector('[data-test="server-runs"]', { state: "detached" });
+
+      // A later save that leaves the schedule alone says it again, and the schedule stays.
+      await page.locator('select[data-test="testcase-color-scheme"]').selectOption("dark");
+      await page.waitForSelector('[data-test="unsaved"]');
+      await page.click('[data-test="file-save"]');
+      await page
+        .locator('[data-test="server-notice"]', { hasText: NO_FIREFOX })
+        .waitFor({ timeout: 60_000 });
+      // Only what a save may not change: a turn of the scheduler in between moves the times.
+      const after = await api<{ schedules: ServerSchedule[] }>("/schedules");
+      const kept = (all: readonly ServerSchedule[]): unknown[] =>
+        all
+          .filter((each) => each.testcase_id === saved?.id)
+          .map((each) => [each.interval_minutes, each.enabled]);
+      expect(kept(after.schedules)).toEqual(kept(schedules));
     },
   );
 });
