@@ -136,7 +136,10 @@ the video and the network log stay in the report file, and the runtime gives the
   moved to the picture of the moment (`machineTime`: the report says when the video began and
   for how long the clock of the run stood still). **Network** (`NetworkTable`): the requests of the network
   log with a filter and a waterfall. **Transactions** (`TransactionList`): the measures of the
-  run side by side; a click takes the replay to one. **Vision** (`VisionList`,
+  run side by side, each name at an angle above its box, with the room for a whole angled name
+  above the list, which scrolls when the panel is lower; a name longer than its line ends with an
+  ellipsis and its button keeps the whole name, as tooltip and for a screen reader; a click takes
+  the replay to one. **Vision** (`VisionList`,
   `report/vision-report.ts`): each vision node that looks for something and that the run
   reached, in its order, found or not by how its span ended and by its attribute `found` (a
   search of a given picture ends well also with nothing found; never by the score, which the

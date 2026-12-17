@@ -4300,6 +4300,38 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
     await page.waitForSelector('[data-test="report-picture-on_failure"]', { timeout: 30_000 });
   });
 
+  test("no name of a measure is cut in the Transactions tab: a long one ends with an ellipsis and keeps its whole text", async () => {
+    const LONG_NAME = "Check that the total of the order matches the cart lines, 02";
+    await page.click('[data-test="report-tab-transactions"]');
+    const list = page.locator('[data-test="report-transactions"]');
+    const names = list.locator(".transactions__name");
+    await expect.poll(() => names.count()).toBe(30);
+    const inside = (): Promise<string[]> =>
+      list.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return [...element.querySelectorAll(".transactions__name")].flatMap((name) => {
+          const { top, bottom, left, right } = name.getBoundingClientRect();
+          const shown = top >= box.top && bottom <= box.bottom && left >= box.left;
+          return shown && right <= box.right ? [] : [`${name.textContent ?? ""}`];
+        });
+      });
+    // The ones at the left, then the ones at the right end of the list.
+    const cut = await inside();
+    expect(cut.length).toBeLessThan(30);
+    for (const first of ["cart0", "Open the cart, step 01 ok", LONG_NAME]) {
+      expect(cut).not.toContain(first);
+    }
+    await list.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+    expect(await inside()).not.toContain(
+      "Check that the total of the order matches the cart lines, 29",
+    );
+    // The long name ends with an ellipsis; its button has the whole name, also for a reader.
+    const long = names.filter({ hasText: LONG_NAME });
+    expect(await long.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    const button = list.locator('[data-test="report-transaction"]', { hasText: LONG_NAME });
+    expect(await button.getAttribute("title")).toContain(LONG_NAME);
+  });
+
 });
 
 describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () => {

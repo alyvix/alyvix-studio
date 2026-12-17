@@ -72,7 +72,7 @@ function choose(span: ReportSpan): void {
 <style scoped>
 .transactions {
   height: 100%;
-  overflow: auto hidden;
+  overflow: auto;
 }
 
 .transactions__note {
@@ -81,13 +81,18 @@ function choose(span: ReportSpan): void {
   color: var(--cds-text-02);
 }
 
+/* The names stand at an angle over the top of their buttons: the list keeps that room above them,
+   (8rem + 1.25rem) × sin 45° − 1.25rem, so no name is cut by the top of the panel. A panel lower
+   than the list scrolls. */
 .transactions__list {
   display: flex;
+  box-sizing: border-box;
   align-items: flex-end;
-  height: 100%;
-  min-height: 9rem;
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
   margin: 0;
-  padding: 0 var(--cds-spacing-05) var(--cds-spacing-03) var(--cds-spacing-09);
+  padding: 5.3rem var(--cds-spacing-09) var(--cds-spacing-03);
   list-style: none;
 }
 
