@@ -1737,7 +1737,6 @@ onBeforeUnmount(() => {
         :reviewing="review !== undefined"
         :has-settings="settings !== null"
         @close="closeAssistant"
-        @settings="settingsOpen = true"
       />
     </template>
 

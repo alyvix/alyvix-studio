@@ -49,10 +49,10 @@ const props = defineProps<{
   host: AssistantHost;
   /** The window shows the changes of the assistant for review. */
   reviewing: boolean;
-  /** The settings view can be opened. */
+  /** The window has the settings of a Studio on a computer, which also has the tool server. */
   hasSettings: boolean;
 }>();
-const emit = defineEmits<{ close: []; settings: [] }>();
+const emit = defineEmits<{ close: [] }>();
 const { t, i18next } = useTranslation();
 const translate: Translate = (key, values = {}) => i18next.t(key, values);
 const titleId = useId();
@@ -349,15 +349,6 @@ onBeforeUnmount(() => {
       data-test="assistant-none"
     >
       <p>{{ hasSettings ? t("assistant.none") : t("assistant.none_here") }}</p>
-      <cv-button
-        v-if="hasSettings"
-        kind="secondary"
-        size="sm"
-        data-test="assistant-settings"
-        @click="emit('settings')"
-      >
-        {{ t("assistant.open_settings") }}
-      </cv-button>
     </div>
     <template v-else>
       <p class="assistant__privacy" data-test="assistant-privacy">

@@ -144,8 +144,10 @@ turn without the page and is tested alone; the window gives the tools its test c
 its recorder (`assistant-host.ts`)._
 
 The desktop application has no assistant to set up yet: it answers an empty list, and the panel
-says so with a button to the settings. A host that offers no assistant at all sets
-`capabilities.assistant` to false, and the editor shows neither the button nor the key.
+says that this Studio has no assistant inside it and points to the chapter of the user guide on
+the tool server, with no button: the settings have no section for an assistant yet. A host that
+offers no assistant at all sets `capabilities.assistant` to false, and the editor shows neither
+the button nor the key.
 
 ## The tool server
 

@@ -2,9 +2,9 @@
 
 ## The panel of the assistant
 
-**Assistant** in the top bar (or Control+Shift+A) opens a panel on the right. In this version of
-Studio no assistant can be set up yet, so the panel says: "No assistant is set up yet. Assistants
-are added in the settings, in a coming version of Studio."
+**Assistant** in the top bar (or Control+Shift+A) opens a panel on the right. This version of
+Studio has no assistant inside it, and the panel says so. An assistant in another program of
+yours can already work on your test cases: through the tool server of Studio, described below.
 
 ![The panel of the assistant](images/assistant.png)
 

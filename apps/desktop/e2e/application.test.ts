@@ -1058,17 +1058,15 @@ describe("the panel of the assistant", () => {
   });
   afterAll(() => started.stop());
 
-  test("without an assistant, the panel says so and leads to the settings; the key opens and closes it", async () => {
+  test("without an assistant, the panel says so and leads to the tool server; the key opens and closes it", async () => {
     await page.click('[data-test="assistant-button"]');
     await page.waitForSelector('[data-test="assistant-none"]');
-    expect(await page.textContent('[data-test="assistant-none"]')).toContain(
-      "No assistant is set up yet.",
-    );
+    const none = await page.textContent('[data-test="assistant-none"]');
+    expect(none).toContain("This version of Studio has no assistant inside it.");
+    expect(none).toContain("Help, User guide");
+    // No button that leads to settings without an assistant section.
+    expect(await page.locator('[data-test="assistant-none"] button').count()).toBe(0);
     expect(await page.getAttribute('[data-test="assistant-button"]', "aria-pressed")).toBe("true");
-    await page.click('[data-test="assistant-settings"]');
-    await page.waitForSelector('[data-test="settings"]');
-    await page.click('[data-test="settings-button"]');
-    await page.waitForSelector('[data-test="settings"]', { state: "detached" });
 
     await page.click('[data-test="assistant-close"]');
     await expect.poll(() => page.isVisible('[data-test="assistant-panel"]')).toBe(false);
