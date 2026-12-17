@@ -11,11 +11,13 @@ import {
   app,
   BrowserWindow,
   dialog,
+  Menu,
   nativeTheme,
   net,
   protocol,
   safeStorage,
   session,
+  shell,
   webContents,
 } from "electron";
 import type { JsonObject } from "@alyvix/editor-ui/host";
@@ -41,7 +43,8 @@ import { PAGE_CONTENT_SWITCH, TOOL_SERVER_SWITCH } from "./tool-server.js";
 import { logFolder, USER_DATA_SWITCH } from "./user-data.js";
 import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
 import { filesOfArguments } from "./arguments.js";
-import { showMacMenu } from "./command-line.js";
+import { installCommandLineTool } from "./command-line.js";
+import { menuTemplate } from "./menu.js";
 import { bundledRuntime } from "./runtime/process.js";
 import { isSignedBuild, updateMode } from "./update-policy.js";
 import { Updates } from "./updates.js";
@@ -266,11 +269,20 @@ async function start(): Promise<void> {
     bundled,
     found,
   );
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      menuTemplate(process.platform, {
+        openExternal: (address) => void shell.openExternal(address),
+        // Only an installed Studio has the launcher that the command links.
+        ...(process.platform === "darwin" && app.isPackaged
+          ? { installCommandLineTool: () => void installCommandLineTool() }
+          : {}),
+      }),
+    ),
+  );
   openAnotherWindow = (file) => openWindow(recovery, file);
   if (filesAtStart.length === 0) openWindow(recovery, undefined);
   for (const file of filesAtStart) openWindow(recovery, file);
-  // Only an installed Studio has the launcher that the menu links.
-  if (process.platform === "darwin" && app.isPackaged) showMacMenu();
   // An installed Studio looks for a newer version once, without delaying the windows. The
   // offline installer, with the browser inside, is for computers without internet: it never asks.
   if (app.isPackaged && settings.values["updates.check"] === true && bundled?.browsers !== true) {

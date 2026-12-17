@@ -1517,6 +1517,9 @@
       "check_help": "Alyvix Studio asks the releases page of GitHub once at each start and tells you when a new version is there; it never installs one without your choice. Without internet access it says nothing."
     }
   },
+  "menu": {
+    "user_guide": "User guide"
+  },
   "logs": {
     "title": "Log",
     "help": "Alyvix Studio writes what goes wrong, and the messages of the Alyvix runtime, into a log file on this computer. It never sends the file anywhere: when you ask for help with a problem, attach it yourself.",

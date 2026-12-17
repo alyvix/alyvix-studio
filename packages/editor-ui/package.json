@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./host": "./src/host/index.ts",
-    "./session": "./src/session/index.ts"
+    "./session": "./src/session/index.ts",
+    "./en.json": "./src/i18n/en.json"
   },
   "scripts": {
     "build:e2e": "vite build --config e2e/canvas/vite.config.ts"

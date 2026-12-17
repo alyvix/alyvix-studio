@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { lstat, symlink, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { dialog, Menu } from "electron";
+import { dialog } from "electron";
 import { administratorScript, shellQuoted } from "./command-line-script.js";
 
 const LINK = "/usr/local/bin/alyvix-studio";
@@ -17,35 +17,8 @@ const LINK = "/usr/local/bin/alyvix-studio";
 /** How long the question of macOS for the password of an administrator may stay open. */
 const ADMINISTRATOR_TIMEOUT_MS = 5 * 60_000;
 
-/** The menu of the application on macOS: the one of Electron, with the command in the first menu. */
-export function showMacMenu(): void {
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      {
-        role: "appMenu",
-        submenu: [
-          { role: "about" },
-          { type: "separator" },
-          { label: "Install the Command Line Tool…", click: () => void installCommandLineTool() },
-          { type: "separator" },
-          { role: "services" },
-          { type: "separator" },
-          { role: "hide" },
-          { role: "hideOthers" },
-          { role: "unhide" },
-          { type: "separator" },
-          { role: "quit" },
-        ],
-      },
-      { role: "fileMenu" },
-      { role: "editMenu" },
-      { role: "viewMenu" },
-      { role: "windowMenu" },
-    ]),
-  );
-}
-
-async function installCommandLineTool(): Promise<void> {
+/** Links the launcher of the application as /usr/local/bin/alyvix-studio, asking when needed. */
+export async function installCommandLineTool(): Promise<void> {
   const launcher = join(process.resourcesPath, "bin", "alyvix-studio");
   try {
     await linkAsUser(launcher);
