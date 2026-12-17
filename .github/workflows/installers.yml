@@ -380,13 +380,16 @@ jobs:
           echo "chrome-sandbox: mode $(stat -c %a "$STUDIO/chrome-sandbox"), owner $(stat -c %U "$STUDIO/chrome-sandbox")"
           check window "$STUDIO/alyvix-studio" "/home/tester/.config/Alyvix Studio"
           # A program that ends on an error (here Studio as Node.js ends itself with SIGABRT): the
-          # command says what to do, after the FATAL line of Chromium that nobody understands.
+          # command says what to do, after the FATAL line of Chromium that nobody understands, and
+          # writes it in the log file of Studio.
           set +e
           as_tester env ELECTRON_RUN_AS_NODE=1 /usr/bin/alyvix-studio -e "process.kill(process.pid, 'SIGABRT')" 2> /tmp/crashed.txt
           echo "Exit code: $?"
           set -e
           cat /tmp/crashed.txt
           grep -q "Alyvix Studio stopped because of an error of the program (signal 6)" /tmp/crashed.txt
+          grep -q "Z \[[0-9]*\] Alyvix Studio stopped because of an error of the program (signal 6)" \
+            "/home/tester/.config/Alyvix Studio/logs/studio.log"
       - name: Remove the package, and check that only the user data stay
         run: |
           if [ "$FORMAT" = deb ]; then apt-get remove --yes alyvix-studio; else dnf remove --assumeyes alyvix-studio; fi

@@ -72,7 +72,9 @@ capability `SYS_ADMIN`, whose default seccomp profile refuses them; a system wit
 namespaces where `chrome-sandbox` is not setuid root, or lies on a `nosuid` disk), Chromium ends
 before any code of Studio runs, with a FATAL line about the zygote. No window and no message of
 Studio can come then. Started as `alyvix-studio` from a terminal, the command says after that
-line what to do; started from the menu, nothing is shown. The installers workflow checks the
+line what to do, and writes the same sentence in the log file of Studio
+([desktop.md](desktop.md), "The log file"); started from the menu, which runs the program
+without the command, nothing is shown and nothing is written. The installers workflow checks the
 packages in containers with `SYS_ADMIN`, with the sandbox on.
 
 The AppImage needs `chmod +x` and starts with a double click. It brings no dependency of its own:
