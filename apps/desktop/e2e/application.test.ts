@@ -4368,7 +4368,7 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
     );
   }, 240_000);
 
-  test("no name of a measure is cut in the Transactions tab: a long one ends with an ellipsis and keeps its whole text", async () => {
+  test("the Transactions tab shows every name and every whole bar at the default height of the panel: a long name ends with an ellipsis and keeps its whole text", async () => {
     const LONG_NAME = "Check that the total of the order matches the cart lines, 02";
     await page.click('[data-test="report-tab-transactions"]');
     const list = page.locator('[data-test="report-transactions"]');
@@ -4384,6 +4384,30 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
           return shown && right <= box.right ? [] : [`${name.textContent ?? ""}`];
         });
       });
+    /** Whether the bar of a measure, with its state and time, is whole in the visible part. */
+    const barShown = (index: number): Promise<boolean> =>
+      list.evaluate((element, at) => {
+        const { top, left } = element.getBoundingClientRect();
+        const bars = element.querySelectorAll(".transactions__box");
+        const bar = bars[at < 0 ? bars.length + at : at]?.getBoundingClientRect();
+        if (bar === undefined) return false;
+        return (
+          bar.top >= top &&
+          bar.left >= left &&
+          bar.bottom <= top + element.clientHeight &&
+          bar.right <= left + element.clientWidth
+        );
+      }, index);
+    // At the default height of the panel, nothing scrolls up and down: the names and the bars fit.
+    const upDown = (): Promise<number[]> =>
+      list.evaluate((element) =>
+        [element, element.parentElement].map((part) =>
+          part === null ? 0 : part.scrollHeight - part.clientHeight,
+        ),
+      );
+    expect(await upDown()).toEqual([0, 0]);
+    expect(await barShown(0)).toBe(true);
+
     // The ones at the left, then the ones at the right end of the list.
     const cut = await inside();
     expect(cut.length).toBeLessThan(32);
@@ -4391,6 +4415,7 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
       expect(cut).not.toContain(first);
     }
     await list.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+    expect(await barShown(-1)).toBe(true);
     expect(await inside()).not.toContain(
       "Check that the total of the order matches the cart lines, 29",
     );

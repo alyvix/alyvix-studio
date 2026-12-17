@@ -82,8 +82,9 @@ function choose(span: ReportSpan): void {
 }
 
 /* The names stand at an angle over the top of their buttons: the list keeps that room above them,
-   (8rem + 1.25rem) × sin 45° − 1.25rem, so no name is cut by the top of the panel. A panel lower
-   than the list scrolls. */
+   10rem × sin 30° + 1.25rem × cos 30° − 1.25rem, so no name is cut by the top of the panel. At 30°
+   the names and the bars fit the bottom panel at its default height, also with the scroll bar of
+   a long list. */
 .transactions__list {
   display: flex;
   box-sizing: border-box;
@@ -92,7 +93,7 @@ function choose(span: ReportSpan): void {
   min-width: 100%;
   min-height: 100%;
   margin: 0;
-  padding: 5.3rem var(--cds-spacing-09) var(--cds-spacing-03);
+  padding: 4.9rem var(--cds-spacing-09) var(--cds-spacing-03);
   list-style: none;
 }
 
@@ -134,14 +135,14 @@ function choose(span: ReportSpan): void {
 /* The names stand at an angle, so a long name does not widen its column. */
 .transactions__name {
   display: block;
-  width: 8rem;
+  width: 10rem;
   height: 1.25rem;
-  margin: 0 0 2.25rem 1.5rem;
+  margin: 0 0 0.25rem 1.5rem;
   overflow: hidden;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transform: rotate(-45deg);
+  transform: rotate(-30deg);
   transform-origin: left bottom;
 }
 

@@ -65,7 +65,8 @@ The other tabs:
 
 - **Network**: the requests of the page, when the test case records the network log.
 - **Transactions**: every measure of the run, with its state and duration. Click one to go to
-  its step. A long name ends with "…": point at it to read the whole name.
+  its step. A name of more than about 25 characters ends with "…": point at it to read the whole
+  name. A long list scrolls from left to right.
 
 ![The tab Transactions](images/report-transactions.png)
 

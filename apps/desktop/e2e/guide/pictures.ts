@@ -399,6 +399,12 @@ describe("editing, running, debugging and reports", () => {
     await page.waitForSelector('[data-test="report-video-player"]', { timeout: 30_000 });
     await picture(page, "report-video", page.locator('[data-test="report-panels"]'));
     await tab("Transactions").click();
+    // The names and the bars fit the panel at its default height: nothing scrolls up and down.
+    expect(
+      await page
+        .locator('[data-test="report-transactions"]')
+        .evaluate((element) => element.scrollHeight - element.clientHeight),
+    ).toBe(0);
     await picture(page, "report-transactions", page.locator('[data-test="report-panels"]'));
     await page.click('[data-test="report-close"]');
     await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
