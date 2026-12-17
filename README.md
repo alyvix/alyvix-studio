@@ -501,6 +501,9 @@ inputs, its config, its time limit and failure policy, its measure and its scree
 canvas, it changes the test case only through commands (`set_input`, `update_node`), so Undo takes
 back every change.
 
+With nothing selected on an event graph, the panel shows the settings of the whole test case
+(`TestcaseSettings`, see "The settings of a test case" below).
+
 The panel shows a group instead (`GroupProperties`: name, time budget, measure) when the group is
 collapsed and selected, or when all its nodes are selected and they are more than one: a click on
 the name of a group does that. On the graph of a function, with nothing selected, it shows the
@@ -527,6 +530,7 @@ flowchart TB
         INPUT["InputField.vue"]
         GROUP["GroupProperties.vue"]
         FUNCTION["FunctionProperties.vue"]
+        SETTINGS["TestcaseSettings.vue"]
         MEASURE["MeasureFields.vue"]
         VALUE["ValueEditor.vue"]
         LOCATOR["LocatorEditor.vue"]
@@ -545,6 +549,8 @@ flowchart TB
     PANEL -->|"the function of the graph, with nothing selected"| FUNCTION
     GROUP -->|"execute: update_group"| EDITOR
     FUNCTION -->|"execute: update_function"| EDITOR
+    PANEL -->|"the test case, with nothing selected on an event graph"| SETTINGS
+    SETTINGS -->|"execute: update_settings"| EDITOR
     PANEL -->|"the measure of a node"| MEASURE
     GROUP -->|"the measure of a scope"| MEASURE
     FUNCTION -->|"the measure of a scope"| MEASURE
@@ -572,6 +578,9 @@ write through the canvas._
 | Run               | the descriptor has `timeout`, or an `on_failure` output | `timeout_ms`, `on_failure`                                                    |
 | Measure           | the descriptor is `measurable`                          | `measure`: on or off, name, warning, critical, detail level, always reported  |
 | Screenshots       | the descriptor has `screenshot`                         | `screenshots`: after success, after a failure, each as the test case or not   |
+
+The choice "As in the test case" of a screenshot of a node says what the test case has now, "(yes)"
+or "(no)", and follows a change of the settings at once.
 
 | Value                                                      | Editor                                                                 |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -601,6 +610,71 @@ write through the canvas._
   of the bottom panel does both), the preview of the definition screenshot, the properties of
   groups and functions, the Measures view of the bottom panel. The locator editor shows the strategy fields and `nth`; other
   properties of a locator (filters such as `has_text`, `and`, `or`) are kept as they are.
+
+#### The settings of a test case
+
+These are the settings of `testcase.json` (`settings`), not the settings of Studio (those are in
+[docs/settings.md](docs/settings.md)). With nothing selected on the graph Main, Fail or Exit, the
+properties panel shows "Test case" with four sections that open and close: Browser (open at the
+start), Screenshots, Recordings and Measures. Each field writes one `update_settings` command
+when the user leaves it, so one Undo takes one change back.
+
+| Section     | Field                                          | Setting                                                         |
+| ----------- | ---------------------------------------------- | --------------------------------------------------------------- |
+| Browser     | Browser engine                                 | `browser.engine`: Chromium, Firefox or WebKit                   |
+| Browser     | Viewport width and height, device scale factor | `browser.viewport`, `browser.device_scale_factor`               |
+| Browser     | Locale, time zone                              | `browser.locale`, `browser.timezone` (empty: the computer's)    |
+| Browser     | Color scheme of the pages                      | `browser.color_scheme` (not set: as the browser chooses)        |
+| Browser     | User agent                                     | `browser.user_agent` (empty: the one of the browser)            |
+| Browser     | Accept sites whose certificate is not trusted  | `browser.ignore_certificate_errors`                             |
+| Browser     | Write the messages of the pages into the log   | `browser.log_page_messages`                                     |
+| Browser     | User name, password, only for the site         | `browser.http_credentials` (empty user name: no credentials)    |
+| Screenshots | Screenshot when a node succeeds, fails         | `screenshots.on_success`, `screenshots.on_failure`              |
+| Recordings  | Video, network log, diagnostic trace           | `artifacts.*`: off, when the run fails, always                  |
+| Measures    | Detail level, duration of a step               | `measures.default_detail`, `measures.timing_source`             |
+| Measures    | Read the measures declared in code             | `measures.declared_from_code`                                   |
+| Measures    | Warning after, critical after                  | `measures.warning_ms`, `measures.critical_ms` (empty: no limit) |
+
+- **An optional setting that is emptied** (time zone, user agent, color scheme, origin, limits)
+  is taken out of the file, not written as an empty text.
+- **A value that is not valid is never written.** The field says what is wrong and what is
+  accepted: a viewport side under 1 or not whole, a scale factor that is not above 0, a locale
+  that is not a language tag, a time zone that the browser does not know, an origin with a path.
+  The command refuses the same values, so an assistant cannot write them either.
+- **The password of the HTTP credentials** is a secret parameter of the test case, chosen in a
+  list; a new user name takes the first one. Without a secret parameter the user name is refused
+  with a sentence that says to add one in the Outline. The parameter follows a new name, and it
+  cannot be removed while the credentials name it.
+- **A new viewport or scale factor** makes the pictures of the vision nodes no longer fit: those
+  nodes show their warning until their pictures are taken again.
+- **Read-only** follows the properties of a node: the panel takes no change while a run goes on
+  or the changes of an assistant wait for the review. A report and a comparison have no panel.
+- **Nothing keeps a copy.** A recording and the inspector read the browser settings from the
+  model when they start, and a run saves the test case first, so a change counts at once.
+- `screenshots.definition` is not shown: neither the runtime nor Studio reads it. Whether a
+  recording takes definition screenshots is the setting `recorder.screenshots` of Studio.
+
+```mermaid
+flowchart LR
+    FIELD["TestcaseSettings.vue: a field"]
+    EDITOR["TestcaseEditor.execute"]
+    COMMAND["commands.ts: updateSettings"]
+    FILE[("testcase.json: settings")]
+    RUN["Run, recording, inspector"]
+    FIELD -->|"update_settings with the changed settings"| EDITOR
+    EDITOR -->|"applyCommand"| COMMAND
+    COMMAND -->|"refusal: a sentence for the field"| FIELD
+    COMMAND -->|"new model, one step of undo"| EDITOR
+    EDITOR -->|"onChange: the model, shown again"| FIELD
+    EDITOR -->|"save"| FILE
+    FILE -->|"a run reads the saved file"| RUN
+    EDITOR -->|"browserSettings of the model, when a recording starts"| RUN
+```
+
+_From a field to a run. The command checks the change against the schema of the settings and
+the rules above; a refused change leaves the model as it was. A run uses the saved file, which
+Studio saves before it runs; a recording and the inspector take the browser settings of the
+model in the editor._
 
 ### Opening, saving and checking a test case
 
