@@ -8,6 +8,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
+import { afterEach } from "vitest";
 
 export const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
 export const applicationFolder = join(import.meta.dirname, "..");
@@ -25,6 +26,24 @@ export async function openSettings(page: Page): Promise<void> {
   await page.click('[data-test="settings-button"]');
   await page.waitForSelector('[data-test="settings"]');
 }
+
+/**
+ * What the main process of each started application wrote on its standard error during the
+ * current test (its log, such as a settings file that could not be written), shown when the test
+ * fails. The entry of a closed application goes after the test that closed it. The hook runs after
+ * every test of each file that imports this module.
+ */
+const mainErrors = new Map<ElectronApplication, { text: string; closed: boolean }>();
+
+afterEach(({ task }) => {
+  for (const [application, entry] of mainErrors) {
+    if (task.result?.state === "fail" && entry.text !== "") {
+      console.error(`Standard error of the main process during "${task.name}":\n${entry.text}`);
+    }
+    entry.text = "";
+    if (entry.closed) mainErrors.delete(application);
+  }
+});
 
 export interface Started {
   readonly application: ElectronApplication;
@@ -65,6 +84,11 @@ export async function start({
     args: [applicationFolder, `--user-data-dir=${userData}`],
     env,
   });
+  const errors = { text: "", closed: false };
+  mainErrors.set(application, errors);
+  application.process().stderr?.on("data", (chunk: Buffer) => {
+    errors.text += chunk.toString("utf8");
+  });
   const page = await application.firstWindow();
   // macOS cuts a new window to its screen, and the screen of a machine of the workflow is small.
   if (process.platform === "darwin") {
@@ -80,6 +104,7 @@ export async function start({
       // Changes that a test leaves are lost without a question.
       await answerDialogs(application, { discard: true });
       await application.close();
+      errors.closed = true;
       if (given === undefined) await rm(userData, { recursive: true, force: true, maxRetries: 5 });
     },
   };

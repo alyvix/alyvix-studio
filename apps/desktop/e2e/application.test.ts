@@ -77,6 +77,14 @@ function questionsAsked(application: ElectronApplication): Promise<number> {
   return application.evaluate(() => (globalThis as { questions?: number }).questions ?? 0);
 }
 
+/**
+ * How long a test waits for a settings file that the window changed. A write of the main process
+ * may take about a second by itself: on Windows it tries the rename again for about 0.9 s while
+ * another program (a virus scanner, the watcher of Studio) has the file open (`replace` in
+ * src/main/files.ts), after the flush to the disk. The default second of a poll is shorter.
+ */
+const SETTINGS_WRITE_MS = 5_000;
+
 async function settingsOnDisk(file: string): Promise<unknown> {
   try {
     return JSON.parse(await readFile(file, "utf8"));
@@ -733,7 +741,7 @@ describe("the theme and the settings", () => {
     );
     await page.locator('label[for="' + (await idOf('[data-test="theme-dark"]')) + '"]').click();
     await expect
-      .poll(() => settingsOnDisk(started.settingsFile))
+      .poll(() => settingsOnDisk(started.settingsFile), { timeout: SETTINGS_WRITE_MS })
       .toEqual({
         appearance: { theme: "dark" },
         mine: { kept: true },
@@ -748,6 +756,7 @@ describe("the theme and the settings", () => {
       .poll(
         async () =>
           ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
+        { timeout: SETTINGS_WRITE_MS },
       )
       .toEqual({ far_view: false, far_view_zoom: 0.5 });
 
@@ -756,6 +765,7 @@ describe("the theme and the settings", () => {
       .poll(
         async () =>
           ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
+        { timeout: SETTINGS_WRITE_MS },
       )
       .toBeUndefined();
     // The page shows the defaults after the file is written, not at the same moment.
@@ -770,6 +780,7 @@ describe("the theme and the settings", () => {
       .poll(
         async () =>
           ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
+        { timeout: SETTINGS_WRITE_MS },
       )
       .toEqual({ far_view_zoom: 1 });
     await page.click('[data-test="settings-button"]');
@@ -808,6 +819,7 @@ describe("the theme and the settings", () => {
     await expect
       .poll(
         async () => ((await settingsOnDisk(started.settingsFile)) as { editor?: object }).editor,
+        { timeout: SETTINGS_WRITE_MS },
       )
       .toEqual({ shortcuts: { find: "Control+K" } });
     await expect.poll(() => page.textContent('[data-test="shortcut-find"]')).toBe("Control+K");
@@ -825,6 +837,7 @@ describe("the theme and the settings", () => {
     await expect
       .poll(
         async () => ((await settingsOnDisk(started.settingsFile)) as { editor?: object }).editor,
+        { timeout: SETTINGS_WRITE_MS },
       )
       .toBeUndefined();
     await expect
@@ -896,6 +909,7 @@ test("the borders of the panels resize and hide them, and the sizes are remember
         async () =>
           ((await settingsOnDisk(settingsFile)) as { editor?: { panels?: object } } | null)?.editor
             ?.panels,
+        { timeout: SETTINGS_WRITE_MS },
       )
       .toEqual({ left: 196, right: 352, bottom: 192, assistant: 384 });
 
@@ -1479,6 +1493,7 @@ describe("the panel of the assistant", () => {
         async () =>
           ((await settingsOnDisk(started.settingsFile)) as { editor?: { panels?: object } } | null)
             ?.editor?.panels,
+        { timeout: SETTINGS_WRITE_MS },
       )
       .toMatchObject({ assistant: 408 });
     await page.keyboard.press("Enter");
@@ -5292,7 +5307,9 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
     await openSettings(page);
     await page.locator('[data-test="debug-ide-vscode"]').check({ force: true });
     await expect
-      .poll(async () => (await settingsOnDisk(started.settingsFile)) as object)
+      .poll(async () => (await settingsOnDisk(started.settingsFile)) as object, {
+        timeout: SETTINGS_WRITE_MS,
+      })
       .toMatchObject({ debug: { ide: "vscode" } });
     // The file is written before the window hears the new choice.
     await expect.poll(() => page.locator('[data-test="debug-ide-command"]').count()).toBe(0);
@@ -5309,7 +5326,9 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
     await page.fill(command, "myeditor {file}:{line}");
     await page.locator(command).blur();
     await expect
-      .poll(async () => (await settingsOnDisk(started.settingsFile)) as object)
+      .poll(async () => (await settingsOnDisk(started.settingsFile)) as object, {
+        timeout: SETTINGS_WRITE_MS,
+      })
       .toMatchObject({ debug: { ide: "other", ide_command: "myeditor {file}:{line}" } });
   });
 });

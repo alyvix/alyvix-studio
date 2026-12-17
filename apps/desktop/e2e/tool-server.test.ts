@@ -88,24 +88,34 @@ async function content(client: Client, name: string, input: object = {}): Promis
 interface ProcessEntry {
   readonly pid: number;
   readonly parent: number;
+  /**
+   * When the process started, in milliseconds; 0 where the system keeps the parent id true. Windows
+   * keeps the id of a parent that has ended, and gives that id again to a new process: without the
+   * time, the processes of an old parent would look like children of the new one.
+   */
+  readonly started: number;
   readonly name: string;
 }
 
-/** The id, the parent id and the name of every process of the machine. */
+/** The id, the parent id, the start and the name of every process of the machine. */
 async function processTable(): Promise<ProcessEntry[]> {
   // Node.js has no list of processes: the tool of the system gives it.
-  const { stdout } =
-    process.platform === "win32"
-      ? await promisify(execFile)("powershell.exe", [
-          "-NoProfile",
-          "-Command",
-          'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }',
-        ])
-      : await promisify(execFile)("ps", ["-A", "-o", "pid=,ppid=,comm="]);
+  const windows = process.platform === "win32";
+  const { stdout } = windows
+    ? await promisify(execFile)("powershell.exe", [
+        "-NoProfile",
+        "-Command",
+        "Get-CimInstance Win32_Process | ForEach-Object { " +
+          "$started = if ($_.CreationDate) { [math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) } else { 0 }; " +
+          '"$($_.ProcessId) $($_.ParentProcessId) $started $($_.Name)" }',
+      ])
+    : await promisify(execFile)("ps", ["-A", "-o", "pid=,ppid=,comm="]);
   return stdout.split("\n").flatMap((line) => {
-    const [pid = NaN, parent = NaN, ...name] = line.trim().split(/\s+/);
-    return Number.isInteger(Number(pid)) && Number.isInteger(Number(parent))
-      ? [{ pid: Number(pid), parent: Number(parent), name: name.join(" ") }]
+    const fields = line.trim().split(/\s+/);
+    const [pid, parent, started] = [fields[0], fields[1], windows ? fields[2] : "0"].map(Number);
+    const name = fields.slice(windows ? 3 : 2).join(" ");
+    return [pid, parent, started].every(Number.isInteger)
+      ? [{ pid: pid ?? 0, parent: parent ?? 0, started: started ?? 0, name }]
       : [];
   });
 }
@@ -113,11 +123,15 @@ async function processTable(): Promise<ProcessEntry[]> {
 /** Every process that `root` started, and the ones they started. */
 async function descendants(root: number): Promise<ProcessEntry[]> {
   const table = await processTable();
+  const rootEntry = table.find(({ pid }) => pid === root);
+  if (rootEntry === undefined) return [];
   const found: ProcessEntry[] = [];
-  for (let waiting = [root]; waiting.length > 0;) {
-    const children = table.filter(({ parent }) => waiting.includes(parent));
+  for (let waiting = [rootEntry]; waiting.length > 0;) {
+    const children = table.filter((entry) =>
+      waiting.some(({ pid, started }) => entry.parent === pid && entry.started >= started),
+    );
     found.push(...children);
-    waiting = children.map(({ pid }) => pid);
+    waiting = children;
   }
   return found;
 }
