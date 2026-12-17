@@ -8,7 +8,6 @@ import "./canvas.css";
 import {
   canBeAdded,
   copyNodes,
-  isGraphEntry,
   pasteCommands,
   type Command,
   type GraphRef,
@@ -875,7 +874,8 @@ async function placeNew(): Promise<void> {
 /**
  * The canvas was fitted to nodes that lay on each other: once they have their places it shows
  * the node it was asked for, or else the whole graph. A graph too long to read as a whole (a
- * converted script, for example) opens at a working zoom on its first node.
+ * converted script, for example) opens on its first nodes, from Start, at a zoom where they can
+ * be read.
  */
 async function viewPlaced(): Promise<void> {
   // The library takes the new places first.
@@ -886,31 +886,26 @@ async function viewPlaced(): Promise<void> {
   }
   const library = flow.value;
   const canvas = root.value;
-  const graph = view.value;
   const boxes = measured(nodes.value);
-  const entry = boxes.find(({ id }) => isGraphEntry(graph?.node(id)?.type ?? ""));
-  if (library === undefined || canvas === undefined || entry === undefined) {
-    zoomTo(false);
-    return;
-  }
-  const { clientWidth: width, clientHeight: height } = canvas;
+  if (library === undefined || canvas === undefined) return;
   const left = Math.min(...boxes.map((box) => box.x));
   const top = Math.min(...boxes.map((box) => box.y));
   const right = Math.max(...boxes.map((box) => box.x + box.width));
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   // The zoom at which the whole graph fits the canvas.
-  if (Math.min(width / (right - left), height / (bottom - top)) >= props.rendering.farViewZoom) {
+  const whole = Math.min(canvas.clientWidth / (right - left), canvas.clientHeight / (bottom - top));
+  if (whole >= props.rendering.farViewZoom) {
     zoomTo(false);
     return;
   }
-  // The first node at the top of the canvas, or at its left when the graph runs to the right.
-  const middle = { x: entry.x + entry.width / 2, y: entry.y + entry.height / 2 };
-  await library.setViewport(
-    (graph?.layout?.orientation ?? "vertical") === "vertical"
-      ? { zoom: 1, x: width / 2 - middle.x, y: NEW_NODES_GAP - entry.y }
-      : { zoom: 1, x: NEW_NODES_GAP - entry.x, y: height / 2 - middle.y },
-  );
+  // The layout starts the graph with Start: the first nodes along the direction of the graph.
+  const along = (view.value?.layout?.orientation ?? "vertical") === "vertical" ? "y" : "x";
+  const first = [...boxes].sort((one, other) => one[along] - other[along]).slice(0, FIRST_NODES);
+  await library.fitView({ maxZoom: 1, nodes: first.map(({ id }) => ({ id })) });
 }
+
+/** How many nodes a graph too long to read as a whole opens on. */
+const FIRST_NODES = 3;
 
 /** The room between the nodes a graph had and the ones that got a place by themselves. */
 const NEW_NODES_GAP = 80;

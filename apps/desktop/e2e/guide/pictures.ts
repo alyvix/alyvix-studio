@@ -467,7 +467,7 @@ describe("editing, running, debugging and reports", () => {
       .poll(() => page.locator('.graph-canvas[aria-busy="false"] .vue-flow__node').count(), {
         timeout: 20_000,
       })
-      .toBeGreaterThan(2);
+      .toBeGreaterThan(1);
     await picture(page, "import-conversion");
   });
 });

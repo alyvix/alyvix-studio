@@ -2437,7 +2437,7 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
     expect(piled).toBe(0);
     await page.waitForSelector('.graph-canvas[aria-busy="false"]');
 
-    // The whole graph is too long to read: the canvas opens at a working zoom, Start at the top.
+    // The whole graph is too long to read: the canvas opens on its first nodes, Start at the top.
     expect(await page.locator(".graph-canvas--far").count()).toBe(0);
     const canvas = await page.locator(".graph-canvas").boundingBox();
     const start = await page.locator(canvasNode("n1")).boundingBox();
@@ -2446,7 +2446,8 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
     if (canvas !== null && start !== null) {
       expect(start.y - canvas.y).toBeGreaterThan(0);
       expect(start.y - canvas.y).toBeLessThan(canvas.height / 4);
-      expect(Math.abs(start.x + start.width / 2 - (canvas.x + canvas.width / 2))).toBeLessThan(4);
+      expect(start.x).toBeGreaterThan(canvas.x);
+      expect(start.x + start.width).toBeLessThan(canvas.x + canvas.width);
     }
 
     // Zoomed to fit, the whole graph is in the far view. Another graph opened from there shows

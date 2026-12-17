@@ -23,8 +23,9 @@ a script into a test case. The script itself does not change.
    where to keep it.
 
 The canvas shows the new test case once Studio has put its nodes in order. A test case too long
-to read on one screen opens on its **Start** node, at a size where you can read the nodes: scroll
-down to follow them, or click **Whole graph** at the top right of the canvas to see all of it.
+to read on one screen opens on its first nodes, from **Start**, at a size where you can read
+them: scroll down to follow them, or click **Whole graph** at the top right of the canvas to see
+all of it.
 
 ## Read the notes of the conversion
 

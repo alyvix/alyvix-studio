@@ -426,9 +426,9 @@ them out; there is nothing to undo, and a file that was just opened still counts
 they have their places the nodes lie on each other, so the canvas hides the graph
 (`graph-canvas--placing`, `aria-busy`) and puts every node in the page, for the library to
 measure them all. Then it shows the whole graph, or, when the whole graph would be below the far
-view level, the Start node (or the entry of a function) at zoom 1, at the top of the canvas (at
-its left for a horizontal graph). This holds for every way a graph reaches the canvas: an import,
-an opened file or server copy, a recovery copy, a report.
+view level, its first three nodes along the direction of the graph, which start with Start (or
+the entry of a function), at a zoom of at most 1. This holds for every way a graph reaches the
+canvas: an import, an opened file or server copy, a recovery copy, a report.
 
 **Large graphs.** Four advanced settings of the user decide how much is in the page (see
 [settings.md](settings.md)); the defaults keep a graph of 2 000 nodes usable on a
