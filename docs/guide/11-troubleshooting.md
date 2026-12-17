@@ -62,6 +62,7 @@ names the command to run with that Python.
 | Studio says                                                                               | What to do                                                                                        |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Studio could not reach … Check the address and the network, then try again.               | Check the **Address of the server** of the profile, and your network                              |
+| This is not a whole personal access token …                                               | Copy the token again from the server, whole, and paste it                                         |
 | The server did not accept the sign-in: the token is not valid, or it expired.             | Make a new token on the server and sign in again                                                  |
 | The server knows you, but your role does not allow reading the test cases of the tenant … | Check the **Tenant** of the profile, or ask the administrator for a role                          |
 | This computer does not trust the certificate of …                                         | Compare the fingerprint with the one of the administrator (see [chapter 7](07-server.md#sign-in)) |

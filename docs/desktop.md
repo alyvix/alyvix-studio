@@ -1011,7 +1011,7 @@ sequenceDiagram
     participant C as Session of the servers (Chromium)
     participant S as Alyvix Server
     W->>M: servers.sign_in { profile, token }
-    M->>M: the token must match axp_ and 64 hexadecimal digits (token_invalid)
+    M->>M: the token must match axp_ and 64 hexadecimal digits in lower case (token_invalid)
     M->>C: GET /alpha/v1/{tenant}/testcases?limit=1
     C-->>M: certificate refused: unknown authority (setCertificateVerifyProc)
     M->>M: a new session: Chromium keeps refusals in the old one

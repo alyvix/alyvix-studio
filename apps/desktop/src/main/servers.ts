@@ -20,8 +20,8 @@ import {
 import { PROFILE_FIELDS_SCHEMA } from "../shared/ipc.js";
 import { writeAtomically } from "./files.js";
 import {
-  ACCESS_TOKEN_PATTERN,
   apiAddress,
+  checkAccessToken,
   providerOf,
   serverAddress,
   signInAtProvider,
@@ -232,12 +232,7 @@ export class ServerProfiles {
     }
     // The vault must take the token before the user signs in for it.
     await this.#vault.has(tokenScope(name), "token");
-    if (profile.method === "token" && (typed === undefined || !ACCESS_TOKEN_PATTERN.test(typed))) {
-      throw new HostError(
-        "token_invalid",
-        "A personal access token starts with axp_ followed by 64 letters and digits. Copy it again from the server.",
-      );
-    }
+    if (profile.method === "token") checkAccessToken(typed);
     const waiting = new AbortController();
     this.#waiting.set(name, waiting);
     try {

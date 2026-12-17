@@ -16,8 +16,17 @@ import { HostError } from "@alyvix/editor-ui/host";
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** A personal access token of the server: `axp_` and 64 hexadecimal digits. */
-export const ACCESS_TOKEN_PATTERN = /^axp_[0-9a-f]{64}$/;
+/** A personal access token of the server: `axp_` and 64 hexadecimal digits in lower case. */
+const ACCESS_TOKEN_PATTERN = /^axp_[0-9a-f]{64}$/;
+
+/** Fails with `token_invalid`, and the rule in words, when `typed` is not an access token. */
+export function checkAccessToken(typed: string | undefined): asserts typed is string {
+  if (typed !== undefined && ACCESS_TOKEN_PATTERN.test(typed)) return;
+  throw new HostError(
+    "token_invalid",
+    "This is not a whole personal access token: a token is axp_ followed by 64 characters, each a digit 0 to 9 or a small letter a to f, with no spaces. Copy the token again from the server, whole, and paste it here.",
+  );
+}
 
 /** How long Studio waits for the user to finish in the browser. */
 export const BROWSER_WAIT_MS = 5 * 60 * 1000;

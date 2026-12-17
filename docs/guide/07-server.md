@@ -27,8 +27,9 @@ can read.
 ## Sign in
 
 1. Click **Sign in** on the profile.
-2. With a personal access token: make a token on the server (it starts with `axp_`), paste it
-   into **Personal access token**, and click **Sign in**.
+2. With a personal access token: make a token on the server and copy it whole: it is
+   `axp_` followed by 64 digits and small letters a to f. Paste it into **Personal access token**,
+   and click **Sign in**.
 
    ![The field for the personal access token](images/server-token.png)
 

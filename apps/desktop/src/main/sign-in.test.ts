@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import {
   apiAddress,
+  checkAccessToken,
   providerOf,
   serverAddress,
   signInAtProvider,
@@ -136,6 +137,32 @@ test("a token or a code goes only to https, or to http on this machine", () => {
   expect(apiAddress("https://neteye.example.com/alyvix/", "sign-in")).toBe(
     "https://neteye.example.com/alyvix/alpha/v1/sign-in",
   );
+});
+
+test("a token of the wrong shape is refused with the rule that Studio applies", () => {
+  expect(() => {
+    checkAccessToken(TOKEN);
+  }).not.toThrow();
+  // Capital letters, letters after f, a character missing, a space, or nothing at all.
+  const wrongs = [
+    `axp_${"AB".repeat(32)}`,
+    `axp_${"gh".repeat(32)}`,
+    TOKEN.slice(0, -1),
+    ` ${TOKEN}`,
+    undefined,
+  ];
+  for (const wrong of wrongs) {
+    expect(() => {
+      checkAccessToken(wrong);
+    }).toThrow(
+      expect.objectContaining({
+        code: "token_invalid",
+        message: expect.stringContaining(
+          "64 characters, each a digit 0 to 9 or a small letter a to f",
+        ) as unknown,
+      }),
+    );
+  }
 });
 
 test("the server names its identity provider, and a token is tried on the tenant", async () => {

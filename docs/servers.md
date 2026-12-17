@@ -8,7 +8,7 @@ What the window shows of the server profiles, the vault and the test cases of an
 address (`https://`; plain `http://` only for this computer), the tenant and the way to sign in:
 
 - **With a personal access token**: the user makes the token on the server (`axp_` followed by 64
-  hexadecimal digits) and pastes it. Studio tries it on the testcases of the tenant before it keeps
+  hexadecimal digits in lower case, the one rule of `checkAccessToken` in `sign-in.ts`) and pastes it. Studio tries it on the testcases of the tenant before it keeps
   it, so the token needs at least the role viewer there.
 - **At the identity provider of the server**: Studio asks the server which provider it uses
   (`GET /alpha/v1/sign-in`, the one route of the server that needs no token), then signs the user
