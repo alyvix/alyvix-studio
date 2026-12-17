@@ -10,6 +10,7 @@ import { lstat, symlink, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { dialog, Menu } from "electron";
+import { administratorScript, shellQuoted } from "./command-line-script.js";
 
 const LINK = "/usr/local/bin/alyvix-studio";
 
@@ -77,22 +78,21 @@ async function linkAsUser(launcher: string): Promise<void> {
 }
 
 function linkAsAdministrator(launcher: string): Promise<unknown> {
-  const quoted = (text: string): string =>
-    `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-  const script =
-    `do shell script "mkdir -p /usr/local/bin && ln -sfn " & quoted form of ${quoted(launcher)}` +
-    ` & " ${LINK}" with administrator privileges`;
   // The system program that asks for the password of an administrator: Electron has none.
-  return promisify(execFile)("/usr/bin/osascript", ["-e", script], {
+  return promisify(execFile)("/usr/bin/osascript", ["-e", administratorScript(launcher, LINK)], {
     timeout: ADMINISTRATOR_TIMEOUT_MS,
   });
 }
 
 async function failed(launcher: string, error: unknown): Promise<void> {
   console.error("The command line tool could not be installed.", error);
+  const existing = await lstat(LINK).catch(() => undefined);
+  const inTheWay = existing !== undefined && !existing.isSymbolicLink();
   await dialog.showMessageBox({
     type: "warning",
     message: "The command alyvix-studio could not be installed.",
-    detail: `Run this command in a terminal to install it:\nsudo ln -sfn '${launcher}' ${LINK}`,
+    detail: inTheWay
+      ? `${LINK} is already there and is not a link, so Studio leaves it as it is. Move it away, or delete it if you do not need it, then choose Install the Command Line Tool again.`
+      : `Run this command in a terminal to install it:\nsudo ln -sfn ${shellQuoted(launcher)} ${LINK}`,
   });
 }
