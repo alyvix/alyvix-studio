@@ -21,6 +21,7 @@ import {
   MAX_CODE_FILE_BYTES,
   PYTHON_FILE_PATTERN,
   BROWSER_CHANNEL,
+  KEEP_CHANNEL,
   SAVE_CHANNEL,
   SESSION_CHANNEL,
   type HostChannel,
@@ -659,9 +660,9 @@ export function registerHostHandlers(
 
   handle(appOrigin, "updates.current", () => Promise.resolve(updates.current));
 
-  handle(appOrigin, "updates.install", () => {
-    updates.install();
-    return Promise.resolve(null);
+  handle(appOrigin, "updates.install", async () => {
+    await updates.install();
+    return null;
   });
 
   handle(appOrigin, "updates.open_release_page", async () => {
@@ -850,6 +851,11 @@ export function registerHostHandlers(
   handle(appOrigin, "recovery.discard", async (_payload, sender) => {
     await recovery.discard(sender);
     return null;
+  });
+
+  handle(appOrigin, "recovery.kept", (_payload, sender) => {
+    keepWaiters.get(sender)?.();
+    return Promise.resolve(null);
   });
 
   handle(appOrigin, "secrets.store", async ({ scope, name, value }) => {
@@ -1184,6 +1190,34 @@ function codeOf(value: JsonValue | undefined): Record<string, string> {
     Object.entries(value).filter(
       (entry): entry is [string, string] => typeof entry[1] === "string",
     ),
+  );
+}
+
+/** The windows asked for their recovery copy (`keepAllCopies`), and what ends their wait. */
+const keepWaiters = new Map<WebContents, () => void>();
+
+/**
+ * Asks every window to write its recovery copy now, and waits until each one answers that it is
+ * written, at most `timeoutMs`: a window that hangs does not hold back the caller.
+ */
+export async function keepAllCopies(timeoutMs: number): Promise<void> {
+  await Promise.all(
+    BrowserWindow.getAllWindows()
+      .map(({ webContents }) => webContents)
+      .filter((contents) => !contents.isDestroyed())
+      .map(
+        (contents) =>
+          new Promise<void>((done) => {
+            const finish = (): void => {
+              clearTimeout(timer);
+              keepWaiters.delete(contents);
+              done();
+            };
+            const timer = setTimeout(finish, timeoutMs);
+            keepWaiters.set(contents, finish);
+            contents.send(KEEP_CHANNEL);
+          }),
+      ),
   );
 }
 

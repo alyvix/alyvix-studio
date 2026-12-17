@@ -26,6 +26,7 @@ import {
   hasOpenSessions,
   giveFile,
   hasUnsavedChanges,
+  keepAllCopies,
   registerHostHandlers,
   saveThenClose,
 } from "./host.js";
@@ -103,6 +104,9 @@ const LEASE_RELEASE_MS = 3000;
 
 /** The test cases of servers that the windows have open, once the application has started. */
 let serverCopies: ServerCopies | undefined;
+
+/** How long "Restart and update" waits for the recovery copies of the windows. */
+const KEEP_COPIES_MS = 3000;
 
 /** The notice of a newer version, once the application has started. */
 let updates: Updates | undefined;
@@ -217,7 +221,10 @@ async function start(): Promise<void> {
   );
   serverCopies = copies;
   const bundled = bundledRuntime(join(builtFiles, "..", ".."));
-  const found = new Updates((notice) => tellPages(UPDATE_CHANNEL, notice));
+  const found = new Updates(
+    (notice) => tellPages(UPDATE_CHANNEL, notice),
+    () => keepAllCopies(KEEP_COPIES_MS),
+  );
   updates = found;
   // The code of a test case that is debugged, by the id of the test case, for the IDE.
   registerHostHandlers(

@@ -115,6 +115,8 @@ export interface HostRequests {
   };
   "recovery.find": { payload: Record<string, never>; value: FoundRecoveryCopy | null };
   "recovery.discard": { payload: Record<string, never>; value: null };
+  /** The answer to a message on `KEEP_CHANNEL`: the copy of the window is written, if it has one. */
+  "recovery.kept": { payload: Record<string, never>; value: null };
   /** A window names only the secrets of the parameters of test cases. */
   "secrets.store": { payload: SecretKey & { value: string }; value: null };
   "secrets.has": { payload: SecretKey; value: boolean };
@@ -513,6 +515,7 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   "recovery.keep": RECOVERY_COPY_SCHEMA,
   "recovery.find": noProperties,
   "recovery.discard": noProperties,
+  "recovery.kept": noProperties,
   "secrets.store": {
     type: "object",
     properties: { ...parameterSecret, value: { type: "string", maxLength: MAX_SECRET_LENGTH } },
@@ -697,6 +700,11 @@ export interface DesktopApi {
   onSettingsChanged(listener: (changes: JsonObject) => void): () => void;
   /** The main process asks for a save. Returns the function that ends the listening. */
   onSaveRequested(listener: () => void): () => void;
+  /**
+   * The main process asks for the recovery copy now. Returns the function that ends the
+   * listening.
+   */
+  onKeepRequested(listener: () => void): () => void;
   /** The answers of assistants. Returns the function that ends the listening. */
   onAssistantAnswer(listener: (answer: AssistantAnswer) => void): () => void;
   /** How the browser of web pages gets ready. Returns the function that ends the listening. */
@@ -721,6 +729,12 @@ export const DROPPED_CHANNEL = "testcases.dropped";
  * answers with `testcases.save_done`.
  */
 export const SAVE_CHANNEL = "testcases.save_requested";
+
+/**
+ * The channel on which the main process asks the window to write its recovery copy now, before
+ * the program restarts on an update; the window answers with `recovery.kept`.
+ */
+export const KEEP_CHANNEL = "recovery.keep_requested";
 
 /** The channel on which the main process tells the window which settings changed. */
 export const SETTINGS_CHANNEL = "settings.changed";

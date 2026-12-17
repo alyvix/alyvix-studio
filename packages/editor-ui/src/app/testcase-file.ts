@@ -894,6 +894,12 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     return !modified.value;
   });
 
+  // The host ends the editor without asking (an update): the copy waits for no timer.
+  const keepRequests = host.recovery.onKeepRequested(async () => {
+    clearTimeout(keepTimer);
+    await keep();
+  });
+
   function changeCode(file: string, text: string): void {
     if (code.value[file] === text) return;
     code.value = { ...code.value, [file]: text };
@@ -988,6 +994,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       clearTimeout(keepTimer);
       stopListening();
       saveRequests.dispose();
+      keepRequests.dispose();
       codeListener?.dispose();
     },
   };

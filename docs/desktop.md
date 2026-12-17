@@ -1302,8 +1302,10 @@ gets._
   for each Studio process, and downloaded when it is missing, by `browser.ts` with the commands
   of the runtime; see [installers.md](installers.md), "The browser".
 - **Updates.** An installed Studio looks for a newer version once after its windows open
-  (`updates.ts`); see [installers.md](installers.md), "Updates". After "Restart and update" the
-  windows close without asking about unsaved changes (`asksBeforeClosing` in `main.ts`): their
+  (`updates.ts`); see [installers.md](installers.md), "Updates". On "Restart and update" the main
+  process first asks every window to write its recovery copy now (`keepAllCopies` in `host.ts`,
+  channel `recovery.keep_requested`, answer `recovery.kept`, at most 3 seconds); then the windows
+  close without asking about unsaved changes (`asksBeforeClosing` in `main.ts`), and their
   recovery copies offer them again at the next start.
 - **Time limits.** A command without an answer for 60 seconds means a runtime that hangs: the
   command fails with `runtime_timeout` and the process is ended. `shutdown` has 10 seconds.

@@ -21,6 +21,7 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
   tell(message: SessionMessage): void;
   settingsChanged(changes: JsonObject): void;
   requestSave(): void;
+  requestKeep(): void;
   answer(answer: AssistantAnswer): void;
   browserState(state: BrowserState): void;
 } {
@@ -28,11 +29,13 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
   let listener: (message: SessionMessage) => void = () => undefined;
   let settingsListener: (changes: JsonObject) => void = () => undefined;
   let saveListener: () => void = () => undefined;
+  let keepListener: () => void = () => undefined;
   let answerListener: (answer: AssistantAnswer) => void = () => undefined;
   let browserListener: (state: BrowserState) => void = () => undefined;
   return {
     browserState: (state) => browserListener(state),
     requestSave: () => saveListener(),
+    requestKeep: () => keepListener(),
     answer: (answer) => answerListener(answer),
     asked,
     tell: (message) => listener(message),
@@ -52,6 +55,10 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
       },
       onSaveRequested: (given) => {
         saveListener = given;
+        return () => undefined;
+      },
+      onKeepRequested: (given) => {
+        keepListener = given;
         return () => undefined;
       },
       onAssistantAnswer: (given) => {
@@ -192,6 +199,29 @@ test("a save that the main process asks for is done by the editor and answered",
   requestSave();
   await expect.poll(() => asked).toHaveLength(3);
   expect(asked.at(-1)).toEqual(["testcases.save_done", { saved: false }]);
+});
+
+test("a recovery copy that the main process asks for is written and answered", async () => {
+  const { api, asked, requestKeep } = fakeApi({});
+  const host = createDesktopHost(api);
+  // No editor listens: the answer comes at once.
+  requestKeep();
+  await expect.poll(() => asked).toEqual([["recovery.kept", {}]]);
+
+  const written: string[] = [];
+  const listening = host.recovery.onKeepRequested(() => {
+    written.push("copy");
+    return Promise.resolve();
+  });
+  requestKeep();
+  await expect.poll(() => asked).toHaveLength(2);
+  expect(written).toEqual(["copy"]);
+  listening.dispose();
+  // A copy that fails is answered too: the update is not held.
+  host.recovery.onKeepRequested(() => Promise.reject(new Error("no disk")));
+  requestKeep();
+  await expect.poll(() => asked).toHaveLength(3);
+  expect(asked.at(-1)).toEqual(["recovery.kept", {}]);
 });
 
 test("the parts that are not built yet say so", async () => {

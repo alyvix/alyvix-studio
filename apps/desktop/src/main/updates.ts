@@ -16,10 +16,15 @@ export class Updates {
   private notice: UpdateNotice | null = null;
   private restarting = false;
   private readonly announce: (notice: UpdateNotice | null) => void;
+  private readonly keepCopies: () => Promise<void>;
 
-  /** `announce` gives a notice, or null when it goes away, to every window. */
-  constructor(announce: (notice: UpdateNotice | null) => void) {
+  /**
+   * `announce` gives a notice, or null when it goes away, to every window. `keepCopies` has
+   * every window write its recovery copy before the program ends for the update.
+   */
+  constructor(announce: (notice: UpdateNotice | null) => void, keepCopies: () => Promise<void>) {
     this.announce = announce;
+    this.keepCopies = keepCopies;
   }
 
   get current(): UpdateNotice | null {
@@ -59,10 +64,14 @@ export class Updates {
     });
   }
 
-  /** "Restart and update": the installer runs once Studio has ended, and starts Studio again. */
-  install(): void {
+  /**
+   * "Restart and update": every window writes its recovery copy, then the installer runs once
+   * Studio has ended, and starts Studio again.
+   */
+  async install(): Promise<void> {
     if (this.notice?.mode !== "install" || this.restarting) return;
     this.restarting = true;
+    await this.keepCopies();
     // Silent, as the installers workflow checks the update of the Windows installer.
     electronUpdater.autoUpdater.quitAndInstall(true, true);
   }

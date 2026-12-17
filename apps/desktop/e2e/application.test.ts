@@ -574,9 +574,12 @@ describe("the window", () => {
         "droppedFile",
         "invoke",
         "onAssistantAnswer",
+        "onBrowserState",
+        "onKeepRequested",
         "onSaveRequested",
         "onSessionMessage",
         "onSettingsChanged",
+        "onUpdateNotice",
       ],
     });
   });

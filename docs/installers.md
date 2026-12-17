@@ -247,6 +247,8 @@ sequenceDiagram
         M->>G: download of the installer (or the .zip of macOS)
         M-->>W: updates.notice: install
         W->>M: "Restart and update"
+        M-->>W: recovery.keep_requested
+        W->>M: recovery.kept (the copy is written; at most 3 s)
         Note over M: the windows close without asking, the installer runs, Studio starts again
     else a newer version, any other build
         G-->>M: version
@@ -263,8 +265,10 @@ a corner of every window, takes no focus, and shows the notes of the release as 
 - **A signed build of Windows or macOS** downloads the new version in the background and checks
   its SHA-512; on Windows electron-updater also checks that the new installer is signed by the
   same publisher. The notice then offers **Restart and update** and **Later**. Studio never
-  restarts unless the user chooses it. On restart a window with unsaved changes does not ask: its
-  recovery copy offers the changes again when Studio starts. The Windows installer runs without
+  restarts unless the user chooses it. On restart a window with unsaved changes does not ask:
+  every window first writes its recovery copy at once, without the wait of one second after the
+  last change, and the recovery copy offers the changes again when Studio starts. A window that
+  does not answer in 3 seconds does not hold the update. The Windows installer runs without
   pages and keeps the folder and the choice of one user or all users. When the update cannot be
   installed, the notice offers the release page instead.
 - **Every other build** (unsigned builds, the Linux packages and the AppImage) only says that a

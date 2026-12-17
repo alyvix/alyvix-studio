@@ -121,6 +121,8 @@ interface Fake {
   answer: UnsavedAnswer;
   /** Asks for a save, as a host does before it closes the editor. */
   requestSave: () => Promise<boolean>;
+  /** Asks for the recovery copy now, as a host does before it restarts on an update. */
+  requestKeep: () => Promise<void>;
   /** Tells the editor that the IDE saved a code file. */
   codeChanged: ((file: string, text: string) => void) | undefined;
   /** What the editor gave to the IDE. */
@@ -145,6 +147,7 @@ function fake(): Fake {
     savePick: { kind: "file", path: "C:\\cases\\copy.alyvix" },
     answer: "cancel",
     requestSave: () => Promise.resolve(false),
+    requestKeep: () => Promise.resolve(),
     codeChanged: undefined,
     opened: [],
     install: () => Promise.resolve(),
@@ -201,6 +204,10 @@ function fake(): Fake {
       discard: () => {
         state.discarded++;
         return Promise.resolve();
+      },
+      onKeepRequested: (listener: () => Promise<void>) => {
+        state.requestKeep = listener;
+        return { dispose: () => undefined };
       },
     },
   } as unknown as HostBridge;
@@ -764,6 +771,15 @@ describe("useTestcaseFile", () => {
 
     file.editor.value.undo();
     await file.save();
+    await vi.advanceTimersByTimeAsync(RECOVERY_DELAY_MS);
+    expect(runtime.kept).toHaveLength(1);
+  });
+
+  test("a change is kept at once when the host asks, before the program restarts", async () => {
+    const file = await opened();
+    file.editor.value.execute(moveStart);
+    await runtime.requestKeep();
+    expect(runtime.kept).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(RECOVERY_DELAY_MS);
     expect(runtime.kept).toHaveLength(1);
   });

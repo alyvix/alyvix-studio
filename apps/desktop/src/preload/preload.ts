@@ -12,6 +12,7 @@ import {
   UPDATE_CHANNEL,
   DESKTOP_API_NAME,
   DROPPED_CHANNEL,
+  KEEP_CHANNEL,
   SAVE_CHANNEL,
   SESSION_CHANNEL,
   SETTINGS_CHANNEL,
@@ -41,6 +42,11 @@ const api: DesktopApi = {
     const forward = (): void => listener();
     ipcRenderer.on(SAVE_CHANNEL, forward);
     return () => ipcRenderer.removeListener(SAVE_CHANNEL, forward);
+  },
+  onKeepRequested: (listener) => {
+    const forward = (): void => listener();
+    ipcRenderer.on(KEEP_CHANNEL, forward);
+    return () => ipcRenderer.removeListener(KEEP_CHANNEL, forward);
   },
   onAssistantAnswer: (listener) => {
     const forward = (_event: IpcRendererEvent, answer: AssistantAnswer): void => listener(answer);

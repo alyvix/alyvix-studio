@@ -85,6 +85,16 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       .catch(() => undefined);
   });
 
+  let keepListener: (() => Promise<void>) | undefined;
+  api.onKeepRequested(() => {
+    const keeping = keepListener === undefined ? Promise.resolve() : keepListener();
+    // The main process waits for this answer, a short time: a copy that failed is not waited for.
+    void keeping
+      .catch(() => undefined)
+      .then(() => ask("recovery.kept", {}))
+      .catch(() => undefined);
+  });
+
   // The answers of assistants, by the number of their request.
   const answers = new Map<number, (event: AssistantEvent) => void>();
   let lastRequest = 0;
@@ -185,6 +195,14 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       find: () => ask("recovery.find", {}),
       discard: async () => {
         await ask("recovery.discard", {});
+      },
+      onKeepRequested: (listener) => {
+        keepListener = listener;
+        return {
+          dispose: () => {
+            if (keepListener === listener) keepListener = undefined;
+          },
+        };
       },
     },
     secrets: {

@@ -224,6 +224,12 @@ export interface RecoveryAccess {
   find(): Promise<FoundRecoveryCopy | null>;
   /** Deletes the copy that `find` gave. */
   discard(): Promise<void>;
+  /**
+   * The host wants the copy of this editor written now, not after the usual delay: it is about
+   * to end the editor without asking (`UpdateAccess.install`). The listener resolves once the
+   * copy is kept, or at once when nothing is unsaved. Only the last listener is asked.
+   */
+  onKeepRequested(listener: () => Promise<void>): Disposable;
 }
 
 // ------------------------------------------------------------------------------------- runtime

@@ -727,10 +727,11 @@ of the last file the runtime loaded: no picture and no file that a step sends._
   hold, such as screenshots. A runtime started again (for example after its setting changed) gets
   the open file again, and so does the runtime after a file that the editor refused.
 - **Recovery copy.** While there are unsaved changes, a copy of them goes to the host one second
-  after the last change (`host.recovery.keep`); the desktop application keeps it in its user data
-  folder ([docs/desktop.md](docs/desktop.md)). A save, or changes given up, removes it. After a
-  crash the next start offers the copy (`RecoveryNotice`): Restore makes it the unsaved changes of
-  the window, which save to the file they came from; Discard deletes it.
+  after the last change (`host.recovery.keep`), or at once when the host asks for it before a
+  restart on an update (`host.recovery.onKeepRequested`); the desktop application keeps it in its
+  user data folder ([docs/desktop.md](docs/desktop.md)). A save, or changes given up, removes it.
+  After a crash the next start offers the copy (`RecoveryNotice`): Restore makes it the unsaved
+  changes of the window, which save to the file they came from; Discard deletes it.
 - The **Problems** panel at the bottom lists what `validate` found, then the warnings of the
   capture context of the vision nodes, which Studio finds itself ("Drawing on the picture of a
   vision node"). A problem that names a node shows the graph of that node, selects the node and
