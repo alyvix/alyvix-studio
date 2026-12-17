@@ -39,7 +39,9 @@ export interface BrowserReady {
   /**
    * The session for the parts that need the browser: `record.start` (the recording and the
    * inspector) and a run of a test case for which `needed` is true wait for it first, and are
-   * refused with `browser_not_ready` (and `refusal` as message) when it is not there.
+   * refused with `browser_not_ready` (and `refusal` as message) when it is not there. A stop
+   * (`record.stop`, `stop`) while they wait cancels the check or the download instead: nothing
+   * has started in the runtime yet, and the waiting action is refused as above.
    */
   guard(session: RuntimeSession, needed: () => boolean, refusal: string): RuntimeSession;
 }
@@ -72,12 +74,26 @@ export function useBrowserReady(host: HostBridge): BrowserReady {
     }
   }
 
+  async function cancel(): Promise<void> {
+    await host.browser?.cancel();
+  }
+
   function guard(session: RuntimeSession, needed: () => boolean, refusal: string): RuntimeSession {
+    let waiting = 0;
     async function ready(): Promise<void> {
-      if (!(await ensure())) throw new HostError("browser_not_ready", refusal);
+      waiting += 1;
+      try {
+        if (!(await ensure())) throw new HostError("browser_not_ready", refusal);
+      } finally {
+        waiting -= 1;
+      }
     }
     return {
       request: async (method, params) => {
+        if ((method === "record.stop" || method === "stop") && waiting > 0) {
+          await cancel();
+          return {};
+        }
         if (method === "record.start") await ready();
         return session.request(method, params);
       },
@@ -100,9 +116,7 @@ export function useBrowserReady(host: HostBridge): BrowserReady {
   return {
     shown,
     ensure,
-    cancel: async () => {
-      await host.browser?.cancel();
-    },
+    cancel,
     retry: async () => {
       if (await ensure()) state.value = { kind: "ready" };
     },

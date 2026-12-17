@@ -101,6 +101,45 @@ test("a browser that is not there refuses the action, and the dialog keeps the r
   expect(browser.shown.value).toBeUndefined();
 });
 
+test("a stop while the browser downloads cancels the download, and the action does not start", async () => {
+  // The download goes on until it is cancelled, as the host does.
+  const downloads: (() => void)[] = [];
+  const asked: string[] = [];
+  const host = {
+    browser: {
+      ensure: () => {
+        asked.push("ensure");
+        return new Promise<void>((_resolve, reject) =>
+          downloads.push(() =>
+            reject(new HostError("browser_not_ready", "Cancelled.", { reason: "cancelled" })),
+          ),
+        );
+      },
+      cancel: () => {
+        asked.push("cancel");
+        for (const end of downloads.splice(0)) end();
+        return Promise.resolve();
+      },
+      onState: () => ({ dispose: () => undefined }),
+    },
+  } as unknown as HostBridge;
+  const browser = useBrowserReady(host);
+  const sent: string[] = [];
+  const session = browser.guard(sessionThatRecords(sent), () => true, "It did not start.");
+  const recording = session.request("record.start", {});
+  const running = session.start("run", {}, {}, {});
+  await expect.poll(() => asked).toEqual(["ensure", "ensure"]);
+  expect(await session.request("record.stop", {})).toEqual({});
+  await expect(recording).rejects.toMatchObject({ message: "It did not start." });
+  await expect(running).rejects.toMatchObject({ code: "browser_not_ready" });
+  expect(asked).toEqual(["ensure", "ensure", "cancel"]);
+  expect(browser.shown.value).toBeUndefined();
+  // Nothing reached the runtime; a stop with nothing to wait for goes to it as before.
+  expect(sent).toEqual([]);
+  await session.request("stop", {});
+  expect(sent).toEqual(["stop"]);
+});
+
 test("a user who cancels sees no dialog any more, and Try again ends with the browser ready", async () => {
   let reason = "cancelled";
   const { host, asked } = hostWith(
