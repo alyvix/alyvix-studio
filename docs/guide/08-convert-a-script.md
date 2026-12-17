@@ -37,7 +37,8 @@ each note with its line in the script:
 - Lines that were kept as code.
 - Notes for your information.
 
-A note that names a node leads to it: click the note, and the canvas shows the node.
+A note that names a node leads to it: click the note, and the canvas selects the node and shows
+it. The note about a password, for example, leads to the node that types it.
 
 ![The test case made from a script, and the notes of the conversion](images/import-conversion.png)
 

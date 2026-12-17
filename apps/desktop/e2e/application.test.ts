@@ -2625,6 +2625,29 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
       { ok: true, value: null },
     ]);
   });
+
+  test("the note about a password field leads to the Fill node that types it, which comes into view", async () => {
+    await answerDialogs(started.application, { discard: true });
+    await dropFile(page, join(conversions, "generated_require.js"));
+    await expect.poll(name).toBe("generated_require");
+    const note = page.locator(notes, { hasText: "password field" });
+    await note.waitFor();
+    expect(await note.isDisabled()).toBe(false);
+    await note.click();
+    const fill = page.locator(`${canvasNode("n6")}.selected`);
+    await fill.waitFor();
+    expect(await fill.locator(".testcase-node__title").textContent()).toContain("Fill");
+    const canvas = await page.locator(".graph-canvas").boundingBox();
+    const box = await fill.boundingBox();
+    expect(canvas).not.toBeNull();
+    expect(box).not.toBeNull();
+    if (canvas !== null && box !== null) {
+      expect(box.x).toBeGreaterThanOrEqual(canvas.x);
+      expect(box.y).toBeGreaterThanOrEqual(canvas.y);
+      expect(box.x + box.width).toBeLessThanOrEqual(canvas.x + canvas.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+    }
+  });
 });
 
 describe.skipIf(realPython === "")("test cases on a server, with a runtime", () => {
