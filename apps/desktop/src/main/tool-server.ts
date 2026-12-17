@@ -8,8 +8,9 @@
 // runs, and that output must carry only messages of the protocol.
 
 import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { serveOnStreams, ToolSession } from "@alyvix/mcp-server";
-import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
+import { bundledRuntime, runtimeCommand, RuntimeProcess } from "./runtime/process.js";
 import { SettingsStore } from "./settings.js";
 import { userDataFolder } from "./user-data.js";
 
@@ -32,10 +33,12 @@ export async function serveTools(argv: readonly string[], env: NodeJS.ProcessEnv
   // Only the user reads the folder, as when Studio itself makes it.
   await mkdir(userData, { recursive: true, mode: 0o700 });
   const settings = await SettingsStore.open(userData, () => undefined);
+  // An installed Studio: this module is in resources/app.asar/dist/main.
+  const bundled = bundledRuntime(join(import.meta.dirname, "..", "..", ".."));
   const session = new ToolSession({
     startRuntime: (listeners) =>
       RuntimeProcess.start(
-        runtimeCommand(String(settings.values["runtime.python"]), env),
+        runtimeCommand(String(settings.values["runtime.python"]), env, bundled),
         listeners,
       ),
     allowPageContent: argv.includes(PAGE_CONTENT_SWITCH),

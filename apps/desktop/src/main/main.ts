@@ -23,6 +23,7 @@ import {
   askAboutChanges,
   closeAllSessions,
   hasOpenSessions,
+  giveFile,
   hasUnsavedChanges,
   registerHostHandlers,
   saveThenClose,
@@ -36,6 +37,9 @@ import { SettingsStore } from "./settings.js";
 import { PAGE_CONTENT_SWITCH, TOOL_SERVER_SWITCH } from "./tool-server.js";
 import { USER_DATA_SWITCH } from "./user-data.js";
 import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
+import { filesOfArguments } from "./arguments.js";
+import { showMacMenu } from "./command-line.js";
+import { bundledRuntime } from "./runtime/process.js";
 
 const builtFiles = join(import.meta.dirname, "..");
 
@@ -48,9 +52,24 @@ const toolServer = process.argv.includes(TOOL_SERVER_SWITCH);
 const firstProcess = !toolServer && app.requestSingleInstanceLock();
 if (!toolServer && !firstProcess) app.quit();
 
-/** Opens one more window, once the application has started. */
-let openAnotherWindow: (() => void) | undefined;
-app.on("second-instance", () => openAnotherWindow?.());
+/** Opens one more window, with a file to open in it, once the application has started. */
+let openAnotherWindow: ((file?: string) => void) | undefined;
+
+/** The files to open in the first windows: the arguments of this start, and on macOS its events. */
+const filesAtStart = toolServer ? [] : filesOf(process.argv, process.cwd());
+
+app.on("second-instance", (_event, argv, workingDirectory) => {
+  const files = filesOf(argv, workingDirectory);
+  if (files.length === 0) openAnotherWindow?.();
+  for (const file of files) openAnotherWindow?.(file);
+});
+
+// macOS gives the files that the user opens with Studio as events, also before the start.
+app.on("open-file", (event, path) => {
+  event.preventDefault();
+  if (openAnotherWindow === undefined) filesAtStart.push(path);
+  else openAnotherWindow(path);
+});
 
 // Every page runs in the sandbox of the operating system, whatever a window asks for.
 app.enableSandbox();
@@ -97,7 +116,7 @@ app.on("before-quit", (event) => {
   );
 });
 
-function openWindow(recovery: RecoveryStore): void {
+function openWindow(recovery: RecoveryStore, file: string | undefined): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -113,6 +132,7 @@ function openWindow(recovery: RecoveryStore): void {
       devTools: !app.isPackaged,
     },
   });
+  if (file !== undefined) giveFile(window.webContents, file);
   window.once("ready-to-show", () => window.show());
   window.on("close", (event) => {
     if (!hasUnsavedChanges(window.webContents)) return;
@@ -190,9 +210,13 @@ async function start(): Promise<void> {
     vault,
     servers,
     copies,
+    bundledRuntime(join(builtFiles, "..", "..")),
   );
-  openAnotherWindow = () => openWindow(recovery);
-  openWindow(recovery);
+  openAnotherWindow = (file) => openWindow(recovery, file);
+  if (filesAtStart.length === 0) openWindow(recovery, undefined);
+  for (const file of filesAtStart) openWindow(recovery, file);
+  // Only an installed Studio has the launcher that the menu links.
+  if (process.platform === "darwin" && app.isPackaged) showMacMenu();
 }
 
 /**
@@ -268,6 +292,11 @@ function leaseHolder(): string {
   const holder = user === "" ? `Alyvix Studio on ${hostname()}` : `${user} on ${hostname()}`;
   // The server takes a name of 1 to 100 characters, without control characters.
   return holder.replace(/\p{Cc}/gu, "").slice(0, 100);
+}
+
+/** The files that a start was given, as `filesOfArguments` says. */
+function filesOf(argv: readonly string[], workingDirectory: string): string[] {
+  return filesOfArguments(argv, workingDirectory, app.getAppPath());
 }
 
 /** The frame of the window and what Chromium draws itself follow the theme of the settings. */

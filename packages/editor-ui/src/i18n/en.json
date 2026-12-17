@@ -1024,8 +1024,12 @@
     "runtime": {
       "title": "Runtime",
       "python": "Python interpreter",
-      "python_help": "Full path of the Python interpreter of an environment where the alyvix package is installed.",
-      "python_invalid": "Enter a full path, for example C:\\envs\\alyvix\\Scripts\\python.exe."
+      "python_help": "Full path of the Python interpreter of an environment where the alyvix package is installed. Leave it empty to use the Python that comes with Alyvix Studio.",
+      "python_invalid": "Enter a full path, for example C:\\envs\\alyvix\\Scripts\\python.exe.",
+      "in_use_setting": "In use: the interpreter above.",
+      "in_use_variable": "In use: {{path}}, from the environment variable ALYVIX_STUDIO_PYTHON, because the field above is empty.",
+      "in_use_bundled": "In use: the Python that comes with Alyvix Studio, {{path}}.",
+      "in_use_none": "No Python is in use. Enter the full path of an interpreter above."
     },
     "debug": {
       "title": "Debug",

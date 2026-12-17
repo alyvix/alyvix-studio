@@ -26,6 +26,9 @@ const allowedLicenses = new Set([
   // The license of Python since 2.1.1; the GNU list names it compatible.
   "PSF-2.0",
   "Python-2.0",
+  // A lax permissive license; the GNU list names it compatible. Only a part of the tool that
+  // makes the installers has it (truncate-utf8-bytes), nothing that the installers hold.
+  "WTFPL",
 ]);
 
 // The IBM Plex fonts of the window are under the SIL Open Font License, a free license for fonts

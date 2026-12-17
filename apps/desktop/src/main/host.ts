@@ -45,7 +45,12 @@ import { fileNameOf } from "./files.js";
 import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
 import { pictureAddress } from "./pictures.js";
 import type { RecoveryStore } from "./recovery.js";
-import { runtimeCommand, RuntimeProcess } from "./runtime/process.js";
+import {
+  runtimeCommand,
+  runtimeInterpreter,
+  RuntimeProcess,
+  type BundledRuntime,
+} from "./runtime/process.js";
 import type { ServerCopies } from "./server-testcases.js";
 import type { ServerProfiles } from "./servers.js";
 import type { SettingsStore } from "./settings.js";
@@ -332,6 +337,19 @@ const chosenFiles = new WeakMap<WebContents, Set<string>>();
  */
 const runFiles = new WeakMap<WebContents, Map<string, string>>();
 
+/**
+ * The file each window was opened for (`giveFile`), until the window asks for it once.
+ */
+const givenFiles = new WeakMap<WebContents, string>();
+
+/**
+ * Gives a window the file that the user opened with Studio: a double click, "Open with", an
+ * argument of the command. The window asks for it once its runtime has started.
+ */
+export function giveFile(contents: WebContents, path: string): void {
+  givenFiles.set(contents, path);
+}
+
 /** The windows whose test case has changes that are not saved. */
 const unsavedWindows = new WeakSet<WebContents>();
 
@@ -347,6 +365,7 @@ const withCopies = new WeakSet<WebContents>();
  * a test case that is debugged into a folder of its own in `workspaces`, never into a folder that
  * a window names. A window reaches the vault only for the secret parameters of test cases; the
  * tokens of `servers` stay in this process, and `copies` reaches the servers with them.
+ * `bundled` is the runtime that came with an installed Studio.
  */
 export function registerHostHandlers(
   appOrigin: string,
@@ -357,6 +376,7 @@ export function registerHostHandlers(
   vault: Vault,
   servers: ServerProfiles,
   copies: ServerCopies,
+  bundled: BundledRuntime | undefined,
 ): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
@@ -378,6 +398,13 @@ export function registerHostHandlers(
   handle(appOrigin, "testcases.dropped", ({ path }, sender) =>
     Promise.resolve(fileLocation(path, sender)),
   );
+
+  // The user chose the file by opening it with Studio; it is given to the window only once.
+  handle(appOrigin, "testcases.given_file", (_payload, sender) => {
+    const path = givenFiles.get(sender);
+    givenFiles.delete(sender);
+    return Promise.resolve(fileLocation(path, sender));
+  });
 
   handle(appOrigin, "testcases.pick_to_save", async ({ suggestedName }, sender) => {
     const { filePath } = await dialog.showSaveDialog(windowOf(sender), {
@@ -418,6 +445,7 @@ export function registerHostHandlers(
     const command = runtimeCommand(
       String(settings.values["runtime.python"]),
       globalThis.process.env,
+      bundled,
     );
     const pictures = new Set<string>();
     const process = await RuntimeProcess.start(command, {
@@ -564,6 +592,16 @@ export function registerHostHandlers(
     owned.media.add(address);
     return address;
   });
+
+  handle(appOrigin, "runtime.interpreter", () =>
+    Promise.resolve(
+      runtimeInterpreter(
+        String(settings.values["runtime.python"]),
+        globalThis.process.env,
+        bundled,
+      ),
+    ),
+  );
 
   handle(appOrigin, "runtime.pick_run_file", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {

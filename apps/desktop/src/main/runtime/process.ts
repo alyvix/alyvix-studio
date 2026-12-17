@@ -3,15 +3,23 @@
 
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Validator } from "@cfworker/json-schema";
-import { HostError, type JsonObject, type SessionCloseReason } from "@alyvix/editor-ui/host";
+import {
+  HostError,
+  type JsonObject,
+  type RuntimeInterpreter,
+  type SessionCloseReason,
+} from "@alyvix/editor-ui/host";
 import { encodeFrame, FrameDecoder } from "./framing.js";
 
 /** The program that speaks the session protocol on its standard input and output. */
 export interface RuntimeCommand {
   readonly file: string;
   readonly args: readonly string[];
+  /** Variables for the process beside those of this program. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 export interface RuntimeListeners {
@@ -42,16 +50,66 @@ export const RUNTIME_PYTHON_VARIABLE = "ALYVIX_STUDIO_PYTHON";
  */
 export const SAFE_PATH = "-P";
 
-/** How the runtime of this machine is started: the interpreter of the setting, else the variable's. */
-export function runtimeCommand(setting: string, environment: NodeJS.ProcessEnv): RuntimeCommand {
-  const python = setting !== "" ? setting : environment[RUNTIME_PYTHON_VARIABLE];
-  if (python === undefined || !isAbsolute(python)) {
+/** The variable of the browser library that names the folder of its browsers. */
+const BROWSERS_VARIABLE = "PLAYWRIGHT_BROWSERS_PATH";
+
+/**
+ * What an installer put next to Studio, in its folder `resources`: the private Python with the
+ * runtime (docs/installers.md) and, in the offline installer, the browser.
+ */
+export interface BundledRuntime {
+  readonly python: string;
+  /** The folder of the browser of the offline installer. */
+  readonly browsers?: string;
+}
+
+/** The runtime that came with an installed Studio; undefined for a build that is not installed. */
+export function bundledRuntime(
+  resources: string,
+  platform: NodeJS.Platform = process.platform,
+): BundledRuntime | undefined {
+  const python = join(resources, "python", platform === "win32" ? "python.exe" : "python3");
+  if (!existsSync(python)) return undefined;
+  const browsers = join(resources, "browsers");
+  return existsSync(browsers) ? { python, browsers } : { python };
+}
+
+/**
+ * The Python that Studio starts: the interpreter of the setting, else the one of the variable,
+ * else the private Python of the installation.
+ */
+export function runtimeInterpreter(
+  setting: string,
+  environment: NodeJS.ProcessEnv,
+  bundled: BundledRuntime | undefined,
+): RuntimeInterpreter {
+  if (setting !== "") return { source: "setting", path: setting };
+  const variable = environment[RUNTIME_PYTHON_VARIABLE];
+  if (variable !== undefined) return { source: "variable", path: variable };
+  if (bundled !== undefined) return { source: "bundled", path: bundled.python };
+  return { source: "none", path: "" };
+}
+
+/** How the runtime of this machine is started (see `runtimeInterpreter`). */
+export function runtimeCommand(
+  setting: string,
+  environment: NodeJS.ProcessEnv,
+  bundled: BundledRuntime | undefined,
+): RuntimeCommand {
+  const { source, path } = runtimeInterpreter(setting, environment, bundled);
+  if (source === "none" || !isAbsolute(path)) {
     throw new HostError(
       "runtime_not_configured",
       "Studio does not know where the Alyvix runtime is. In the settings, under Runtime, enter the full path of the Python interpreter of an environment where the alyvix package is installed.",
     );
   }
-  return { file: python, args: [SAFE_PATH, "-m", "alyvix", "session", "--stdio"] };
+  const args = [SAFE_PATH, "-m", "alyvix", "session", "--stdio"];
+  // The browser of the offline installer fits the browser library of the private Python only.
+  const browsers = source === "bundled" ? bundled?.browsers : undefined;
+  if (browsers !== undefined && environment[BROWSERS_VARIABLE] === undefined) {
+    return { file: path, args, env: { [BROWSERS_VARIABLE]: browsers } };
+  }
+  return { file: path, args };
 }
 
 type RuntimeMessage =
@@ -142,6 +200,7 @@ export class RuntimeProcess {
     const child = spawn(command.file, command.args, {
       stdio: ["pipe", "pipe", "inherit"],
       windowsHide: true,
+      ...(command.env === undefined ? {} : { env: { ...process.env, ...command.env } }),
       // Elsewhere than on Windows the process leads a group of its own, so that the browsers it
       // started can be ended with it.
       detached: process.platform !== "win32",

@@ -1125,7 +1125,21 @@ onMounted(async () => {
     if (!(error instanceof HostError)) throw error;
   }
   await startRuntime();
+  await openGivenFile();
 });
+
+/** The file that this window was opened for: the user opened it with Studio. */
+async function openGivenFile(): Promise<void> {
+  try {
+    const given = await host.testCases.givenFile();
+    if (given === null) return;
+    if (!canImport.value) refusal.value = t("file.needs_runtime");
+    else await importFile(given);
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    failure.value = t("file.open_failed", { reason: error.message });
+  }
+}
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", keyPressed);

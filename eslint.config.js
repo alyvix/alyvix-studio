@@ -6,7 +6,17 @@ import vue from "eslint-plugin-vue";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/node_modules/", "**/dist/", "alyvix-alpha/"] },
+  // staging, release and target hold what a build of the installers makes.
+  {
+    ignores: [
+      "**/node_modules/",
+      "**/dist/",
+      "alyvix-alpha/",
+      "apps/desktop/staging/",
+      "apps/desktop/release/",
+      "apps/desktop/launcher/target/",
+    ],
+  },
   js.configs.recommended,
   tseslint.configs.strict,
   // Only the rules of Vue that find errors: the layout of a template is the job of Prettier.

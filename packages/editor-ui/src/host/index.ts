@@ -25,6 +25,7 @@ export type {
   RevisionGraph,
   RuntimeAccess,
   RuntimeAvailability,
+  RuntimeInterpreter,
   RunFile,
   RunSecret,
   RuntimeSession,

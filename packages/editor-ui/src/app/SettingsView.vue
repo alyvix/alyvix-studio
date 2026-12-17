@@ -3,8 +3,9 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { ref, useTemplateRef, watch } from "vue";
-import { HostError, SETTINGS, type JsonObject } from "../host/index.js";
+import { computed, ref, useTemplateRef, watch } from "vue";
+import { useTranslation } from "i18next-vue";
+import { HostError, SETTINGS, type JsonObject, type RuntimeInterpreter } from "../host/index.js";
 import { useHost } from "./host.js";
 import ServerSettings from "./ServerSettings.vue";
 import ShortcutSettings from "./ShortcutSettings.vue";
@@ -13,6 +14,7 @@ import SwitchToggle from "./SwitchToggle.vue";
 
 const props = defineProps<{ settings: JsonObject }>();
 const host = useHost();
+const { t } = useTranslation();
 
 const failure = ref("");
 const servers = useTemplateRef("servers");
@@ -33,10 +35,40 @@ async function save(changes: JsonObject): Promise<boolean> {
 // The two fields keep what the user types; only a valid value is written.
 const python = ref(String(props.settings["runtime.python"]));
 const pythonValid = ref(true);
+/** The Python that the host starts now; undefined on a host without a local runtime. */
+const interpreter = ref<RuntimeInterpreter>();
+async function readInterpreter(): Promise<void> {
+  if (host.capabilities.runtime !== "local") return;
+  try {
+    interpreter.value = await host.runtime.interpreter();
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    interpreter.value = undefined;
+  }
+}
 watch(
   () => props.settings["runtime.python"],
-  (value) => (python.value = String(value)),
+  (value) => {
+    python.value = String(value);
+    void readInterpreter();
+  },
+  { immediate: true },
 );
+const interpreterInUse = computed(() => {
+  const path = interpreter.value?.path ?? "";
+  switch (interpreter.value?.source) {
+    case "setting":
+      return t("settings.runtime.in_use_setting");
+    case "variable":
+      return t("settings.runtime.in_use_variable", { path });
+    case "bundled":
+      return t("settings.runtime.in_use_bundled", { path });
+    case "none":
+      return t("settings.runtime.in_use_none");
+    default:
+      return "";
+  }
+});
 async function savePython(): Promise<void> {
   pythonValid.value = new RegExp(SETTINGS.runtime.python.schema.pattern).test(python.value);
   if (!pythonValid.value || python.value === props.settings["runtime.python"]) return;
@@ -124,6 +156,9 @@ function restoreAdvanced(): void {
       :invalid-message="pythonValid ? undefined : $t('settings.runtime.python_invalid')"
       @change="savePython"
     />
+    <p v-if="interpreterInUse !== ''" class="settings__note" data-test="runtime-in-use">
+      {{ interpreterInUse }}
+    </p>
 
     <h3>{{ $t("settings.debug.title") }}</h3>
     <cv-radio-group
@@ -255,5 +290,10 @@ function restoreAdvanced(): void {
 
 .settings__failure {
   color: var(--cds-text-error);
+}
+
+.settings__note {
+  color: var(--cds-text-02);
+  overflow-wrap: anywhere;
 }
 </style>

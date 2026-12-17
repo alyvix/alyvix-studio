@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The command `alyvix-studio` of Windows: see src/main.rs.
+[package]
+name = "alyvix-studio"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[profile.release]
+strip = true

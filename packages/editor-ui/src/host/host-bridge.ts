@@ -85,6 +85,13 @@ export interface TestCaseAccess {
   droppedFile(file: File): Promise<TestCaseLocation | null>;
 
   /**
+   * The file that this editor was opened for (a double click on a test case, "Open with", a
+   * file given to the command of Studio), which the editor may then open or import as a file
+   * chosen in a dialog. Null when there is none; a second call gives null.
+   */
+  givenFile(): Promise<TestCaseLocation | null>;
+
+  /**
    * Lets the user choose where to save. The name of a test case is the name of its file, so the
    * name is part of the answer. Null when the user cancels.
    */
@@ -173,6 +180,19 @@ export interface RuntimeAccess {
    * cancels. The editor never learns where the file is.
    */
   pickRunFile(): Promise<RunFile | null>;
+
+  /** Which Python the host starts for a runtime `local`, to show it in the settings. */
+  interpreter(): Promise<RuntimeInterpreter>;
+}
+
+/**
+ * The Python of a runtime `local`: the one of the setting `runtime.python`, else the one of the
+ * variable `ALYVIX_STUDIO_PYTHON`, else the private Python that came with Studio; `none` when
+ * there is none of them (`path` is then empty).
+ */
+export interface RuntimeInterpreter {
+  readonly source: "setting" | "variable" | "bundled" | "none";
+  readonly path: string;
 }
 
 /** A file the user chose for a run. Only the host knows where it is. */

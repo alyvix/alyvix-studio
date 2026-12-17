@@ -15,6 +15,7 @@ import {
   type RevisionGraph,
   type RunFile,
   type RunSecret,
+  type RuntimeInterpreter,
   type SecretKey,
   type ServerCopy,
   type ServerExecution,
@@ -38,6 +39,8 @@ export interface HostRequests {
    * the dropped file: `invoke` of the window refuses this channel (`DROPPED_CHANNEL`).
    */
   "testcases.dropped": { payload: { path: string }; value: TestCaseLocation | null };
+  /** The file that this window was opened for: a test case that the user opened with Studio. */
+  "testcases.given_file": { payload: Record<string, never>; value: TestCaseLocation | null };
   "testcases.pick_to_save": { payload: { suggestedName: string }; value: TestCaseLocation | null };
   "testcases.display_name": { payload: { path: string }; value: string };
   "testcases.ask_about_changes": { payload: Record<string, never>; value: UnsavedAnswer };
@@ -61,6 +64,7 @@ export interface HostRequests {
     value: JsonObject;
   };
   "runtime.pick_run_file": { payload: Record<string, never>; value: RunFile | null };
+  "runtime.interpreter": { payload: Record<string, never>; value: RuntimeInterpreter };
   /** A picture that the runtime of the session named, as a `data:image/png;base64,` address. */
   "runtime.read_picture": { payload: { session: string; path: string }; value: string };
   /**
@@ -355,6 +359,7 @@ const ASSISTANT_REQUEST_SCHEMA = {
 export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   "testcases.pick_to_open": noProperties,
   "testcases.pick_script": noProperties,
+  "testcases.given_file": noProperties,
   "testcases.dropped": {
     type: "object",
     properties: { path: { type: "string", minLength: 1, maxLength: 4096 } },
@@ -430,6 +435,7 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     additionalProperties: false,
   },
   "runtime.pick_run_file": noProperties,
+  "runtime.interpreter": noProperties,
   "runtime.read_picture": {
     type: "object",
     properties: { session: sessionId, path: { type: "string", minLength: 1, maxLength: 4096 } },

@@ -123,6 +123,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       pickToOpen: () => ask("testcases.pick_to_open", {}),
       pickScript: () => ask("testcases.pick_script", {}),
       droppedFile: async (file) => valueOf(await api.droppedFile(file)),
+      givenFile: () => ask("testcases.given_file", {}),
       pickToSave: (suggestedName) => ask("testcases.pick_to_save", { suggestedName }),
       displayName: (location) =>
         location.kind === "file"
@@ -148,6 +149,7 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
           new HostError("not_available", "The desktop application needs no companion."),
         ),
       pickRunFile: () => ask("runtime.pick_run_file", {}),
+      interpreter: () => ask("runtime.interpreter", {}),
     },
     settings: {
       read: () => ask("settings.read", {}),

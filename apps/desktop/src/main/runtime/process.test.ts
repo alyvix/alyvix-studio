@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import type { JsonObject, SessionCloseReason } from "@alyvix/editor-ui/host";
 import {
+  bundledRuntime,
   runtimeCommand,
+  runtimeInterpreter,
   RuntimeProcess,
   RUNTIME_PYTHON_VARIABLE,
   type RuntimeTimeouts,
@@ -126,11 +130,13 @@ test("a program that does not exist is reported with a safe message", async () =
 test("the runtime is the alyvix package of the interpreter of the setting, else of the variable", () => {
   const args = ["-P", "-m", "alyvix", "session", "--stdio"];
   const other = join(dirname(process.execPath), "other-python");
-  expect(runtimeCommand(process.execPath, { [RUNTIME_PYTHON_VARIABLE]: other })).toEqual({
-    file: process.execPath,
-    args,
-  });
-  expect(runtimeCommand("", { [RUNTIME_PYTHON_VARIABLE]: process.execPath })).toEqual({
+  expect(runtimeCommand(process.execPath, { [RUNTIME_PYTHON_VARIABLE]: other }, undefined)).toEqual(
+    {
+      file: process.execPath,
+      args,
+    },
+  );
+  expect(runtimeCommand("", { [RUNTIME_PYTHON_VARIABLE]: process.execPath }, undefined)).toEqual({
     file: process.execPath,
     args,
   });
@@ -139,8 +145,57 @@ test("the runtime is the alyvix package of the interpreter of the setting, else 
     ["", { [RUNTIME_PYTHON_VARIABLE]: "python" }],
     ["python", {}],
   ] as const) {
-    expect(() => runtimeCommand(setting, environment)).toThrowError(
+    expect(() => runtimeCommand(setting, environment, undefined)).toThrowError(
       expect.objectContaining({ code: "runtime_not_configured" }),
     );
+  }
+});
+
+test("without a setting and a variable, the private Python of the installation is the runtime", () => {
+  const bundled = { python: process.execPath };
+  expect(runtimeInterpreter("", {}, bundled)).toEqual({
+    source: "bundled",
+    path: process.execPath,
+  });
+  expect(runtimeInterpreter("", {}, undefined)).toEqual({ source: "none", path: "" });
+  expect(runtimeInterpreter("", { [RUNTIME_PYTHON_VARIABLE]: "x" }, bundled).source).toBe(
+    "variable",
+  );
+  expect(runtimeInterpreter("y", { [RUNTIME_PYTHON_VARIABLE]: "x" }, bundled).source).toBe(
+    "setting",
+  );
+  expect(runtimeCommand("", {}, bundled)).toEqual({
+    file: process.execPath,
+    args: ["-P", "-m", "alyvix", "session", "--stdio"],
+  });
+});
+
+test("the browser of the offline installer goes to the private Python only, unless one is named", () => {
+  const bundled = { python: process.execPath, browsers: dirname(process.execPath) };
+  expect(runtimeCommand("", {}, bundled).env).toEqual({
+    PLAYWRIGHT_BROWSERS_PATH: bundled.browsers,
+  });
+  expect(
+    runtimeCommand("", { PLAYWRIGHT_BROWSERS_PATH: "elsewhere" }, bundled).env,
+  ).toBeUndefined();
+  expect(runtimeCommand(process.execPath, {}, bundled).env).toBeUndefined();
+});
+
+test("the bundled runtime is found next to the application, with or without a browser", async () => {
+  const resources = await mkdtemp(join(tmpdir(), "resources-"));
+  try {
+    expect(bundledRuntime(resources, "linux")).toBeUndefined();
+    await mkdir(join(resources, "python"));
+    await writeFile(join(resources, "python", "python3"), "");
+    const python = join(resources, "python", "python3");
+    expect(bundledRuntime(resources, "linux")).toEqual({ python });
+    await mkdir(join(resources, "browsers"));
+    expect(bundledRuntime(resources, "linux")).toEqual({
+      python,
+      browsers: join(resources, "browsers"),
+    });
+    expect(bundledRuntime(resources, "win32")).toBeUndefined();
+  } finally {
+    await rm(resources, { recursive: true, force: true });
   }
 });

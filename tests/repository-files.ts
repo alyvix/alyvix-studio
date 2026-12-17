@@ -7,8 +7,19 @@ import { fileURLToPath } from "node:url";
 
 export const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-// alyvix-alpha is the runtime repository, a submodule that checks its own files.
-const skippedFolders = new Set([".git", "node_modules", "dist", "out", "coverage", "alyvix-alpha"]);
+// alyvix-alpha is the runtime repository, a submodule that checks its own files. staging,
+// release and target hold what a build of the installers makes.
+const skippedFolders = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  "out",
+  "coverage",
+  "alyvix-alpha",
+  "staging",
+  "release",
+  "target",
+]);
 
 /** Paths, relative to the repository root, of every file with one of the given extensions. */
 export function repositoryFiles(extensions: ReadonlySet<string>): string[] {

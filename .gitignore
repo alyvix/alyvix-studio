@@ -3,3 +3,7 @@ dist/
 out/
 coverage/
 *.tsbuildinfo
+# What Cargo and electron-builder make, and the private Python and browser of a build.
+target/
+release/
+staging/

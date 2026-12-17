@@ -1,0 +1,116 @@
+// SPDX-FileCopyrightText: 2026 Alan Pipitone
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// How electron-builder makes the installers of this system (docs/installers.md). Before it runs,
+// `npm run build` writes dist/ and scripts/private-python.ts writes staging/python (and, for the
+// offline installer, staging/browsers); on Windows the launcher is built with Cargo.
+//
+// ALYVIX_STUDIO_OFFLINE=1 makes the offline installer: the browser inside, "-offline" in the
+// names. Signing follows the variables of electron-builder (CSC_LINK, CSC_KEY_PASSWORD and, on
+// macOS, the variables of the notarisation); without CSC_LINK the build is not signed and its
+// names end with "-unsigned".
+
+import { createRequire } from "node:module";
+import type { Configuration } from "electron-builder";
+
+// npm puts Electron in the node_modules of the workspace root, where electron-builder does not
+// look: the version comes from the installed package.
+const electron = createRequire(import.meta.url)("electron/package.json") as { version: string };
+
+const offline = process.env["ALYVIX_STUDIO_OFFLINE"] === "1";
+const signed = (process.env["CSC_LINK"] ?? "") !== "";
+// Linux packages are never signed: the suffix is for the systems that check a signature.
+const unsigned = !signed && process.platform !== "linux";
+if (unsigned) console.warn("No CSC_LINK: this build is not signed.");
+
+const suffix = `${offline ? "-offline" : ""}${unsigned ? "-unsigned" : ""}`;
+
+const config: Configuration = {
+  appId: "com.alyvix.studio",
+  productName: "Alyvix Studio",
+  copyright: "Copyright © 2026 Alan Pipitone",
+  electronVersion: electron.version,
+  artifactName: `Alyvix-Studio-\${version}-\${os}-\${arch}${suffix}.\${ext}`,
+  directories: { output: "release", buildResources: "packaging" },
+  // Vite puts every module inside dist/, so the program needs no node_modules. No source map.
+  files: ["dist/**/*", "!**/*.map", "package.json"],
+  asar: true,
+  // The native rebuild of node modules is for modules that the program does not have.
+  npmRebuild: false,
+  extraResources: [
+    { from: "staging/python", to: "python" },
+    ...(offline ? [{ from: "staging/browsers", to: "browsers" }] : []),
+  ],
+  electronFuses: {
+    // The tool server is the Studio program run as Node.js (`alyvix-studio --mcp`).
+    runAsNode: true,
+    enableCookieEncryption: true,
+    enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false,
+    // Electron checks the archive on Windows and macOS only.
+    enableEmbeddedAsarIntegrityValidation: process.platform !== "linux",
+    onlyLoadAppFromAsar: true,
+    // The window is served from the scheme of the application, never from file:.
+    grantFileProtocolExtraPrivileges: false,
+  },
+  fileAssociations: [
+    {
+      ext: "alyvix",
+      name: "Alyvix test case",
+      description: "Alyvix test case",
+      mimeType: "application/vnd.alyvix.testcase+zip",
+      role: "Editor",
+      rank: "Owner",
+    },
+  ],
+  win: {
+    target: [{ target: "nsis", arch: "x64" }],
+    extraResources: [
+      { from: "launcher/target/release/alyvix-studio.exe", to: "bin/alyvix-studio.exe" },
+    ],
+  },
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowElevation: true,
+    allowToChangeInstallationDirectory: true,
+    // The user data stay; installer.nsh says where.
+    deleteAppDataOnUninstall: false,
+    include: "packaging/installer.nsh",
+  },
+  linux: {
+    target: [
+      { target: "AppImage", arch: "x64" },
+      { target: "deb", arch: "x64" },
+      { target: "rpm", arch: "x64" },
+    ],
+    executableName: "alyvix-studio",
+    category: "Development",
+    maintainer: "Alyvix <info@alyvix.com>",
+    vendor: "Alyvix",
+    extraResources: [{ from: "packaging/alyvix-studio", to: "bin/alyvix-studio" }],
+  },
+  // /usr/bin/alyvix-studio is the launcher, not the program: these are the scripts of
+  // electron-builder with that one change.
+  deb: {
+    afterInstall: "packaging/linux-after-install.sh",
+    afterRemove: "packaging/linux-after-remove.sh",
+  },
+  rpm: {
+    afterInstall: "packaging/linux-after-install.sh",
+    afterRemove: "packaging/linux-after-remove.sh",
+  },
+  mac: {
+    target: ["dmg", "zip"],
+    category: "public.app-category.developer-tools",
+    // Without a certificate the program is signed ad hoc: macOS on Apple silicon starts nothing
+    // that has no signature at all.
+    ...(signed ? {} : { identity: "-" }),
+    hardenedRuntime: true,
+    entitlements: "packaging/entitlements.mac.plist",
+    entitlementsInherit: "packaging/entitlements.mac.plist",
+    extraResources: [{ from: "packaging/alyvix-studio", to: "bin/alyvix-studio" }],
+  },
+};
+
+export default config;

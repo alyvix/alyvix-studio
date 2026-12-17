@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Alan Pipitone
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# `alyvix-studio`, the command of Alyvix Studio on Linux and macOS. It lives in `resources/bin`
+# of the installation; the packages of Linux link it as /usr/bin/alyvix-studio, and on macOS the
+# menu command "Install the command line tool" links it as /usr/local/bin/alyvix-studio.
+#
+# `alyvix-studio --mcp [ARGUMENTS]` runs the tool server: the Studio program as plain Node.js on
+# dist/main/tool-server.js, so that standard output carries only messages of the protocol and no
+# display is needed. Any other call starts Studio with the arguments.
+
+set -eu
+
+# The real place of this script, through the links that lead to it.
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=$(dirname "$self")/$target ;;
+  esac
+done
+resources=$(cd "$(dirname "$self")/.." && pwd -P)
+
+if [ -x "$resources/../MacOS/Alyvix Studio" ]; then
+  studio="$resources/../MacOS/Alyvix Studio"
+else
+  studio="$resources/../alyvix-studio"
+fi
+
+for argument in "$@"; do
+  if [ "$argument" = "--mcp" ]; then
+    ELECTRON_RUN_AS_NODE=1 exec "$studio" "$resources/app.asar/dist/main/tool-server.js" "$@"
+  fi
+done
+exec "$studio" "$@"
