@@ -1001,7 +1001,7 @@ recording, or in a run that waits at a node, the same commands work on that brow
 
 ## Servers and the vault
 
-The README ("Servers and the vault") shows the sign-in through the identity provider and where the
+[servers.md](servers.md#servers-and-the-vault) shows the sign-in through the identity provider and where the
 vault sits. This section gives the rules of the main process.
 
 ```mermaid

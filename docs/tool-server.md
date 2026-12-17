@@ -4,7 +4,7 @@
 Protocol on standard input and output. A program that speaks the protocol (the **client**: the
 program in which a user talks with an assistant) can then open, build, check, save, run and record
 Alyvix test cases with the same tools as the assistant panel of Studio. The tools are described in
-the README ("The tools of an assistant"); this document says how the tool server offers them.
+[assistant.md](assistant.md#the-tools-of-an-assistant); this document says how the tool server offers them.
 
 The server is the package `packages/mcp-server`; the desktop application starts it with
 `apps/desktop/src/main/tool-server.ts`. The tool server is a plain Node.js program, with no part
