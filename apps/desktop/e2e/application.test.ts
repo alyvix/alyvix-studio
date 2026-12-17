@@ -574,6 +574,65 @@ describe("the window", () => {
     await expect.poll(() => page.textContent(panel)).toContain("Select a node on the canvas");
   });
 
+  test("with nothing selected the panel has the settings of the test case: a wrong value is refused, undo brings the old one back, and a node says what it inherits", async () => {
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n1"));
+    const settings = '[data-test="properties"] [data-test="testcase-settings"]';
+    await page.waitForSelector(settings);
+
+    // A value that is not valid stays out of the test case, and its field says what is accepted.
+    const scale = page.locator('input[data-test="testcase-scale"]');
+    await scale.fill("0");
+    await scale.press("Tab");
+    await expect
+      .poll(() => page.locator(`${settings} [role="alert"]`).allTextContents())
+      .toEqual([
+        "The device scale factor must be a number above 0: 1 for a common screen, 2 for a high-density one.",
+      ]);
+
+    // A change is one step: undo shows the old value again, redo the new one.
+    const width = page.locator('input[data-test="testcase-width"]');
+    expect(await width.inputValue()).toBe("1280");
+    await width.fill("1920");
+    await width.press("Tab");
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => width.inputValue()).toBe("1280");
+    await page.click('[data-test="redo"]');
+    await expect.poll(() => width.inputValue()).toBe("1920");
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => width.inputValue()).toBe("1280");
+
+    // "As in the test case" of a node says what the test case has, and follows a change.
+    await page
+      .locator('aside [data-test="palette"] [data-type="web.screenshot"]')
+      .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 160 } });
+    const inherited = page.locator(
+      'select[data-test="screenshots-on_success"] option[value="inherit"]',
+    );
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    await expect.poll(() => inherited.textContent()).toContain("As in the test case (no)");
+    // A graph that opens again has nothing selected.
+    await page.click('[data-test="graph-exit"]');
+    await page.click('[data-test="graph-main"]');
+    await page.click('[data-test="testcase-screenshots"] > button');
+    await page.locator('[data-test="testcase-screenshots-on_success"] + label').click();
+    await page.click(`${canvasNode("n2")} .testcase-node__title`);
+    await expect.poll(() => inherited.textContent()).toContain("As in the test case (yes)");
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => inherited.textContent()).toContain("As in the test case (no)");
+    await page.click('[data-test="undo"]');
+    await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
+
+    // Every section is reached and opened with the keyboard, and passes the accessibility rules.
+    for (const section of ["screenshots", "recordings", "measures"]) {
+      const heading = page.locator(`[data-test="testcase-${section}"] > button`);
+      await heading.focus();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => heading.getAttribute("aria-expanded")).toBe("true");
+    }
+    expect(await brokenRules(page, started.settingsFile, [settings])).toEqual([]);
+  });
+
   test("says how to tell Studio where the runtime is, when it does not know", async () => {
     await expect.poll(() => page.textContent(status)).toContain("In the settings, under Runtime");
   });
@@ -2324,6 +2383,28 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
       { ok: false, error: { code: "not_allowed" } },
       { ok: false, error: { code: "not_allowed" } },
     ]);
+  });
+
+  test("the browser engine and the viewport of the settings of the test case are saved into the file", async () => {
+    await openFile(join(archives, "portal_login.alyvix"));
+    await expect.poll(name).toBe("portal_login");
+    await page.waitForSelector('[data-test="testcase-settings"]');
+    await page.selectOption('select[data-test="testcase-engine"]', "firefox");
+    const width = page.locator('input[data-test="testcase-width"]');
+    await width.fill("1440");
+    await width.press("Tab");
+    await page.waitForSelector('[data-test="unsaved"]');
+
+    const copy = join(folder, "firefox.alyvix");
+    await answerDialogs(started.application, { save: copy });
+    await page.click('[data-test="file-save-as"]');
+    await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    const testcase = zipEntry(await readFile(copy), "testcase.json")?.toString() ?? "{}";
+    const saved = JSON.parse(testcase) as { settings?: { browser?: unknown } };
+    expect(saved.settings?.browser).toMatchObject({
+      engine: "firefox",
+      viewport: { width: 1440, height: 800 },
+    });
   });
 });
 
@@ -4131,6 +4212,29 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     );
     expect(reply).toMatchObject({ ok: true, value: { name: "notes.txt" } });
     expect(JSON.stringify(reply)).not.toContain("studio-run-");
+  });
+
+  test("a video recorded always is in the report of a run that passes", async () => {
+    // A graph that opens again has nothing selected: the panel shows the test case.
+    await page.click('[data-test="graph-exit"]');
+    await page.click('[data-test="graph-main"]');
+    await page.click('[data-test="testcase-recordings"] > button');
+    await page.selectOption('select[data-test="testcase-video"]', "always");
+    await runWith(site);
+    expect(await finished()).toBe("Passed");
+
+    await page.click('[data-test="run-replay"]');
+    await page.waitForSelector('[data-test="report-view"]');
+    await page.click('[data-test="report-tab-video"]');
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-test="report-video-player"]')
+          .evaluate((video: HTMLVideoElement) => video.readyState),
+      )
+      .toBeGreaterThanOrEqual(1);
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
   });
 });
 
