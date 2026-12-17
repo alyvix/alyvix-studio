@@ -77,6 +77,7 @@ import { isTestFile, PYTEST_SETTINGS, STARTER_SETTINGS } from "./pytest-settings
 import GivenFileRefusal from "./GivenFileRefusal.vue";
 import ScriptChoice from "./ScriptChoice.vue";
 import ServerCompare from "./ServerCompare.vue";
+import UpdateNotice from "./UpdateNotice.vue";
 import ServerConflictNotice from "./ServerConflictNotice.vue";
 import ServerOpenDialog from "./ServerOpenDialog.vue";
 import ServerRunsDialog from "./ServerRunsDialog.vue";
@@ -1822,6 +1823,7 @@ onBeforeUnmount(() => {
       @retry="browser.retry"
       @close="browser.close"
     />
+    <UpdateNotice v-if="host.updates !== undefined" :updates="host.updates" />
     <GivenFileRefusal
       v-if="givenRefusal !== undefined"
       v-bind="givenRefusal"

@@ -57,6 +57,7 @@ import {
 import type { ServerCopies } from "./server-testcases.js";
 import type { ServerProfiles } from "./servers.js";
 import type { SettingsStore } from "./settings.js";
+import type { Updates } from "./updates.js";
 import type { Vault } from "./vault.js";
 import { checkOut, CodeWatcher } from "./workspace.js";
 
@@ -368,7 +369,8 @@ const withCopies = new WeakSet<WebContents>();
  * a test case that is debugged into a folder of its own in `workspaces`, never into a folder that
  * a window names. A window reaches the vault only for the secret parameters of test cases; the
  * tokens of `servers` stay in this process, and `copies` reaches the servers with them.
- * `bundled` is the runtime that came with an installed Studio.
+ * `bundled` is the runtime that came with an installed Studio; `updates` has the notice of a
+ * newer version, the same for every window.
  */
 export function registerHostHandlers(
   appOrigin: string,
@@ -380,6 +382,7 @@ export function registerHostHandlers(
   servers: ServerProfiles,
   copies: ServerCopies,
   bundled: BundledRuntime | undefined,
+  updates: Updates,
 ): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
@@ -651,6 +654,23 @@ export function registerHostHandlers(
 
   handle(appOrigin, "browser.cancel", () => {
     for (const download of downloads.values()) download.cancel();
+    return Promise.resolve(null);
+  });
+
+  handle(appOrigin, "updates.current", () => Promise.resolve(updates.current));
+
+  handle(appOrigin, "updates.install", () => {
+    updates.install();
+    return Promise.resolve(null);
+  });
+
+  handle(appOrigin, "updates.open_release_page", async () => {
+    await updates.openReleasePage();
+    return null;
+  });
+
+  handle(appOrigin, "updates.later", () => {
+    updates.later();
     return Promise.resolve(null);
   });
 

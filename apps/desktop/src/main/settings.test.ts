@@ -16,6 +16,7 @@ const DEFAULTS = {
   "editor.shortcuts": {},
   "recorder.group_by_page": false,
   "recorder.screenshots": true,
+  "updates.check": true,
   "runtime.python": "",
   "debug.ide": "folder",
   "debug.ide_command": "",

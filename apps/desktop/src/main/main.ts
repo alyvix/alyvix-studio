@@ -19,7 +19,7 @@ import {
   webContents,
 } from "electron";
 import type { JsonObject } from "@alyvix/editor-ui/host";
-import { SETTINGS_CHANNEL } from "../shared/ipc.js";
+import { SETTINGS_CHANNEL, UPDATE_CHANNEL } from "../shared/ipc.js";
 import {
   askAboutChanges,
   closeAllSessions,
@@ -41,6 +41,8 @@ import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
 import { filesOfArguments } from "./arguments.js";
 import { showMacMenu } from "./command-line.js";
 import { bundledRuntime } from "./runtime/process.js";
+import { isSignedBuild, updateMode } from "./update-policy.js";
+import { Updates } from "./updates.js";
 
 const builtFiles = join(import.meta.dirname, "..");
 
@@ -102,13 +104,22 @@ const LEASE_RELEASE_MS = 3000;
 /** The test cases of servers that the windows have open, once the application has started. */
 let serverCopies: ServerCopies | undefined;
 
+/** The notice of a newer version, once the application has started. */
+let updates: Updates | undefined;
+
+/**
+ * Whether a window with changes that are not saved asks before it closes. Not when the user chose
+ * "Restart and update": the recovery copy of the window offers the changes at the next start.
+ */
+function asksBeforeClosing(window: BrowserWindow): boolean {
+  return updates?.installing !== true && hasUnsavedChanges(window.webContents);
+}
+
 let endedForQuit = false;
 app.on("before-quit", (event) => {
   // A window with unsaved changes asks first (its `close` handler); the runtimes are closed only
   // once the user has agreed to lose them.
-  const unsaved = BrowserWindow.getAllWindows().filter((window) =>
-    hasUnsavedChanges(window.webContents),
-  );
+  const unsaved = BrowserWindow.getAllWindows().filter(asksBeforeClosing);
   if (unsaved.length > 0) {
     event.preventDefault();
     for (const window of unsaved) window.close();
@@ -145,7 +156,7 @@ function openWindow(recovery: RecoveryStore, file: string | undefined): void {
   if (file !== undefined) giveFile(window.webContents, file);
   window.once("ready-to-show", () => window.show());
   window.on("close", (event) => {
-    if (!hasUnsavedChanges(window.webContents)) return;
+    if (!asksBeforeClosing(window)) return;
     event.preventDefault();
     askAboutChanges(window).then(
       async (answer) => {
@@ -182,12 +193,7 @@ async function start(): Promise<void> {
   );
   const settings = await SettingsStore.open(app.getPath("userData"), (changes) => {
     followTheme(changes);
-    for (const contents of webContents.getAllWebContents()) {
-      // Only pages of the application hear about the settings.
-      if (!contents.isDestroyed() && contents.mainFrame.origin === APP_ORIGIN) {
-        contents.send(SETTINGS_CHANNEL, changes);
-      }
-    }
+    tellPages(SETTINGS_CHANNEL, changes);
   });
   followTheme(settings.values);
   const userData = app.getPath("userData");
@@ -210,6 +216,9 @@ async function start(): Promise<void> {
     leaseHolder(),
   );
   serverCopies = copies;
+  const bundled = bundledRuntime(join(builtFiles, "..", ".."));
+  const found = new Updates((notice) => tellPages(UPDATE_CHANNEL, notice));
+  updates = found;
   // The code of a test case that is debugged, by the id of the test case, for the IDE.
   registerHostHandlers(
     APP_ORIGIN,
@@ -220,13 +229,30 @@ async function start(): Promise<void> {
     vault,
     servers,
     copies,
-    bundledRuntime(join(builtFiles, "..", "..")),
+    bundled,
+    found,
   );
   openAnotherWindow = (file) => openWindow(recovery, file);
   if (filesAtStart.length === 0) openWindow(recovery, undefined);
   for (const file of filesAtStart) openWindow(recovery, file);
   // Only an installed Studio has the launcher that the menu links.
   if (process.platform === "darwin" && app.isPackaged) showMacMenu();
+  // An installed Studio looks for a newer version once, without delaying the windows. The
+  // offline installer, with the browser inside, is for computers without internet: it never asks.
+  if (app.isPackaged && settings.values["updates.check"] === true && bundled?.browsers !== true) {
+    void isSignedBuild(app.getAppPath()).then((signed) =>
+      found.check(updateMode(process.platform, signed)),
+    );
+  }
+}
+
+/** Sends a message to every page of the application, and to no other page. */
+function tellPages(channel: string, message: unknown): void {
+  for (const contents of webContents.getAllWebContents()) {
+    if (!contents.isDestroyed() && contents.mainFrame.origin === APP_ORIGIN) {
+      contents.send(channel, message);
+    }
+  }
 }
 
 /**

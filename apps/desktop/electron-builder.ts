@@ -32,6 +32,12 @@ const config: Configuration = {
   electronVersion: electron.version,
   artifactName: `Alyvix-Studio-\${version}-\${os}-\${arch}${suffix}.\${ext}`,
   directories: { output: "release", buildResources: "packaging" },
+  // The updates come from the releases of GitHub (src/main/updates.ts): the build writes
+  // latest*.yml for the release and app-update.yml into the program. The offline installer does
+  // not look for updates, and its build must not write its own latest.yml over the standard one.
+  publish: offline ? null : { provider: "github", owner: "alyvix", repo: "alyvix-studio" },
+  // Only a signed build installs an update by itself.
+  extraMetadata: { signed },
   // Vite puts every module inside dist/, so the program needs no node_modules. No source map.
   files: ["dist/**/*", "!**/*.map", "package.json"],
   asar: true,

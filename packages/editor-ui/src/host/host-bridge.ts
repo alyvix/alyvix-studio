@@ -25,6 +25,36 @@ export interface HostBridge {
   readonly assistant: AssistantAccess;
   /** The browser of web pages that the runtime needs; a host that never gets one leaves it out. */
   readonly browser?: BrowserAccess;
+  /** Updates of the program; a host that is updated in another way leaves it out. */
+  readonly updates?: UpdateAccess;
+}
+
+/**
+ * A newer version of the program. `install`: it is downloaded, and `UpdateAccess.install`
+ * restarts the program on it. `notify`: the release page has its installers.
+ */
+export interface UpdateNotice {
+  readonly version: string;
+  /** The notes of the release, as plain text. */
+  readonly notes: string;
+  readonly mode: "install" | "notify";
+}
+
+/**
+ * The host looks for a newer version once at start, unless the setting `updates.check` is off.
+ * A check that fails says nothing; nothing restarts unless the user asks.
+ */
+export interface UpdateAccess {
+  /** The notice to show now; null when there is none, or the user chose "Later". */
+  current(): Promise<UpdateNotice | null>;
+  /** A notice to show, or null when it goes away (in another window, "Later"). */
+  onNotice(listener: (notice: UpdateNotice | null) => void): Disposable;
+  /** "Restart and update": the program ends, the way it ends when the user closes it. */
+  install(): Promise<void>;
+  /** Opens the release page of the notice in the browser of the system. */
+  openReleasePage(): Promise<void>;
+  /** "Later": no window shows the notice until the next start. */
+  later(): Promise<void>;
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   type AssistantModel,
   type AssistantRequest,
   type BrowserState,
+  type UpdateNotice,
   type ExecutionSaved,
   type FoundRecoveryCopy,
   type JsonObject,
@@ -92,6 +93,10 @@ export interface HostRequests {
   /** Resolves once the browser of web pages is there; the state comes on `BROWSER_CHANNEL`. */
   "browser.ensure": { payload: Record<string, never>; value: null };
   "browser.cancel": { payload: Record<string, never>; value: null };
+  "updates.current": { payload: Record<string, never>; value: UpdateNotice | null };
+  "updates.install": { payload: Record<string, never>; value: null };
+  "updates.open_release_page": { payload: Record<string, never>; value: null };
+  "updates.later": { payload: Record<string, never>; value: null };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
   "clipboard.read_text": { payload: Record<string, never>; value: string };
@@ -442,6 +447,10 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   "runtime.interpreter": noProperties,
   "browser.ensure": noProperties,
   "browser.cancel": noProperties,
+  "updates.current": noProperties,
+  "updates.install": noProperties,
+  "updates.open_release_page": noProperties,
+  "updates.later": noProperties,
   "runtime.read_picture": {
     type: "object",
     properties: { session: sessionId, path: { type: "string", minLength: 1, maxLength: 4096 } },
@@ -664,6 +673,9 @@ export type SessionMessage =
 /** The channel on which the main process tells a window that waits how the browser gets ready. */
 export const BROWSER_CHANNEL = "browser.state";
 
+/** The channel on which the main process gives every window the notice of an update, or null. */
+export const UPDATE_CHANNEL = "updates.notice";
+
 /** The channel on which the main process gives the window the answers of assistants. */
 export const ASSISTANT_CHANNEL = "assistant.event";
 
@@ -689,6 +701,8 @@ export interface DesktopApi {
   onAssistantAnswer(listener: (answer: AssistantAnswer) => void): () => void;
   /** How the browser of web pages gets ready. Returns the function that ends the listening. */
   onBrowserState(listener: (state: BrowserState) => void): () => void;
+  /** The notice of an update, or null. Returns the function that ends the listening. */
+  onUpdateNotice(listener: (notice: UpdateNotice | null) => void): () => void;
   /**
    * Gives the main process the path of a file that the user dropped on the window. The value is
    * null for a file that has no path on this machine.

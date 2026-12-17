@@ -62,6 +62,7 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
         browserListener = given;
         return () => undefined;
       },
+      onUpdateNotice: () => () => undefined,
       // The preload script names the file itself; here the table answers for it.
       droppedFile: (file) => {
         asked.push(["testcases.dropped", file.name]);

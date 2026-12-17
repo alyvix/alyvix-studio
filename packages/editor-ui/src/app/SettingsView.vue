@@ -242,6 +242,17 @@ function restoreAdvanced(): void {
     />
     <p class="bx--form__helper-text">{{ $t("settings.recorder.screenshots_help") }}</p>
 
+    <template v-if="host.updates !== undefined">
+      <h3>{{ $t("updates.setting.title") }}</h3>
+      <SwitchToggle
+        data-test="updates-check"
+        :label="$t('updates.setting.check')"
+        :model-value="settings['updates.check'] === true"
+        @update:model-value="(on: boolean) => save({ 'updates.check': on })"
+      />
+      <p class="bx--form__helper-text">{{ $t("updates.setting.check_help") }}</p>
+    </template>
+
     <ServerSettings ref="servers" />
     <VaultSettings @changed="servers?.refresh()" />
 

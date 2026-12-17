@@ -62,6 +62,10 @@ export const SETTINGS = {
     /** A definition screenshot for each recorded action. */
     screenshots: { schema: { type: "boolean" }, default: true },
   },
+  updates: {
+    /** The host looks for a newer version of Studio at start (`UpdateAccess`). */
+    check: { schema: { type: "boolean" }, default: true },
+  },
   runtime: {
     /** The Python interpreter of an environment where the alyvix package is installed. */
     python: {

@@ -1496,5 +1496,20 @@
         "todo": "Try again. If it fails again, the messages of the download are in the terminal or log of Alyvix Studio; the offline installer has the browser inside."
       }
     }
+  },
+  "updates": {
+    "title": "Alyvix Studio {{version}} is available",
+    "install_why": "It is downloaded. Alyvix Studio closes and starts again on the new version; a test case with changes that are not saved is offered to you again when it starts.",
+    "notify_why": "Download its installer from the release page and install it over this version. Your settings and test cases stay.",
+    "notes": "What is new",
+    "restart": "Restart and update",
+    "release_page": "Open the release page",
+    "later": "Later",
+    "failed": "Alyvix Studio could not do this. Download the new version from https://github.com/alyvix/alyvix-studio/releases instead.",
+    "setting": {
+      "title": "Updates",
+      "check": "Look for a new version at start",
+      "check_help": "Alyvix Studio asks the releases page of GitHub once at each start, and only says that a new version is there: it never updates without your choice. A computer without internet access says nothing."
+    }
   }
 }

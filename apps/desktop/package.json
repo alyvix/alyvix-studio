@@ -23,6 +23,7 @@
     "cross-spawn": "^8.0.0",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.1",
+    "electron-updater": "^6.8.11",
     "tar": "^8.1.9"
   }
 }

@@ -18,6 +18,8 @@ export type {
   BrowserAccess,
   BrowserFailure,
   BrowserState,
+  UpdateAccess,
+  UpdateNotice,
   ClipboardAccess,
   Disposable,
   FoundRecoveryCopy,

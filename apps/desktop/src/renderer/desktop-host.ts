@@ -8,6 +8,7 @@ import {
   type AssistantEvent,
   type AssistantFailure,
   type BrowserState,
+  type UpdateNotice,
   type Disposable,
   type HostBridge,
   type JsonObject,
@@ -62,6 +63,11 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
   const browserListeners = new Set<(state: BrowserState) => void>();
   api.onBrowserState((state) => {
     for (const listener of browserListeners) listener(state);
+  });
+
+  const updateListeners = new Set<(notice: UpdateNotice | null) => void>();
+  api.onUpdateNotice((notice) => {
+    for (const listener of updateListeners) listener(notice);
   });
 
   const settingsListeners = new Set<(changes: JsonObject) => void>();
@@ -296,6 +302,19 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
         await ask("browser.cancel", {});
       },
       onState: (listener) => listening(browserListeners, listener),
+    },
+    updates: {
+      current: () => ask("updates.current", {}),
+      onNotice: (listener) => listening(updateListeners, listener),
+      install: async () => {
+        await ask("updates.install", {});
+      },
+      openReleasePage: async () => {
+        await ask("updates.open_release_page", {});
+      },
+      later: async () => {
+        await ask("updates.later", {});
+      },
     },
   };
 }

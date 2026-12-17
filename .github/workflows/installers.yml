@@ -153,9 +153,16 @@ jobs:
           bash packaging/list-files.sh staging/python > "$RUNNER_TEMP/python-second.txt"
           diff "$RUNNER_TEMP/python-first.txt" "$RUNNER_TEMP/python-second.txt"
           npx electron-builder --publish never
+      # The two macOS builds each write a latest-mac.yml for their processor; the release job
+      # puts them together.
+      - name: Name the update file of macOS after its processor
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop/release
+        run: mv latest-mac.yml "latest-mac-${{ matrix.target }}.yml"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-${{ matrix.target }}
+          # latest*.yml and the block maps are what the updates of an installed Studio read.
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.AppImage
@@ -163,6 +170,8 @@ jobs:
             apps/desktop/release/*.rpm
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
           if-no-files-found: error
 
   # The checks of an installed Studio are scripts/check-installed.ts, run by the installed program
@@ -195,7 +204,7 @@ jobs:
         shell: pwsh
         run: |
           $setup = @(Get-ChildItem installers -Filter *.exe |
-            Where-Object { ($_.Name -like '*-offline*') -eq ($env:INSTALLER -eq 'offline') })
+            Where-Object { $_.Extension -eq '.exe' -and ($_.Name -like '*-offline*') -eq ($env:INSTALLER -eq 'offline') })
           if ($setup.Count -ne 1) { throw "Expected one $env:INSTALLER installer, found $($setup.Count)." }
           $machine = $env:SCOPE -eq 'machine'
           $arguments = @('/S') + $(if ($machine) { @('/allusers') } else { @() })
@@ -209,6 +218,9 @@ jobs:
           }
           if ((Test-Path (Join-Path $studio 'resources\python\browsers')) -ne ($env:INSTALLER -eq 'offline')) {
             throw "Only the offline installer has the browser inside."
+          }
+          if ((Test-Path (Join-Path $studio 'resources\app-update.yml')) -eq ($env:INSTALLER -eq 'offline')) {
+            throw "Only the standard installer looks for updates."
           }
           $target = if ($machine) { 'Machine' } else { 'User' }
           $bin = Join-Path $studio 'resources\bin'
@@ -469,6 +481,20 @@ jobs:
           pattern: installers-*
           merge-multiple: true
           path: installers
+      # One latest-mac.yml lists the files of both processors: the updater of a Mac takes the
+      # ones of its own. The lines between "files:" and "path:" are the list of files.
+      - name: Put the update files of the two macOS builds together
+        working-directory: installers
+        run: |
+          {
+            sed -n '1,/^files:$/p' latest-mac-macos-arm64.yml
+            sed -n '/^files:$/,/^path:/{/^files:$/d;/^path:/d;p}' latest-mac-macos-arm64.yml
+            sed -n '/^files:$/,/^path:/{/^files:$/d;/^path:/d;p}' latest-mac-macos-x64.yml
+            sed -n '/^path:/,$p' latest-mac-macos-arm64.yml
+          } > latest-mac.yml
+          grep -q -- 'url: .*-mac-arm64.*\.zip$' latest-mac.yml
+          grep -q -- 'url: .*-mac-x64.*\.zip$' latest-mac.yml
+          rm latest-mac-macos-arm64.yml latest-mac-macos-x64.yml
       - name: Make a draft release with the installers and their SHA-256
         env:
           GH_TOKEN: ${{ github.token }}
