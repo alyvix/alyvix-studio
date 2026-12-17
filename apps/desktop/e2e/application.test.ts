@@ -3891,7 +3891,8 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
       });
       try {
         expect(sizes.narrowest[0]).toBe(800);
-        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(800);
+        // The page is as wide as the window, less the frame that Windows counts in its size.
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(800);
         const shown = await notice.evaluate((element) => ({
           whole: element.scrollWidth <= element.clientWidth,
           inside: element.getBoundingClientRect().right <= window.innerWidth,
