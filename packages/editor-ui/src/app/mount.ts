@@ -12,6 +12,8 @@ import { HOST } from "./host.js";
 
 // Only the Carbon components the editor uses are registered.
 export const CARBON_COMPONENTS = [
+  "CvAccordion",
+  "CvAccordionItem",
   "CvButton",
   "CvCheckbox",
   "CvNumberInput",

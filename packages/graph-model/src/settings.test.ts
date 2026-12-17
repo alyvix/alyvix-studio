@@ -123,10 +123,10 @@ test("a value that is not valid is refused with a sentence that says what is acc
   );
   // What the schema refuses without a sentence of its own: an empty text, a value not listed.
   expect(refusal(target, { browser: { user_agent: "" } })).toContain("/browser/user_agent");
-  const engine = { engine: "opera" } as unknown as SettingsChanges["browser"];
+  const engine = { engine: "opera" } as unknown as NonNullable<SettingsChanges["browser"]>;
   expect(refusal(target, { browser: engine })).toContain("/browser/engine");
   // A required setting cannot be taken away.
-  const required = { engine: null } as unknown as SettingsChanges["browser"];
+  const required = { engine: null } as unknown as NonNullable<SettingsChanges["browser"]>;
   expect(refusal(target, { browser: required })).toContain("engine");
   expect(target.canUndo).toBe(false);
 });

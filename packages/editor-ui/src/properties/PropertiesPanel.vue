@@ -25,12 +25,14 @@ import FunctionProperties from "./FunctionProperties.vue";
 import GroupProperties from "./GroupProperties.vue";
 import InputField from "./InputField.vue";
 import MeasureFields from "./MeasureFields.vue";
+import TestcaseSettings from "./TestcaseSettings.vue";
 import ValueEditor from "./ValueEditor.vue";
 
 // The properties of what is selected on the canvas. One node: its
 // title, the preview of its definition screenshot, its inputs, its config, its time limit and
 // failure policy, its measure and its screenshots. A group, when it is collapsed or all its nodes are selected: `GroupProperties`.
-// Nothing, on the graph of a function: `FunctionProperties`. Every change is a command of the
+// Nothing, on the graph of a function: `FunctionProperties`; nothing on an event graph: the
+// settings of the test case (`TestcaseSettings`). Every change is a command of the
 // editor, so Undo takes it back.
 
 const props = withDefaults(
@@ -253,11 +255,18 @@ function setMeasure(field: keyof MeasureSettings, value: unknown): void {
   update(`measure.${field}`, { measure: measureWith(measure.value, field, value) });
 }
 
-const screenshotChoices = computed(() => [
-  { id: "inherit", label: t("properties.screenshots.inherit") },
-  { id: "yes", label: t("properties.screenshots.yes") },
-  { id: "no", label: t("properties.screenshots.no") },
-]);
+/** The choices of a screenshot of the node; "inherit" says what the test case has now. */
+function screenshotChoices(field: "on_success" | "on_failure"): { id: string; label: string }[] {
+  const inherited = model.value.testcase.settings.screenshots[field];
+  return [
+    {
+      id: "inherit",
+      label: inherited ? t("properties.testcase.inherit_yes") : t("properties.testcase.inherit_no"),
+    },
+    { id: "yes", label: t("properties.screenshots.yes") },
+    { id: "no", label: t("properties.screenshots.no") },
+  ];
+}
 
 function screenshotOf(field: "on_success" | "on_failure"): string {
   const value = node.value?.screenshots?.[field];
@@ -283,9 +292,7 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
       :editor="editor"
       :definition="definition"
     />
-    <p v-else-if="nodes.length === 0" class="properties__note">
-      {{ t("properties.none_selected") }}
-    </p>
+    <TestcaseSettings v-else-if="nodes.length === 0" :editor="editor" :testcase="model.testcase" />
     <p v-else-if="nodes.length > 1" class="properties__note">
       {{ t("properties.several_selected", { count: nodes.length }) }}
     </p>
@@ -449,7 +456,7 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
             @change="(choice: string) => setScreenshot(field, choice)"
           >
             <cv-select-option
-              v-for="choice in screenshotChoices"
+              v-for="choice in screenshotChoices(field)"
               :key="choice.id"
               :value="choice.id"
             >
