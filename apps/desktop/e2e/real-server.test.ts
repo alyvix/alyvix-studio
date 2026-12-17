@@ -18,7 +18,7 @@
 //   ALYVIX_E2E_SITE              the page to record, at an address that the runners of the tenant open too
 //   ALYVIX_E2E_RUNNER_ID         optional: the runner that must run the schedule
 //   ALYVIX_E2E_COLLECTOR_FILE    optional: the file where the OpenTelemetry collector of the tenant writes
-//   ALYVIX_E2E_EVIDENCE_DIR      optional: where a failed step leaves a picture of the window and of the screen
+//   ALYVIX_E2E_EVIDENCE_DIR      optional: where a failed step leaves its evidence (see keepEvidence)
 //
 // The page is recorded with the pointer and the keyboard of the system, through xdotool on X11:
 // the recorder takes only what a user does, never the events of a script. The page of the site
@@ -26,7 +26,7 @@
 
 import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { get } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -255,7 +255,11 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     await xdotool("click", "1");
   }
 
-  /** The pictures of the window and of the screen after a failed step. */
+  /**
+   * After a failed step: the pictures of the window and of the screen, the nodes that the step
+   * read, and the test case as Studio holds it. A recording is stopped first, since Save as waits
+   * for its end; the steps after a failed one are skipped anyway.
+   */
   async function keepEvidence(title: string): Promise<void> {
     if (evidence === "") return;
     await mkdir(evidence, { recursive: true });
@@ -265,11 +269,25 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     } catch (error) {
       console.error(`No picture of the window of Studio: ${String(error)}`);
     }
-    if (process.platform !== "linux") return;
+    if (process.platform === "linux") {
+      try {
+        await run("scrot", [join(evidence, `${name}-screen.png`)]);
+      } catch (error) {
+        console.error(`No picture of the screen: ${String(error)}`);
+      }
+    }
     try {
-      await run("scrot", [join(evidence, `${name}-screen.png`)]);
+      const nodes = JSON.stringify(await canvasNodes(), null, 2);
+      await writeFile(join(evidence, `${name}-nodes.json`), nodes);
+      if ((await page.locator('[data-test="record-stop"]').count()) === 1) {
+        await page.click('[data-test="record-stop"]');
+        await page.waitForSelector('[data-test="record-start"]', { timeout: 30_000 });
+      }
+      await answerDialogs(started.application, { save: join(evidence, `${name}.alyvix`) });
+      await page.click('[data-test="file-save-as"]', { timeout: 10_000 });
+      await page.waitForSelector('[data-test="unsaved"]', { state: "detached", timeout: 30_000 });
     } catch (error) {
-      console.error(`No picture of the screen: ${String(error)}`);
+      console.error(`No copy of the test case: ${String(error)}`);
     }
   }
 
@@ -286,10 +304,10 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
           await body();
         } catch (error) {
           failedStep = title;
-          await keepEvidence(title);
           const alerts = (await page.locator('[role="alert"]').allTextContents())
             .map((text) => text.trim())
             .filter((text) => text !== "");
+          await keepEvidence(title);
           if (error instanceof Error) {
             error.message = `${title}: ${error.message}${
               alerts.length === 0 ? "" : `\nThe window shows: ${alerts.join(" | ")}`
@@ -307,7 +325,11 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     certificate = await readFile(certificateFile, "utf8");
     folder = await mkdtemp(join(tmpdir(), "studio-chain-"));
     localFile = join(folder, "order.alyvix");
-    started = await start({ runtimePython: realPython });
+    // Every node stays in the page, not only those on screen: the steps read the whole graph.
+    started = await start({
+      runtimePython: realPython,
+      settings: { advanced: { only_visible_nodes: false } },
+    });
     page = started.page;
     await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
   });

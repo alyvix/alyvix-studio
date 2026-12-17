@@ -1360,16 +1360,16 @@ to end with Studio"), which builds the images, starts them with
 `packaging/container/check/end-to-end.sh` and gives the test these variables; without them the
 test is skipped:
 
-| Variable                      | What it is                                                                  |
-| ----------------------------- | --------------------------------------------------------------------------- |
-| `ALYVIX_E2E_SERVER`           | The address of the server                                                   |
-| `ALYVIX_E2E_TENANT`           | The tenant of the test                                                      |
-| `ALYVIX_E2E_TOKEN_FILE`       | A file with a personal access token of the role editor of the tenant        |
-| `ALYVIX_E2E_CERTIFICATE_FILE` | The certificate that the server shows, which Studio asks to trust           |
-| `ALYVIX_E2E_SITE`             | The page to record, at an address that the runner of the tenant opens too   |
-| `ALYVIX_E2E_RUNNER_ID`        | Optional: the runner that must run the schedule                             |
-| `ALYVIX_E2E_COLLECTOR_FILE`   | Optional: the file where the OpenTelemetry collector of the tenant writes   |
-| `ALYVIX_E2E_EVIDENCE_DIR`     | Optional: where a failed step leaves a picture of the window and the screen |
+| Variable                      | What it is                                                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `ALYVIX_E2E_SERVER`           | The address of the server                                                                    |
+| `ALYVIX_E2E_TENANT`           | The tenant of the test                                                                       |
+| `ALYVIX_E2E_TOKEN_FILE`       | A file with a personal access token of the role editor of the tenant                         |
+| `ALYVIX_E2E_CERTIFICATE_FILE` | The certificate that the server shows, which Studio asks to trust                            |
+| `ALYVIX_E2E_SITE`             | The page to record, at an address that the runner of the tenant opens too                    |
+| `ALYVIX_E2E_RUNNER_ID`        | Optional: the runner that must run the schedule                                              |
+| `ALYVIX_E2E_COLLECTOR_FILE`   | Optional: the file where the OpenTelemetry collector of the tenant writes                    |
+| `ALYVIX_E2E_EVIDENCE_DIR`     | Optional: where a failed step leaves pictures, the nodes it read and a copy of the test case |
 
 The recorder takes only what a user does, so the test records the page with the pointer and the
 keyboard of the system, through `xdotool` on X11: it runs on Linux, under `xvfb-run`. Each step
