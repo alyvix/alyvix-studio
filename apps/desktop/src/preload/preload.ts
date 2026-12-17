@@ -5,9 +5,10 @@
 // object and nothing of Electron or Node.js.
 
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
-import type { JsonObject } from "@alyvix/editor-ui/host";
+import type { BrowserState, JsonObject } from "@alyvix/editor-ui/host";
 import {
   ASSISTANT_CHANNEL,
+  BROWSER_CHANNEL,
   DESKTOP_API_NAME,
   DROPPED_CHANNEL,
   SAVE_CHANNEL,
@@ -44,6 +45,11 @@ const api: DesktopApi = {
     const forward = (_event: IpcRendererEvent, answer: AssistantAnswer): void => listener(answer);
     ipcRenderer.on(ASSISTANT_CHANNEL, forward);
     return () => ipcRenderer.removeListener(ASSISTANT_CHANNEL, forward);
+  },
+  onBrowserState: (listener) => {
+    const forward = (_event: IpcRendererEvent, state: BrowserState): void => listener(state);
+    ipcRenderer.on(BROWSER_CHANNEL, forward);
+    return () => ipcRenderer.removeListener(BROWSER_CHANNEL, forward);
   },
   droppedFile: (file) => {
     // Empty for a file that the page made itself: it has no path on this machine.

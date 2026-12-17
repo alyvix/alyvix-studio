@@ -9,6 +9,7 @@ import {
   type AssistantEvent,
   type AssistantModel,
   type AssistantRequest,
+  type BrowserState,
   type ExecutionSaved,
   type FoundRecoveryCopy,
   type JsonObject,
@@ -88,6 +89,9 @@ export interface HostRequests {
   "runtime.install_packages": { payload: { session: string }; value: null };
   /** Ends the install of the packages of the session, when one is going on. */
   "runtime.cancel_install": { payload: { session: string }; value: null };
+  /** Resolves once the browser of web pages is there; the state comes on `BROWSER_CHANNEL`. */
+  "browser.ensure": { payload: Record<string, never>; value: null };
+  "browser.cancel": { payload: Record<string, never>; value: null };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
   "clipboard.read_text": { payload: Record<string, never>; value: string };
@@ -436,6 +440,8 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   },
   "runtime.pick_run_file": noProperties,
   "runtime.interpreter": noProperties,
+  "browser.ensure": noProperties,
+  "browser.cancel": noProperties,
   "runtime.read_picture": {
     type: "object",
     properties: { session: sessionId, path: { type: "string", minLength: 1, maxLength: 4096 } },
@@ -655,6 +661,9 @@ export type SessionMessage =
       readonly text: string;
     };
 
+/** The channel on which the main process tells a window that waits how the browser gets ready. */
+export const BROWSER_CHANNEL = "browser.state";
+
 /** The channel on which the main process gives the window the answers of assistants. */
 export const ASSISTANT_CHANNEL = "assistant.event";
 
@@ -678,6 +687,8 @@ export interface DesktopApi {
   onSaveRequested(listener: () => void): () => void;
   /** The answers of assistants. Returns the function that ends the listening. */
   onAssistantAnswer(listener: (answer: AssistantAnswer) => void): () => void;
+  /** How the browser of web pages gets ready. Returns the function that ends the listening. */
+  onBrowserState(listener: (state: BrowserState) => void): () => void;
   /**
    * Gives the main process the path of a file that the user dropped on the window. The value is
    * null for a file that has no path on this machine.

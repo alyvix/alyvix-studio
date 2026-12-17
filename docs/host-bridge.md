@@ -120,6 +120,12 @@ Rules that every implementation follows:
   file that the user opened with Studio (a double click, **Open with**, or an argument of
   `alyvix-studio`), once: a second call gives null. A `load` of a test case of Alyvix 4 is
   refused with `alyvix4_file`.
+- **`browser`** (optional) gets the browser of web pages ready before a recording, the
+  inspector or a run of a test case with web nodes: `ensure` resolves once it is there, after a
+  download when it was missing, and rejects with `browser_not_ready` and `data.reason`
+  (`no_network`, `proxy`, `disk_full`, `stalled`, `failed`, `cancelled`); `onState` tells how the
+  check or the download goes, `cancel` ends it. One check or download serves every window. The
+  editor guards its session with it (`useBrowserReady`); a host without it lets every action go.
 - **`runtime.interpreter`** says which Python a session gets and why: `setting`, `variable`
   (`ALYVIX_STUDIO_PYTHON`), `bundled` (the private Python of the installation) or `none`, with
   its path. The settings view shows it under the field of the interpreter.

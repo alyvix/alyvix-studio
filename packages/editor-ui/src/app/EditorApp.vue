@@ -71,6 +71,8 @@ import RunForm from "./RunForm.vue";
 import RunPanel from "./RunPanel.vue";
 import { useRunVariables } from "./run-variables.js";
 import { openRuntime } from "./runtime.js";
+import BrowserDialog from "./BrowserDialog.vue";
+import { needsBrowser, useBrowserReady } from "./browser-ready.js";
 import { isTestFile, PYTEST_SETTINGS, STARTER_SETTINGS } from "./pytest-settings.js";
 import GivenFileRefusal from "./GivenFileRefusal.vue";
 import ScriptChoice from "./ScriptChoice.vue";
@@ -182,6 +184,7 @@ const packages = usePackageInstall(file);
 const { phase: installPhase, failure: installFailure, output: installOutput } = packages;
 // The runs of the test case. While one goes on, the test case takes no changes.
 const run = useTestcaseRun(editor);
+const browser = useBrowserReady(host);
 const { state: runState, active: running, parameters: runParameters } = run;
 const runFormOpen = ref(false);
 /** The run form starts a debug run. */
@@ -1092,9 +1095,15 @@ async function startRuntime(): Promise<void> {
     session.value = opened.session;
     runtimeSystem.value = opened.platform;
     const loaded = file.useSession(opened.session);
-    run.useSession(opened.session);
-    recorder.useSession(opened.session);
-    inspector.useSession(opened.session);
+    // A recording, the inspector and a run of web nodes wait until the browser is there.
+    const guarded = browser.guard(
+      opened.session,
+      () => needsBrowser(editor.value.model),
+      t("browser.not_started"),
+    );
+    run.useSession(guarded);
+    recorder.useSession(guarded);
+    inspector.useSession(guarded);
     screenshots.useSession(opened.session);
     breakpoints.useSession(opened.session);
     variables.useSession(opened.session);
@@ -1806,6 +1815,13 @@ onBeforeUnmount(() => {
       @cancel="closeRunForm"
     />
 
+    <BrowserDialog
+      v-if="browser.shown.value !== undefined"
+      :state="browser.shown.value"
+      @cancel="browser.cancel"
+      @retry="browser.retry"
+      @close="browser.close"
+    />
     <GivenFileRefusal
       v-if="givenRefusal !== undefined"
       v-bind="givenRefusal"

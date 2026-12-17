@@ -1453,5 +1453,48 @@
       "remove_screenshot": "Remove a definition screenshot",
       "code": "Change the code of {{node}}"
     }
+  },
+  "browser": {
+    "cancel": "Cancel",
+    "retry": "Try again",
+    "close": "Close",
+    "not_started": "It did not start: the browser for web pages is not there yet.",
+    "checking": {
+      "title": "Getting the browser ready",
+      "why": "Alyvix Studio checks that the browser for web pages is on this computer."
+    },
+    "downloading": {
+      "title": "Downloading the browser for web pages",
+      "why": "Recordings, the inspector and runs of web pages need it. It is downloaded once, into your user folder, and serves every test case.",
+      "starting": "Starting the download…",
+      "progress": "{{percent}}% of {{size}}"
+    },
+    "ready": {
+      "title": "The browser is ready",
+      "why": "Start the recording, the inspector or the run again."
+    },
+    "failed": {
+      "title": "The browser was not downloaded",
+      "no_network": {
+        "why": "This computer cannot reach the download server.",
+        "todo": "Check the connection to the internet, then try again. On a computer without internet access, use the offline installer of Alyvix Studio: it has the browser inside."
+      },
+      "proxy": {
+        "why": "The proxy of this computer refused the download.",
+        "todo": "Check the proxy variables HTTPS_PROXY, HTTP_PROXY and NO_PROXY, and the user and password of the proxy if it needs them, then try again. Or use the offline installer of Alyvix Studio: it has the browser inside."
+      },
+      "disk_full": {
+        "why": "The disk of your user folder is full.",
+        "todo": "Free at least 1 GB on that disk, then try again."
+      },
+      "stalled": {
+        "why": "The download stopped going on.",
+        "todo": "Try again. On a slow or unstable connection, use the offline installer of Alyvix Studio: it has the browser inside."
+      },
+      "other": {
+        "why": "The download did not end well.",
+        "todo": "Try again. If it fails again, the messages of the download are in the terminal or log of Alyvix Studio; the offline installer has the browser inside."
+      }
+    }
   }
 }

@@ -123,8 +123,51 @@ interactive helpers `exit()` and `quit()` do not exist in it. Studio starts it a
 ## The browser
 
 The runtime keeps its browser in its data folder (the table above), for Studio and for
-`alyvix run` alike. With the standard installer the folder is empty at first; the private Python
-downloads the browser into it with
+`alyvix run` alike. With the standard installer the folder is empty at first. Studio gets the
+browser before the first action that needs it in each Studio process: a recording, the
+inspector, or a run of a test case with web nodes or scripts of the browser library. A test case
+without them never waits for a browser.
+
+```mermaid
+sequenceDiagram
+    participant W1 as Window 1
+    participant W2 as Window 2
+    participant M as Main process (browser.ts)
+    participant P as Private Python
+    W1->>M: browser.ensure (before record.start or a run)
+    M->>P: -P -m alyvix browsers installed
+    P-->>M: exit 1: not there
+    M->>P: -P -m alyvix browsers install
+    W2->>M: browser.ensure: waits for the same download
+    P-->>M: lines with "NN% of SIZE"
+    M-->>W1: browser.state: downloading, NN%
+    M-->>W2: browser.state: downloading, NN%
+    P-->>M: exit 0
+    M-->>W1: ensure resolves: the recording starts
+    M-->>W2: ensure resolves: the run starts
+```
+
+_How a missing browser is downloaded once for every window (`BrowserDownload` in
+`apps/desktop/src/main/browser.ts`, `useBrowserReady` and `BrowserDialog.vue` in the editor).
+Once the browser is there, later actions of the same Studio process do not check again._
+
+- **The check** (`alyvix browsers installed`) reads a few files and starts nothing. A runtime
+  without that command answers with an error, and Studio goes on with the download command,
+  which ends at once when the browser is there.
+- **The dialog** shows the check when it takes longer than half a second, then the download with
+  its share and size, and **Cancel**, which ends the download and the installer it started. The
+  action that waited does not start, and says so.
+- **When it fails**, the dialog says why and what to do: no network (check the connection, or use
+  the offline installer), a proxy that refuses (check `HTTPS_PROXY`, `HTTP_PROXY` and
+  `NO_PROXY`, or use the offline installer), a full disk (free at least 1 GB), or a download that
+  wrote nothing for 3 minutes. **Try again** starts it once more. The lines of the download go to
+  the log of the main process. A whole download may take at most one hour.
+- **Never** for the offline installer, whose private Python brings its browser, and never for a
+  Python of the user (the setting `runtime.python` or `ALYVIX_STUDIO_PYTHON`): there a missing
+  browser stops the action with the message of the runtime, which names the command to run with
+  that Python.
+
+By hand, in a terminal:
 
 ```sh
 <the private Python> -m alyvix browsers install

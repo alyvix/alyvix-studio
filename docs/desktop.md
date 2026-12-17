@@ -1298,6 +1298,9 @@ gets._
   looks for modules. When the setting changes, the editor closes its runtime and starts the new
   one. The browser of the offline installer is inside its private Python, where the runtime finds
   it by itself; Studio passes nothing for it.
+- **The browser of web pages** of the private Python of the standard installer is checked once
+  for each Studio process, and downloaded when it is missing, by `browser.ts` with the commands
+  of the runtime; see [installers.md](installers.md), "The browser".
 - **Time limits.** A command without an answer for 60 seconds means a runtime that hangs: the
   command fails with `runtime_timeout` and the process is ended. `shutdown` has 10 seconds.
 - **Ending a process ends what it started**, the browsers too. On Windows this is done with the

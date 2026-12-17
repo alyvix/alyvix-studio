@@ -152,7 +152,7 @@ test("the runtime is the alyvix package of the interpreter of the setting, else 
 });
 
 test("without a setting and a variable, the private Python of the installation is the runtime", () => {
-  const bundled = { python: process.execPath };
+  const bundled = { python: process.execPath, browsers: false };
   expect(runtimeInterpreter("", {}, bundled)).toEqual({
     source: "bundled",
     path: process.execPath,
@@ -177,8 +177,11 @@ test("the bundled runtime is found next to the application", async () => {
     await mkdir(join(resources, "python"));
     await writeFile(join(resources, "python", "python3"), "");
     const python = join(resources, "python", "python3");
-    expect(bundledRuntime(resources, "linux")).toEqual({ python });
+    expect(bundledRuntime(resources, "linux")).toEqual({ python, browsers: false });
     expect(bundledRuntime(resources, "win32")).toBeUndefined();
+    // The offline installer: the browser is inside the Python.
+    await mkdir(join(resources, "python", "browsers"));
+    expect(bundledRuntime(resources, "linux")).toEqual({ python, browsers: true });
   } finally {
     await rm(resources, { recursive: true, force: true });
   }

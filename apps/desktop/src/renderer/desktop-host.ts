@@ -7,6 +7,7 @@ import {
   HostError,
   type AssistantEvent,
   type AssistantFailure,
+  type BrowserState,
   type Disposable,
   type HostBridge,
   type JsonObject,
@@ -56,6 +57,11 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
       sessions.delete(message.session);
       for (const listener of listeners.closed) listener(message.reason);
     }
+  });
+
+  const browserListeners = new Set<(state: BrowserState) => void>();
+  api.onBrowserState((state) => {
+    for (const listener of browserListeners) listener(state);
   });
 
   const settingsListeners = new Set<(changes: JsonObject) => void>();
@@ -281,6 +287,15 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
           },
         };
       },
+    },
+    browser: {
+      ensure: async () => {
+        await ask("browser.ensure", {});
+      },
+      cancel: async () => {
+        await ask("browser.cancel", {});
+      },
+      onState: (listener) => listening(browserListeners, listener),
     },
   };
 }

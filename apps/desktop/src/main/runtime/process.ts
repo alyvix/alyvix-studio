@@ -55,6 +55,8 @@ export const SAFE_PATH = "-P";
  */
 export interface BundledRuntime {
   readonly python: string;
+  /** The Python brings its browser (the offline installer): nothing is ever downloaded. */
+  readonly browsers: boolean;
 }
 
 /** The runtime that came with an installed Studio; undefined for a build that is not installed. */
@@ -63,7 +65,8 @@ export function bundledRuntime(
   platform: NodeJS.Platform = process.platform,
 ): BundledRuntime | undefined {
   const python = join(resources, "python", platform === "win32" ? "python.exe" : "python3");
-  return existsSync(python) ? { python } : undefined;
+  if (!existsSync(python)) return undefined;
+  return { python, browsers: existsSync(join(resources, "python", "browsers")) };
 }
 
 /**

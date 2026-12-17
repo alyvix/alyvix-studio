@@ -23,7 +23,37 @@ export interface HostBridge {
   readonly secrets: SecretAccess;
   readonly servers: ServerAccess;
   readonly assistant: AssistantAccess;
+  /** The browser of web pages that the runtime needs; a host that never gets one leaves it out. */
+  readonly browser?: BrowserAccess;
 }
+
+/**
+ * Gets the browser of web pages ready for the runtime, before an action that needs it: a
+ * recording, the inspector, a run of a test case with web nodes. The host checks once whether the
+ * browser is there and downloads it when it is not; one check or download serves every window.
+ */
+export interface BrowserAccess {
+  /**
+   * Resolves once the browser is there, at once when the host has nothing to get ready. Rejects
+   * with the HostError `browser_not_ready`, whose `data.reason` is a `BrowserFailure`.
+   */
+  ensure(): Promise<void>;
+  /** Ends the check or the download that goes on; `ensure` rejects with `cancelled`. */
+  cancel(): Promise<void>;
+  /** How the check or the download goes, while this window waits for it. */
+  onState(listener: (state: BrowserState) => void): Disposable;
+}
+
+/** Why the browser is not there: no network, a proxy that refuses, a full disk, a download that
+ * stopped going on, any other failure, or the user ended it. */
+export type BrowserFailure =
+  "no_network" | "proxy" | "disk_full" | "stalled" | "failed" | "cancelled";
+
+export type BrowserState =
+  | { readonly kind: "checking" }
+  | { readonly kind: "downloading"; readonly percent?: number; readonly size?: string }
+  | { readonly kind: "ready" }
+  | { readonly kind: "failed"; readonly reason: BrowserFailure };
 
 export interface HostCapabilities {
   /** Test cases can be opened from and saved to files of this machine. */

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test } from "vitest";
-import type { AssistantEvent, JsonObject } from "@alyvix/editor-ui/host";
+import type { AssistantEvent, BrowserState, JsonObject } from "@alyvix/editor-ui/host";
 import {
   MAX_ASSISTANT_MESSAGES,
   MAX_ASSISTANT_TEXT,
@@ -22,13 +22,16 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
   settingsChanged(changes: JsonObject): void;
   requestSave(): void;
   answer(answer: AssistantAnswer): void;
+  browserState(state: BrowserState): void;
 } {
   const asked: [HostChannel, unknown][] = [];
   let listener: (message: SessionMessage) => void = () => undefined;
   let settingsListener: (changes: JsonObject) => void = () => undefined;
   let saveListener: () => void = () => undefined;
   let answerListener: (answer: AssistantAnswer) => void = () => undefined;
+  let browserListener: (state: BrowserState) => void = () => undefined;
   return {
+    browserState: (state) => browserListener(state),
     requestSave: () => saveListener(),
     answer: (answer) => answerListener(answer),
     asked,
@@ -55,6 +58,10 @@ function fakeApi(replies: Partial<Record<HostChannel, HostReply<unknown>>>): {
         answerListener = given;
         return () => undefined;
       },
+      onBrowserState: (given) => {
+        browserListener = given;
+        return () => undefined;
+      },
       // The preload script names the file itself; here the table answers for it.
       droppedFile: (file) => {
         asked.push(["testcases.dropped", file.name]);
@@ -79,6 +86,28 @@ test("a dropped file comes back as its location, or as the HostError of the main
   await expect(createDesktopHost(refused.api).testCases.droppedFile(dropped)).rejects.toMatchObject(
     { name: "HostError", code: "invalid_request" },
   );
+});
+
+test("the browser is asked to the main process, and its state reaches the windows that listen", async () => {
+  const { api, asked, browserState } = fakeApi({
+    "browser.ensure": {
+      ok: false,
+      error: { code: "browser_not_ready", message: "Not there.", data: { reason: "proxy" } },
+    },
+  });
+  const browser = createDesktopHost(api).browser;
+  const states: BrowserState[] = [];
+  const listening = browser?.onState((state) => states.push(state));
+  browserState({ kind: "downloading", percent: 40, size: "172.6 MiB" });
+  listening?.dispose();
+  browserState({ kind: "ready" });
+  expect(states).toEqual([{ kind: "downloading", percent: 40, size: "172.6 MiB" }]);
+  await expect(browser?.ensure()).rejects.toMatchObject({ data: { reason: "proxy" } });
+  await browser?.cancel();
+  expect(asked).toEqual([
+    ["browser.ensure", {}],
+    ["browser.cancel", {}],
+  ]);
 });
 
 test("a failure of the main process comes back as a HostError with its code", async () => {

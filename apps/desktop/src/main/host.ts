@@ -20,6 +20,7 @@ import {
   HOST_PAYLOAD_SCHEMAS,
   MAX_CODE_FILE_BYTES,
   PYTHON_FILE_PATTERN,
+  BROWSER_CHANNEL,
   SAVE_CHANNEL,
   SESSION_CHANNEL,
   type HostChannel,
@@ -42,6 +43,7 @@ import {
   PackagesInstall,
 } from "./packages.js";
 import { isAlyvix4File } from "./alyvix4.js";
+import { BrowserDownload } from "./browser.js";
 import { fileNameOf } from "./files.js";
 import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
 import { pictureAddress } from "./pictures.js";
@@ -619,6 +621,38 @@ export function registerHostHandlers(
       ),
     ),
   );
+
+  // One check or download of the browser for each interpreter, for every window.
+  const downloads = new Map<string, BrowserDownload>();
+  handle(appOrigin, "browser.ensure", async (_payload, sender) => {
+    const interpreter = runtimeInterpreter(
+      String(settings.values["runtime.python"]),
+      globalThis.process.env,
+      bundled,
+    );
+    // Only the private Python of the standard installer: the offline one brings its browser, and
+    // the user's own Python says with its refusal how to install one.
+    if (interpreter.source !== "bundled" || bundled?.browsers === true) return null;
+    let download = downloads.get(interpreter.path);
+    if (download === undefined) {
+      download = new BrowserDownload(interpreter.path);
+      downloads.set(interpreter.path, download);
+    }
+    const stop = download.watch((state) => {
+      if (!sender.isDestroyed()) sender.send(BROWSER_CHANNEL, state);
+    });
+    try {
+      await download.ensure();
+    } finally {
+      stop();
+    }
+    return null;
+  });
+
+  handle(appOrigin, "browser.cancel", () => {
+    for (const download of downloads.values()) download.cancel();
+    return Promise.resolve(null);
+  });
 
   handle(appOrigin, "runtime.pick_run_file", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
