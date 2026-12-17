@@ -786,7 +786,7 @@ sequenceDiagram
     loop for each action of the user in the browser
         X--)U: record.action { node, replaces?, parameter? }
         U->>A: measured(last recorded node): its size on the canvas (GraphCanvas.sizeOf)
-        Note over U: while the canvas has not measured that node yet,<br/>the event waits, at most 0.4 s; the order is kept
+        Note over U: while the canvas has not measured that node yet,<br/>the event waits, at most 0.4 s, the order is kept
         U->>N: recordedAction(model, place, params, sizeOf)
         N-->>U: commands: add_parameter, add_node, disconnect, connect, move_nodes, add_group or update_group
         U->>E: execute(...commands), then joinSince: one step with the recorded steps just before
@@ -1128,7 +1128,7 @@ sequenceDiagram
         M->>S: PUT testcases/{id}/lease (409 lease_held: nothing is saved)
         M->>S: PATCH testcases/{id} { name } (only to rename)
         M->>S: PUT testcases/{id}/head, If-Match: the hash of headId
-        S-->>M: 200, the new revision; the window works on that test case
+        S-->>M: 200, the new revision, the window works on that test case
     end
 ```
 

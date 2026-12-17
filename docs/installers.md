@@ -286,7 +286,7 @@ sequenceDiagram
         M-->>W: updates.notice: install
         W->>M: "Restart and update"
         M-->>W: recovery.keep_requested
-        W->>M: recovery.kept (the copy is written; at most 3 s)
+        W->>M: recovery.kept (the copy is written, at most 3 s)
         Note over M: the windows close without asking, the installer runs, Studio starts again
     else a newer version, any other build
         G-->>M: version

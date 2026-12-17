@@ -120,7 +120,7 @@ sequenceDiagram
         C->>T: signal
     end
     T->>S: close()
-    S->>P: shutdown; the process tree is killed after 10 seconds
+    S->>P: shutdown, the process tree is killed after 10 seconds
     P-->>S: the process has ended, with its browsers
     T->>M: the process ends with code 0, and main.ts ends with the same code
 ```
