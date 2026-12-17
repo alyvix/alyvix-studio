@@ -7,6 +7,7 @@
 //   ELECTRON_RUN_AS_NODE=1 <Studio program> scripts/check-installed.ts python <interpreter>
 //   ELECTRON_RUN_AS_NODE=1 <Studio program> scripts/check-installed.ts tools <launcher> <interpreter> [--offline]
 //   ELECTRON_RUN_AS_NODE=1 <Studio program> scripts/check-installed.ts window <Studio program> <user data>
+//   ELECTRON_RUN_AS_NODE=1 <Studio program> scripts/check-installed.ts box <Studio program> <user data>
 //
 // python: the private Python imports its own alyvix, with PYTHONPATH, PYTHONHOME and
 //   PYTHONUSERBASE leading to a folder whose alyvix stops Python.
@@ -20,11 +21,17 @@
 // window: the program opens its window with the user data folder given, which must be new
 //   (the workflow gives the one of the system), shows the editor, and ends with exit code 0 when
 //   the window is closed. The window is reached with the remote debugging
-//   of Chromium (`--remote-debugging-port`), a switch of the browser engine, not of Studio.
+//   of Chromium (`--remote-debugging-port`), a switch of the browser engine, not of Studio. On
+//   Linux the window has a renderer process, which the check box looks for.
+// box (Linux): the program started as the command alyvix-studio starts it after the program
+//   ended on an error (`--no-sandbox --start-failed`) says why on its standard error and waits in
+//   its box, with no renderer process: no page and no window of Studio. A box needs a person to
+//   close it, and the remote debugging does not answer while it is open, so the check ends the
+//   program itself.
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -41,7 +48,7 @@ async function main(argv: readonly string[]): Promise<void> {
   const [check, program, ...options] = argv;
   if (program === undefined || !isAbsolute(program)) {
     throw new Error(
-      "usage: check-installed.ts python|tools|window <absolute path> [<interpreter>] [--offline | <user data>]",
+      "usage: check-installed.ts python|tools|window|box <absolute path> [<interpreter>] [--offline | <user data>]",
     );
   }
   if (check === "python" && options.length === 0) return checkPython(program);
@@ -55,13 +62,9 @@ async function main(argv: readonly string[]): Promise<void> {
     return checkTools(program, second, rest.includes("--offline"));
   }
   const userData = second;
-  if (
-    check === "window" &&
-    options.length === 1 &&
-    userData !== undefined &&
-    isAbsolute(userData)
-  ) {
-    return checkWindow(program, userData);
+  if (options.length === 1 && userData !== undefined && isAbsolute(userData)) {
+    if (check === "window") return checkWindow(program, userData);
+    if (check === "box") return checkBox(program, userData);
   }
   throw new Error(`unknown check: ${argv.join(" ")}`);
 }
@@ -359,6 +362,10 @@ async function checkWindow(studio: string, userData: string): Promise<void> {
       })) as { result: { value: unknown } };
       return result.value === true ? true : undefined;
     });
+    // The check box trusts that a window shows up as a renderer process.
+    if (process.platform === "linux" && renderersOf(program.pid) === 0) {
+      throw new Error("the window has no renderer process among the processes of the program");
+    }
     const { webSocketDebuggerUrl } = (await (await fetch(`${base}/json/version`)).json()) as {
       webSocketDebuggerUrl: string;
     };
@@ -369,6 +376,69 @@ async function checkWindow(studio: string, userData: string): Promise<void> {
   } finally {
     if (program.exitCode === null) program.kill();
   }
+}
+
+/** How long the box must stay with no renderer: more than a window of Studio takes to open. */
+const BOX_WATCH_MS = 10_000;
+
+async function checkBox(studio: string, userData: string): Promise<void> {
+  const program = spawn(studio, ["--no-sandbox", "--start-failed", `--user-data-dir=${userData}`], {
+    stdio: ["ignore", "inherit", "pipe"],
+    env: programEnvironment(),
+  });
+  let errors = "";
+  program.stderr.on("data", (chunk: Buffer) => {
+    errors += chunk.toString("utf8");
+    process.stderr.write(chunk);
+  });
+  try {
+    await until("the advice on the standard error", () =>
+      Promise.resolve(errors.includes("Alyvix Studio stopped because of an error.") || undefined),
+    );
+    await sleep(BOX_WATCH_MS);
+    if (program.exitCode !== null || program.signalCode !== null) {
+      throw new Error(
+        `the program ended (${program.exitCode ?? program.signalCode}) before its box`,
+      );
+    }
+    const renderers = renderersOf(program.pid);
+    if (renderers > 0) throw new Error(`the program has ${renderers} renderer processes`);
+    console.log(
+      "box: the program said why on its standard error and waits in its box, with no page",
+    );
+  } finally {
+    // The open box may keep the program from ending on a plain request.
+    if (program.exitCode === null) program.kill("SIGKILL");
+  }
+}
+
+/** How many renderer processes descend from a process, as /proc of Linux shows them. */
+function renderersOf(pid: number | undefined): number {
+  const parents = new Map<number, number>();
+  for (const name of readdirSync("/proc")) {
+    if (!/^\d+$/u.test(name)) continue;
+    try {
+      // After the name, in parentheses that may hold anything, come the state and the parent.
+      const stat = readFileSync(`/proc/${name}/stat`, "utf8");
+      parents.set(Number(name), Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]));
+    } catch {
+      // The process has just ended.
+    }
+  }
+  let count = 0;
+  for (const child of parents.keys()) {
+    let parent = parents.get(child);
+    while (parent !== undefined && parent !== pid) parent = parents.get(parent);
+    if (parent === undefined) continue;
+    // Chromium writes the type of each child process into its command line, also in the zygote,
+    // where it rewrites the line as one text with spaces.
+    try {
+      if (readFileSync(`/proc/${child}/cmdline`, "utf8").includes("--type=renderer")) count++;
+    } catch {
+      // The process has just ended.
+    }
+  }
+  return count;
 }
 
 try {

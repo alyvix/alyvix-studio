@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Alan Pipitone
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# The script of electron-builder, with one change: /usr/bin/${executable} leads to the launcher
-# in resources/bin, not to the program (see packaging/alyvix-studio).
+# The script of electron-builder, with two changes: /usr/bin/${executable} leads to the launcher
+# in resources/bin, not to the program (see packaging/alyvix-studio), and the menu entry starts
+# that command too.
 
 if type update-alternatives >/dev/null 2>&1; then
     # Remove previous link if it doesn't use update-alternatives
@@ -22,6 +23,12 @@ if ! { [[ -L /proc/self/ns/user ]] && unshare --user true; }; then
 else
     chmod 0755 '/opt/${sanitizedProductName}/chrome-sandbox' || true
 fi
+
+# The menu entry starts the command, which says what to do when the program ends on an error
+# (such as a sandbox that cannot start): electron-builder does not let the entry name another
+# program. The entry is named after desktopName in package.json, the same name as the program.
+# The package managers then see this file as changed (rpm -V).
+sed -i 's|^Exec=/opt/${sanitizedProductName}/${executable} |Exec=/usr/bin/${executable} |' '/usr/share/applications/${executable}.desktop' || true
 
 if hash update-mime-database 2>/dev/null; then
     update-mime-database /usr/share/mime || true

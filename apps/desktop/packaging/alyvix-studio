@@ -14,7 +14,9 @@
 # (a container without the capability SYS_ADMIN, or a system without user namespaces where
 # chrome-sandbox is not setuid root), Chromium ends before any code of Studio runs, with a FATAL
 # line only. A program that ends on such an error gets a sentence here that says what to do, on
-# the standard error and in the log file of Studio.
+# the standard error and in the log file of Studio. With a display, the program then starts once
+# more, without the sandbox and without any page, only to show the same advice in a box: the menu
+# entry of the packages starts this command, so a start from the menu does not end without a word.
 
 set -eu
 
@@ -60,6 +62,11 @@ case $status in
     done
     (umask 077 && mkdir -p "$logs" &&
       echo "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ) [$$] $message" >>"$logs/studio.log") 2>/dev/null || true
+    # Once, and not for the program run as Node.js. With --start-failed the program loads no page
+    # and opens no window of Studio: without the sandbox it only shows the box and ends.
+    if [ -z "${ELECTRON_RUN_AS_NODE:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+      "$studio" --no-sandbox --start-failed "$@" >/dev/null 2>&1 || true
+    fi
     ;;
 esac
 exit "$status"

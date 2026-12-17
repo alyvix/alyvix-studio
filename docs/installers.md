@@ -71,11 +71,18 @@ Where the system does not let the sandbox make its namespaces (a container witho
 capability `SYS_ADMIN`, whose default seccomp profile refuses them; a system without user
 namespaces where `chrome-sandbox` is not setuid root, or lies on a `nosuid` disk), Chromium ends
 before any code of Studio runs, with a FATAL line about the zygote. No window and no message of
-Studio can come then. Started as `alyvix-studio` from a terminal, the command says after that
-line what to do, and writes the same sentence in the log file of Studio
-([desktop.md](desktop.md), "The log file"); started from the menu, which runs the program
-without the command, nothing is shown and nothing is written. The installers workflow checks the
-packages in containers with `SYS_ADMIN`, with the sandbox on.
+Studio can come then. The command `alyvix-studio` catches that end (a signal such as SIGTRAP,
+SIGABRT or SIGSEGV): it says after that line what to do and writes the same sentence in the log
+file of Studio ([desktop.md](desktop.md), "The log file"). With a display, it then starts the
+program once more with `--no-sandbox --start-failed`: that process loads no page and opens no
+window of Studio, it only shows the advice in a box (the two ways out, and where the log is) and
+ends, and the command ends with the exit code of the first start. It never does so for `--mcp`
+or for the program run as Node.js, and the second start is never repeated. The menu entry starts
+this command too: the post-install script of the packages rewrites the `Exec` line of
+`/usr/share/applications/alyvix-studio.desktop` to `/usr/bin/alyvix-studio %U`, since
+electron-builder lets the entry name only its program. `rpm -V alyvix-studio` therefore reports
+that file as changed, which is expected. The installers workflow checks the packages in
+containers with `SYS_ADMIN`, with the sandbox on.
 
 The AppImage needs `chmod +x` and starts with a double click. It brings no dependency of its own:
 on a minimal system without `libatomic.so.1` its browser library cannot start. Its window needs
@@ -439,4 +446,10 @@ Node.js:
 - **window**: the program starts with a new user data folder, shows the editor, and ends with
   exit code 0 when its window is closed. The check reaches the window with the remote debugging
   of Chromium (`--remote-debugging-port`), a switch of the browser engine; Studio has no switch
-  of its own for it.
+  of its own for it. On Linux the check also finds the renderer process of the window.
+- **box** (Linux): the program started with `--no-sandbox --start-failed`, as the command
+  starts it after an error, writes the advice on its standard error and is still there, in its
+  box, 10 seconds later, with no renderer process: no page, no window of Studio. A box needs a
+  person, and the remote debugging does not answer while it is open, so the check ends the
+  program itself. The Linux jobs also check the `Exec` line of the menu entry, and that a program
+  that ends on SIGABRT gets the sentence of the command on its standard error and in the log.

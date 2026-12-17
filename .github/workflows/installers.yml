@@ -357,6 +357,8 @@ jobs:
           test -f "$STUDIO/resources/python/python3._pth"
           test "$(readlink -f /usr/bin/alyvix-studio)" = "$STUDIO/resources/bin/alyvix-studio"
           grep -l 'MimeType=.*application/vnd.alyvix.testcase+zip' /usr/share/applications/*.desktop
+          # The menu entry starts the command, which says what to do when the program ends on an error.
+          grep -x 'Exec=/usr/bin/alyvix-studio %U' /usr/share/applications/alyvix-studio.desktop
           if [ "$INSTALLER" = offline ]; then test -d "$STUDIO/resources/python/browsers"; else test ! -e "$STUDIO/resources/python/browsers"; fi
           # The dependencies of the package bring every library of the program, the private Python,
           # the Node.js of the browser library and the browser of the offline installer.
@@ -390,6 +392,8 @@ jobs:
           grep -q "Alyvix Studio stopped because of an error of the program (signal 6)" /tmp/crashed.txt
           grep -q "Z \[[0-9]*\] Alyvix Studio stopped because of an error of the program (signal 6)" \
             "/home/tester/.config/Alyvix Studio/logs/studio.log"
+          # What the command then starts with a display: the advice in a box, with no page.
+          check box "$STUDIO/alyvix-studio" /home/tester/box-user-data
       - name: Remove the package, and check that only the user data stay
         run: |
           if [ "$FORMAT" = deb ]; then apt-get remove --yes alyvix-studio; else dnf remove --assumeyes alyvix-studio; fi

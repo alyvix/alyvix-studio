@@ -30,7 +30,7 @@ import {
   registerHostHandlers,
   saveThenClose,
 } from "./host.js";
-import { LOG_SETTLE_MS, startLog } from "./log-file.js";
+import { LOG_NAME, LOG_SETTLE_MS, startLog } from "./log-file.js";
 import { isMediaAddress, serveMedia } from "./media.js";
 import { APP_ORIGIN, APP_SCHEME, serveEditor } from "./pages.js";
 import { RecoveryStore } from "./recovery.js";
@@ -58,13 +58,19 @@ const toolServer = process.argv.includes(TOOL_SERVER_SWITCH);
 // namespaces that the sandbox of the window needs (Ubuntu 24.04 and later). Studio shows no
 // window without that sandbox: it says what to install instead.
 // The program of an AppImage has the AppRun script next to it, also when it runs unpacked.
+// On Linux the command alyvix-studio starts the program once more with this switch (and
+// --no-sandbox) when the program ended on an error, such as a sandbox that could not start, before
+// it could say anything: the process only says in a box what to do, and opens no window.
+const startFailed = !toolServer && app.commandLine.hasSwitch("start-failed");
 const sandboxRefused =
   !toolServer &&
+  !startFailed &&
   app.commandLine.hasSwitch("no-sandbox") &&
   existsSync(join(dirname(process.execPath), "AppRun"));
 
-const firstProcess = !toolServer && !sandboxRefused && app.requestSingleInstanceLock();
-if (!toolServer && !sandboxRefused && !firstProcess) app.quit();
+const firstProcess =
+  !toolServer && !sandboxRefused && !startFailed && app.requestSingleInstanceLock();
+if (!toolServer && !sandboxRefused && !startFailed && !firstProcess) app.quit();
 
 // The process that has the windows keeps a log, also when it only says why it cannot start. The
 // tool server keeps it in its own process (tool-server.ts), in the same file.
@@ -318,6 +324,7 @@ function startToolServer(): void {
 // Only the first process starts the application: a later one has already asked to quit.
 if (toolServer) startToolServer();
 else if (sandboxRefused) refuseWithoutSandbox();
+else if (startFailed) explainFailedStart();
 else if (firstProcess) {
   void app
     .whenReady()
@@ -345,6 +352,27 @@ function refuseWithoutSandbox(): void {
   console.error(message);
   void app.whenReady().then(() => {
     dialog.showErrorBox("Alyvix Studio cannot start from the AppImage", message);
+    exitWithError();
+  });
+}
+
+/**
+ * Says on the terminal and in a window why the program before probably ended and what to do, and
+ * ends. The command alyvix-studio has already written its own sentence in the log.
+ */
+function explainFailedStart(): void {
+  const message =
+    "Alyvix Studio stopped because of an error. When this happens at the start, most often this " +
+    "system does not let the window of Alyvix Studio use the sandbox of Chromium, which " +
+    "protects the computer from the pages that the window shows.\n\n" +
+    "In a container, give the container the capability SYS_ADMIN.\n\n" +
+    "Elsewhere, ask the administrator to allow user namespaces, or reinstall the package: it " +
+    `makes ${join(dirname(process.execPath), "chrome-sandbox")} setuid root, which works only ` +
+    "on a disk that is not mounted with nosuid.\n\n" +
+    `The log file has the details: ${join(logFolder(process.argv, process.env), LOG_NAME)}`;
+  console.error(message);
+  void app.whenReady().then(() => {
+    dialog.showErrorBox("Alyvix Studio could not start", message);
     exitWithError();
   });
 }
