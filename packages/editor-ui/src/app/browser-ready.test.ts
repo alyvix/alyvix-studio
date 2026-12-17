@@ -130,8 +130,9 @@ test("a stop while the browser downloads cancels the download, and the action do
   const running = session.start("run", {}, {}, {});
   await expect.poll(() => asked).toEqual(["ensure", "ensure"]);
   expect(await session.request("record.stop", {})).toEqual({});
-  await expect(recording).rejects.toMatchObject({ message: "It did not start." });
-  await expect(running).rejects.toMatchObject({ code: "browser_not_ready" });
+  // Not a failure: the user stopped it.
+  await expect(recording).rejects.toMatchObject({ code: "browser_stopped" });
+  await expect(running).rejects.toMatchObject({ code: "browser_stopped" });
   expect(asked).toEqual(["ensure", "ensure", "cancel"]);
   expect(browser.shown.value).toBeUndefined();
   // Nothing reached the runtime; a stop with nothing to wait for goes to it as before.

@@ -224,7 +224,16 @@ test("a refused start, a failed recording and a lost runtime end the recording w
   expect(recorder.phase.value).toBeUndefined();
   expect(recorder.notice.value).toBe("The browser did not start.");
 
+  // The user stopped the download of the browser: said, but not as a failure.
+  runtime.refuse = new HostError("browser_stopped", "Getting the browser ready was stopped.");
   await recorder.start(request, "", false);
+  expect(recorder.phase.value).toBeUndefined();
+  expect(recorder.notice.value).toBe("");
+  expect(recorder.note.value).toBe("browser.stopped.record");
+  runtime.refuse = undefined;
+  await recorder.start(request, "", false);
+  expect(recorder.note.value).toBe("");
+
   recorder.useSession(undefined);
   expect(recorder.phase.value).toBeUndefined();
   await recorder.start(request, "", false);

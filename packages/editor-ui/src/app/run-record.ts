@@ -106,6 +106,8 @@ export interface RunState {
   readonly end?: RunEnd | undefined;
   /** Why the run did not start, as a sentence for the user. */
   readonly refusal?: string | undefined;
+  /** The run did not start because the user stopped getting the browser ready: no failure. */
+  readonly browserStopped?: boolean | undefined;
   /** In the order they started; a span that never ran comes when it is reported. */
   readonly spans: readonly RunSpan[];
   /** The newest lines, at most `MAX_LOG_LINES`. */
@@ -167,8 +169,8 @@ export function runStarted(state: RunState, runId: string): RunState {
 }
 
 /** The run did not start; `reason` is the sentence of the host or the runtime, when there is one. */
-export function runRefused(state: RunState, reason?: string): RunState {
-  return { ...state, phase: "refused", refusal: reason };
+export function runRefused(state: RunState, reason?: string, browserStopped = false): RunState {
+  return { ...state, phase: "refused", refusal: reason, browserStopped };
 }
 
 export function stopRequested(state: RunState): RunState {

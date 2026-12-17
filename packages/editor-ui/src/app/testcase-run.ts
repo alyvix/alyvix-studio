@@ -14,6 +14,7 @@ import {
   type RunSecret,
   type RuntimeSession,
 } from "../host/index.js";
+import { BROWSER_STOPPED } from "./browser-ready.js";
 import {
   isActive,
   isWaiting,
@@ -146,10 +147,10 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
     } catch (error) {
       // Whatever went wrong, the run did not start and the test case can be changed again.
       if (state.value !== undefined) {
-        state.value = runRefused(
-          state.value,
-          error instanceof HostError ? error.message : undefined,
-        );
+        state.value =
+          error instanceof HostError && error.code === BROWSER_STOPPED
+            ? runRefused(state.value, undefined, true)
+            : runRefused(state.value, error instanceof HostError ? error.message : undefined);
       }
       if (!(error instanceof HostError)) throw error;
       return error.code;

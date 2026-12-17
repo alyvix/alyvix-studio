@@ -45,7 +45,14 @@ export function runResult(state: RunState): Readonly<Record<string, unknown>> {
           duration_ms: end.durationMs,
           message: end.errorMessage,
         }),
-    ...(state.phase === "refused" ? { message: state.refusal } : {}),
+    ...(state.phase === "refused"
+      ? {
+          message:
+            state.browserStopped === true
+              ? "The user stopped getting the browser ready, so the run did not start."
+              : state.refusal,
+        }
+      : {}),
     ...(state.phase === "lost" ? { message: "The Alyvix runtime ended during the run." } : {}),
     failed_nodes: failedNodes,
     measures,

@@ -14,6 +14,7 @@ import {
   type RuntimeSession,
   type SessionEvent,
 } from "../host/index.js";
+import { BROWSER_STOPPED } from "./browser-ready.js";
 import { VISION_OBJECT } from "../vision/components.js";
 import type { CapturedPicture } from "../vision/vision-session.js";
 import {
@@ -67,6 +68,8 @@ export interface TestcaseRecorder {
   readonly live: ComputedRef<boolean>;
   /** Why the last recording did not start or ended badly, or an action that was not added. */
   readonly notice: Ref<string>;
+  /** Why the last recording did not start when the user stopped it, which is no failure. */
+  readonly note: Ref<string>;
   /** The last node a recording added, for the canvas to show it. */
   readonly added: ShallowRef<AddedNode | undefined>;
   /**
@@ -106,6 +109,7 @@ export function useTestcaseRecorder(
   const phase = shallowRef<RecordPhase>();
   const live = computed(() => phase.value !== undefined && phase.value !== "waiting");
   const notice = ref("");
+  const note = ref("");
   const added = shallowRef<AddedNode>();
   let session: RuntimeSession | undefined;
   let listening: Disposable | undefined;
@@ -159,6 +163,7 @@ export function useTestcaseRecorder(
     const graph = editor.value.model.graph(request.graph);
     const anchor = graph === undefined ? undefined : anchorOf(graph, request.anchor);
     notice.value = "";
+    note.value = "";
     if (anchor === undefined) return false;
     place = {
       graph: request.graph,
@@ -185,7 +190,8 @@ export function useTestcaseRecorder(
         clear();
         throw error;
       }
-      notice.value = error.message;
+      if (error.code === BROWSER_STOPPED) note.value = t("browser.stopped.record");
+      else notice.value = error.message;
       await end();
     }
   }
@@ -329,6 +335,7 @@ export function useTestcaseRecorder(
     phase,
     live,
     notice,
+    note,
     added,
     start,
     awaitRun,

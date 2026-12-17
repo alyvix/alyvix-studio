@@ -214,7 +214,12 @@ const recorder = useTestcaseRecorder(
       ? (canvas.value?.sizeOf(added.node) ?? "pending")
       : undefined,
 );
-const { phase: recordPhase, live: recordingLive, notice: recordNotice } = recorder;
+const {
+  phase: recordPhase,
+  live: recordingLive,
+  notice: recordNotice,
+  note: recordNote,
+} = recorder;
 // The inspector works on the browser of a recording, of a run that waits at a node, or of its own
 // "Inspect at URL", which is a recording that puts nothing into the test case.
 const inspector = useTestcaseInspector(
@@ -1910,6 +1915,7 @@ onBeforeUnmount(() => {
       <span v-if="recordNotice !== ''" role="alert" data-test="record-notice">
         {{ recordNotice }}
       </span>
+      <span v-if="recordNote !== ''" role="status" data-test="record-note">{{ recordNote }}</span>
       <span v-if="visionNotice !== ''" data-test="vision-notice">{{ visionNotice }}</span>
       <span v-if="refusal !== ''" role="alert" data-test="refusal">{{ refusal }}</span>
     </footer>

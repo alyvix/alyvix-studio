@@ -13,6 +13,7 @@ import {
   type RuntimeSession,
   type SessionEvent,
 } from "../host/index.js";
+import { BROWSER_STOPPED } from "./browser-ready.js";
 import { inspectedOf, matchCountOf, outlineOf, type Inspected, type Outline } from "./inspector.js";
 import type { Translate } from "./testcase-file.js";
 
@@ -57,6 +58,9 @@ export function useTestcaseInspector(t: Translate, browserOf: () => JsonObject):
         return t("inspector.wrong_state");
       case "browser_not_ready":
         return t("inspector.browser_not_ready");
+      case BROWSER_STOPPED:
+        // The user closed the dialog or stopped the inspector: the panel is as before.
+        return "";
       case "locator_invalid":
         return t("inspector.locator_invalid");
       default:

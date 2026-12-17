@@ -46,7 +46,7 @@ const state = computed((): string => {
     case "stopping":
       return t("run.panel.stopping");
     case "refused":
-      return t("run.panel.refused");
+      return run.browserStopped === true ? t("browser.stopped.run") : t("run.panel.refused");
     case "lost":
       return t("run.panel.lost");
     case "finished":

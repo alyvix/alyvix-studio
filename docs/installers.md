@@ -185,8 +185,11 @@ Once the browser is there, later actions of the same Studio process do not check
 - **The dialog** shows the check only when it takes longer than 2 seconds, so a browser that is
   there opens no dialog at all. A download is shown at once, with its share and size, and
   **Cancel**, which ends the download and the installer it started. The action that waited does
-  not start, and says so. **Stop recording** and **Stop** of a run do the same while the browser
-  is got ready (`guard` in `browser-ready.ts`): nothing has started in the runtime yet.
+  not start. **Stop recording** and **Stop** of a run do the same while the browser is got ready
+  (`guard` in `browser-ready.ts`): nothing has started in the runtime yet. The user chose it, so
+  it is no failure: the status bar says "Nothing was recorded: you stopped getting the browser
+  ready.", the run panel "The run did not start: you stopped getting the browser ready.", and the
+  inspector says nothing. A download that failed keeps its own message.
 - **When it fails**, the dialog says why and what to do: no network (check the connection, or use
   the offline installer), a proxy that refuses (check `HTTPS_PROXY`, `HTTP_PROXY` and
   `NO_PROXY`, or use the offline installer), a full disk (free at least 1 GB), or a download that

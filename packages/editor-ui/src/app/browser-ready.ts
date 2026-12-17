@@ -20,6 +20,12 @@ import {
  */
 export const CHECK_SHOWN_AFTER_MS = 2000;
 
+/**
+ * The code of the refusal of an action whose browser the user stopped getting ready (Cancel in
+ * the dialog, or a stop while it waited): not a failure, and each action says it in its words.
+ */
+export const BROWSER_STOPPED = "browser_stopped";
+
 /** The nodes that drive a browser: those of web pages, and scripts of the browser library. */
 export function needsBrowser(model: TestcaseModel): boolean {
   return model.graphs.some((graph) =>
@@ -41,7 +47,8 @@ export interface BrowserReady {
    * inspector) and a run of a test case for which `needed` is true wait for it first, and are
    * refused with `browser_not_ready` (and `refusal` as message) when it is not there. A stop
    * (`record.stop`, `stop`) while they wait cancels the check or the download instead: nothing
-   * has started in the runtime yet, and the waiting action is refused as above.
+   * has started in the runtime yet. An action whose wait the user ended so, or with Cancel in
+   * the dialog, is refused with `BROWSER_STOPPED`.
    */
   guard(session: RuntimeSession, needed: () => boolean, refusal: string): RuntimeSession;
 }
@@ -53,25 +60,31 @@ export function useBrowserReady(host: HostBridge): BrowserReady {
     state.value?.kind === "checking" && !checkingLong.value ? undefined : state.value,
   );
 
-  async function ensure(): Promise<boolean> {
+  /** Whether the browser is there, or why not: the user stopped it, or it failed. */
+  async function readiness(): Promise<"ready" | "stopped" | "failed"> {
     const browser = host.browser;
-    if (browser === undefined) return true;
+    if (browser === undefined) return "ready";
     checkingLong.value = false;
     const timer = setTimeout(() => (checkingLong.value = true), CHECK_SHOWN_AFTER_MS);
     const listening = browser.onState((next) => (state.value = next));
     try {
       await browser.ensure();
       state.value = undefined;
-      return true;
+      return "ready";
     } catch (error) {
       if (!(error instanceof HostError) || error.code !== "browser_not_ready") throw error;
       // The dialog stays with the reason; the user who cancelled needs none.
-      if (error.data?.["reason"] === "cancelled") state.value = undefined;
-      return false;
+      if (error.data?.["reason"] !== "cancelled") return "failed";
+      state.value = undefined;
+      return "stopped";
     } finally {
       clearTimeout(timer);
       listening.dispose();
     }
+  }
+
+  async function ensure(): Promise<boolean> {
+    return (await readiness()) === "ready";
   }
 
   async function cancel(): Promise<void> {
@@ -83,7 +96,11 @@ export function useBrowserReady(host: HostBridge): BrowserReady {
     async function ready(): Promise<void> {
       waiting += 1;
       try {
-        if (!(await ensure())) throw new HostError("browser_not_ready", refusal);
+        const ready = await readiness();
+        if (ready === "stopped") {
+          throw new HostError(BROWSER_STOPPED, "Getting the browser ready was stopped.");
+        }
+        if (ready === "failed") throw new HostError("browser_not_ready", refusal);
       } finally {
         waiting -= 1;
       }

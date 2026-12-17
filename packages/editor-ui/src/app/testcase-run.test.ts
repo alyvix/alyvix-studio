@@ -168,6 +168,15 @@ test("a run the runtime refuses says why; any other failure ends the start too",
   expect(run.state.value).toMatchObject({ phase: "refused", refusal: "No test case is loaded." });
   expect(run.active.value).toBe(false);
 
+  // The user stopped getting the browser ready: the run did not start, and nothing failed.
+  runtime.refuse = new HostError("browser_stopped", "Getting the browser ready was stopped.");
+  expect(await run.start("login", request)).toBe("browser_stopped");
+  expect(run.state.value).toMatchObject({
+    phase: "refused",
+    refusal: undefined,
+    browserStopped: true,
+  });
+
   // An error that is not a refusal goes on to the handler of the window, without its text.
   runtime.refuse = new Error("could not be cloned");
   await expect(run.start("login", request)).rejects.toThrow("could not be cloned");

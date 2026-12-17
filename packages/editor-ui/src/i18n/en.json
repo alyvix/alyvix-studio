@@ -1459,6 +1459,10 @@
     "retry": "Try again",
     "close": "Close",
     "not_started": "It did not start: the browser for web pages is not there yet.",
+    "stopped": {
+      "record": "Nothing was recorded: you stopped getting the browser ready.",
+      "run": "The run did not start: you stopped getting the browser ready."
+    },
     "checking": {
       "title": "Getting the browser ready",
       "why": "Alyvix Studio checks that the browser for web pages is on this computer."
