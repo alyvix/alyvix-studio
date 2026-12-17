@@ -100,8 +100,8 @@ export class BrowserDownload {
   private async getReady(): Promise<void> {
     this.cancelled = false;
     this.show({ kind: "checking" });
-    // 0: there; 1: missing. Any other answer (a runtime without the command) goes on with the
-    // download, which ends at once when the browser is there.
+    // 0: there; 1: missing. Any other answer comes from a runtime older than the command: the
+    // download command then also serves as the check, and ends at once when the browser is there.
     const checked = await this.runtime(["browsers", "installed"], CHECK_TIMEOUT_MS, () => {});
     if (checked.code !== 0 && !this.cancelled) {
       this.show({ kind: "downloading" });

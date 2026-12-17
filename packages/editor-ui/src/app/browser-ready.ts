@@ -14,8 +14,11 @@ import {
   type RuntimeSession,
 } from "../host/index.js";
 
-/** A check shorter than this is not shown: the user sees no flash. */
-export const CHECK_SHOWN_AFTER_MS = 500;
+/**
+ * A check shorter than this is not shown: the user sees no dialog that flashes. The check of the
+ * runtime takes about 1.5 s; a download is shown at once.
+ */
+export const CHECK_SHOWN_AFTER_MS = 2000;
 
 /** The nodes that drive a browser: those of web pages, and scripts of the browser library. */
 export function needsBrowser(model: TestcaseModel): boolean {

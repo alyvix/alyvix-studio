@@ -153,12 +153,14 @@ _How a missing browser is downloaded once for every window (`BrowserDownload` in
 `apps/desktop/src/main/browser.ts`, `useBrowserReady` and `BrowserDialog.vue` in the editor).
 Once the browser is there, later actions of the same Studio process do not check again._
 
-- **The check** (`alyvix browsers installed`) reads a few files and starts nothing. A runtime
-  without that command answers with an error, and Studio goes on with the download command,
-  which ends at once when the browser is there.
-- **The dialog** shows the check when it takes longer than half a second, then the download with
-  its share and size, and **Cancel**, which ends the download and the installer it started. The
-  action that waited does not start, and says so.
+- **The check** (`alyvix browsers installed`) downloads nothing and starts no browser; it takes
+  about 1.5 seconds. Only a runtime older than this command answers it with an error: then
+  Studio goes on with the download command, which also ends when the browser is there, after
+  about 10 seconds that the dialog shows as a download.
+- **The dialog** shows the check only when it takes longer than 2 seconds, so a browser that is
+  there opens no dialog at all. A download is shown at once, with its share and size, and
+  **Cancel**, which ends the download and the installer it started. The action that waited does
+  not start, and says so.
 - **When it fails**, the dialog says why and what to do: no network (check the connection, or use
   the offline installer), a proxy that refuses (check `HTTPS_PROXY`, `HTTP_PROXY` and
   `NO_PROXY`, or use the offline installer), a full disk (free at least 1 GB), or a download that
