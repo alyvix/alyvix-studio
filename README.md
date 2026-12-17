@@ -1934,7 +1934,7 @@ first. With a runtime, a run keeps its secret in the vault and the next run uses
 
 A native file dialog cannot be driven by a test. The tests replace the functions of Electron that
 show the dialogs (`dialog.showOpenDialog`, `showSaveDialog`, `showMessageBox`) from inside the
-main process, through the test driver (`answerDialogs` in `apps/desktop/e2e/application.test.ts`).
+main process, through the test driver (`answerDialogs` in `apps/desktop/e2e/studio.ts`).
 Nothing in the application lets its window do the same.
 
 The same command builds the test page of the canvas (`packages/editor-ui/e2e/canvas`: the left
