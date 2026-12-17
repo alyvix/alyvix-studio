@@ -248,8 +248,12 @@ uv pip compile alyvix-alpha/pyproject.toml --extra pytest --universal --python-v
 ```
 
 `scripts/private-python.ts` stops with `pip check` when the list and the runtime do not agree.
-Two builds of one commit give the same private Python, file by file: compiled files carry the hash
-of their source, not a time (`SOURCE_DATE_EPOCH`).
+Every module of the private Python is compiled at the build (`compileall`), with the hash of its
+source instead of a time, and the programs of the build run with `-B`, so they write no compiled
+file of their own. So two builds of one commit give the same private Python, file by file, and an
+installed Studio never writes into its folder: an installation for all users, which a user cannot
+write, starts as fast the second time as an installation for one user, and the uninstaller finds
+only the files it installed.
 
 ## The workflow
 

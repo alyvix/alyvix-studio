@@ -96,6 +96,7 @@ async function main(argv: readonly string[]): Promise<void> {
   for (const name of readdirSync(scripts)) {
     if (!scriptsBefore.has(name)) await rm(join(scripts, name), { force: true });
   }
+  compileAll();
   await rm(join(staging, "browsers"), { recursive: true, force: true });
   if (options.includes("--browser")) addBrowser();
 }
@@ -154,9 +155,29 @@ async function isolate(): Promise<void> {
   await writeFile(pth, `${paths.join("\n")}\n`);
 }
 
+/**
+ * Every module of the Python gets its compiled file, checked against the hash of its source: an
+ * installed Studio never writes one (a folder for all users cannot be written, and the uninstaller
+ * would have to find them), and two builds give the same bytes.
+ */
+function compileAll(): void {
+  run(interpreter, [
+    "-B",
+    "-m",
+    "compileall",
+    "-q",
+    "-j",
+    "0",
+    "--invalidation-mode",
+    "checked-hash",
+    join(python, windows ? "Lib" : join("lib", "python3.12")),
+  ]);
+}
+
 function pip(...args: string[]): void {
   // --isolated: no configuration file and no variable of pip on this machine changes the build.
   run(interpreter, [
+    "-B",
     "-m",
     "pip",
     "--isolated",
@@ -172,7 +193,7 @@ function pip(...args: string[]): void {
  * Python (resources/python/browsers), where the runtime looks before the folder of the user.
  */
 function addBrowser(): void {
-  run(interpreter, ["-m", "alyvix", "browsers", "install"], {
+  run(interpreter, ["-B", "-m", "alyvix", "browsers", "install"], {
     PLAYWRIGHT_BROWSERS_PATH: join(staging, "browsers"),
   });
 }
@@ -181,8 +202,8 @@ function run(program: string, args: readonly string[], env: NodeJS.ProcessEnv = 
   const done = spawnSync(program, args, {
     stdio: "inherit",
     timeout: INSTALL_TIMEOUT_MS,
-    // With SOURCE_DATE_EPOCH, Python writes its compiled files with the hash of their source
-    // instead of the time: two builds of one commit hold the same files.
+    // -B: the programs of the build write no compiled file of the modules they import; with
+    // SOURCE_DATE_EPOCH, the files that pip compiles carry the hash of their source, not a time.
     env: { ...process.env, SOURCE_DATE_EPOCH: "315532800", ...env },
   });
   if (done.error !== undefined) throw done.error;
