@@ -36,8 +36,7 @@ canvas shows its node.
 
 The sentence never quotes the page: the texts of a page may hold secrets. When a check of the page
 failed, a line under the sentence says how to see the page at that step: click **Replay on the
-graph**, then **Show where it failed**, and the tab **Step** of the report has the picture of the
-page. When the run took no picture there, the line says which setting to turn on: **Screenshot
+graph**: the report opens at that step, and its tab **Step** has the picture of the page. When the run took no picture there, the line says which setting to turn on: **Screenshot
 when a node fails** in the settings of the test case, or in the properties of the node.
 
 ![A run that failed: the node The cart has the product is Failed](images/run-failed.png)

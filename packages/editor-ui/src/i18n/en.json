@@ -901,7 +901,7 @@
     "panel": {
       "title": "Run",
       "replay": "Replay on the graph",
-      "see_page": "To see what the page showed at this step, choose Replay on the graph, then Show where it failed: the Step tab has the picture of the page.",
+      "see_page": "To see what the page showed at this step, choose Replay on the graph: the report opens at this step, and its Step tab has the picture of the page.",
       "no_picture_testcase": "The run took no picture of the page at this step. To have one, turn on Screenshot when a node fails in the settings of the test case, then run again.",
       "no_picture_node": "The run took no picture of the page at this step. To have one, set Screenshot when the node fails to Take a screenshot in the properties of the node, then run again.",
       "none": "No run yet. Run the test case with Run in the top bar.",

@@ -4333,13 +4333,16 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
 
     await runCase(join(folder, "cart.alyvix"), "on");
     expect(await page.textContent('[data-test="run-page-hint"]')).toContain(
-      "choose Replay on the graph, then Show where it failed",
+      "choose Replay on the graph: the report opens at this step",
     );
-    // What the line says is there: the step of the failure, with the picture of the page.
+    // What the line says is there: the report opens at the failed step, with the picture of the
+    // page in its Step tab, without Show where it failed.
     await page.click('[data-test="run-replay"]');
     await page.waitForSelector('[data-test="report-view"]', { timeout: 30_000 });
-    await page.click('[data-test="report-show-failure"]');
     await page.waitForSelector('[data-test="report-picture-on_failure"]', { timeout: 30_000 });
+    expect(await page.textContent('[data-test="report-step"]')).toContain(
+      "The cart has the product",
+    );
   }, 240_000);
 
   test("no name of a measure is cut in the Transactions tab: a long one ends with an ellipsis and keeps its whole text", async () => {

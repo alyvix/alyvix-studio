@@ -24,7 +24,8 @@ The report covers the editor:
 - At the top: **Report of a run**, the name of the test case, the date and the duration, the
   result, **Save the report as…** for the report of the last run, and **Close the report**.
 - For a failed run, a red line says where and why: "Failed at "The cart has the product": …".
-  **Show where it failed** brings the replay to that node.
+  The report opens at that step, with its picture in the tab **Step**; **Show where it failed**
+  brings the replay back to it after you moved.
 - The graphs of the run, with the state of each node. A report cannot be changed: close it and
   open the test case to change it.
 - The details of the run, in tabs, under the graph.

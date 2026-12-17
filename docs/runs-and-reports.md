@@ -103,10 +103,11 @@ the video and the network log stay in the report file, and the runtime gives the
   the save dialog of the system, proposes the name of the file, and copies it there whole or not at
   all (`saveReportAs`, `copyReport` in `files.ts`); a report that is gone, a folder that takes
   no file and a full disk are said each with what to do. A report opened from a file or from a
-  server has no such button. A report opens at its end, so the result is
-  there at once. When the run failed, a line under the title says at which node and why, the node
-  is in the middle of the canvas with the reason under it, and "Show where it failed" comes back
-  to it at any time.
+  server has no such button. A report of a run that failed opens where it
+  failed, as "Show where it failed" does (`replay.toFailure` in `ReportView.vue`): a line under the
+  title says at which node and why, the node is in the middle of the canvas with the reason under
+  it, the Step tab has the step with its picture, and "Show where it failed" comes back to it at
+  any time. Any other report opens at its end, so the result is there at once.
 - **The graphs.** Main, Fail and Exit have a tab each, and so has every function the run went
   into. The view follows the replay into the graph of the step that runs, and brings its node to
   the middle when it is outside the window. Nodes of a file that says nothing about where they

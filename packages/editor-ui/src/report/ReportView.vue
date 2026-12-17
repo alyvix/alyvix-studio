@@ -331,9 +331,10 @@ function showFailure(): void {
   if (failure.value !== undefined) void show(failure.value, true);
 }
 
-// A report opens at its end. A run that failed shows where; any other shows its main graph.
+// A report of a run that failed opens where it failed, as "Show where it failed" does, with the
+// step and its picture in the panels. Any other opens at its end, on the result.
 onMounted(() => {
-  if (failure.value !== undefined) void show(failure.value, true);
+  if (failure.value !== undefined) showFailure();
 });
 
 const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
