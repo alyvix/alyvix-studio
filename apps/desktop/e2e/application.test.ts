@@ -3425,7 +3425,7 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     });
     await stateIs("not_started");
     expect(await runState().textContent()).toContain(
-      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline. Fix this on the server (for example, start the runner of that place), then run again.",
+      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline. Run again once that is solved.",
     );
     // Its run has no report: nothing offers to open it, here or in the list.
     await expect.poll(() => runRows().first().getAttribute("data-run-id")).toBe(failed.id);
@@ -3500,7 +3500,7 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     });
     await stateIs("not_started");
     expect(await runState().textContent()).toContain(
-      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline. Fix this on the server (for example, start the runner of that place), then run again.",
+      "The run did not start, so it has no report to open: No place can take the run: the runner of rome is offline. Run again once that is solved.",
     );
     expect(await page.locator('[data-test="report-view"]').count()).toBe(0);
     expect(await page.locator('[data-test="server-run-open"]').count()).toBe(0);
