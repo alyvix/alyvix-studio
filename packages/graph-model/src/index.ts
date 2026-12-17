@@ -17,6 +17,8 @@ export type {
   PinRef,
   Placement,
   Position,
+  SettingChanges,
+  SettingsChanges,
   VariableChanges,
 } from "./commands.js";
 export { checkConnection } from "./compatibility.js";
@@ -54,6 +56,7 @@ export type {
   ReportSpan,
   ReportStep,
   ReportValue,
+  Settings,
   Testcase,
   TestcaseFunction,
   Variable,

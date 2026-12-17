@@ -196,6 +196,7 @@ Studio sends, without its sentence about the review, because here changes go in 
 | `add_parameter`        | Adds a parameter: a typed value that a run gets from outside                                    |
 | `update_parameter`     | Changes a parameter                                                                             |
 | `remove_parameter`     | Takes a parameter away                                                                          |
+| `update_settings`      | Changes the settings of the test case: browser, screenshots, recordings, measures               |
 | `remove_screenshot`    | Takes a screenshot away, and its id from the nodes that name it                                 |
 
 The client gets the full description and the input schema of each tool with `tools/list`; a unit

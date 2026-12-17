@@ -117,6 +117,7 @@ export type DocumentPart =
   | "variable"
   | "parameter"
   | "identifier"
+  | "settings"
   | "screenshot";
 
 const partsOf: Record<DocumentPart, DocumentName> = {
@@ -129,6 +130,7 @@ const partsOf: Record<DocumentPart, DocumentName> = {
   variable: "testcase.json",
   parameter: "testcase.json",
   identifier: "testcase.json",
+  settings: "testcase.json",
   screenshot: "assets/screenshots/index.json",
 };
 
@@ -148,6 +150,7 @@ const partValidators: Record<DocumentPart, Validator> = {
   variable: validatorFor("testcase.schema.json", "/$defs/variable"),
   parameter: validatorFor("testcase.schema.json", "/$defs/parameter"),
   identifier: validatorFor("common.schema.json", "/$defs/identifier"),
+  settings: validatorFor("testcase.schema.json", "/$defs/settings"),
   screenshot: screenshotValidator,
 };
 

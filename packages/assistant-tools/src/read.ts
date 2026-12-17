@@ -10,8 +10,9 @@ type JsonObject = Readonly<Record<string, unknown>>;
 
 /** The test case in short: enough to find a node and to see how the graphs are wired. */
 export function outline(model: TestcaseModel): JsonObject {
-  const { parameters, variables } = model.testcase;
+  const { settings, parameters, variables } = model.testcase;
   return {
+    settings,
     parameters,
     variables,
     graphs: model.graphs.map((graph) => ({

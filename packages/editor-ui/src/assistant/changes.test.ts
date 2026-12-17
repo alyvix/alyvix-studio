@@ -116,6 +116,7 @@ test("every command has its sentence in the English texts", () => {
     add_parameter: true,
     update_parameter: true,
     remove_parameter: true,
+    update_settings: true,
     add_screenshot: true,
     remove_screenshot: true,
   } satisfies Record<Command["type"], true>;

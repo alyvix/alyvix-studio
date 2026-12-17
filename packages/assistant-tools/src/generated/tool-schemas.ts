@@ -11,7 +11,7 @@ export const generatedTools: readonly GeneratedTool[] = [
     name: "get_testcase_outline",
     kind: "other",
     description:
-      "The whole test case in short: its parameters and variables, and for each graph (the event graphs main, fail and exit, then the functions) the nodes with their types, the edges and the groups. Call it before any change.",
+      "The whole test case in short: its settings, parameters and variables, and for each graph (the event graphs main, fail and exit, then the functions) the nodes with their types, the edges and the groups. Call it before any change.",
     inputSchema: { type: "object", additionalProperties: false },
   },
   {
@@ -1417,6 +1417,143 @@ export const generatedTools: readonly GeneratedTool[] = [
       type: "object",
       properties: { parameter: { type: "string" } },
       required: ["parameter"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_settings",
+    kind: "command",
+    description:
+      "Changes the settings of the test case: the browser of a run (engine, viewport, device scale factor, locale, time zone, color scheme, certificate errors, user agent, HTTP credentials, page messages in the log), the run screenshots, the recordings of a run (video, network log, diagnostic trace: off, on_failure or always) and the defaults of the measures. Only the named settings change. The password of the HTTP credentials is the name of a secret parameter, never a value.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        changes: {
+          type: "object",
+          properties: {
+            browser: {
+              type: "object",
+              properties: {
+                engine: { type: "string", enum: ["chromium", "firefox", "webkit"] },
+                viewport: {
+                  type: "object",
+                  properties: { width: { type: "number" }, height: { type: "number" } },
+                  required: ["width", "height"],
+                  additionalProperties: false,
+                },
+                device_scale_factor: { type: "number" },
+                locale: { type: "string" },
+                timezone: { type: ["string", "null"] },
+                color_scheme: { type: ["string", "null"], enum: ["light", "dark", null] },
+                ignore_certificate_errors: {
+                  anyOf: [
+                    {
+                      type: "boolean",
+                      description:
+                        "True: the certificates of the sites are not checked, for sites with a private authority. Missing: false.",
+                    },
+                    { type: "null" },
+                  ],
+                },
+                user_agent: {
+                  anyOf: [
+                    {
+                      type: "string",
+                      description:
+                        "The user agent the browser sends. Missing: the one of the browser, or of the device that web.emulate chooses.",
+                    },
+                    { type: "null" },
+                  ],
+                },
+                http_credentials: {
+                  anyOf: [
+                    {
+                      type: "object",
+                      properties: {
+                        username: { type: "string" },
+                        password_parameter: {
+                          type: "string",
+                          description: "The name of a parameter of type secret.",
+                        },
+                        origin: {
+                          type: "string",
+                          description:
+                            "Only this origin (scheme, host and port) gets the credentials. Missing: every site that asks.",
+                        },
+                      },
+                      required: ["username", "password_parameter"],
+                      additionalProperties: false,
+                      description:
+                        "A user name and a password for the sites that ask for HTTP authentication. The password is the value of a secret parameter of the test case, never written here.",
+                    },
+                    { type: "null" },
+                  ],
+                },
+                log_page_messages: {
+                  anyOf: [
+                    {
+                      type: "boolean",
+                      description:
+                        "True: the console messages and the errors of the pages are lines of the log of the run, up to a limit. Missing: false.",
+                    },
+                    { type: "null" },
+                  ],
+                },
+              },
+              additionalProperties: false,
+              description:
+                "New values for some settings of one part; null takes an optional setting away.",
+            },
+            screenshots: {
+              type: "object",
+              properties: {
+                on_success: { type: "boolean" },
+                on_failure: { type: "boolean" },
+                definition: { type: "boolean" },
+              },
+              additionalProperties: false,
+              description:
+                "New values for some settings of one part; null takes an optional setting away.",
+            },
+            artifacts: {
+              type: "object",
+              properties: {
+                video: { type: "string", enum: ["off", "on_failure", "always"] },
+                network_log: { type: "string", enum: ["off", "on_failure", "always"] },
+                diagnostic_trace: { type: "string", enum: ["off", "on_failure", "always"] },
+              },
+              additionalProperties: false,
+              description:
+                "New values for some settings of one part; null takes an optional setting away.",
+            },
+            measures: {
+              type: "object",
+              properties: {
+                default_detail: {
+                  type: "string",
+                  enum: ["none", "basic", "web_vitals", "network", "full"],
+                  description: "How much is collected inside a measured node.",
+                },
+                timing_source: { type: "string", enum: ["browser", "wall"] },
+                declared_from_code: {
+                  type: "boolean",
+                  description:
+                    "Read the measures declared in code nodes, so that the ones not reached are reported as not executed.",
+                },
+                warning_ms: { anyOf: [{ type: "number" }, { type: "null" }] },
+                critical_ms: { anyOf: [{ type: "number" }, { type: "null" }] },
+              },
+              additionalProperties: false,
+              description:
+                "New values for some settings of one part; null takes an optional setting away.",
+            },
+          },
+          additionalProperties: false,
+          description:
+            "The settings to change, by part. A part or a setting that is not named stays as it is.",
+        },
+      },
+      required: ["changes"],
       additionalProperties: false,
     },
   },

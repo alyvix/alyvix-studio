@@ -1280,6 +1280,7 @@
       "add_parameter": "Adding a parameter",
       "update_parameter": "Changing a parameter",
       "remove_parameter": "Removing a parameter",
+      "update_settings": "Changing the settings of the test case",
       "remove_screenshot": "Removing a screenshot"
     },
     "settled": {
@@ -1341,6 +1342,7 @@
       "add_parameter": "Add the parameter {{parameter}}",
       "update_parameter": "Change the parameter {{parameter}}",
       "remove_parameter": "Remove the parameter {{parameter}}",
+      "update_settings": "Change the settings of the test case",
       "add_screenshot": "Add a definition screenshot",
       "remove_screenshot": "Remove a definition screenshot",
       "code": "Change the code of {{node}}"

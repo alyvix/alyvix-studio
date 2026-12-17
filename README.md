@@ -180,6 +180,7 @@ commands, and what the canvas draws is always made from the model again._
 | `add_parameter`       | Adds a parameter to the test case                                                                               |
 | `update_parameter`    | Changes the name, the type, the default or the description of a parameter, as `update_variable` does            |
 | `remove_parameter`    | Takes a parameter away; refused while a node or the settings use it                                             |
+| `update_settings`     | Changes the settings of the test case (browser, screenshots, recordings, measures); a refused value says why    |
 
 - **A step is all or nothing.** `TestcaseEditor.execute` takes one command or several; they
   become one step of the undo list, and when one of them is refused nothing changes. A refusal

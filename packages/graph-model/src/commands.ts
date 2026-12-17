@@ -37,6 +37,7 @@ import type {
   Orientation,
   Parameter,
   PinDefinition,
+  Settings,
   TestcaseFunction,
   Variable,
 } from "./generated/spec-types.js";
@@ -123,6 +124,25 @@ export type ParameterChanges = Omit<VariableChanges, "type"> & {
 };
 
 const editableItemProperties = ["name", "type", "default", "description"] as const;
+
+/** New values for some settings of one part; null takes an optional setting away. */
+export type SettingChanges<Part> = {
+  readonly [Key in keyof Part]?: undefined extends Part[Key]
+    ? Exclude<Part[Key], undefined> | null
+    : Part[Key];
+};
+
+/** The settings to change, by part. A part or a setting that is not named stays as it is. */
+export type SettingsChanges = {
+  readonly [Part in keyof Settings]?: SettingChanges<Settings[Part]>;
+};
+
+const settingsParts = [
+  "browser",
+  "screenshots",
+  "artifacts",
+  "measures",
+] as const satisfies readonly (keyof Settings)[];
 
 export type Command =
   | {
@@ -313,6 +333,18 @@ export type Command =
       readonly parameter: string;
     }
   | {
+      /**
+       * Changes the settings of the test case: the browser of a run (engine, viewport, device
+       * scale factor, locale, time zone, color scheme, certificate errors, user agent, HTTP
+       * credentials, page messages in the log), the run screenshots, the recordings of a run
+       * (video, network log, diagnostic trace: off, on_failure or always) and the defaults of the
+       * measures. Only the named settings change. The password of the HTTP credentials is the
+       * name of a secret parameter, never a value.
+       */
+      readonly type: "update_settings";
+      readonly changes: SettingsChanges;
+    }
+  | {
       /** A definition screenshot that nodes can name with `screenshot_id`. */
       readonly type: "add_screenshot";
       readonly screenshot: DefinitionScreenshot;
@@ -462,6 +494,8 @@ function testcaseChangeOf(
     case "update_parameter":
     case "remove_parameter":
       return { model: changeParameter(model, command) };
+    case "update_settings":
+      return { model: updateSettings(model, command.changes) };
     case "add_screenshot":
       return { model: addScreenshot(model, command.screenshot) };
     case "remove_screenshot":
@@ -996,6 +1030,88 @@ function checkedItem<What extends "variable" | "parameter">(
     throw new Refused("invalid_document", `The default value is not a value of the type ${type}.`);
   }
   return checked(what, value);
+}
+
+function updateSettings(model: TestcaseModel, changes: SettingsChanges): TestcaseModel {
+  const problem = settingsProblem(changes);
+  if (problem !== undefined) throw new Refused("invalid_document", problem);
+  const { testcase, layout } = model;
+  const parts: Record<string, unknown> = { ...testcase.settings };
+  for (const part of settingsParts) {
+    const given = changes[part];
+    if (given !== undefined) {
+      parts[part] = withChanges(testcase.settings[part], Object.keys(given), given);
+    }
+  }
+  const settings = checked("settings", parts);
+  const credentials = settings.browser.http_credentials;
+  // Only new credentials are checked: another change is not refused for a parameter whose type
+  // changed since, which the validation of the test case reports.
+  if (credentials !== undefined && changes.browser?.http_credentials !== undefined) {
+    const name = credentials.password_parameter;
+    const parameter = testcase.parameters.find((one) => one.name === name);
+    if (parameter === undefined) {
+      throw new Refused(
+        "unknown_parameter",
+        `The password of the HTTP credentials names ${name}, which is not a parameter of the test case. Choose a secret parameter, or add one first.`,
+      );
+    }
+    if (parameter.type !== "secret") {
+      throw new Refused(
+        "invalid_document",
+        `The password of the HTTP credentials must be a secret parameter, and ${name} is of type ${parameter.type}. Choose a secret parameter, or add one first.`,
+      );
+    }
+  }
+  return model.changed({ ...testcase, settings }, layout);
+}
+
+/**
+ * Why a changed setting of the browser is not valid, in words that say what is accepted. The
+ * schema of the settings checks everything else.
+ */
+function settingsProblem({ browser }: SettingsChanges): string | undefined {
+  if (browser === undefined) return undefined;
+  const { viewport, device_scale_factor: scale, locale, timezone } = browser;
+  if (
+    viewport !== undefined &&
+    ![viewport.width, viewport.height].every((side) => Number.isInteger(side) && side >= 1)
+  ) {
+    return "The width and the height of the viewport are whole numbers of pixels, 1 or more: for example 1280 and 720.";
+  }
+  if (scale !== undefined && !(scale > 0)) {
+    return "The device scale factor must be a number above 0: 1 for a common screen, 2 for a high-density one.";
+  }
+  if (locale !== undefined && !accepted(() => Intl.getCanonicalLocales(locale))) {
+    return "The locale is not a language tag: write one such as en-US or it-IT.";
+  }
+  if (
+    typeof timezone === "string" &&
+    !accepted(() => new Intl.DateTimeFormat("en", { timeZone: timezone }))
+  ) {
+    return "The time zone is not known: write a name such as Europe/Rome or America/New_York.";
+  }
+  const origin = browser.http_credentials?.origin;
+  if (typeof origin === "string") {
+    const written = URL.canParse(origin) ? new URL(origin).origin : "null";
+    if (written !== origin) {
+      return written === "null"
+        ? "The origin of the HTTP credentials is a scheme, a host and a port when needed, for example https://intranet.example.com:8443."
+        : `The origin of the HTTP credentials is only a scheme, a host and a port: write ${written}.`;
+    }
+  }
+  return undefined;
+}
+
+/** False when the value is refused with a RangeError, as `Intl` does with a wrong tag or zone. */
+function accepted(make: () => unknown): boolean {
+  try {
+    make();
+    return true;
+  } catch (error) {
+    if (error instanceof RangeError) return false;
+    throw error;
+  }
 }
 
 function callsFunction(node: Node, id: string): boolean {

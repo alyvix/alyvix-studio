@@ -14,6 +14,7 @@ import type {
   Group,
   Node,
   Parameter,
+  Settings,
   TestcaseFunction,
   Variable,
 } from "./generated/spec-types.js";
@@ -95,6 +96,7 @@ export interface Parts {
   variable: Variable;
   parameter: Parameter;
   identifier: string;
+  settings: Settings;
   screenshot: DefinitionScreenshot;
 }
 

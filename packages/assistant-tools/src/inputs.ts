@@ -10,9 +10,9 @@ import type { GraphRef } from "@alyvix/graph-model";
  */
 export interface ToolInputs {
   /**
-   * The whole test case in short: its parameters and variables, and for each graph (the event
-   * graphs main, fail and exit, then the functions) the nodes with their types, the edges and
-   * the groups. Call it before any change.
+   * The whole test case in short: its settings, parameters and variables, and for each graph
+   * (the event graphs main, fail and exit, then the functions) the nodes with their types, the
+   * edges and the groups. Call it before any change.
    */
   get_testcase_outline: Record<string, never>;
   /**

@@ -172,6 +172,7 @@ function sentence(command: Command, names: Names, t: Translate): string {
     case "update_parameter":
     case "remove_parameter":
       return t(`assistant.change.${command.type}`, { parameter: q(command.parameter) });
+    case "update_settings":
     case "add_screenshot":
     case "remove_screenshot":
       return t(`assistant.change.${command.type}`);
