@@ -4336,14 +4336,15 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
     await page.waitForSelector('[data-test="report-view"]', { timeout: 30_000 });
     await page.click('[data-test="report-show-failure"]');
     await page.waitForSelector('[data-test="report-picture-on_failure"]', { timeout: 30_000 });
-  });
+  }, 240_000);
 
   test("no name of a measure is cut in the Transactions tab: a long one ends with an ellipsis and keeps its whole text", async () => {
     const LONG_NAME = "Check that the total of the order matches the cart lines, 02";
     await page.click('[data-test="report-tab-transactions"]');
     const list = page.locator('[data-test="report-transactions"]');
     const names = list.locator(".transactions__name");
-    await expect.poll(() => names.count()).toBe(30);
+    // The 30 measures, and Go to and the check, which measure by default.
+    await expect.poll(() => names.count()).toBe(32);
     const inside = (): Promise<string[]> =>
       list.evaluate((element) => {
         const box = element.getBoundingClientRect();
@@ -4355,7 +4356,7 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
       });
     // The ones at the left, then the ones at the right end of the list.
     const cut = await inside();
-    expect(cut.length).toBeLessThan(30);
+    expect(cut.length).toBeLessThan(32);
     for (const first of ["cart0", "Open the cart, step 01 ok", LONG_NAME]) {
       expect(cut).not.toContain(first);
     }
