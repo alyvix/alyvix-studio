@@ -378,6 +378,11 @@ only the files it installed.
 | `macos`         | The same with the `.dmg` on a Mac with Apple silicon and one with Intel, with the signature of the application checked                                                                                                                   |
 | `release`       | Only for a tag: one `latest-mac.yml` for both Macs, and a draft release with the installers, the files of the updates and `SHA256SUMS.txt`; the only job that may write to the repository                                                |
 
+When the build of one system fails or never starts (a runner that GitHub does not give, for
+example), the jobs of the other systems still install and check their installers. The jobs of the
+system without a build stop at their first step with "The build of installers-… is missing", and
+the draft release is not made: it needs all four builds and every check.
+
 The checks are `apps/desktop/scripts/check-installed.ts`, run by the installed program as
 Node.js:
 
