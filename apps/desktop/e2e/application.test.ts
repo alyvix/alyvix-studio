@@ -4381,7 +4381,7 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
   test("a failed check of the page says how to see the page: its picture in the report, or the setting that keeps it", async () => {
     await runCase(join(folder, "no pictures.alyvix"), "off");
     expect(await page.textContent('[data-test="run-page-hint"]')).toContain(
-      "turn on Screenshot when a node fails in the settings of the test case",
+      "In Screenshots, turn on Screenshot when a node fails",
     );
 
     await runCase(join(folder, "cart.alyvix"), "on");

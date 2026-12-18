@@ -121,8 +121,10 @@ When no node type does what you need, a **Python code** node runs your own code.
 
 ## The settings of the test case
 
-Click the empty canvas so that nothing is selected. The panel on the right shows **Test case**,
-with four sections:
+These are not in **Settings** of the top bar, which holds the settings of Alyvix Studio itself.
+Click the empty canvas so that nothing is selected (close a report first, with **Close the
+report**). The **Properties** panel on the right shows **Test case**, with four sections. If that
+panel is hidden, double-click its border at the right of the canvas.
 
 ![The settings of the test case, section Browser](images/testcase-settings.png)
 

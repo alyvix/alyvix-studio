@@ -241,7 +241,7 @@
         }
       },
       "video": {
-        "none": "This report has no video: the run did not record one. A run records a video when the video setting of the test case is “always”, or “on failure” and the run failed.",
+        "none": "This report has no video: the run did not record one. To record it, choose Close the report, then click an empty spot of the canvas: the Properties panel on the right shows the settings of the test case (if the panel is hidden, double-click its border at the right of the canvas). In Recordings, set Video of each page to Always, or to When the run fails, then run the test case again.",
         "page": "Page",
         "page_number": "Page {{number}}",
         "label": "Video of the run",
@@ -254,7 +254,7 @@
         "close": "The moment of the video is close to the graph, not exact: this report was written by an older Alyvix runtime, which did not record when the video began. A report of a new run of the test case shows the exact moment."
       },
       "network": {
-        "none": "This report has no network log: the run did not record one. A run records it when the network log setting of the test case is “always”, or “on failure” and the run failed.",
+        "none": "This report has no network log: the run did not record one. To record it, choose Close the report, then click an empty spot of the canvas: the Properties panel on the right shows the settings of the test case (if the panel is hidden, double-click its border at the right of the canvas). In Recordings, set Network log to Always, or to When the run fails, then run the test case again.",
         "loading": "Reading the network log…",
         "failed": "The network log cannot be shown: {{reason}}",
         "filter": "Filter the requests",
@@ -902,7 +902,7 @@
       "title": "Run",
       "replay": "Replay on the graph",
       "see_page": "To see what the page showed at this step, choose Replay on the graph: the report opens at this step, and its Step tab has the picture of the page.",
-      "no_picture_testcase": "The run took no picture of the page at this step. To have one, turn on Screenshot when a node fails in the settings of the test case, then run again.",
+      "no_picture_testcase": "The run took no picture of the page at this step. To have one, click an empty spot of the canvas: the Properties panel on the right shows the settings of the test case (if the panel is hidden, double-click its border at the right of the canvas). In Screenshots, turn on Screenshot when a node fails, then run again.",
       "no_picture_node": "The run took no picture of the page at this step. To have one, set Screenshot when the node fails to Take a screenshot in the properties of the node, then run again.",
       "none": "No run yet. Run the test case with Run in the top bar.",
       "starting": "Starting the run…",
