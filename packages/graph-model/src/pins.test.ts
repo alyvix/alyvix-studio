@@ -4,6 +4,10 @@
 // The fixture `fixtures/pins` of the specification: a test case with every rule of `dynamic_pins`
 // and every kind of `type_bindings`, and the pins each of its nodes must have. The runtime is
 // tested against the same file.
+//
+// `fixtures/golden.json`: what every reader of the format must find in the fixtures. The runtime
+// writes it from its own readers; here the model is compared with it on the graphs and the pins
+// of each test case, so that the editor and the runtime agree.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -60,6 +64,43 @@ test.each(graphs)(
       expect(found?.found, nodeId).toBe(true);
       if (found?.found === true) expect(found.pins.map(written), nodeId).toEqual(pins);
     }
+  },
+);
+
+interface GoldenGraph {
+  nodes: { id: string; pins: ExpectedPin[] }[];
+  edges: number;
+}
+interface GoldenTestcase {
+  graphs: Record<string, GoldenGraph>;
+  functions: Record<string, GoldenGraph>;
+}
+
+const golden = read("golden.json") as { testcases: Record<string, GoldenTestcase> };
+
+test.each(Object.entries(golden.testcases))(
+  "the model of the test case %s has the graphs and pins of golden.json",
+  (name, wanted) => {
+    const testcase = TestcaseModel.load(
+      read("testcases", name, "testcase.json"),
+      read("testcases", name, "layout.json"),
+    );
+    const found: GoldenTestcase = { graphs: {}, functions: {} };
+    for (const graph of testcase.graphs) {
+      const nodes = graph.nodes.map((node) => {
+        const pins = graph.pins(node.id);
+        return { id: node.id, pins: pins.found ? pins.pins.map(written) : [] };
+      });
+      found[graph.ref.kind === "event" ? "graphs" : "functions"][graph.ref.id] = {
+        nodes,
+        edges: graph.edges.length,
+      };
+    }
+    expect(
+      found,
+      "golden.json and the model disagree; after a wanted change in the runtime, write it again " +
+        "with `ALYVIX_UPDATE_FIXTURES=1 python -m pytest tests/test_spec_golden.py`",
+    ).toEqual(wanted);
   },
 );
 
