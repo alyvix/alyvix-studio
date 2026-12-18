@@ -247,9 +247,14 @@ async function checkTools(launcher: string, interpreter: string, offline: boolea
     await client.call("save_testcase", { path: testcase });
     await client.call("run");
     const deadline = Date.now() + RUN_TIMEOUT_MS;
-    let result: { state: string; exit?: string; message?: string };
+    let result: { state: string; exit?: string; message?: string } = { state: "not asked yet" };
     do {
-      if (Date.now() > deadline) throw new Error("the run did not end in time");
+      if (Date.now() > deadline) {
+        throw new Error(
+          `the run did not end in time: it was ${JSON.stringify(result)}\n` +
+            `standard error of the tool server:\n${client.errorOutput}`,
+        );
+      }
       await sleep(1000);
       result = (await client.call("get_run_result")) as typeof result;
     } while (result.state !== "finished");
