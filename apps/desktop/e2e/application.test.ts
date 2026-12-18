@@ -13,7 +13,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { inflateRawSync } from "node:zlib";
 import axe from "axe-core";
@@ -2382,14 +2382,11 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
       const watch = { piled: 0, stop: false };
       Object.assign(window, { pileWatch: watch });
       const look = (): void => {
-        const flow = document.querySelector(".graph-canvas .vue-flow");
-        if (flow !== null && getComputedStyle(flow).visibility === "visible") {
-          const places = Array.from(
-            document.querySelectorAll<HTMLElement>(".vue-flow__node"),
-            (item) => item.style.transform,
-          );
-          if (new Set(places).size < places.length) watch.piled++;
-        }
+        // Each node by itself: the library sets the visibility of a node it has measured.
+        const places = Array.from(document.querySelectorAll<HTMLElement>(".vue-flow__node"))
+          .filter((item) => getComputedStyle(item).visibility === "visible")
+          .map((item) => item.style.transform);
+        if (new Set(places).size < places.length) watch.piled++;
         if (!watch.stop) requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
@@ -4351,7 +4348,11 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
     await promisify(execFile)(realPython, ["-I", "-c", MEASURED_CASE, site, file, screenshots]);
     await answerDialogs(started.application, { open: file, discard: true });
     await page.click('[data-test="file-open"]');
-    await page.waitForSelector(canvasNode("check"), { timeout: 30_000 });
+    // The graph is long: it opens on its first nodes, once they have their places.
+    await expect.poll(name).toBe(basename(file, ".alyvix"));
+    await page.waitForSelector(`.graph-canvas[aria-busy="false"] ${canvasNode("start")}`, {
+      timeout: 30_000,
+    });
     await page.click('[data-test="run-start"]');
     await page.click('[data-test="run-confirm"]');
     await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
@@ -4379,7 +4380,6 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
 
   test("a failed check of the page says how to see the page: its picture in the report, or the setting that keeps it", async () => {
     await runCase(join(folder, "no pictures.alyvix"), "off");
-    await expect.poll(name).toBe("no pictures");
     expect(await page.textContent('[data-test="run-page-hint"]')).toContain(
       "turn on Screenshot when a node fails in the settings of the test case",
     );
