@@ -18,6 +18,7 @@ import {
 } from "@alyvix/editor-ui/host";
 import {
   MAX_ASSISTANT_MESSAGES,
+  MAX_ASSISTANT_STATE,
   MAX_ASSISTANT_TEXT,
   type DesktopApi,
   type HostChannel,
@@ -281,7 +282,10 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
           messages.some(
             (message) =>
               (message.role === "tool" ? message.content : message.text).length >
-              MAX_ASSISTANT_TEXT,
+                MAX_ASSISTANT_TEXT ||
+              (message.role === "assistant" &&
+                message.state !== undefined &&
+                JSON.stringify(message.state).length > MAX_ASSISTANT_STATE),
           );
         if (tooLong) {
           listener({ kind: "failure", code: "too_long" });
@@ -311,6 +315,23 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
             }
           },
         };
+      },
+      setups: () => ask("assistant.setups", {}),
+      // The key goes to the main process once, and this window keeps no copy of it.
+      save: (setup, key) =>
+        ask(
+          "assistant.save",
+          key === undefined ? { setup: { ...setup } } : { setup: { ...setup }, key },
+        ),
+      remove: async (id) => {
+        await ask("assistant.remove", { id });
+      },
+      providerModels: (id) => ask("assistant.provider_models", { id }),
+      test: async (id) => {
+        await ask("assistant.test", { id });
+      },
+      openKeyPage: async (provider) => {
+        await ask("assistant.open_key_page", { provider });
       },
     },
     browser: {
@@ -348,6 +369,8 @@ const ASSISTANT_FAILURES: ReadonlySet<string> = new Set<AssistantFailure>([
   "key_refused",
   "model_unavailable",
   "rate_limited",
+  "no_credit",
+  "refused",
   "not_set_up",
   "too_long",
 ]);

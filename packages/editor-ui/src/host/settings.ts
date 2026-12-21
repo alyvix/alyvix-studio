@@ -1,18 +1,48 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { CUSTOM_PROVIDER, PROVIDER_PRESETS } from "./assistant-providers.js";
 import type { JsonValue } from "./json.js";
 
 /** One setting: the JSON schema of its value, and the value used when there is no valid one. */
 export interface SettingDefinition {
   readonly schema: object;
   readonly default: JsonValue;
+  /** Only the host writes it: a request of a window to change it is refused. */
+  readonly hostOnly?: boolean;
 }
 
 // An empty string, or a path that starts at the root of a drive, a share or the file system.
 const ABSOLUTE_PATH_OR_EMPTY = "^$|^(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\)";
 
 const PANEL_SIZE = { type: "number", minimum: 0, maximum: 10000 };
+
+/** The most assistants a user sets up. */
+export const MAX_ASSISTANTS = 20;
+
+/**
+ * One assistant the user set up. Its key is in the vault of the host, never here. `name`,
+ * `protocol` and `base_url` belong to a provider of its own (`custom`); the host checks that
+ * address again before any request.
+ */
+const ASSISTANT_SETUP = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    },
+    provider: { enum: [...PROVIDER_PRESETS.map(({ id }) => id), CUSTOM_PROVIDER] },
+    name: { type: "string", pattern: "^\\S(.*\\S)?$", maxLength: 64 },
+    protocol: { enum: ["openai", "anthropic"] },
+    base_url: { type: "string", pattern: "^https?://", maxLength: 2048 },
+    // Empty until the user chose a model from the list of the provider.
+    model: { type: "string", pattern: "^\\S*$", maxLength: 256 },
+    effort: { enum: ["default", "low", "medium", "high"] },
+  },
+  required: ["id", "provider", "model", "effort"],
+  additionalProperties: false,
+} as const;
 
 /**
  * The settings of the user, by section and name, as they are written in the settings file. A new
@@ -88,6 +118,17 @@ export const SETTINGS = {
      * `{workspace}` and `{port}` stand for the stop.
      */
     ide_command: { schema: { type: "string", maxLength: 1024 }, default: "" },
+  },
+  assistant: {
+    /**
+     * The assistants the user set up, in the order of the user. Only the host changes it, with
+     * the key it keeps in its vault: a window cannot write it.
+     */
+    list: {
+      schema: { type: "array", maxItems: MAX_ASSISTANTS, items: ASSISTANT_SETUP },
+      default: [],
+      hostOnly: true,
+    },
   },
   // The rendering of large graphs. A wrong value here can make a large graph slow.
   advanced: {

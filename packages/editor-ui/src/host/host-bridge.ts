@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { AssistantEffort, AssistantProtocol } from "./assistant-providers.js";
 import type { JsonObject } from "./json.js";
 
 /**
@@ -694,6 +695,10 @@ export interface AssistantToolCall {
  * One message of a conversation: a text of the user; a text of the assistant with the tool
  * calls it made; the result of one tool call (`content`: JSON text, or the sentence of a refusal
  * when `error`). A user message can follow the results of tool calls directly.
+ *
+ * `state` of an assistant message is what the host gave with the `end` of its answer: the editor
+ * keeps it, sends it back as it came, and never shows or reads it. A model that thinks needs its
+ * own blocks again while a turn with tool calls goes on.
  */
 export type AssistantMessage =
   | { readonly role: "user"; readonly text: string }
@@ -701,6 +706,7 @@ export type AssistantMessage =
       readonly role: "assistant";
       readonly text: string;
       readonly toolCalls: readonly AssistantToolCall[];
+      readonly state?: JsonObject;
     }
   | {
       readonly role: "tool";
@@ -730,7 +736,9 @@ export interface AssistantRequest {
  * - `offline`: the provider cannot be reached (no network, or its address is wrong).
  * - `key_refused`: the provider refused the key.
  * - `model_unavailable`: the provider does not offer the model any more.
- * - `rate_limited`: too many requests, or the credit is used up, for now.
+ * - `rate_limited`: too many requests for now.
+ * - `no_credit`: the account at the provider has no credit or quota left.
+ * - `refused`: the safety system of the provider declined the request.
  * - `not_set_up`: no assistant is set up with this id.
  * - `too_long`: the conversation is longer than the model or the host takes; only a new
  *   conversation goes on.
@@ -741,6 +749,8 @@ export type AssistantFailure =
   | "key_refused"
   | "model_unavailable"
   | "rate_limited"
+  | "no_credit"
+  | "refused"
   | "not_set_up"
   | "too_long"
   | "failed";
@@ -754,17 +764,38 @@ export type AssistantEndReason = "complete" | "max_length";
 /**
  * The answer of a request, piece by piece: text as it is written, each tool call once it is
  * complete, and last exactly one `end` or `failure`. `message` of a failure says more, in the
- * words of the host; it is safe to show.
+ * words of the host; it is safe to show. `state` of the end goes back with the message
+ * (`AssistantMessage`).
  */
 export type AssistantEvent =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "tool_call"; readonly call: AssistantToolCall }
-  | { readonly kind: "end"; readonly reason: AssistantEndReason }
+  | { readonly kind: "end"; readonly reason: AssistantEndReason; readonly state?: JsonObject }
   | { readonly kind: "failure"; readonly code: AssistantFailure; readonly message?: string };
 
 /**
- * Conversations with assistants. The host talks with the provider and keeps its key; the editor
- * sends a conversation and gets the answer, and never learns a key or an address.
+ * An assistant as the user sets it up: a provider of `PROVIDER_PRESETS`, or `custom` with a
+ * `name`, a `protocol` and a `baseUrl`; the model, by its id at the provider; the effort.
+ */
+export interface AssistantSetupFields {
+  readonly provider: string;
+  readonly name?: string;
+  readonly protocol?: AssistantProtocol;
+  readonly baseUrl?: string;
+  readonly model: string;
+  readonly effort: AssistantEffort;
+}
+
+export interface AssistantSetup extends AssistantSetupFields {
+  readonly id: string;
+  /** The host keeps a key for it. The key itself never comes back. */
+  readonly hasKey: boolean;
+}
+
+/**
+ * Conversations with assistants, and the assistants the user sets up. The host talks with the
+ * provider and keeps its key; the editor sends a conversation and gets the answer, and never
+ * learns a key.
  */
 export interface AssistantAccess {
   /** The models the user set up, in the order of the user; empty when there is none. */
@@ -774,6 +805,22 @@ export interface AssistantAccess {
    * that, not even the end.
    */
   request(request: AssistantRequest, listener: (event: AssistantEvent) => void): Disposable;
+  /** The assistants the user set up, for the settings. */
+  setups(): Promise<readonly AssistantSetup[]>;
+  /**
+   * Adds an assistant (no `id`) or changes one, and resolves with its id. `key` is the key the
+   * user typed: the host keeps it, and the editor forgets it. A changed provider or address
+   * without a new key drops the key that was kept.
+   */
+  save(setup: AssistantSetupFields & { readonly id?: string }, key?: string): Promise<string>;
+  /** Removes an assistant and its key, after the host asked the user. `cancelled` when not. */
+  remove(id: string): Promise<void>;
+  /** The models the provider of an assistant offers, by id; null when it gives no list. */
+  providerModels(id: string): Promise<readonly string[] | null>;
+  /** Sends one tiny request. Rejects with a HostError whose message says what to do. */
+  test(id: string): Promise<void>;
+  /** Opens the page where the provider gives keys, in the browser of the system. */
+  openKeyPage(provider: string): Promise<void>;
 }
 
 // -------------------------------------------------------------------------------------- errors

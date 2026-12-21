@@ -24,7 +24,29 @@ const DEFAULTS = {
   "advanced.far_view_zoom": 0.35,
   "advanced.only_visible_nodes": true,
   "advanced.far_view_keeps_all_nodes": true,
+  "assistant.list": [],
 };
+
+test("the list of assistants takes only what the settings know, never a key", () => {
+  const assistant = {
+    id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+    provider: "zai",
+    model: "glm-5.4",
+    effort: "high",
+  };
+  expect(effectiveSettings({ assistant: { list: [assistant] } })["assistant.list"]).toEqual([
+    assistant,
+  ]);
+  for (const wrong of [
+    { ...assistant, key: "secret" },
+    { ...assistant, provider: "elsewhere" },
+    { ...assistant, id: "../vault" },
+    { ...assistant, model: "two words" },
+    { ...assistant, provider: "custom", base_url: "ftp://ai.example.com" },
+  ]) {
+    expect(effectiveSettings({ assistant: { list: [wrong] } })["assistant.list"]).toEqual([]);
+  }
+});
 
 test("a missing or wrong value is read as its default, and the rest of the file is used", () => {
   expect(effectiveSettings({})).toEqual(DEFAULTS);

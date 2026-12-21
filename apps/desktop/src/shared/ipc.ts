@@ -6,9 +6,12 @@
 
 import {
   SETTING_DEFINITIONS,
+  SETTINGS,
   type AssistantEvent,
   type AssistantModel,
   type AssistantRequest,
+  type AssistantSetup,
+  type AssistantSetupFields,
   type BrowserState,
   type UpdateNotice,
   type ExecutionSaved,
@@ -176,6 +179,24 @@ export interface HostRequests {
   "assistant.request": { payload: AssistantRequest & { request: number }; value: null };
   /** Cancels a request of the window: nothing more of its answer comes. */
   "assistant.cancel": { payload: { request: number }; value: null };
+  /** The assistants the user set up, with whether the main process keeps a key for each. */
+  "assistant.setups": { payload: Record<string, never>; value: AssistantSetup[] };
+  /**
+   * Adds or changes an assistant; `key`: the key the user typed, which goes into the vault and
+   * never comes back. The id of the assistant comes back.
+   */
+  "assistant.save": {
+    payload: { setup: AssistantSetupFields & { id?: string }; key?: string };
+    value: string;
+  };
+  /** Removes an assistant and its key, after the user said yes in a question of the main process. */
+  "assistant.remove": { payload: { id: string }; value: null };
+  /** The models the provider of an assistant lists; null when it lists none. */
+  "assistant.provider_models": { payload: { id: string }; value: string[] | null };
+  /** One tiny request to the provider of an assistant. */
+  "assistant.test": { payload: { id: string }; value: null };
+  /** Opens the page of a provider where a user makes a key, in the browser of the system. */
+  "assistant.open_key_page": { payload: { provider: string }; value: null };
 }
 
 export type HostChannel = keyof HostRequests;
@@ -291,6 +312,11 @@ const assistantRequestId = {
 
 /** The longest text of one message of a conversation with an assistant. */
 export const MAX_ASSISTANT_TEXT = 1_000_000;
+/**
+ * The largest state of an assistant message as JSON text: the thinking of a model that goes back
+ * to it. The main process measures it; the schema only says that it is an object.
+ */
+export const MAX_ASSISTANT_STATE = 2_000_000;
 /** The most messages of a conversation, and the most tools, that go to an assistant at once. */
 export const MAX_ASSISTANT_MESSAGES = 5000;
 const MAX_ASSISTANT_TOOLS = 200;
@@ -333,6 +359,7 @@ const ASSISTANT_REQUEST_SCHEMA = {
               role: { const: "assistant" },
               text: { type: "string", maxLength: MAX_ASSISTANT_TEXT },
               toolCalls: { type: "array", maxItems: MAX_ASSISTANT_TOOLS, items: assistantToolCall },
+              state: { type: "object", maxProperties: 8 },
             },
             required: ["role", "text", "toolCalls"],
             additionalProperties: false,
@@ -367,6 +394,45 @@ const ASSISTANT_REQUEST_SCHEMA = {
     },
   },
   required: ["request", "model", "instructions", "messages", "tools"],
+  additionalProperties: false,
+} as const;
+
+/** The longest key of a provider that a window gives. */
+const MAX_PROVIDER_KEY = 4096;
+
+/** The schema of one assistant in the settings, with the names a window uses. */
+const assistantItem = SETTINGS.assistant.list.schema.items;
+const onlyAssistant = {
+  type: "object",
+  properties: { id: assistantItem.properties.id },
+  required: ["id"],
+  additionalProperties: false,
+} as const;
+
+/**
+ * An assistant as a window sends it. What the user types (a name, an address, a model) is only
+ * limited in length here: the main process checks it and says what is wrong in its own words.
+ */
+const ASSISTANT_SAVE_SCHEMA = {
+  type: "object",
+  properties: {
+    setup: {
+      type: "object",
+      properties: {
+        id: assistantItem.properties.id,
+        provider: assistantItem.properties.provider,
+        name: { type: "string", maxLength: 256 },
+        protocol: assistantItem.properties.protocol,
+        baseUrl: { type: "string", maxLength: 2048 },
+        model: { type: "string", maxLength: 256 },
+        effort: assistantItem.properties.effort,
+      },
+      required: ["provider", "model", "effort"],
+      additionalProperties: false,
+    },
+    key: { type: "string", minLength: 1, maxLength: MAX_PROVIDER_KEY },
+  },
+  required: ["setup"],
   additionalProperties: false,
 } as const;
 
@@ -502,12 +568,11 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     properties: {
       changes: {
         type: "object",
-        // A known setting with a valid value, or null for its default.
+        // A known setting with a valid value, or null for its default; never one of the host.
         properties: Object.fromEntries(
-          [...SETTING_DEFINITIONS].map(([name, { schema }]) => [
-            name,
-            { anyOf: [{ type: "null" }, schema] },
-          ]),
+          [...SETTING_DEFINITIONS]
+            .filter(([, { hostOnly }]) => hostOnly !== true)
+            .map(([name, { schema }]) => [name, { anyOf: [{ type: "null" }, schema] }]),
         ),
         additionalProperties: false,
         minProperties: 1,
@@ -650,6 +715,17 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
     type: "object",
     properties: { request: assistantRequestId },
     required: ["request"],
+    additionalProperties: false,
+  },
+  "assistant.setups": noProperties,
+  "assistant.save": ASSISTANT_SAVE_SCHEMA,
+  "assistant.remove": onlyAssistant,
+  "assistant.provider_models": onlyAssistant,
+  "assistant.test": onlyAssistant,
+  "assistant.open_key_page": {
+    type: "object",
+    properties: { provider: assistantItem.properties.provider },
+    required: ["provider"],
     additionalProperties: false,
   },
 };

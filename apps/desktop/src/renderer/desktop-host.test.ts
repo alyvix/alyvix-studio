@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import type { AssistantEvent, BrowserState, JsonObject } from "@alyvix/editor-ui/host";
 import {
   MAX_ASSISTANT_MESSAGES,
+  MAX_ASSISTANT_STATE,
   MAX_ASSISTANT_TEXT,
   type AssistantAnswer,
   type DesktopApi,
@@ -391,11 +392,42 @@ test("a conversation over the limits of a request is too long, and nothing is se
   host.assistant.request({ model: "m", instructions: "", messages: long, tools: [] }, (event) =>
     heard.push(event),
   );
+  const thought = [
+    {
+      role: "assistant" as const,
+      text: "",
+      toolCalls: [],
+      state: { reasoning_content: "x".repeat(MAX_ASSISTANT_STATE) },
+    },
+  ];
+  host.assistant.request({ model: "m", instructions: "", messages: thought, tools: [] }, (event) =>
+    heard.push(event),
+  );
   expect(heard).toEqual([
+    { kind: "failure", code: "too_long" },
     { kind: "failure", code: "too_long" },
     { kind: "failure", code: "too_long" },
   ]);
   expect(asked).toEqual([]);
+});
+
+test("the settings of the assistants send a typed key once, and never ask for one back", async () => {
+  const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const { api, asked } = fakeApi({ "assistant.save": { ok: true, value: id } });
+  const host = createDesktopHost(api);
+  const setup = { provider: "zai", model: "glm-5.4", effort: "high" as const };
+  expect(await host.assistant.save(setup, "sk-typed")).toBe(id);
+  await host.assistant.save({ ...setup, id });
+  await host.assistant.remove(id);
+  await host.assistant.test(id);
+  await host.assistant.openKeyPage("zai");
+  expect(asked).toEqual([
+    ["assistant.save", { setup, key: "sk-typed" }],
+    ["assistant.save", { setup: { ...setup, id } }],
+    ["assistant.remove", { id }],
+    ["assistant.test", { id }],
+    ["assistant.open_key_page", { provider: "zai" }],
+  ]);
 });
 
 test("settings are read and written by dotted name,and their changes are heard until disposed", async () => {

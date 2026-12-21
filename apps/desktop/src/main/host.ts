@@ -17,10 +17,12 @@ import {
   type UnsavedAnswer,
 } from "@alyvix/editor-ui/host";
 import {
+  ASSISTANT_CHANNEL,
   HOST_PAYLOAD_SCHEMAS,
   MAX_CODE_FILE_BYTES,
   PYTHON_FILE_PATTERN,
   BROWSER_CHANNEL,
+  type AssistantAnswer,
   KEEP_CHANNEL,
   SAVE_CHANNEL,
   SESSION_CHANNEL,
@@ -44,6 +46,7 @@ import {
   PackagesInstall,
 } from "./packages.js";
 import { isAlyvix4File } from "./alyvix4.js";
+import type { Assistants } from "./assistants.js";
 import { BrowserDownload } from "./browser.js";
 import { copyReport, fileNameOf } from "./files.js";
 import { forgetMedia, MAX_VIDEO_BYTES, shareMedia } from "./media.js";
@@ -366,6 +369,9 @@ const closingAfterSave = new WeakSet<WebContents>();
 /** The windows that had a copy of a test case of a server: it goes when they do. */
 const withCopies = new WeakSet<WebContents>();
 
+/** The requests to assistants that each window has going on, by the number the window gave. */
+const assistantRequests = new WeakMap<WebContents, Map<number, AbortController>>();
+
 /**
  * Registers the handler of every channel. Only pages of `appOrigin` are answered. The report of
  * the last run of a window is written into a folder of its own in `reportFolder`, and the code of
@@ -386,6 +392,7 @@ export function registerHostHandlers(
   copies: ServerCopies,
   bundled: BundledRuntime | undefined,
   updates: Updates,
+  assistants: Assistants,
 ): void {
   handle(appOrigin, "testcases.pick_to_open", async (_payload, sender) => {
     const { filePaths } = await dialog.showOpenDialog(windowOf(sender), {
@@ -922,7 +929,7 @@ export function registerHostHandlers(
       type: "warning",
       message: "Delete the vault with every secret in it?",
       detail:
-        "The secret parameters you kept are lost, and every server profile is signed out. Do this when you forgot the passphrase of the vault, or when the vault cannot be read any more.",
+        "The secret parameters you kept are lost, every server profile is signed out, and every assistant needs its key again. Do this when you forgot the passphrase of the vault, or when the vault cannot be read any more.",
       buttons: ["Delete the vault", "Cancel"],
       defaultId: 1,
       cancelId: 1,
@@ -1035,20 +1042,92 @@ export function registerHostHandlers(
     return null;
   });
 
-  // Assistants: none can be set up in this version, so the list is empty and a request fails
-  // with the code that says so.
-  handle(appOrigin, "assistant.models", () => Promise.resolve([]));
+  // Assistants: the window names one by its id, never a key or the address of a preset.
+  handle(appOrigin, "assistant.models", () => Promise.resolve(assistants.models()));
 
-  handle(appOrigin, "assistant.request", () =>
-    Promise.reject(
-      new HostError(
-        "not_set_up",
-        "No assistant is set up: this version of Studio cannot add one yet.",
-      ),
-    ),
-  );
+  handle(appOrigin, "assistant.request", ({ request, ...asked }, sender) => {
+    let running = assistantRequests.get(sender);
+    if (running === undefined) {
+      const created = new Map<number, AbortController>();
+      running = created;
+      assistantRequests.set(sender, created);
+      // A window that goes away ends its requests.
+      sender.once("destroyed", () => {
+        for (const controller of created.values()) controller.abort();
+      });
+    }
+    running.get(request)?.abort();
+    const controller = new AbortController();
+    const requests = running;
+    requests.set(request, controller);
+    void assistants
+      .request(
+        asked,
+        (event) => {
+          if (!sender.isDestroyed()) {
+            const answer: AssistantAnswer = { request, event };
+            sender.send(ASSISTANT_CHANNEL, answer);
+          }
+        },
+        controller.signal,
+      )
+      .catch((error: unknown) => {
+        console.error("A request to an assistant failed in Studio.", error);
+        if (!controller.signal.aborted && !sender.isDestroyed()) {
+          const answer: AssistantAnswer = { request, event: { kind: "failure", code: "failed" } };
+          sender.send(ASSISTANT_CHANNEL, answer);
+        }
+      })
+      .finally(() => {
+        if (requests.get(request) === controller) requests.delete(request);
+      });
+    return Promise.resolve(null);
+  });
 
-  handle(appOrigin, "assistant.cancel", () => Promise.resolve(null));
+  handle(appOrigin, "assistant.cancel", ({ request }, sender) => {
+    const requests = assistantRequests.get(sender);
+    requests?.get(request)?.abort();
+    requests?.delete(request);
+    return Promise.resolve(null);
+  });
+
+  handle(appOrigin, "assistant.setups", () => assistants.setups());
+
+  handle(appOrigin, "assistant.save", ({ setup, key }) => assistants.save(setup, key));
+
+  handle(appOrigin, "assistant.remove", async ({ id }, sender) => {
+    const found = assistants.models().find((model) => model.id === id);
+    const { response } = await dialog.showMessageBox(windowOf(sender), {
+      type: "question",
+      message:
+        found === undefined ? "Remove this assistant?" : `Remove the assistant "${found.name}"?`,
+      detail:
+        "Studio forgets it and deletes its key from the vault. Nothing changes at the provider.",
+      buttons: ["Remove the assistant", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response !== 0) throw new HostError("cancelled", "The assistant was kept.");
+    await assistants.remove(id);
+    return null;
+  });
+
+  handle(appOrigin, "assistant.provider_models", ({ id }) => assistants.providerModels(id));
+
+  handle(appOrigin, "assistant.test", async ({ id }) => {
+    await assistants.test(id);
+    return null;
+  });
+
+  // Only the page of a preset, a constant of Studio: a window names the provider, not an address.
+  handle(appOrigin, "assistant.open_key_page", async ({ provider }) => {
+    const page = assistants.keyPage(provider);
+    if (page === undefined) {
+      throw new HostError("no_key_page", "This provider has no page for keys.");
+    }
+    await shell.openExternal(page);
+    return null;
+  });
 
   /** A window that goes away ends the lease of its test case of a server, and its copies. */
   function followed(sender: WebContents): WebContents {

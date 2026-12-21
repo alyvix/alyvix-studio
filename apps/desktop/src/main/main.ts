@@ -43,6 +43,7 @@ import { PAGE_CONTENT_SWITCH, TOOL_SERVER_SWITCH } from "./tool-server.js";
 import { logFolder, USER_DATA_SWITCH } from "./user-data.js";
 import { argon2idKey, Vault, type SystemCipher } from "./vault.js";
 import { filesOfArguments } from "./arguments.js";
+import { Assistants } from "./assistants.js";
 import { installCommandLineTool } from "./command-line.js";
 import { menuTemplate } from "./menu.js";
 import { bundledRuntime } from "./runtime/process.js";
@@ -259,6 +260,12 @@ async function start(): Promise<void> {
     () => keepAllCopies(KEEP_COPIES_MS),
   );
   updates = found;
+  // The providers of assistants are reached through a session of their own, in memory, with the
+  // proxy and the certificates of the system.
+  const providers = session.fromPartition(`assistants-${randomUUID()}`);
+  const assistants = new Assistants(settings, vault, (input, init) =>
+    providers.fetch(input instanceof URL ? input.href : input, init),
+  );
   // The code of a test case that is debugged, by the id of the test case, for the IDE.
   registerHostHandlers(
     APP_ORIGIN,
@@ -271,6 +278,7 @@ async function start(): Promise<void> {
     copies,
     bundled,
     found,
+    assistants,
   );
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(

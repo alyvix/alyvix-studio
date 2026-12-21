@@ -129,6 +129,45 @@ test("the payloads the window sends are accepted", () => {
   expect(accepts("assistant.models", {})).toBe(true);
   expect(accepts("assistant.request", assistantRequest)).toBe(true);
   expect(accepts("assistant.cancel", { request: 1 })).toBe(true);
+  // The state of a thinking model goes back as it came.
+  expect(
+    accepts("assistant.request", {
+      ...assistantRequest,
+      messages: [
+        { role: "user", text: "Add a click." },
+        {
+          role: "assistant",
+          text: "",
+          toolCalls: [],
+          state: { content: [{ type: "thinking", thinking: "", signature: "abc" }] },
+        },
+      ],
+    }),
+  ).toBe(true);
+  expect(accepts("assistant.setups", {})).toBe(true);
+  expect(
+    accepts("assistant.save", {
+      setup: { provider: "zai", model: "glm-5.4", effort: "high" },
+      key: "a-key",
+    }),
+  ).toBe(true);
+  expect(
+    accepts("assistant.save", {
+      setup: {
+        id: session,
+        provider: "custom",
+        name: " typed as it is ",
+        protocol: "anthropic",
+        baseUrl: "ai.example.com",
+        model: "",
+        effort: "default",
+      },
+    }),
+  ).toBe(true);
+  expect(accepts("assistant.remove", { id: session })).toBe(true);
+  expect(accepts("assistant.provider_models", { id: session })).toBe(true);
+  expect(accepts("assistant.test", { id: session })).toBe(true);
+  expect(accepts("assistant.open_key_page", { provider: "zai" })).toBe(true);
 });
 
 test.each<[string, HostChannel, unknown]>([
@@ -339,6 +378,54 @@ test.each<[string, HostChannel, unknown]>([
     },
   ],
   ["a cancel of no request", "assistant.cancel", {}],
+  [
+    "a list of assistants written as a plain setting",
+    "settings.write",
+    { changes: { "assistant.list": [] } },
+  ],
+  [
+    "a key of an assistant read from the vault",
+    "secrets.has",
+    { scope: `assistant:${session}`, name: "key" },
+  ],
+  [
+    "a key of an assistant written into the vault",
+    "secrets.store",
+    { scope: `assistant:${session}`, name: "key", value: "v" },
+  ],
+  ["an assistant named by a path", "assistant.remove", { id: "../x" }],
+  ["the models of an assistant named by a path", "assistant.provider_models", { id: "../x" }],
+  [
+    "an assistant of a provider that is not in the table",
+    "assistant.save",
+    { setup: { provider: "elsewhere", model: "m", effort: "default" } },
+  ],
+  [
+    "an assistant with its key among its fields",
+    "assistant.save",
+    { setup: { provider: "zai", model: "m", effort: "default", key: "k" } },
+  ],
+  [
+    "an empty key",
+    "assistant.save",
+    { setup: { provider: "zai", model: "m", effort: "default" }, key: "" },
+  ],
+  ["a key page that is an address", "assistant.open_key_page", { provider: "https://example.com" }],
+  [
+    "a state with more members than any protocol has",
+    "assistant.request",
+    {
+      ...assistantRequest,
+      messages: [
+        {
+          role: "assistant",
+          text: "",
+          toolCalls: [],
+          state: Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`m${index}`, 1])),
+        },
+      ],
+    },
+  ],
 ])("%s is refused", (_name, channel, payload) => {
   expect(accepts(channel, payload)).toBe(false);
 });
