@@ -1711,6 +1711,28 @@ describe("an assistant of the settings, with a service on this computer", () => 
     );
     expect(await readFile(started.settingsFile, "utf8")).not.toContain("Service of the tests");
   });
+
+  test("an assistant without a model: the panel says what is missing and leads to the settings", async () => {
+    await page.click('[data-test="assistant-setup-add"]');
+    await page.selectOption('select[data-test="assistant-setup-provider"]', "custom");
+    await page.fill('[data-test="assistant-setup-name"]', "Service of the tests");
+    await page.fill('[data-test="assistant-setup-url"]', `${service.url}/v1`);
+    service.answer("GET /v1/models", { json: { object: "list", data: [{ id: "small-model" }] } });
+    await page.click('[data-test="assistant-setup-save"]');
+    await page.waitForSelector('select[data-test="assistant-setup-model-list"]');
+    // The user leaves the settings before choosing a model.
+    await page.click('[data-test="settings-button"]');
+    await page.click('[data-test="assistant-button"]');
+    await page.waitForSelector('[data-test="assistant-none"]');
+    expect(await page.textContent('[data-test="assistant-none"]')).toContain(
+      "The assistant you added has no model yet. Open the settings, choose Change",
+    );
+    await page.click('[data-test="assistant-set-up"]');
+    await page.waitForSelector(item);
+    expect(await page.textContent(`${item} strong`)).toContain(
+      "Service of the tests — no model chosen yet",
+    );
+  });
 });
 
 describe("the recovery copy", () => {

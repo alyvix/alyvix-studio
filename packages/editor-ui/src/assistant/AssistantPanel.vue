@@ -92,6 +92,8 @@ const permissionsState = computed(() =>
       : t("assistant.permissions.start_asked"),
   }),
 );
+/** An assistant is kept in the settings, but none has a model yet. */
+const unfinished = computed(() => Array.isArray(props.setups) && props.setups.length > 0);
 /** A new conversation started because another test case was opened. */
 const restarted = ref(false);
 const text = ref("");
@@ -384,7 +386,15 @@ onBeforeUnmount(() => {
       class="assistant__empty"
       data-test="assistant-none"
     >
-      <p>{{ hasSettings ? t("assistant.none") : t("assistant.none_here") }}</p>
+      <p>
+        {{
+          !hasSettings
+            ? t("assistant.none_here")
+            : unfinished
+              ? t("assistant.none_with_model")
+              : t("assistant.none")
+        }}
+      </p>
       <cv-button
         v-if="hasSettings"
         kind="primary"
@@ -392,7 +402,7 @@ onBeforeUnmount(() => {
         data-test="assistant-set-up"
         @click="emit('settings')"
       >
-        {{ t("assistant.set_up") }}
+        {{ unfinished ? t("assistant.open_settings") : t("assistant.set_up") }}
       </cv-button>
     </div>
     <template v-else>

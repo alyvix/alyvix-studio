@@ -1366,6 +1366,8 @@
     "models_failed": "Studio could not read the assistants that are set up: {{reason}} Try again.",
     "none": "No assistant is set up yet. Add one in the settings: choose the service, paste the key it gave you, and choose a model. A service that runs on this computer, such as Ollama, needs no key.",
     "none_here": "No assistant can be set up in this place. Use Alyvix Studio on your computer to work with an assistant.",
+    "none_with_model": "The assistant you added has no model yet. Open the settings, choose Change on the assistant, choose a model and save.",
+    "open_settings": "Open the settings",
     "set_up": "Add an assistant",
     "privacy": "What leaves this computer goes to {{name}}: the test case (its nodes, settings and code), the graph you look at and the nodes you selected, and what the tools answer. Never the value of a secret, never a picture, and the content of a web page only when you allow it below.",
     "model": "Assistant of this conversation",

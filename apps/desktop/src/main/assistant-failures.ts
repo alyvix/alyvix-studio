@@ -171,7 +171,7 @@ export function failureOf(error: unknown, context: FailureContext): Failure {
   }
   return {
     code: "failed",
-    message: `${host} refused the request (${status}). Try again; if it fails again, open Settings, Assistant, and check the model.`,
+    message: `${host} refused the request (${status}). Try again; if it fails again, ${context.inSettings ? "choose Change" : "open Settings, Assistant,"} and check the model.`,
   };
 }
 
