@@ -114,6 +114,31 @@ When no node type does what you need, a **Python code** node runs your own code.
 
 ![The code of a new Python code node](images/code-view.png)
 
+To give the node an output:
+
+1. After the parameters of `run`, write `->` and the outputs, each with a name and a type:
+   `-> {"greeting": str}`. For several outputs: `-> {"total": float, "count": int}`.
+2. At the end of `run`, return the values with the same names: `return {"greeting": text}`.
+3. A moment later the code tab shows "The function in the code has other pins than the node."
+   Click **Update the pins**. The node now has an output pin for each name.
+
+```python
+@node
+def run(ctx, name: str = "Ada") -> {"greeting": str}:
+    return {"greeting": "Hello " + name}
+```
+
+This node has the input `name` and the output `greeting`. Connect `greeting` to the input of
+another node, as with any other pin.
+
+- `ctx` is not a pin. A parameter with a default value, like `name` above, is an optional input.
+- The types are `str`, `int`, `float`, `bool`, `datetime`, `list`, `dict` and `Any`, also
+  `list[str]` or `dict[str, int]`. A parameter without a type takes any value.
+- Without `->`, or with `-> None`, the node has no outputs. `*args` and `**kwargs` are not
+  accepted.
+- **Update the pins** is also in the properties of the node. It removes the edges of the pins
+  that are no longer in the code.
+
 - **Open in the IDE** opens the code in your own editor (Visual Studio Code, Cursor, PyCharm or
   another one, chosen in **Settings, Debug**). Save the test case first.
 - **Python packages** (in the properties) lists the packages that the code imports, one on a

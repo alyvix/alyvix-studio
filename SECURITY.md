@@ -10,6 +10,7 @@ the Alyvix Server.
 | What                                                   | Where it lives                                                                                   |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
 | The tokens of the Alyvix Servers the user signed in to | The vault (`vault.json`), the main process                                                       |
+| The keys of the providers of assistants                | The vault, the main process                                                                      |
 | The secret parameters the user chose to keep           | The vault, the main process, the runtime process during a run                                    |
 | The test cases of the user, with their code            | Files the user chose; the recovery copies in the user data folder                                |
 | The computer of the user                               | Studio starts programs on it: the runtime, the installer of Python packages, the IDE of the user |
@@ -32,6 +33,7 @@ flowchart LR
     server(["Alyvix Server"])
     provider(["Identity provider"])
     client(["Client program of an assistant"])
+    assistant(["Provider of an assistant"])
 
     user -->|"clicks, typed text, chosen files"| window
     window -->|"requests on named channels, each checked against a schema"| main
@@ -42,6 +44,7 @@ flowchart LR
     main -->|"reads and writes files the user chose"| files
     main -->|"HTTPS with the token of the profile"| server
     main -->|"sign-in in the browser of the system, code with PKCE"| provider
+    main -->|"HTTPS with the key of the assistant, no redirect"| assistant
     client -->|"tool calls on standard input"| tools
     tools -->|"commands of the session protocol"| runtime
 ```
@@ -149,8 +152,33 @@ its tool calls are requests of a caller that is not trusted (`packages/assistant
 - The input of every tool call is checked against the schema of the tool.
 - The tool server sends nothing to a network and opens only test case files. On Windows a path
   must have a drive letter: a network share would make the computer sign in to another machine.
-- What an assistant gets is the test case (nodes, settings, code) and what the tools answer;
-  never the value of a secret, never a picture.
+- What an assistant gets is the test case (nodes, settings, code), the graph the user looks at
+  with the selected nodes, the user guide and what the tools answer; never the value of a secret,
+  never a picture. No tool reaches files, secrets, settings or the network; the guide is text
+  bundled into the program.
+- `run` executes the code of the test case on this computer, and `start_recording` opens a
+  browser. In the panel both wait for the user (**Run** or **Record**, **Not now**) unless the
+  user turned on _Run and record without asking_ for that conversation; it is off at the start
+  of every conversation. The tool server applies changes at once and leaves the question to its
+  client.
+
+**The key of a provider** is a secret like a token:
+
+- It is typed once in the window, sent once to the main process and forgotten by the window. It
+  is kept in the vault, scope `assistant:<id>`, with the base address it was given for, and only
+  there: not in `settings.json`, a log or a message. No channel gives it back; the window learns
+  only whether one is kept, and the `secrets.*` channels refuse any scope but `parameter:`.
+- It is sent only to the base address it was kept for: a changed address without a new key
+  drops it. An address is `https://`, or `http://` only on this computer, with no user name,
+  password, query or fragment; requests refuse redirects, so the key never follows one to another
+  host.
+- The window cannot write the list of assistants with a plain settings write, so a page that took
+  over the window cannot point a kept key to its own address.
+- Removing an assistant removes its key first; a locked vault keeps both and says why.
+- The requests go from the main process only, through the official packages `openai` and
+  `@anthropic-ai/sdk`, with timeouts for the first byte and for a silent stream; Stop aborts the
+  HTTP request. The log of a failure holds its status, the codes of the provider and the request
+  id, never a message, a header or a body.
 
 ### The installed program
 
@@ -215,6 +243,13 @@ A recovery copy names only a file the user chose, and the window never learns wh
   a page, but it can build nodes that check a text and read the result of a run the user starts.
   The review shows such nodes before they exist; when changes are applied without asking,
   nothing does.
+- **The provider of an assistant sees the conversation.** Whatever the panel says leaves the
+  computer goes to the provider the user chose, under the terms of that provider; a model on
+  this computer (Ollama, LM Studio) keeps it here. The answers of a model are not checked for
+  truth: the review is where the user sees what changes.
+- **A key outlives an entry removed by hand.** An assistant deleted from `settings.json` with a
+  text editor leaves its key in the vault until the vault is deleted; Remove in the settings
+  removes both.
 - **The debug port.** A debug run opens the debug adapter of Python on a port of this computer
   without a password, while the run lasts. Another user of the same computer could attach to it.
   See the document of the runtime.

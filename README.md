@@ -14,8 +14,9 @@ Studio does not execute test cases itself. It starts the Alyvix runtime (the Pyt
 > pictures, video, network log and measures; inspects the page of a browser for locators; edits
 > the code of code nodes, in its own view or in the IDE of the user; and opens, saves, schedules
 > and runs test cases on an Alyvix Server. A panel lets an assistant change the test case, after
-> the user reviewed each change or at once if the user chose so; the desktop application cannot
-> set up an assistant yet, so its panel says so. Started with `--mcp`, the same application opens
+> the user reviewed each change or at once if the user chose so, and answers how-to questions from
+> the user guide; the user sets up the assistant in the settings with the key of a provider (or a
+> model on the same computer). Started with `--mcp`, the same application opens
 > no window and gives the tools of an assistant to other programs. Installers for Windows, Linux
 > and macOS bring all of it with a Python of their own.
 

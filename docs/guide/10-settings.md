@@ -55,15 +55,20 @@ manager of your system.
 The log can hold the addresses and the texts of the pages that your test cases visit. Look at it
 before you send it to somebody.
 
-## Servers and the vault
+## Servers, the assistant and the vault
 
 **Servers** holds your server profiles (see [chapter 7](07-server.md)).
 
-**Vault**: Studio keeps your secrets and server tokens encrypted. Usually the protection of your
-operating system does this, and the section says so. On a computer that cannot protect secrets
-by itself (for example Linux without a keyring), Studio asks you for a **passphrase** of at least
-12 characters, and asks for it again after each start: type it and click **Unlock**. Studio
-cannot recover a forgotten passphrase.
+**Assistant** holds the assistants of the panel of the assistant: for each one the service, its
+key, the model and the effort. **Test** sends one tiny request and says whether it works;
+**Change** and **Remove** do what they say. How to add one is in
+[chapter 9](09-assistant.md#add-an-assistant).
+
+**Vault**: Studio keeps your secrets, server tokens and the keys of the assistants encrypted.
+Usually the protection of your operating system does this, and the section says so. On a
+computer that cannot protect secrets by itself (for example Linux without a keyring), Studio asks
+you for a **passphrase** of at least 12 characters, and asks for it again after each start: type
+it and click **Unlock**. Studio cannot recover a forgotten passphrase.
 
 ## Keyboard shortcuts
 

@@ -42,6 +42,46 @@ The file has one object per section. A setting that is not in the file has its d
 | `advanced.far_view_zoom`            | a number above 0, at most 1                                | `0.35`     | The zoom level below which the far view starts                                                                                                          |
 | `advanced.only_visible_nodes`       | `true`, `false`                                            | `true`     | At a working zoom, only the nodes on screen are in the page                                                                                             |
 | `advanced.far_view_keeps_all_nodes` | `true`, `false`                                            | `true`     | In the far view, every node stays in the page                                                                                                           |
+| `assistant.list`                    | a list of at most 20 assistants                            | `[]`       | The assistants of the panel (see below); the window changes it only through the section Assistant                                                       |
+
+`assistant.list` holds one object per assistant, without its key:
+
+```json
+{
+  "assistant": {
+    "list": [
+      {
+        "id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+        "provider": "zai",
+        "model": "glm-5.4",
+        "effort": "high"
+      },
+      {
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "provider": "custom",
+        "name": "Company gateway",
+        "protocol": "openai",
+        "base_url": "https://ai.example.com/v1",
+        "model": "gpt-6.3-astra",
+        "effort": "default"
+      }
+    ]
+  }
+}
+```
+
+- `id`: a UUID that Studio gives. The key of the assistant is in the vault under the scope
+  `assistant:<id>`, with the base address it was given for, never in this file.
+- `provider`: a preset (`anthropic`, `openai`, `gemini`, `xai`, `mistral`, `deepseek`, `zai`,
+  `groq`, `openrouter`, `ollama`, `lmstudio`) or `custom`. A custom one has `name`, `protocol`
+  (`openai` for Chat Completions, `anthropic` for the Messages API) and `base_url` (`https://`, or
+  `http://` only on this computer).
+- `model`: the id of the model at the provider; empty until the user chose one.
+- `effort`: `default`, `low`, `medium` or `high` (see [assistant.md](assistant.md)).
+
+The window cannot write `assistant.list` with a plain settings write: only the channels of the
+section Assistant change it, so a page cannot point an assistant and its key to another address.
+A list that does not fit, for example with a `key` member, is read as the default, empty list.
 
 `debug.ide_command` is read word by word: each word is one argument of the program, and a word
 in double quotes may hold spaces (a program path, for example). `{file}`, `{line}`, `{workspace}`

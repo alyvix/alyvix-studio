@@ -165,6 +165,7 @@ Studio sends, without its sentence about the review, because here changes go in 
 | `get_testcase_outline` | The whole test case in short: parameters, variables, and per graph the nodes, edges and groups  |
 | `get_node`             | One node with its inputs, config, measure, pins and edges                                       |
 | `get_node_type`        | What a node type is: its pins and the JSON Schema of its config                                 |
+| `read_guide`           | The user guide of Studio: the list of its chapters, or the text of one chapter                  |
 | `read_code_node`       | The Python text of a code node                                                                  |
 | `write_code_node`      | A new Python text for a code node                                                               |
 | `validate`             | Full validation by the runtime; the pins of code nodes follow their code                        |
@@ -306,7 +307,7 @@ the one that shows the user what the assistant wants to do, so it must:
 - ask before it starts the server with `--allow-page-content`: from then on the content of the
   pages of a recording goes to the assistant.
 
-The reading tools (`get_testcase_outline`, `get_node`, `get_node_type`, `read_code_node`,
+The reading tools (`get_testcase_outline`, `get_node`, `get_node_type`, `read_guide`, `read_code_node`,
 `validate`, `get_run_result`) change nothing but the pins of code nodes after `validate`, which
 follow code that the user already accepted.
 

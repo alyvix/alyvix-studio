@@ -70,6 +70,30 @@ the node opens the picture again.
 
 ![The recorded test case: Go to, Expect URL and the Vision object](images/recorded.png)
 
+## Click a component that a vision step found
+
+A vision node can click any of its components: the **Main** or one of the subs, for example
+the second sub.
+
+1. Select the **Vision object** node and click **Draw on the picture** in its properties.
+2. Find the component in the list on the right of the picture. The **Main** comes first, then
+   the subs in the order they are looked for: the second sub is the third row. Click a row to see
+   its box on the picture.
+3. Right-click the row (or select it and press Shift+F10) and choose **Add click here**.
+
+Studio adds a **Click at** node next to the vision node. Its input `point` is connected to the
+place where that component is found at run time. When nothing comes after the vision node yet,
+the click comes right after it; otherwise connect it yourself.
+
+- The click goes to the center of the component. To click another place of it, choose **Set
+  point** in the same menu, then click that place on the picture.
+- **Add typing here** adds the same click and then a **Type keys** node, which types where the
+  click put the focus.
+- To connect the place yourself, choose **Show as pins**. The node on the canvas then shows the
+  pins of that sub: its box (`_rect`), its point (`_point`) and its text (`_text`), after the id
+  of the sub. Connect the `_point` pin to the input `point` of a **Click at** or **Move to**
+  node.
+
 ## Settings of the recorder
 
 In **Settings**, section **Recorder**:
