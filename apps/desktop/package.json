@@ -17,6 +17,7 @@
   "devDependencies": {
     "@alyvix/editor-ui": "0.1.0",
     "@alyvix/mcp-server": "0.1.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "@cfworker/json-schema": "^4.1.8",
     "@modelcontextprotocol/client": "^2.5.0",
     "@noble/hashes": "^2.5.0",
@@ -24,6 +25,7 @@
     "electron": "^45.6.1",
     "electron-builder": "^26.18.1",
     "electron-updater": "^6.8.11",
+    "openai": "^7.80.0",
     "tar": "^8.1.9"
   }
 }

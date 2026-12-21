@@ -26,6 +26,9 @@ const allowedLicenses = new Set([
   // The license of Python since 2.1.1; the GNU list names it compatible.
   "PSF-2.0",
   "Python-2.0",
+  // A public domain dedication; the GNU list names it compatible. Only fast-sha256 has it, which
+  // the package of the Messages API brings with its webhook helpers.
+  "Unlicense",
   // A lax permissive license; the GNU list names it compatible. Only a part of the tool that
   // makes the installers has it (truncate-utf8-bytes), nothing that the installers hold.
   "WTFPL",
