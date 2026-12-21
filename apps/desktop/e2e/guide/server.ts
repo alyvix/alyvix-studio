@@ -230,6 +230,10 @@ export async function startGuideServer(
           // The run is in the list once it is stored.
           setTimeout(() => runs.unshift(made), 5000);
           json(202, { request_id: requestId });
+        } else if (collection === "schedules" && method === "GET" && id !== undefined) {
+          const found = schedules.find((each) => String(each.id) === id);
+          if (found === undefined) refuse(404, "not_found", "Nothing was found at this address.");
+          else json(200, { schedule: found, warnings: warnings(found.testcase_id) });
         } else if (collection === "schedules" && method === "GET") {
           json(200, { schedules, next_offset: null });
         } else if (collection === "schedules") {

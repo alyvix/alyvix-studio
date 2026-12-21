@@ -239,6 +239,13 @@ function fakeServer(pageSize = 500): {
     if (parts[0] === "schedules") {
       const refused = writer();
       if (refused !== undefined) return refused;
+      const warnings = [{ code: "location_unset", message: "The runs may go to any location." }];
+      if (method === "GET" && parts.length === 2) {
+        const found = state.schedules.find((each) => each["id"] === Number(parts[1]));
+        return found === undefined
+          ? failure(404, "not_found", "Nothing was found at this address for the tenant.")
+          : json(200, { schedule: found, warnings });
+      }
       if (method === "GET") {
         const [items, next] = page(state.schedules, url.searchParams);
         return json(200, { schedules: items, next_offset: next });
@@ -248,10 +255,7 @@ function fakeServer(pageSize = 500): {
       const schedule = { ...fields, id, last_run_at: null, next_run_at: null };
       if (method === "POST") state.schedules.push(schedule);
       else state.schedules[state.schedules.findIndex((each) => each["id"] === id)] = schedule;
-      return json(method === "POST" ? 201 : 200, {
-        schedule,
-        warnings: [{ code: "location_unset", message: "The runs may go to any location." }],
-      });
+      return json(method === "POST" ? 201 : 200, { schedule, warnings });
     }
     return failure(404, "not_found", "No route.");
   };
@@ -611,33 +615,26 @@ test("the execution changes the oldest schedule and keeps its other fields, or m
   await copies.close(owner);
 });
 
-test("a save of a test case with an enabled schedule sends the schedule again as it is, for the warnings about its runs", async () => {
+test("a save of a test case with an enabled schedule reads the schedule, for the warnings about its runs", async () => {
   const server = fakeServer();
   const login = stored(server, "login");
   const search = stored(server, "search");
   const kept = { ...schedule(login.id, true, 15), id: 1 };
   server.schedules.push(kept, { ...schedule(search.id, false, 5), id: 2 });
   const copies = copiesOf(server);
-  const fields = {
-    testcase_id: login.id,
-    revision_id: null,
-    interval_minutes: 15,
-    timeperiod_id: 7,
-    location: "rome",
-    enabled: true,
-    parameters: { city: "Rome" },
-  };
 
-  // A new revision: the schedule goes again with every field it had, so nothing of it changes.
+  // A new revision: the schedule is read, and nothing of it is sent back.
   const copy = await copies.open(owner, "Lab", login.id, true);
   await writeFile(copy.path, "firefox now");
   server.asked.length = 0;
   const saved = await copies.save(owner, false);
   expect(saved.runCheck).toEqual({ warnings: ["The runs may go to any location."] });
   const sent = server.asked.filter(({ method }) => method === "PUT").map(({ path }) => path);
-  expect(sent).toEqual([`testcases/${login.id}/head`, "schedules/1"]);
-  expect(server.asked.at(-1)?.body).toEqual(fields);
-  expect(server.schedules[0]).toMatchObject(fields);
+  expect(sent).toEqual([`testcases/${login.id}/head`]);
+  expect(server.asked.filter(({ path }) => path === "schedules/1")).toEqual([
+    expect.objectContaining({ method: "GET" }),
+  ]);
+  expect(server.schedules[0]).toEqual(kept);
 
   // Saved as a revision with a file of this computer: the same.
   await copies.close(owner);
@@ -673,6 +670,23 @@ test("a save of a test case with an enabled schedule sends the schedule again as
   });
   expect(login.revisions).toHaveLength(revisions + 1);
   await busy.close(owner);
+
+  // A schedule that somebody deleted meanwhile is left out: it is not a failure.
+  server.schedules.push({ ...schedule(login.id, true, 30), id: 3 });
+  const deleted = new ServerCopies(
+    folder,
+    () => async (route, init) =>
+      route === "schedules/3"
+        ? failure(404, "not_found", "Nothing was found at this address for the tenant.")
+        : server.call(route, init),
+    HOLDER,
+  );
+  const last = await deleted.open(owner, "Lab", login.id, true);
+  await writeFile(last.path, "after a delete");
+  expect((await deleted.save(owner, false)).runCheck).toEqual({
+    warnings: ["The runs may go to any location."],
+  });
+  await deleted.close(owner);
 });
 
 test("the application that quits gives every lease back, and does not wait long for a server", async () => {

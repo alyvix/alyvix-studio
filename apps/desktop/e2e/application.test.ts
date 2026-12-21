@@ -2921,6 +2921,16 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
           runRequests.set(requestId, { state: "queued", run_id: null, reason: null });
           json(202, { request_id: requestId });
         } else if (collection === "schedules") {
+          const warnings = scheduleWarnings.map((message) => ({
+            code: "capability_missing",
+            message,
+          }));
+          if (method === "GET" && id !== undefined) {
+            const found = schedules.find((each) => String(each.id) === id);
+            if (found === undefined) refuse(404, "not_found", "Not found.");
+            else json(200, { schedule: found, warnings });
+            return;
+          }
           if (method === "GET") {
             json(200, { schedules, next_offset: null });
             return;
@@ -2930,10 +2940,7 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
           const schedule = { ...fields, id: index === -1 ? schedules.length + 1 : Number(id) };
           if (index === -1) schedules.push(schedule);
           else schedules[index] = schedule;
-          json(index === -1 ? 201 : 200, {
-            schedule,
-            warnings: scheduleWarnings.map((message) => ({ code: "capability_missing", message })),
-          });
+          json(index === -1 ? 201 : 200, { schedule, warnings });
         } else if (collection !== "testcases") {
           refuse(404, "not_found", "Not found.");
         } else if (id === undefined && method === "GET" && listRefusal === 401) {
@@ -3607,11 +3614,10 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
     await stateIs("queued");
     expect(portal.revisions).toHaveLength(revisions + 1);
     expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
-    // The lease is renewed meanwhile, now and then. The save sends the schedule of the test case
-    // again, as every save does, for the warnings of the server about its runs.
-    expect(changes.filter((change) => !change.endsWith("/lease")).slice(-3)).toEqual([
+    // The lease is renewed meanwhile, now and then. The save only reads the schedule of the test
+    // case, as every save does, for the warnings of the server about its runs.
+    expect(changes.filter((change) => !change.endsWith("/lease")).slice(-2)).toEqual([
       `PUT testcases/${portal.id}/head`,
-      "PUT schedules/1",
       `POST testcases/${portal.id}/run-now`,
     ]);
     runRequests.set(lastRequest(), { state: "finished", run_id: null, reason: null });
@@ -3872,9 +3878,9 @@ describe.skipIf(realPython === "")("test cases on a server, with a runtime", () 
       changes.length = 0;
       await page.click('[data-test="file-save"]');
       await page.locator('[data-test="server-notice"]', { hasText: firefox }).waitFor();
-      // The schedule went again as it was: nothing of it changed.
+      // The schedule was only read: nothing of it was sent.
       const id = named("portal_login").id;
-      expect(changes).toEqual([`PUT testcases/${id}/head`, "PUT schedules/1"]);
+      expect(changes).toEqual([`PUT testcases/${id}/head`]);
       expect(schedules[0]).toMatchObject({ interval_minutes: 10, enabled: true, location: null });
 
       // In the narrowest window, the sentence wraps and stays whole.

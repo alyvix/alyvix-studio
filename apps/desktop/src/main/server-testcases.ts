@@ -657,10 +657,10 @@ async function changeExecution(
 
 /**
  * What may go wrong with the scheduled runs of the revision just saved, such as a browser that no
- * runner has. The server says it only in the answer to a change of a schedule, so each enabled
- * schedule of the test case is sent again as it is: none of its fields changes, and with the same
- * interval the server keeps the time of its next run. Undefined when no enabled schedule runs the
- * test case. A failure does not undo the save: its sentence is the `reason`.
+ * runner has. Each enabled schedule of the test case is read with its warnings
+ * (`GET schedules/{id}`), which changes nothing on the server; a schedule that somebody deleted
+ * meanwhile (404) is left out. Undefined when no enabled schedule runs the test case. A failure
+ * does not undo the save: its sentence is the `reason`.
  */
 async function checkRuns(
   call: TenantCall,
@@ -675,18 +675,12 @@ async function checkRuns(
     const warnings = new Set<string>();
     for (const schedule of schedules) {
       const answer = await call(`schedules/${schedule.id}`, {
-        method: "PUT",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({
-          testcase_id: schedule.testcase_id,
-          revision_id: schedule.revision_id,
-          interval_minutes: schedule.interval_minutes,
-          timeperiod_id: schedule.timeperiod_id,
-          location: schedule.location,
-          enabled: schedule.enabled,
-          parameters: schedule.parameters,
-        }),
+        headers: { accept: "application/json" },
       });
+      if (answer.status === 404) {
+        await answer.body?.cancel();
+        continue;
+      }
       const saved = (await answerOf(answer, SCHEDULE_SAVED)) as { warnings: { message: string }[] };
       for (const { message } of saved.warnings) warnings.add(message);
     }
