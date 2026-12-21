@@ -3,7 +3,7 @@
 
 // Generated from packages/graph-model/src/commands.ts and src/inputs.ts by
 // packages/assistant-tools/scripts/generate.ts. Do not edit: run
-// `npm run generate --workspace @alyvix/assistant-tools` after one of the two files changes.
+// `npm run generate --workspace @alyvix/assistant-tools` after one of them changes.
 import type { GeneratedTool } from "../definitions.js";
 
 export const generatedTools: readonly GeneratedTool[] = [
@@ -59,6 +59,22 @@ export const generatedTools: readonly GeneratedTool[] = [
         type: { type: "string", description: "The id of the node type, for example web.click." },
       },
       required: ["type"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "read_guide",
+    kind: "other",
+    description:
+      "The user guide of Alyvix Studio: how to record, change, run and debug a test case, what the panels, menus and settings do. Without input: the chapters, each with its id, what it is about and the titles of its sections; a topic may be a section of a chapter with a broader title. With a chapter id: the whole text of that chapter. Read it before answering a question about how to do something in Studio.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        chapter: {
+          type: "string",
+          description: "The id of a chapter of the list, for example 04-edit.",
+        },
+      },
       additionalProperties: false,
     },
   },
@@ -549,20 +565,14 @@ export const generatedTools: readonly GeneratedTool[] = [
         from: {
           type: "array",
           minItems: 2,
-          items: [
-            { type: "string", title: "node" },
-            { type: "string", title: "pin" },
-          ],
+          items: { type: "string" },
           maxItems: 2,
           description: "A node and one of its pins, as an edge names them.",
         },
         to: {
           type: "array",
           minItems: 2,
-          items: [
-            { type: "string", title: "node" },
-            { type: "string", title: "pin" },
-          ],
+          items: { type: "string" },
           maxItems: 2,
           description: "A node and one of its pins, as an edge names them.",
         },
@@ -601,20 +611,14 @@ export const generatedTools: readonly GeneratedTool[] = [
         from: {
           type: "array",
           minItems: 2,
-          items: [
-            { type: "string", title: "node" },
-            { type: "string", title: "pin" },
-          ],
+          items: { type: "string" },
           maxItems: 2,
           description: "A node and one of its pins, as an edge names them.",
         },
         to: {
           type: "array",
           minItems: 2,
-          items: [
-            { type: "string", title: "node" },
-            { type: "string", title: "pin" },
-          ],
+          items: { type: "string" },
           maxItems: 2,
           description: "A node and one of its pins, as an edge names them.",
         },

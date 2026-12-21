@@ -28,6 +28,17 @@ export interface ToolInputs {
     /** The id of the node type, for example web.click. */
     readonly type: string;
   };
+  /**
+   * The user guide of Alyvix Studio: how to record, change, run and debug a test case, what the
+   * panels, menus and settings do. Without input: the chapters, each with its id, what it is
+   * about and the titles of its sections; a topic may be a section of a chapter with a broader
+   * title. With a chapter id: the whole text of that chapter. Read it before answering a question
+   * about how to do something in Studio.
+   */
+  read_guide: {
+    /** The id of a chapter of the list, for example 04-edit. */
+    readonly chapter?: string;
+  };
   /** The Python text of the code file of a code node. */
   read_code_node: {
     /** The id of the code node. */

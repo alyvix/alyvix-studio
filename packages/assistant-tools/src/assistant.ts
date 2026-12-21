@@ -9,6 +9,7 @@ import {
   type TestcaseModel,
 } from "@alyvix/graph-model";
 import { generatedTools } from "./generated/tool-schemas.js";
+import { guideChapter, guideContents } from "./guide.js";
 import type { ToolInputs } from "./inputs.js";
 import { codeFileOf, nodeDetails, nodeTypeDetails, outline } from "./read.js";
 
@@ -213,6 +214,17 @@ export class AssistantTools {
         return details === undefined
           ? refused("unknown_type", "There is no node type with this id.")
           : done(details);
+      }
+      case "read_guide": {
+        const { chapter } = input as ToolInputs["read_guide"];
+        if (chapter === undefined) return done({ chapters: guideContents() });
+        const found = guideChapter(chapter);
+        return found === undefined
+          ? refused(
+              "unknown_chapter",
+              "The guide has no chapter with this id. Call read_guide without input for the list.",
+            )
+          : done({ title: found.title, text: found.text });
       }
       case "read_code_node": {
         const file = codeFileOf(this.model, (input as ToolInputs["read_code_node"]).node);

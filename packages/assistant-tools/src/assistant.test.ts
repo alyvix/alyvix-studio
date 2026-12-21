@@ -82,6 +82,11 @@ test("every command but the one that needs a picture is a tool, with the node ty
   const connect = definitions.find((tool) => tool.name === "connect");
   expect(Object.keys(connect?.inputSchema["properties"] ?? {})).toEqual(["graph", "from", "to"]);
   expect(connect?.inputSchema["required"]).toEqual(["graph", "from", "to"]);
+  // A pin is a pair of strings, with no list in `items`: some providers refuse that form.
+  expect(JSON.stringify(definitions)).not.toMatch(/"items":\[/);
+  expect(connect?.inputSchema["properties"]).toMatchObject({
+    from: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 },
+  });
   const addNodeTool = definitions.find((tool) => tool.name === "add_node");
   expect(addNodeTool?.description).toContain("web.click (Click)");
 });
@@ -249,4 +254,45 @@ test("the code of a code node waits with the other changes", async () => {
   await tools.call("write_code_node", { node: "sum", code: "x = 2\n" });
   expect(await tools.settle()).toBe("accepted");
   expect(host.replaced.at(-1)).toEqual({ "code/sum.py": "x = 1\n" });
+});
+
+test("read_guide lists the chapters of the user guide, gives one, and touches nothing else", async () => {
+  const { editor, host, tools } = start();
+  const before = editor.model;
+  const listed = await tools.call("read_guide", {});
+  expect(listed.ok).toBe(true);
+  const chapters = (
+    listed as {
+      content: { chapters: { id: string; title: string; summary: string; sections: string[] }[] };
+    }
+  ).content.chapters;
+  expect(chapters.map((chapter) => chapter.id)).toContain("04-edit");
+  for (const chapter of chapters) {
+    expect(chapter.title).not.toBe("");
+    expect(chapter.summary.length).toBeLessThanOrEqual(240);
+    // A summary is text, never a row of a table.
+    expect(chapter.summary).not.toMatch(/^\|/u);
+  }
+  // A topic inside a chapter with a broader title is found by its section.
+  expect(chapters.find((chapter) => chapter.id === "03-record")?.sections).toContain(
+    "Click a component that a vision step found",
+  );
+  expect(JSON.stringify(listed)).not.toContain("Add click here");
+
+  const edit = await tools.call("read_guide", { chapter: "04-edit" });
+  expect(edit.ok).toBe(true);
+  const { title, text } = (edit as { content: { title: string; text: string } }).content;
+  expect(title).toBe("4. Change a test case");
+  // The answers to how-to questions are there, and the pictures are not.
+  expect(text).toContain("To give the node an output");
+  expect(text).not.toMatch(/!\[/u);
+  const record = await tools.call("read_guide", { chapter: "03-record" });
+  expect(JSON.stringify(record)).toContain("Add click here");
+
+  expect(await tools.call("read_guide", { chapter: "../SECURITY" })).toMatchObject({
+    ok: false,
+    reason: "unknown_chapter",
+  });
+  expect(editor.model).toBe(before);
+  expect(host.sessionCalls).toEqual([]);
 });
