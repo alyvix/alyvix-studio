@@ -21,6 +21,7 @@ import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { JsonObject } from "@alyvix/editor-ui/host";
 import { Validator } from "@cfworker/json-schema";
+import { FakeProvider, chatStream } from "../src/main/fake-provider.js";
 import { HOST_PAYLOAD_SCHEMAS, type DesktopApi } from "../src/shared/ipc.js";
 import { selfSigned } from "./certificate.js";
 import {
@@ -1058,15 +1059,25 @@ describe("the panel of the assistant", () => {
   });
   afterAll(() => started.stop());
 
-  test("without an assistant, the panel says so and leads to the tool server; the key opens and closes it", async () => {
+  test("without an assistant, the panel says so and leads to the settings; the key opens and closes it", async () => {
     await page.click('[data-test="assistant-button"]');
     await page.waitForSelector('[data-test="assistant-none"]');
-    const none = await page.textContent('[data-test="assistant-none"]');
-    expect(none).toContain("This version of Studio has no assistant inside it.");
-    expect(none).toContain("Help, User guide");
-    // No button that leads to settings without an assistant section.
-    expect(await page.locator('[data-test="assistant-none"] button').count()).toBe(0);
+    expect(await page.textContent('[data-test="assistant-none"]')).toContain(
+      "No assistant is set up yet. Add one in the settings",
+    );
     expect(await page.getAttribute('[data-test="assistant-button"]', "aria-pressed")).toBe("true");
+    // Its button opens the settings at the assistants, ready to add one.
+    await page.click('[data-test="assistant-set-up"]');
+    await expect.poll(activeTest).toBe("assistant-setup-add");
+    // Only the page of the settings scrolls there: the window keeps its top bar in view.
+    expect(
+      await page.evaluate(() => {
+        const root = document.scrollingElement;
+        return root === null ? -1 : root.scrollHeight - root.clientHeight;
+      }),
+    ).toBe(0);
+    await page.click('[data-test="settings-button"]');
+    await page.waitForSelector('[data-test="settings"]', { state: "detached" });
 
     await page.click('[data-test="assistant-close"]');
     await expect.poll(() => page.isVisible('[data-test="assistant-panel"]')).toBe(false);
@@ -1079,7 +1090,7 @@ describe("the panel of the assistant", () => {
     await expect.poll(() => page.isVisible('[data-test="assistant-panel"]')).toBe(false);
   });
 
-  test("an assistant set up meanwhile is found when the panel opens again, with both switches off", async () => {
+  test("an assistant set up meanwhile is found when the panel opens again, with the switches off", async () => {
     await playAssistant(started.application, []);
     await page.click('[data-test="assistant-button"]');
     await page.waitForSelector('[data-test="assistant-privacy"]');
@@ -1091,7 +1102,7 @@ describe("the panel of the assistant", () => {
     // The permissions are one sentence until the user opens them.
     const permissions = '[data-test="assistant-permissions"]';
     expect(await page.textContent('[data-test="assistant-permissions-state"]')).toBe(
-      "Changes wait for your review. The assistant cannot read the page.",
+      "Changes wait for your review. The assistant cannot read the page. Runs and recordings ask you first.",
     );
     expect(await page.getAttribute(permissions, "aria-expanded")).toBe("false");
     expect(await page.isVisible('[data-test="assistant-auto-apply"] + label')).toBe(false);
@@ -1099,7 +1110,11 @@ describe("the panel of the assistant", () => {
     await page.keyboard.press("Enter");
     expect(await page.getAttribute(permissions, "aria-expanded")).toBe("true");
     expect(await activeTest()).toBe("assistant-permissions");
-    for (const name of ["assistant-auto-apply", "assistant-page-content"]) {
+    for (const name of [
+      "assistant-auto-apply",
+      "assistant-page-content",
+      "assistant-start-without-asking",
+    ]) {
       expect(await page.isVisible(`[data-test="${name}"] + label`)).toBe(true);
       expect(await page.isChecked(`[data-test="${name}"]`)).toBe(false);
     }
@@ -1179,7 +1194,12 @@ describe("the panel of the assistant", () => {
       ).toBe(true);
     }
     expect(requests[1]?.["messages"]).toMatchObject([
-      { role: "user", text: "Open the shop and click Buy." },
+      {
+        role: "user",
+        text: expect.stringMatching(
+          /^Note from Studio: the user looks at the event graph main; [^\n]*\.\n\nOpen the shop and click Buy\.$/,
+        ),
+      },
       { role: "assistant", toolCalls: [{ id: "c1" }, { id: "c2" }, { id: "c3" }] },
       { role: "tool", callId: "c1", error: false },
       { role: "tool", callId: "c2", error: false },
@@ -1218,7 +1238,7 @@ describe("the panel of the assistant", () => {
     await playAssistant(started.application, [addTwoNodes, [assistantEnd]]);
     await toggle("assistant-auto-apply");
     expect(await page.textContent('[data-test="assistant-permissions-state"]')).toBe(
-      "Changes go in without your review. The assistant cannot read the page.",
+      "Changes go in without your review. The assistant cannot read the page. Runs and recordings ask you first.",
     );
     await send("Add them.");
     await expect
@@ -1270,6 +1290,50 @@ describe("the panel of the assistant", () => {
     await toggle("assistant-page-content");
   });
 
+  test("an answer shows its code, bold and lists; a picture or HTML in it stays text", async () => {
+    const answer = [
+      "Click **Update the pins**:",
+      "```python",
+      'def run(ctx) -> {"greeting": str}:',
+      "```",
+      "- `str`",
+      '![x](http://127.0.0.1:9/x.png) <img src="http://127.0.0.1:9/y.png">',
+    ].join("\n");
+    await playAssistant(started.application, [[{ kind: "text", text: answer }, assistantEnd]]);
+    await send("How?");
+    await turnEnded();
+    const shown = entries().filter({ hasText: "Update the pins" }).last();
+    expect(await shown.locator("strong").allTextContents()).toEqual(["Update the pins"]);
+    expect(await shown.locator("pre code").textContent()).toBe(
+      'def run(ctx) -> {"greeting": str}:',
+    );
+    expect(await shown.locator("ul li code").textContent()).toBe("str");
+    expect(await shown.locator("img, a").count()).toBe(0);
+    expect(await shown.textContent()).toContain('![x](http://127.0.0.1:9/x.png) <img src="');
+  });
+
+  test("a run that the assistant wants waits for the user; Not now tells the assistant, and nothing runs", async () => {
+    await playAssistant(started.application, [
+      [toolCall("r1", "run", {}), assistantEnd],
+      [assistantEnd],
+    ]);
+    await send("Run it.");
+    await page.waitForSelector('[data-test="assistant-start-question"]');
+    expect(await page.textContent('[data-test="assistant-start-question"]')).toContain(
+      "The assistant wants to run the test case. The run executes the code of the test case on this computer.",
+    );
+    await page.click('[data-test="assistant-start-no"]');
+    await turnEnded();
+    expect(await page.locator('[data-test="assistant-start-question"]').count()).toBe(0);
+    const messages = (await assistantRequests(started.application))[1]?.["messages"];
+    expect(Array.isArray(messages) ? messages.at(-1) : undefined).toMatchObject({
+      role: "tool",
+      callId: "r1",
+      error: true,
+      content: expect.stringContaining("The user chose not to start it now."),
+    });
+  });
+
   test("Stop ends the answer that comes; the text that came stays, and the next message goes", async () => {
     await playAssistant(started.application, [
       [{ kind: "text", text: "Let me look at the test case" }, "wait"],
@@ -1292,13 +1356,21 @@ describe("the panel of the assistant", () => {
 
   test("a failed request says what is wrong and what to do; Try again sends the same message again", async () => {
     await playAssistant(started.application, [
-      [{ kind: "failure", code: "key_refused", message: "The key is not valid." }],
+      [
+        {
+          kind: "failure",
+          code: "key_refused",
+          message:
+            "api.example.com refused the key. Open Settings, Assistant, and enter the key again.",
+        },
+      ],
       [{ kind: "text", text: "Now it works." }, assistantEnd],
     ]);
     await send("Are you there?");
     await page.waitForSelector('[data-test="assistant-retry"]');
+    // The main process names the provider and the step; the panel shows its sentence.
     expect(await lastEntry().textContent()).toContain(
-      "The provider refused the key of this assistant. Enter a valid key for it in the settings, then try again.",
+      "api.example.com refused the key. Open Settings, Assistant, and enter the key again.",
     );
     expect(await lastEntry().getAttribute("data-kind")).toBe("failure");
     await page.click('[data-test="assistant-retry"]');
@@ -1520,6 +1592,125 @@ test("a second start opens another window in the first process, and ends", async
     await stop();
     await rm(userData, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+describe("an assistant of the settings, with a service on this computer", () => {
+  const KEY = "sk-tests-not-a-real-key";
+  const CHAT = "POST /v1/chat/completions";
+  const item = '[data-test="assistant-setup"]';
+  let service: FakeProvider;
+  let started: Started;
+  let page: Page;
+  const lastEntry = (): Locator => page.locator('[data-test="assistant-entry"]').last();
+  /** A delta of a streamed answer of Chat Completions. */
+  const chunk = (content: string, end = false): JsonObject => ({
+    choices: [{ index: 0, delta: { content }, finish_reason: end ? "stop" : null }],
+  });
+
+  async function send(text: string): Promise<void> {
+    await page.waitForSelector('[data-test="assistant-send"]');
+    await page.fill('[data-test="assistant-text"]', text);
+    await page.keyboard.press("Enter");
+  }
+
+  beforeAll(async () => {
+    service = await FakeProvider.start();
+    started = await start();
+    page = started.page;
+    await vaultReady(page);
+    await answerServerQuestions(started.application, { trust: false });
+  });
+  afterAll(async () => {
+    await started.stop();
+    await service.close();
+  });
+
+  test("another service gets its key, its model is chosen from its list, and Test asks it", async () => {
+    await page.click('[data-test="assistant-setup-add"]');
+    await page.selectOption('select[data-test="assistant-setup-provider"]', "custom");
+    await page.fill('[data-test="assistant-setup-name"]', "Service of the tests");
+    await page.fill('[data-test="assistant-setup-url"]', `${service.url}/v1`);
+    await page.fill('[data-test="assistant-setup-key"]', KEY);
+    // The model comes after Save, from the list of the service.
+    expect(await page.locator('[data-test="assistant-setup-model"]').count()).toBe(0);
+    await page.waitForSelector('[data-test="assistant-setup-model-later"]');
+    service.answer("GET /v1/models", {
+      json: { object: "list", data: [{ id: "small-model" }, { id: "big-model" }] },
+    });
+    await page.click('[data-test="assistant-setup-save"]');
+    // Saved without a model: the form stays, with the models of the service.
+    await page.waitForSelector('select[data-test="assistant-setup-model-list"]');
+    expect(await page.textContent('[data-test="assistant-setup-note"]')).toBe(
+      "Saved. Now choose the model, then Save again.",
+    );
+    expect(await page.inputValue('[data-test="assistant-setup-key"]')).toBe("");
+    // Another service has no suggestion: nothing is chosen until the user chooses.
+    expect(await page.inputValue('select[data-test="assistant-setup-model-list"]')).toBe("");
+    await page.selectOption('select[data-test="assistant-setup-model-list"]', "small-model");
+    await page.click('[data-test="assistant-setup-save"]');
+    await page.waitForSelector('[data-test="assistant-setup-form"]', { state: "detached" });
+    expect(await page.textContent(`${item} strong`)).toContain(
+      "Service of the tests — small-model",
+    );
+    expect(await page.textContent(item)).toContain("The key is kept in the vault.");
+    // The settings file has the assistant, and its key is in the vault only.
+    const written = await readFile(started.settingsFile, "utf8");
+    expect(written).toContain("Service of the tests");
+    expect(written).not.toContain(KEY);
+
+    service.answer(CHAT, { stream: chatStream([chunk("OK", true)]) });
+    await page.click('[data-test="assistant-setup-test"]');
+    await page.waitForSelector('[data-test="assistant-setup-tested"][data-works="true"]');
+    const asked = service.requests.at(-1);
+    expect(asked?.headers.authorization).toBe(`Bearer ${KEY}`);
+    expect(asked?.body).toMatchObject({ model: "small-model", stream: true });
+  });
+
+  test("the panel talks to that service, and Stop ends the request there", async () => {
+    await page.click('[data-test="settings-button"]');
+    await page.click('[data-test="assistant-button"]');
+    await page.waitForSelector('[data-test="assistant-privacy"]');
+    expect(await page.textContent('[data-test="assistant-privacy"]')).toContain(
+      "What leaves this computer goes to Service of the tests — small-model",
+    );
+    service.answer(CHAT, {
+      stream: chatStream([chunk("Hello from "), chunk("the service.", true)]),
+    });
+    await send("Hello?");
+    await expect.poll(() => lastEntry().textContent()).toContain("Hello from the service.");
+    const body = service.requests.at(-1)?.body as JsonObject;
+    expect(body["tools"]).toEqual(expect.arrayContaining([expect.anything()]));
+    expect(body["messages"]).toMatchObject([
+      { role: "system" },
+      { role: "user", content: expect.stringMatching(/^Note from Studio: [^]*\n\nHello\?$/) },
+    ]);
+
+    service.answer(CHAT, { stream: chatStream([chunk("Let me look")]).slice(0, 1), hold: true });
+    await send("Look at it.");
+    await page.waitForSelector('[data-test="assistant-entry"]:has-text("Let me look")');
+    await page.click('[data-test="assistant-stop"]');
+    await page.waitForSelector('[data-test="assistant-send"]');
+    expect(await lastEntry().textContent()).toContain("You stopped the assistant.");
+    await expect.poll(() => service.requests.at(-1)?.closedEarly).toBe(true);
+  });
+
+  test("a key the service refuses is named, and Remove asks first and forgets the assistant", async () => {
+    await page.click('[data-test="assistant-close"]');
+    await openSettings(page);
+    service.answer(CHAT, { status: 401, json: { error: { message: "Incorrect key." } } });
+    await page.click('[data-test="assistant-setup-test"]');
+    await page.waitForSelector('[data-test="assistant-setup-tested"][data-works="false"]');
+    expect(await page.textContent('[data-test="assistant-setup-tested"]')).toContain(
+      "Service of the tests refused the key. Choose Change and enter the key again.",
+    );
+
+    await page.click('[data-test="assistant-setup-remove"]');
+    await page.waitForSelector(item, { state: "detached" });
+    expect(await page.textContent('[data-test="assistant-settings"]')).toContain(
+      "No assistant is set up yet.",
+    );
+    expect(await readFile(started.settingsFile, "utf8")).not.toContain("Service of the tests");
+  });
 });
 
 describe("the recovery copy", () => {

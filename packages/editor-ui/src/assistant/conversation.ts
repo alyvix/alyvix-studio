@@ -16,7 +16,7 @@ import {
   type ToolDefinition,
   type ToolResult,
 } from "@alyvix/assistant-tools";
-import type { TestcaseEditor } from "@alyvix/graph-model";
+import type { GraphRef, TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
 import type {
   AssistantAccess,
   AssistantEndReason,
@@ -86,10 +86,22 @@ export type Entry =
   /** The request failed: `retry` sends it again. */
   | { readonly kind: "failure"; readonly code: AssistantFailure; readonly message?: string };
 
+/** A tool that starts something on this computer, which the user allows first. */
+export type StartTool = "run" | "start_recording";
+
+/** The question to the user before the assistant starts a run or a recording. */
+export interface StartQuestion {
+  readonly tool: StartTool;
+  /** The address the browser of a recording opens, when the assistant gave one. */
+  readonly url?: string;
+}
+
 export interface ConversationState {
   readonly entries: readonly Entry[];
   /** `answering` from the text of the user to the end of the turn, review included. */
   readonly phase: "idle" | "answering";
+  /** The assistant wants to start a run or a recording and waits for the user. */
+  readonly question?: StartQuestion;
 }
 
 /** How a request ended. */
@@ -99,6 +111,7 @@ type Reply =
       readonly text: string;
       readonly calls: readonly AssistantToolCall[];
       readonly reason: AssistantEndReason;
+      readonly state?: JsonObject;
     }
   | { readonly kind: "stopped"; readonly text: string }
   | { readonly kind: "failure"; readonly code: AssistantFailure; readonly message?: string };
@@ -127,11 +140,52 @@ const notDone: ToolResult = {
   message: "The user stopped the turn before this tool call was done.",
 };
 
+const startDeclined: ToolResult = {
+  ok: false,
+  reason: "start_declined",
+  message:
+    "The user chose not to start it now. Do not call it again in this turn; ask the user whether to start it.",
+};
+
+/** The most selected nodes that the note about the selection names one by one. */
+const MAX_NOTED_NODES = 20;
+
+/**
+ * The note that goes with a text of the user: the graph the user looks at and the nodes selected
+ * on it, so that "this node" has a meaning, and the history says what was selected when.
+ */
+export function selectionNote(
+  model: TestcaseModel,
+  graph: GraphRef,
+  selection: readonly string[],
+): string {
+  const shown = model.graph(graph);
+  const graphName =
+    graph.kind === "event"
+      ? `the event graph ${graph.id}`
+      : `the function ${shown?.definition?.name ?? graph.id} (id ${graph.id})`;
+  const nodes = selection.slice(0, MAX_NOTED_NODES).map((id) => {
+    const node = shown?.node(id);
+    if (node === undefined) return id;
+    return node.title === undefined
+      ? `${id} (${node.type})`
+      : `${id} (${node.type}, "${node.title}")`;
+  });
+  const more = selection.length - nodes.length;
+  const selected =
+    nodes.length === 0
+      ? "no node is selected"
+      : `selected: ${nodes.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `Note from Studio: the user looks at ${graphName}; ${selected}.`;
+}
+
 const FAILURES: ReadonlySet<string> = new Set<AssistantFailure>([
   "offline",
   "key_refused",
   "model_unavailable",
   "rate_limited",
+  "no_credit",
+  "refused",
   "not_set_up",
   "too_long",
   "failed",
@@ -156,8 +210,10 @@ export function checkedEvent(event: unknown): AssistantEvent | undefined {
         : undefined;
     }
     case "end": {
-      const reason = event["reason"];
-      return reason === "complete" || reason === "max_length" ? { kind: "end", reason } : undefined;
+      const { reason, state } = event;
+      if (reason !== "complete" && reason !== "max_length") return undefined;
+      // The state is the host's own: kept and sent back, never read here.
+      return isObject(state) ? { kind: "end", reason, state } : { kind: "end", reason };
     }
     case "failure": {
       const { code, message } = event;
@@ -214,10 +270,15 @@ export class Conversation {
   /** Ends the request that goes on as stopped. */
   private finish: (() => void) | undefined;
   private stopping = false;
+  /** Runs and recordings start without a question. Off at the start. */
+  startWithoutAsking = false;
+  private question: StartQuestion | undefined;
+  /** Answers the question that waits. */
+  private answerQuestion: ((yes: boolean) => void) | undefined;
   private readonly listeners = new Set<(state: ConversationState) => void>();
 
   constructor(
-    private readonly access: AssistantAccess,
+    private readonly access: Pick<AssistantAccess, "request">,
     private readonly editor: TestcaseEditor,
     private readonly host: AssistantHost,
     definitions: readonly ToolDefinition[],
@@ -232,7 +293,19 @@ export class Conversation {
       },
       review: (proposal) => host.review(proposal),
       validate: (model, code) => host.validate(model, code),
-      session: (name, input) => host.session(name, input),
+      // A run or a recording executes code of the test case on this computer: the user says yes
+      // first, whatever the model was told by a page or a test case of somebody else.
+      session: async (name, input) => {
+        if (name === "run" || name === "start_recording") {
+          const url = (input as { url?: unknown }).url;
+          const allowed = await this.allowed({
+            tool: name,
+            ...(typeof url === "string" ? { url } : {}),
+          });
+          if (!allowed) return this.stopping ? notDone : startDeclined;
+        }
+        return host.session(name, input);
+      },
     });
     // The schemas are JSON: they were written as JSON by the generator.
     this.tools = definitions.map(({ name, description, inputSchema }) => ({
@@ -243,7 +316,16 @@ export class Conversation {
   }
 
   get state(): ConversationState {
-    return { entries: this.entries, phase: this.phase };
+    return {
+      entries: this.entries,
+      phase: this.phase,
+      ...(this.question === undefined ? {} : { question: this.question }),
+    };
+  }
+
+  /** The answer of the user to the question before a run or a recording. */
+  answerStart(yes: boolean): void {
+    this.answerQuestion?.(yes);
   }
 
   /** Changes of the assistant are applied without a review. Off at the start. */
@@ -269,10 +351,14 @@ export class Conversation {
     return { dispose: () => this.listeners.delete(listener) };
   }
 
-  /** Sends a text of the user, and does the turn that answers it. A text over `MAX_USER_TEXT` is not sent. */
-  async send(text: string): Promise<void> {
+  /**
+   * Sends a text of the user, and does the turn that answers it. A text over `MAX_USER_TEXT` is
+   * not sent. `note` goes to the assistant before the text (`selectionNote`); the panel shows the
+   * text alone.
+   */
+  async send(text: string, note?: string): Promise<void> {
     if (this.phase !== "idle" || text.trim() === "" || text.length > MAX_USER_TEXT) return;
-    this.history.push({ role: "user", text });
+    this.history.push({ role: "user", text: note === undefined ? text : `${note}\n\n${text}` });
     this.add({ kind: "user", text });
     await this.turn();
   }
@@ -335,6 +421,23 @@ export class Conversation {
     this.finish = undefined;
     current?.dispose();
     finish?.();
+    this.answerQuestion?.(false);
+  }
+
+  /** Asks the user before a run or a recording, unless the user allowed them without asking. */
+  private allowed(question: StartQuestion): Promise<boolean> {
+    if (this.stopping) return Promise.resolve(false);
+    if (this.startWithoutAsking) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      this.question = question;
+      this.answerQuestion = (yes) => {
+        this.question = undefined;
+        this.answerQuestion = undefined;
+        this.changed();
+        resolve(yes);
+      };
+      this.changed();
+    });
   }
 
   private async turn(): Promise<void> {
@@ -370,8 +473,13 @@ export class Conversation {
         this.add({ kind: "stopped" });
         return;
       }
-      if (reply.text !== "" || reply.calls.length > 0) {
-        this.history.push({ role: "assistant", text: reply.text, toolCalls: reply.calls });
+      if (reply.text !== "" || reply.calls.length > 0 || reply.state !== undefined) {
+        this.history.push({
+          role: "assistant",
+          text: reply.text,
+          toolCalls: reply.calls,
+          ...(reply.state === undefined ? {} : { state: reply.state }),
+        });
       }
       if (reply.calls.length === 0) {
         if (reply.reason === "max_length") this.add({ kind: "cut" });
@@ -428,7 +536,13 @@ export class Conversation {
             calls.push(event.call);
             return;
           case "end":
-            end({ kind: "end", text, calls, reason: event.reason });
+            end({
+              kind: "end",
+              text,
+              calls,
+              reason: event.reason,
+              ...(event.state === undefined ? {} : { state: event.state }),
+            });
             return;
           case "failure":
             end(event);

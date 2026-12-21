@@ -117,6 +117,15 @@ function closeAssistant(): void {
   );
 }
 
+/** The settings open at the section of the assistants, with the keyboard there. */
+async function openAssistantSettings(): Promise<void> {
+  settingsOpen.value = true;
+  await nextTick();
+  const section = document.getElementById("assistant-settings");
+  section?.scrollIntoView({ block: "start" });
+  section?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+}
+
 /** The sizes of the panels around the canvas; the user changes them at their borders. */
 const panels = ref(DEFAULT_PANEL_SIZES);
 /** The writes of the sizes that have no answer yet. */
@@ -1756,7 +1765,11 @@ onBeforeUnmount(() => {
         :host="assistantHost"
         :reviewing="review !== undefined"
         :has-settings="settings !== null"
+        :graph="graph"
+        :selection="selection"
+        :setups="settings?.['assistant.list']"
         @close="closeAssistant"
+        @settings="openAssistantSettings"
       />
     </template>
 
@@ -2066,7 +2079,10 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+/* Relative: the hidden inputs of the Carbon toggles are placed in the page, not in the
+   document, which would then scroll the whole window, top bar and all. */
 .editor__page {
+  position: relative;
   overflow: auto;
   padding: var(--cds-spacing-07);
 }

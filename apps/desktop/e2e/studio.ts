@@ -197,7 +197,8 @@ export async function vaultReady(page: Page): Promise<void> {
 }
 
 /**
- * Answers the questions of the servers and of the vault as the user would, and stands in for the
+ * Answers the questions of the servers, of the vault and of the assistants as the user would, and
+ * stands in for the
  * system browser: it follows the address of a sign-in as a browser does, with no one to type.
  * The last question about a certificate is in `trustQuestion` of the main process.
  */
@@ -213,7 +214,11 @@ export async function answerServerQuestions(
       if (buttons[0] === "Trust this certificate") {
         main.trustQuestion = detail;
         response = trust ? 0 : 1;
-      } else if (buttons[0] === "Delete the vault" || buttons[0] === "Remove the profile") {
+      } else if (
+        buttons[0] === "Delete the vault" ||
+        buttons[0] === "Remove the profile" ||
+        buttons[0] === "Remove the assistant"
+      ) {
         response = 0;
       }
       return Promise.resolve({ response, checkboxChecked: false });

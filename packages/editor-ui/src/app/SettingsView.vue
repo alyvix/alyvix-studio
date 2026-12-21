@@ -7,6 +7,7 @@ import { computed, ref, useTemplateRef, watch } from "vue";
 import { useTranslation } from "i18next-vue";
 import { HostError, SETTINGS, type JsonObject, type RuntimeInterpreter } from "../host/index.js";
 import { useHost } from "./host.js";
+import AssistantSettings from "./AssistantSettings.vue";
 import ServerSettings from "./ServerSettings.vue";
 import ShortcutSettings from "./ShortcutSettings.vue";
 import VaultSettings from "./VaultSettings.vue";
@@ -18,6 +19,7 @@ const { t } = useTranslation();
 
 const failure = ref("");
 const servers = useTemplateRef("servers");
+const assistants = useTemplateRef("assistants");
 
 /** Writes changes; a refusal of the host is shown above the settings. True when written. */
 async function save(changes: JsonObject): Promise<boolean> {
@@ -282,7 +284,17 @@ function restoreAdvanced(): void {
     </template>
 
     <ServerSettings ref="servers" />
-    <VaultSettings @changed="servers?.refresh()" />
+    <AssistantSettings
+      v-if="host.capabilities.assistant"
+      id="assistant-settings"
+      ref="assistants"
+    />
+    <VaultSettings
+      @changed="
+        servers?.refresh();
+        assistants?.refresh();
+      "
+    />
 
     <h3>{{ $t("settings.advanced.title") }}</h3>
     <p class="bx--form__helper-text">{{ $t("settings.advanced.help") }}</p>

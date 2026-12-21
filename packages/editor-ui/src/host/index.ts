@@ -3,10 +3,26 @@
 
 export type { JsonObject, JsonValue } from "./json.js";
 export { HostError, IDE_NOT_OPENED_EVENT, parameterScope } from "./host-bridge.js";
-export { SETTING_DEFINITIONS, SETTINGS } from "./settings.js";
+export { MAX_ASSISTANTS, SETTING_DEFINITIONS, SETTINGS } from "./settings.js";
 export type { SettingName } from "./settings.js";
+export {
+  CUSTOM_PROVIDER,
+  effortLevels,
+  PROTOCOL_EFFORT,
+  PROVIDER_PRESETS,
+  presetOf,
+  suggestedIn,
+} from "./assistant-providers.js";
+export type {
+  AssistantEffort,
+  AssistantProtocol,
+  EffortStyle,
+  ProviderPreset,
+} from "./assistant-providers.js";
 export type {
   AssistantAccess,
+  AssistantSetup,
+  AssistantSetupFields,
   AssistantEndReason,
   AssistantEvent,
   AssistantFailure,

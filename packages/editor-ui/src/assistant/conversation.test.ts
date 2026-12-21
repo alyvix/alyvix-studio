@@ -11,11 +11,10 @@ import {
   type ToolResult,
 } from "@alyvix/assistant-tools";
 import { TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type {
   AssistantAccess,
   AssistantEvent,
-  AssistantModel,
   AssistantRequest,
   JsonObject,
 } from "../host/index.js";
@@ -25,6 +24,7 @@ import {
   MAX_TOOL_RESULT,
   MAX_USER_TEXT,
   checkedEvent,
+  selectionNote,
   type Entry,
 } from "./conversation.js";
 
@@ -34,14 +34,10 @@ const main = { kind: "event", id: "main" } as const;
 type Script = readonly AssistantEvent[] | "wait";
 
 /** An assistant that plays the answers of a script, one for each request, and notes the rest. */
-class ScriptedAccess implements AssistantAccess {
+class ScriptedAccess implements Pick<AssistantAccess, "request"> {
   readonly requests: AssistantRequest[] = [];
   cancelled = 0;
   constructor(private readonly scripts: Script[]) {}
-
-  models(): Promise<readonly AssistantModel[]> {
-    return Promise.resolve([{ id: "test", name: "The test assistant" }]);
-  }
 
   request(request: AssistantRequest, listener: (event: AssistantEvent) => void) {
     // A copy: the conversation goes on changing its own list.
@@ -450,4 +446,91 @@ test("events are checked before the conversation takes them", () => {
   ).toBeUndefined();
   expect(checkedEvent({ kind: "end", reason: "other" })).toBeUndefined();
   expect(checkedEvent("text")).toBeUndefined();
+});
+
+test("the state of an answer goes back with its message, as it came", async () => {
+  const state = { content: [{ type: "thinking", thinking: "", signature: "abc" }] };
+  const { access, conversation } = start([
+    [call("validate", {}), { kind: "end", reason: "complete", state }],
+    [{ kind: "text", text: "No problems." }, end],
+  ]);
+  await conversation.send("Check it.");
+  expect(access.requests[1]?.messages[1]).toMatchObject({ role: "assistant", state });
+  // The panel never shows it.
+  expect(JSON.stringify(conversation.state.entries)).not.toContain("abc");
+});
+
+test("the note about the selection goes to the assistant before the text, and the panel shows the text alone", async () => {
+  const { editor, access, conversation } = start([[{ kind: "text", text: "Sure." }, end]]);
+  const [first] = nodeIds(editor.model);
+  expect(first).toBeDefined();
+  const note = selectionNote(editor.model, main, [first ?? ""]);
+  expect(note).toMatch(/^Note from Studio: the user looks at the event graph main; selected: /);
+  await conversation.send("Change this node.", note);
+  expect(access.requests[0]?.messages).toEqual([
+    { role: "user", text: `${note}\n\nChange this node.` },
+  ]);
+  expect(conversation.state.entries[0]).toEqual({ kind: "user", text: "Change this node." });
+});
+
+test("the note names at most 20 nodes, and says when none is selected", () => {
+  const model = TestcaseModel.blank();
+  expect(selectionNote(model, main, [])).toBe(
+    "Note from Studio: the user looks at the event graph main; no node is selected.",
+  );
+  const many = Array.from({ length: 23 }, (_, index) => `x${index}`);
+  const note = selectionNote(model, main, many);
+  expect(note).toContain("x19");
+  expect(note).not.toContain("x20");
+  expect(note).toMatch(/and 3 more\.$/);
+});
+
+test("a run waits for the user: Not now tells the assistant, and nothing starts", async () => {
+  const { host, access, conversation } = start([
+    [call("run", {}), end],
+    [{ kind: "text", text: "I will wait." }, end],
+  ]);
+  const sending = conversation.send("Run it.");
+  await vi.waitFor(() => expect(conversation.state.question).toEqual({ tool: "run" }));
+  expect(host.sessionCalls).toEqual([]);
+  conversation.answerStart(false);
+  await sending;
+  expect(host.sessionCalls).toEqual([]);
+  expect(conversation.state.question).toBeUndefined();
+  expect(access.requests[1]?.messages.at(-1)).toMatchObject({ role: "tool", error: true });
+  const result = access.requests[1]?.messages.at(-1);
+  expect(result?.role === "tool" ? result.content : "").toContain("chose not to start it");
+});
+
+test("Run starts it; a recording names its address in the question", async () => {
+  const { host, conversation } = start([
+    [call("start_recording", { url: "https://shop.example.com" }), end],
+    [end],
+  ]);
+  const sending = conversation.send("Record the login.");
+  await vi.waitFor(() =>
+    expect(conversation.state.question).toEqual({
+      tool: "start_recording",
+      url: "https://shop.example.com",
+    }),
+  );
+  conversation.answerStart(true);
+  await sending;
+  expect(host.sessionCalls).toEqual(["start_recording"]);
+});
+
+test("with the third switch on, runs start without a question; Stop answers a question with no", async () => {
+  const allowed = start([[call("run", {}), end], [end]]);
+  allowed.conversation.startWithoutAsking = true;
+  await allowed.conversation.send("Run it.");
+  expect(allowed.host.sessionCalls).toEqual(["run"]);
+
+  const stopped = start([[call("run", {}), end], [end]]);
+  const sending = stopped.conversation.send("Run it.");
+  await vi.waitFor(() => expect(stopped.conversation.state.question).toBeDefined());
+  stopped.conversation.stop();
+  await sending;
+  expect(stopped.host.sessionCalls).toEqual([]);
+  expect(stopped.conversation.state).toMatchObject({ phase: "idle" });
+  expect(stopped.conversation.state.question).toBeUndefined();
 });

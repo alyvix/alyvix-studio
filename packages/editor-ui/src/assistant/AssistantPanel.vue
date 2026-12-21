@@ -4,7 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import { toolDefinitions, type AssistantHost } from "@alyvix/assistant-tools";
-import type { TestcaseEditor } from "@alyvix/graph-model";
+import type { GraphRef, TestcaseEditor } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import {
   computed,
@@ -23,21 +23,24 @@ import {
   type AssistantFailure,
   type AssistantModel,
   type Disposable,
+  type JsonValue,
 } from "../host/index.js";
 import type { Translate } from "../app/testcase-file.js";
 import {
   Conversation,
   MAX_TOOL_CALLS,
   MAX_USER_TEXT,
+  selectionNote,
   type ConversationState,
   type Entry,
   type Outcome,
 } from "./conversation.js";
 import SwitchToggle from "../app/SwitchToggle.vue";
+import AssistantAnswer from "./AssistantAnswer.vue";
 import { toolTitle } from "./tool-title.js";
 
-// The panel of the assistant: the conversation with the assistant that the user chose, the two
-// switches of privacy of the conversation, and what leaves this computer. The review of the
+// The panel of the assistant: the conversation with the assistant that the user chose, the three
+// switches of the conversation, and what leaves this computer. The review of the
 // changes is shown by the window, over the canvas.
 
 const props = defineProps<{
@@ -49,10 +52,16 @@ const props = defineProps<{
   host: AssistantHost;
   /** The window shows the changes of the assistant for review. */
   reviewing: boolean;
-  /** The window has the settings of a Studio on a computer, which also has the tool server. */
+  /** The window has the settings of a Studio on a computer, where an assistant is set up. */
   hasSettings: boolean;
+  /** The graph the user looks at, and the nodes selected on it: they go with each message. */
+  graph: GraphRef;
+  selection: readonly string[];
+  /** The assistants of the settings, as they are kept: when they change, the panel reads again. */
+  setups: JsonValue | undefined;
 }>();
-const emit = defineEmits<{ close: [] }>();
+/** `settings`: the user wants to set up an assistant. */
+const emit = defineEmits<{ close: []; settings: [] }>();
 const { t, i18next } = useTranslation();
 const translate: Translate = (key, values = {}) => i18next.t(key, values);
 const titleId = useId();
@@ -67,7 +76,8 @@ const conversation = shallowRef<Conversation>();
 const state = shallowRef<ConversationState>({ entries: [], phase: "idle" });
 const autoApply = ref(false);
 const pageContent = ref(false);
-/** The two switches are shown; closed, one sentence says how they are. */
+const startWithoutAsking = ref(false);
+/** The three switches are shown; closed, one sentence says how they are. */
 const permissionsOpen = ref(false);
 const permissionsState = computed(() =>
   t("assistant.permissions.state", {
@@ -77,6 +87,9 @@ const permissionsState = computed(() =>
     page: pageContent.value
       ? t("assistant.permissions.page_allowed")
       : t("assistant.permissions.page_not_allowed"),
+    start: startWithoutAsking.value
+      ? t("assistant.permissions.start_allowed")
+      : t("assistant.permissions.start_asked"),
   }),
 );
 /** A new conversation started because another test case was opened. */
@@ -99,7 +112,7 @@ const tooLong = computed(() =>
     : "",
 );
 
-/** A new conversation on the test case of the editor, with both switches off. */
+/** A new conversation on the test case of the editor, with every switch off. */
 function startConversation(): void {
   conversation.value?.stop();
   listening?.dispose();
@@ -114,6 +127,7 @@ function startConversation(): void {
   state.value = next.state;
   autoApply.value = false;
   pageContent.value = false;
+  startWithoutAsking.value = false;
   asking.value = undefined;
   gone.value = undefined;
   listening = next.onChange((changed) => (state.value = changed));
@@ -132,6 +146,10 @@ async function readModels(): Promise<void> {
   if (model.value === undefined) modelId.value = models.value[0]?.id ?? "";
 }
 
+watch(
+  () => props.setups,
+  () => void readModels(),
+);
 watch(modelId, (id) => {
   if (conversation.value !== undefined) conversation.value.model = id;
 });
@@ -140,6 +158,20 @@ watch(autoApply, (on) => {
 });
 watch(pageContent, (on) => {
   if (conversation.value !== undefined) conversation.value.pageContentAllowed = on;
+});
+watch(startWithoutAsking, (on) => {
+  if (conversation.value !== undefined) conversation.value.startWithoutAsking = on;
+});
+
+/** The question before a run or a recording, with what will start. */
+const question = computed(() => {
+  const asked = state.value.question;
+  if (asked === undefined) return "";
+  return asked.tool === "run"
+    ? t("assistant.start_question.run")
+    : asked.url === undefined
+      ? t("assistant.start_question.record")
+      : t("assistant.start_question.record_at", { url: asked.url });
 });
 
 // The tools work on one test case: another one starts another conversation.
@@ -187,7 +219,10 @@ async function send(): Promise<void> {
   }
   text.value = "";
   restarted.value = false;
-  await conversation.value.send(sent);
+  await conversation.value.send(
+    sent,
+    selectionNote(props.editor.model, props.graph, props.selection),
+  );
 }
 
 /** Enter sends; Shift and Enter is a new line. */
@@ -243,6 +278,8 @@ const FAILURES: Readonly<Record<AssistantFailure, string>> = {
   key_refused: t("assistant.failure.key_refused"),
   model_unavailable: t("assistant.failure.model_unavailable"),
   rate_limited: t("assistant.failure.rate_limited"),
+  no_credit: t("assistant.failure.no_credit"),
+  refused: t("assistant.failure.refused"),
   not_set_up: t("assistant.failure.not_set_up"),
   too_long: t("assistant.failure.too_long"),
   failed: t("assistant.failure.failed"),
@@ -260,10 +297,9 @@ function notice(entry: Entry): string {
     case "cut":
       return t("assistant.cut");
     case "failure":
-      // The host says more of a failure that has no sentence of its own.
-      return entry.code === "failed" && entry.message !== undefined
-        ? `${FAILURES.failed} ${entry.message}`
-        : FAILURES[entry.code];
+      // The sentence of the host names the provider and what to do; the panel has one for a
+      // host that says nothing more.
+      return entry.message ?? FAILURES[entry.code];
     default:
       return "";
   }
@@ -349,6 +385,15 @@ onBeforeUnmount(() => {
       data-test="assistant-none"
     >
       <p>{{ hasSettings ? t("assistant.none") : t("assistant.none_here") }}</p>
+      <cv-button
+        v-if="hasSettings"
+        kind="primary"
+        size="sm"
+        data-test="assistant-set-up"
+        @click="emit('settings')"
+      >
+        {{ t("assistant.set_up") }}
+      </cv-button>
     </div>
     <template v-else>
       <p class="assistant__privacy" data-test="assistant-privacy">
@@ -401,6 +446,15 @@ onBeforeUnmount(() => {
           <p :id="`${titleId}-page-content-help`" class="bx--form__helper-text">
             {{ t("assistant.page_content_help") }}
           </p>
+          <SwitchToggle
+            v-model="startWithoutAsking"
+            :label="t('assistant.start_without_asking')"
+            data-test="assistant-start-without-asking"
+            :aria-describedby="`${titleId}-start-help`"
+          />
+          <p :id="`${titleId}-start-help`" class="bx--form__helper-text">
+            {{ t("assistant.start_without_asking_help") }}
+          </p>
         </div>
       </div>
 
@@ -432,7 +486,8 @@ onBeforeUnmount(() => {
               <span class="assistant__who">
                 {{ entry.kind === "user" ? t("assistant.you") : model?.name }}
               </span>
-              <p class="assistant__text">{{ entry.text }}</p>
+              <AssistantAnswer v-if="entry.kind === 'assistant'" :text="entry.text" />
+              <p v-else class="assistant__text">{{ entry.text }}</p>
             </template>
             <template v-else-if="entry.kind === 'tool'">
               <p class="assistant__tool" :data-state="entry.state">
@@ -541,7 +596,36 @@ onBeforeUnmount(() => {
             </template>
           </li>
           <li
-            v-if="answering && !reviewing"
+            v-if="state.question !== undefined"
+            class="assistant__entry"
+            data-test="assistant-start-question"
+          >
+            <p role="alert">{{ question }}</p>
+            <div class="assistant__choices">
+              <cv-button
+                kind="primary"
+                size="sm"
+                data-test="assistant-start-yes"
+                @click="conversation?.answerStart(true)"
+              >
+                {{
+                  state.question.tool === "run"
+                    ? t("assistant.start_question.run_yes")
+                    : t("assistant.start_question.record_yes")
+                }}
+              </cv-button>
+              <cv-button
+                kind="secondary"
+                size="sm"
+                data-test="assistant-start-no"
+                @click="conversation?.answerStart(false)"
+              >
+                {{ t("assistant.start_question.no") }}
+              </cv-button>
+            </div>
+          </li>
+          <li
+            v-else-if="answering && !reviewing"
             class="assistant__notice"
             data-test="assistant-working"
           >
@@ -640,6 +724,11 @@ onBeforeUnmount(() => {
   gap: var(--cds-spacing-05);
 }
 
+/* A form item of Carbon grows in a column; the choice of assistant leaves the room to the log. */
+.assistant__model {
+  flex: none;
+}
+
 .assistant__privacy {
   border-bottom: 1px solid var(--cds-ui-03);
   color: var(--cds-text-02);
@@ -714,8 +803,10 @@ onBeforeUnmount(() => {
   font-size: 0.875rem;
 }
 
+/* One column as wide as the log: a long line of code scrolls in its block, not the log. */
 .assistant__entry {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: var(--cds-spacing-02);
   font-size: 0.875rem;
