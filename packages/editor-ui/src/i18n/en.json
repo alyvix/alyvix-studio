@@ -359,8 +359,12 @@
     "no_runtime": "The test case is checked when the Alyvix runtime is running.",
     "failed": "The test case could not be checked: {{reason}}",
     "error": "Error",
-    "warning": "Warning",
-    "place": "{{graph}} › {{node}}"
+    "warning": "Warning"
+  },
+  "place": {
+    "node": "{{graph}} › {{node}}",
+    "node_gone": "a node that is no longer in the test case",
+    "graph_gone": "a function that is no longer in the test case"
   },
   "graphs": {
     "title": "Graphs of the test case",
@@ -660,7 +664,7 @@
     "several_selected": "{{count}} nodes are selected. Select one node to see its properties.",
     "unknown_node": "This version of Alyvix Studio does not know this node type, so only its title can be changed.",
     "node_title": "Title",
-    "node_title_help": "Empty: the title of the node type.",
+    "node_title_help": "The name of the node. Empty: the automatic name that the field shows, made of the type and the number of the node.",
     "inputs": "Inputs",
     "config": "Settings",
     "variable_help": "Variables are made in the Outline, in the left panel: each has a name, a type and a first value.",
@@ -913,7 +917,6 @@
       "attach": "Waiting for your IDE at line {{line}} of {{file}}: attach it to port {{port}} of this machine. Stop ends the wait.",
       "ide_not_opened": "Studio could not open your IDE: check the Debug section of the settings, or open the file yourself.",
       "call_stack": "Called from",
-      "call": "{{graph}} › {{node}}",
       "refused": "The run did not start.",
       "lost": "The Alyvix runtime stopped during the run.",
       "stopped": "Stopped",

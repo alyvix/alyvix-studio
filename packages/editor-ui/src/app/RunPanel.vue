@@ -3,9 +3,11 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import type { TestcaseModel } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { statusLabel } from "../canvas/run-status.js";
+import { placeName, spanName } from "./names.js";
 import { failedBySettings } from "./pytest-settings.js";
 import {
   displayStatus,
@@ -21,6 +23,8 @@ import {
 
 const props = defineProps<{
   run: RunState | undefined;
+  /** The test case as it is now: it gives the names of the calls. */
+  model: TestcaseModel;
   /** The report of the run can be opened now: nothing else is going on. */
   replayable?: boolean;
   /**
@@ -144,7 +148,7 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
           data-test="run-call"
           @click="emit('choose', call)"
         >
-          {{ t("run.panel.call", { graph: call.graph, node: call.node }) }}
+          {{ placeName(model, call, t) }}
         </button>
       </span>
     </p>
@@ -171,7 +175,7 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
             @click="emit('choose', span)"
           >
             <span class="run-panel__status">{{ statusLabel(displayStatus(span.status), t) }}</span>
-            <span class="run-panel__name">{{ span.name }}</span>
+            <span class="run-panel__name">{{ spanName(span, t) }}</span>
             <span v-if="span.durationMs !== undefined" class="run-panel__duration">
               {{ t("run.panel.milliseconds", { value: milliseconds.format(span.durationMs) }) }}
             </span>

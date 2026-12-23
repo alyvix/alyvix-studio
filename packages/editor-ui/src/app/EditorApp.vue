@@ -4,7 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import type { CodeFiles, Proposal } from "@alyvix/assistant-tools";
-import type { EventGraphId, GraphRef } from "@alyvix/graph-model";
+import { nodeName, type EventGraphId, type GraphRef } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
 import {
@@ -353,10 +353,15 @@ const codeTabTests = computed(
   () => codeTabNode.value?.type === "code.script" && isTestFile(codeText.value),
 );
 
+function nodeNameIn(target: GraphRef, node: string): string {
+  const graph = editor.value.model.graph(target);
+  const found = graph?.node(node);
+  return graph === undefined || found === undefined ? node : nodeName(graph, found);
+}
+
 function codeTabLabel(node: string | null, target: GraphRef): string {
   if (node === null) return t("pytest.tab", { file: PYTEST_SETTINGS });
-  const found = editor.value.model.graph(target)?.node(node);
-  return t("code.tab", { node: found?.title ?? node, file: `code/${node}.py` });
+  return t("code.tab", { node: nodeNameIn(target, node), file: `code/${node}.py` });
 }
 
 function codeChanged(text: string): void {
@@ -426,8 +431,7 @@ const takingPicture = ref(false);
 const onCanvas = computed(() => codeTab.value === undefined && !pictureShown.value);
 
 function pictureLabel(node: string, target: GraphRef): string {
-  const found = editor.value.model.graph(target)?.node(node);
-  return t("vision.tab", { node: found?.title ?? node });
+  return t("vision.tab", { node: nodeNameIn(target, node) });
 }
 
 function showPicture(): void {
@@ -1789,10 +1793,16 @@ onBeforeUnmount(() => {
       :conversion="conversion !== undefined"
     >
       <template #conversion>
-        <ConversionPanel v-if="conversion !== undefined" :notes="conversion" @choose="showNote" />
+        <ConversionPanel
+          v-if="conversion !== undefined"
+          :notes="conversion"
+          :model="model"
+          @choose="showNote"
+        />
       </template>
       <template #problems>
         <ProblemsPanel
+          :model="model"
           :problems="problems"
           :warnings="captureProblems"
           :has-runtime="hasRuntime"
@@ -1802,6 +1812,7 @@ onBeforeUnmount(() => {
       </template>
       <template #run>
         <RunPanel
+          :model="model"
           :run="runState"
           :replayable="hasRuntime && !running && !recording && !busy"
           :picture-off="pictureOff"

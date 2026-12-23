@@ -66,5 +66,6 @@ export { reportContent } from "./report.js";
 export type { EventGraphId, GraphRef, NodePin, NodePins, PinAddress, PinSide } from "./model.js";
 export { newScreenshotId, screenshotsOf, screenshotUsers } from "./screenshots.js";
 export type { DefinitionScreenshot } from "./screenshots.js";
+export { calledFunction, nodeName } from "./names.js";
 export { literalProblem } from "./values.js";
 export type { LiteralProblem } from "./values.js";

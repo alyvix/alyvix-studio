@@ -5,7 +5,7 @@
 // command, and one for each code file, with the names the user sees on the canvas.
 
 import type { Proposal } from "@alyvix/assistant-tools";
-import type { Command, GraphRef, TestcaseModel } from "@alyvix/graph-model";
+import { nodeName, type Command, type GraphRef, type TestcaseModel } from "@alyvix/graph-model";
 import type { Translate } from "../app/testcase-file.js";
 import { viewportKey } from "../app/testcase-file.js";
 
@@ -42,11 +42,11 @@ class Names {
     return id;
   }
 
-  /** The title of the node, or the title of its type, as the canvas shows it. */
   node(ref: GraphRef, id: string): string {
     for (const model of this.models) {
-      const node = model.graph(ref)?.node(id);
-      if (node !== undefined) return node.title ?? model.catalog.get(node.type)?.title ?? id;
+      const graph = model.graph(ref);
+      const node = graph?.node(id);
+      if (graph !== undefined && node !== undefined) return nodeName(graph, node);
     }
     return id;
   }
@@ -56,10 +56,6 @@ class Names {
     return ids
       .map((id) => this.t("assistant.change.quoted", { name: this.node(ref, id) }))
       .join(", ");
-  }
-
-  type(type: string): string {
-    return this.models[0]?.catalog.get(type)?.title ?? type;
   }
 
   group(ref: GraphRef, id: string): string {
@@ -88,7 +84,7 @@ function sentence(command: Command, names: Names, t: Translate): string {
   switch (command.type) {
     case "add_node":
       return t("assistant.change.add_node", {
-        node: q(command.node.title ?? names.type(command.node.type)),
+        node: q(names.node(command.graph, command.node.id ?? "")),
         graph: q(names.graph(command.graph)),
       });
     case "remove_nodes":

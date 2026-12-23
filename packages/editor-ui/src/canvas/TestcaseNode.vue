@@ -45,6 +45,9 @@ const { far, accepts, resize } = inject(CANVAS_VIEW, {
 const { updateNodeInternals } = useVueFlow();
 const { t } = useTranslation();
 
+/** A name of this many characters always fits the block, whatever its letters are. */
+const SHORT_NAME = 24;
+
 const vertical = computed(() => props.data.orientation === "vertical");
 
 /** What the run that is going on, or the last one, did with this node. */
@@ -60,6 +63,10 @@ const difference = computed(() => differences?.value.get(props.id));
 /** The node of the test case; a collapsed group has none. */
 const node = computed(() =>
   props.type === NODE_TYPE ? (props.data as CanvasNodeData).node : undefined,
+);
+const typeLine = computed(
+  () =>
+    props.data.typeLine ?? (props.type === GROUP_TYPE ? t("properties.group.title") : undefined),
 );
 const reroute = computed(() => REROUTE_TYPES.has(node.value?.type ?? ""));
 /** The text of a comment box; undefined for any other node. */
@@ -178,7 +185,12 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
         @click.stop="breakpoints?.toggle(id)"
         @dblclick.stop
       />
-      <span>{{ data.title }}</span>
+      <span
+        class="testcase-node__name"
+        :class="{ 'testcase-node__name--long': data.title.length > SHORT_NAME }"
+        :title="data.title"
+        >{{ data.title }}</span
+      >
       <!-- The icon of the status comes from the style sheet, next to the word. -->
       <span v-if="status !== undefined" class="testcase-node__status" data-test="node-status">
         {{ statusLabel(status, t) }}
@@ -252,6 +264,14 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
         :accepts="accepts"
       />
     </div>
+    <p
+      v-if="typeLine !== undefined && !far"
+      class="testcase-node__type"
+      data-test="node-type-line"
+      :title="typeLine"
+    >
+      {{ typeLine }}
+    </p>
     <NodePins
       v-if="sides.bottom.length > 0"
       :node="id"

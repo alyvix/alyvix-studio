@@ -42,6 +42,7 @@ import type {
   Variable,
 } from "./generated/spec-types.js";
 import type { GraphRef, GraphView, TestcaseModel } from "./model.js";
+import { nodeName } from "./names.js";
 import {
   parameterTarget,
   variableTarget,
@@ -747,10 +748,13 @@ function members(graph: GraphView, ids: readonly string[], groupId?: string): st
   const nodes = [...new Set(ids)];
   if (nodes.length === 0) throw new Refused("no_nodes", "A group needs at least one node.");
   for (const id of nodes) {
-    existingNode(graph, id);
+    const node = existingNode(graph, id);
     const other = graph.groups.find((group) => group.id !== groupId && group.nodes.includes(id));
     if (other !== undefined) {
-      throw new Refused("node_in_group", `The node ${id} is already in the group ${other.name}.`);
+      throw new Refused(
+        "node_in_group",
+        `The node “${nodeName(graph, node)}” is already in the group ${other.name}.`,
+      );
     }
   }
   return nodes;

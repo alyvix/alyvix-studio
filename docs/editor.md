@@ -246,7 +246,8 @@ when the canvas asks for it._
 
 | What             | How it is drawn (`canvas.css`)                                                      |
 | ---------------- | ----------------------------------------------------------------------------------- |
-| Node header      | The color of the category of the node (`web`, `vision`, `flow`, ...)                |
+| Node header      | The color of the category of the node (`web`, `vision`, `flow`, ...), and its name  |
+| Type line        | The last line of the text of the block: the type of the node; a group says "Group"  |
 | Execution pin    | An arrow that points the way the execution goes                                     |
 | Data pin         | A circle in the color of its type; a list or a map is a square                      |
 | Pin with an edge | Filled; a pin without an edge is an outline                                         |
@@ -256,9 +257,48 @@ when the canvas asks for it._
 | Horizontal node  | Every input on the left, every output on the right; the text is never turned        |
 | Open group       | A dashed frame around its nodes, with its name on top; it lies under the nodes      |
 | Collapsed group  | One node with the name of the group and a pin for each edge across its border       |
-| Calling node     | Has the name of its function, unless the user gave it a title                       |
+| Calling node     | Its type line names its function: "Call function: Log in"                           |
 | Comment          | A box with its text and no pins, in the size the user gave it                       |
 | Reroute point    | A small dot with one input and one output, without a title                          |
+
+**The name of a node.** Every node has a name, and there is one rule for it: `nodeName` in
+`packages/graph-model/src/names.ts`. The runtime names the steps of a run by the same rule, so
+the canvas, the panels, a run and its report say the same.
+
+```mermaid
+flowchart LR
+    NODE["a node: title, type, id"]
+    RULE["graph-model: nodeName"]
+    subgraph shown ["packages/editor-ui"]
+        BLOCK["TestcaseNode.vue: name on top, type at the bottom"]
+        PLACE["app/names.ts: placeName, 'Main › Click 3'"]
+        PANELS["Problems, Run, conversion notes, tabs of code and pictures, Properties"]
+    end
+    CHANGES["review of the changes of the assistant, outline tool"]
+    REFUSALS["refusals of the graph model"]
+    NODE -->|"title, or type and number"| RULE
+    RULE -->|"adapter.ts: title"| BLOCK
+    RULE -->|"the node"| PLACE
+    PLACE -->|"graph and node"| PANELS
+    RULE -->|"the node"| CHANGES
+    RULE -->|"the node"| REFUSALS
+```
+
+_One rule for the name of a node. A place that shows a node to the user asks `nodeName` or
+`placeName` for it and never prints the id or the type id._
+
+| The node                                | Its name                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------ |
+| has a title                             | the title                                                                |
+| has no title                            | the title of its type and the number of its id: `n7` of Click is Click 7 |
+| has no title and its id is another word | the title of its type and the id                                         |
+| is Start or the entry of a function     | the title of its type: a graph has one of them                           |
+| calls a function, without a title       | the name of the function and the number                                  |
+
+The id of a node never changes, so an automatic name does not change either when other nodes are
+added or removed. The block shows the name on top and the type at the bottom, in smaller and
+quieter text; a long name or type is cut, with the whole text in its hint. The far view shows
+the name only.
 
 | The user                                                     | The canvas                                                                                                                                     |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -355,7 +395,7 @@ flowchart LR
 _The keys of the window, the search, the clipboard and the recovery copy. The window listens for
 the keys of the whole editor (find, undo, redo, the assistant, the steps of a debug run), the
 canvas for its own ones (copy, paste, add a node, turn, group, align, tidy up, zoom); both look the key up
-in the same table. The search goes through every graph of the test case, by title, type, measure
+in the same table. The search goes through every graph of the test case, by name, type, measure
 name and the text of a locator, and shows the node it leads to as the Problems panel does._
 
 The palette, the search menu and the context menu work with the keyboard: the arrows, Home and End
@@ -445,8 +485,8 @@ machine without a graphics processor:
 
 ## The properties panel
 
-The panel on the right shows the selected node: its title, its data
-inputs, its config, its time limit and failure policy, its measure, its screenshots and the
+The panel on the right shows the selected node: its title (an empty field shows the automatic
+name), its data inputs, its config, its time limit and failure policy, its measure, its screenshots and the
 preview of its definition screenshot; a code node has the button Edit code, a vision node the
 button Draw on the picture. Like the
 canvas, it changes the test case only through commands (`set_input`, `update_node`), so Undo takes
@@ -469,7 +509,7 @@ pins; a setting that names a variable or a function starts empty, and the valida
 is missing until the user chooses one), and a code node without a file gets a starter file when the test case is checked or saved
 (`withStarterCode` in `testcase-documents.ts`). A setting that names a variable or a parameter is a list
 of the ones the outline has, the type of a Literal is a list of types and its value has the editor
-of that type. On the canvas the title of such a node shows the name or the value ("Set variable:
+of that type. On the canvas the type line of such a node shows the name or the value ("Set variable:
 retries"), and every pin has a hint with its type and where it can be connected.
 
 ```mermaid
@@ -525,7 +565,7 @@ write through the canvas._
 
 | Part of the panel | Shown when                                              | What it changes                                                               |
 | ----------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Title             | always                                                  | `title` (empty: the title of the node type)                                   |
+| Title             | always                                                  | `title` (empty: the automatic name of the node)                               |
 | Inputs            | the node has data inputs                                | the source of each input: value, parameter, variable, template, or from a pin |
 | Settings          | the descriptor has a `config_schema`                    | one field for each property of the schema                                     |
 | Run               | the descriptor has `timeout`, or an `on_failure` output | `timeout_ms`, `on_failure`                                                    |
@@ -684,7 +724,7 @@ of the last file the runtime loaded: no picture and no file that a step sends._
   After a crash the next start offers the copy (`RecoveryNotice`): Restore makes it the unsaved
   changes of the window, which save to the file they came from; Discard deletes it.
 - The **Problems** panel at the bottom lists what `validate` found, then the warnings of the
-  capture context of the vision nodes, which Studio finds itself ([recording-and-vision.md](recording-and-vision.md#drawing-on-the-picture-of-a-vision-node)). A problem that names a node shows the graph of that node, selects the node and
+  capture context of the vision nodes, which Studio finds itself ([recording-and-vision.md](recording-and-vision.md#drawing-on-the-picture-of-a-vision-node)). Each line names the graph and the node ("Main › Fill 3"); a click shows that graph, selects the node and
   brings it to the middle of the canvas.
 
 ### Importing a script

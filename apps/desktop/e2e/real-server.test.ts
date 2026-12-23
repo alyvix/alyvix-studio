@@ -156,7 +156,7 @@ interface ServerSchedule {
 }
 interface CanvasNode {
   readonly id: string;
-  readonly title: string;
+  readonly type: string;
 }
 
 describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
@@ -247,7 +247,7 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     const nodes = await page.locator(".vue-flow__node").evaluateAll((all) =>
       all.map((node) => ({
         id: (node as HTMLElement).dataset["id"] ?? "",
-        title: node.querySelector(".testcase-node__title > span")?.textContent?.trim() ?? "",
+        type: node.querySelector(".testcase-node__type")?.textContent?.trim() ?? "",
       })),
     );
     return nodes
@@ -265,7 +265,7 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
     for (const node of recorded) {
       await expect
         .poll(() => reportStatus(page, node.id), {
-          message: `the state of ${node.title} (${node.id}) in the report`,
+          message: `the state of ${node.type} (${node.id}) in the report`,
         })
         .toBe("ok");
     }
@@ -448,7 +448,7 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
       );
       await xdotool("type", "--delay", "120", TYPED);
       await until("a Fill node for the typed text", 30, async () =>
-        (await canvasNodes()).some((node) => node.title === "Fill") ? true : undefined,
+        (await canvasNodes()).some((node) => node.type === "Fill") ? true : undefined,
       );
       await clickAt(
         browser.id,
@@ -457,8 +457,8 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
       );
       await until("an Expect URL node for the second page, after the click", 30, async () => {
         const nodes = await canvasNodes();
-        const arrivals = nodes.filter((node) => node.title === "Expect URL");
-        return arrivals.length >= 2 && nodes.at(-1)?.title === "Expect URL" ? true : undefined;
+        const arrivals = nodes.filter((node) => node.type === "Expect URL");
+        return arrivals.length >= 2 && nodes.at(-1)?.type === "Expect URL" ? true : undefined;
       });
 
       await page.click('[data-test="record-stop"]');
@@ -468,16 +468,16 @@ describe.skipIf(!ready)("the chain with a real server, with a runtime", () => {
       // Every node in view, so that a click finds it.
       await page.click('[data-test="zoom-to-fit"]');
       recorded = await canvasNodes();
-      const titles = recorded.map((node) => node.title);
-      expect(titles.slice(0, 2), "the nodes of the start address").toEqual(["Go to", "Expect URL"]);
-      expect(titles.slice(-2), "the nodes of the click and of the second page").toEqual([
+      const types = recorded.map((node) => node.type);
+      expect(types.slice(0, 2), "the nodes of the start address").toEqual(["Go to", "Expect URL"]);
+      expect(types.slice(-2), "the nodes of the click and of the second page").toEqual([
         "Click",
         "Expect URL",
       ]);
-      expect(titles).toContain("Fill");
+      expect(types).toContain("Fill");
 
       // The typed text, and the address of the second page.
-      const fill = recorded.find((node) => node.title === "Fill");
+      const fill = recorded.find((node) => node.type === "Fill");
       await page.click(`${canvasNode(fill?.id ?? "")} .testcase-node__title`);
       expect(await page.inputValue(`${panel} [data-test="input-value"] input`)).toBe(TYPED);
       await page.click(`${canvasNode(recorded.at(-1)?.id ?? "")} .testcase-node__title`);

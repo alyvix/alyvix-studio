@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { statusLabel } from "../canvas/run-status.js";
+import { spanName } from "./names.js";
 import { displayStatus, type RunSpan, type RunState } from "./run-record.js";
 
 // The measures the run reported, while it goes on and after it: every span that ended, but the
@@ -53,7 +54,7 @@ const format = (value: number | undefined): string =>
               :style="{ paddingLeft: `${span.depth}rem` }"
               @click="emit('choose', span)"
             >
-              {{ span.name }}
+              {{ spanName(span, t) }}
             </button>
           </td>
           <td class="measures__number" data-test="measure-value">{{ format(span.durationMs) }}</td>

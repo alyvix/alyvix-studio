@@ -18,6 +18,7 @@
   --canvas-node-background: light-dark(#ffffff, #262626);
   --canvas-node-border: light-dark(#8d8d8d, #6f6f6f);
   --canvas-node-text: light-dark(#161616, #f4f4f4);
+  --canvas-node-text-quiet: light-dark(#525252, #c6c6c6);
   --canvas-focus: light-dark(#0f62fe, #78a9ff);
   --canvas-problem: light-dark(#da1e28, #ff8389);
   --canvas-exec: light-dark(#161616, #f4f4f4);
@@ -118,6 +119,40 @@
   background: var(--canvas-category);
   color: #ffffff;
   font-weight: 600;
+}
+
+/* A long name, or a long type, is cut: a node must not cover its neighbours. */
+.testcase-node__name,
+.testcase-node__type {
+  display: block;
+  max-width: 18rem;
+  white-space: nowrap;
+}
+
+/*
+ * Only a long name has the part that cuts it: on every node of a large graph it would cost the
+ * far view a sixth of its frames.
+ */
+.testcase-node__name--long,
+.testcase-node__type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * What the node is, on the last line of its box. The pin of a vertical node may sit on the
+ * border under it: the space under the text is for the half of the pin that is inside.
+ */
+.testcase-node__type {
+  box-sizing: border-box;
+  /* As wide as the block, also when the name or the pins make it wider than the longest type. */
+  min-width: 100%;
+  max-width: 19.75rem;
+  margin: 0;
+  padding: 0.125rem 0.875rem 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--canvas-node-border) 35%, transparent);
+  color: var(--canvas-node-text-quiet);
+  font-size: 0.6875rem;
 }
 
 /*
@@ -475,6 +510,14 @@
    screenshot. */
 .testcase-node__thumbnail {
   margin: 0.375rem auto;
+}
+
+/* The style of the product gives a paragraph the size of a text; in a node it has the one of the pins. */
+.testcase-node__problem,
+.testcase-node__subs,
+.testcase-node__warning {
+  font-size: inherit;
+  line-height: inherit;
 }
 
 /* The number of the subs of a vision node. */

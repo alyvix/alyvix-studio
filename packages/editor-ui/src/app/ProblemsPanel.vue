@@ -3,13 +3,18 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import type { TestcaseModel } from "@alyvix/graph-model";
+import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
+import { placeName } from "./names.js";
 import type { Problem } from "./testcase-documents.js";
 
 // What the validation of the runtime found in the test case, and the warnings that Studio finds
 // itself, which need no runtime and never refuse a run. A problem that names a node leads to it.
 
 const props = defineProps<{
+  /** The test case as it is now: it gives the names of the places. */
+  model: TestcaseModel;
   problems: readonly Problem[];
   /** The warnings of the editor: the capture context of the vision nodes. */
   warnings: readonly Problem[];
@@ -19,6 +24,7 @@ const props = defineProps<{
   failure: string;
 }>();
 
+const { t } = useTranslation();
 const checked = computed(() => props.hasRuntime && props.failure === "");
 const shown = computed(() =>
   checked.value ? [...props.problems, ...props.warnings] : props.warnings,
@@ -55,8 +61,8 @@ const emit = defineEmits<{
             {{ problem.severity === "error" ? $t("problems.error") : $t("problems.warning") }}
           </span>
           <span>{{ problem.message }}</span>
-          <span v-if="problem.node !== undefined" class="problems__place">
-            {{ $t("problems.place", { graph: problem.graph ?? "", node: problem.node }) }}
+          <span class="problems__place" data-test="problem-place">
+            {{ placeName(model, problem, t) }}
           </span>
         </button>
       </li>

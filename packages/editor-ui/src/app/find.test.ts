@@ -18,8 +18,10 @@ const model = TestcaseModel.load(fixture("testcase.json"), fixture("layout.json"
 const ids = (query: string, from = model) =>
   findNodes(from, query).map(({ graph, node }) => `${graph.id}/${node}`);
 
-test("finds a node by its title, its type, its locator and its measure, in every graph", () => {
+test("finds a node by its name, its type, its locator and its measure, in every graph", () => {
   expect(ids("go to")).toEqual(["main/n2"]);
+  // The automatic name of a node without a title.
+  expect(ids("fill 3")).toEqual(["main/n3"]);
   expect(ids("web.fill")).toEqual(["main/n3"]);
   expect(ids("password")).toEqual(["main/n3"]);
   expect(ids("OPEN_LOGIN")).toEqual(["main/n2"]);
@@ -31,8 +33,8 @@ test("finds a node by its title, its type, its locator and its measure, in every
   expect(findNodes(model, "fill")[0]).toEqual({
     graph: { kind: "event", id: "main" },
     node: "n3",
-    title: "Fill",
-    type: "web.fill",
+    name: "Fill 3",
+    type: "Fill",
   });
 });
 
@@ -49,6 +51,10 @@ test("finds a node inside a function, by the name of the function it calls, and 
   );
   expect(made.ok).toBe(true);
   expect(ids("sign in", editor.model)).toEqual(["main/call"]);
+  expect(findNodes(editor.model, "call function")[0]).toMatchObject({
+    name: "Sign in call",
+    type: "Call function: Sign in",
+  });
   expect(ids("function entry", editor.model)).toEqual(["login/n1"]);
 
   const many = Array.from({ length: MAX_FOUND + 5 }, (_unused, index) => ({

@@ -189,9 +189,15 @@ export class AssistantTools {
     const outcome = applyCommand(this.model, command, this.editor.options);
     if (!outcome.ok) return refused(outcome.reason, outcome.message);
     if (outcome.model !== this.model) {
+      const id = outcome.created[0];
+      // The review names the new node, and the editor gives it the same id as this answer.
+      const made: Command =
+        command.type === "add_node" && id !== undefined
+          ? { ...command, node: { ...command.node, id } }
+          : command;
       this.propose(
         outcome.model,
-        [...(this.waiting?.commands ?? []), command],
+        [...(this.waiting?.commands ?? []), made],
         this.waiting?.code ?? {},
       );
     }

@@ -7,9 +7,11 @@
 
 import {
   applyCommand,
+  calledFunction,
   checkConnection,
   collapsedGroups,
   isGraphEntry,
+  nodeName,
   parseDataType,
   type BuiltinNodeType,
   type CollapsedGroup,
@@ -59,7 +61,6 @@ export function nodesBehind(graph: GraphView, boxes: readonly string[]): string[
   return boxes.flatMap((id) => graph.group(groupOf(id) ?? "")?.nodes ?? [id]);
 }
 
-const CALL_FUNCTION: BuiltinNodeType = "flow.call_function";
 export const COMMENT_TYPE: BuiltinNodeType = "flow.comment";
 const REROUTE: BuiltinNodeType = "flow.reroute";
 const REROUTE_EXEC: BuiltinNodeType = "flow.reroute_exec";
@@ -67,12 +68,6 @@ export const REROUTE_TYPES: ReadonlySet<string> = new Set([REROUTE, REROUTE_EXEC
 
 /** The size of a comment box that the user has not resized yet. */
 const COMMENT_SIZE = { width: 240, height: 120 };
-
-/** The id of the function that a node calls, when it is a node that calls one. */
-export function calledFunction(node: Node): string | undefined {
-  const called = node.type === CALL_FUNCTION ? node.config?.["function"] : undefined;
-  return typeof called === "string" ? called : undefined;
-}
 
 /** What the context menu of a node or of a group can do. */
 export type CanvasAction =
@@ -132,8 +127,10 @@ export interface CanvasPin {
 
 /** What the canvas draws as one box with a title and pins: a node, or a collapsed group. */
 interface CanvasBoxData extends Record<string, unknown> {
-  /** Its own title, or the name of the function it calls, or the title of its type. */
+  /** The name of the node or of the group. */
   readonly title: string;
+  /** What the node is; missing for a group, a comment box and a reroute point. */
+  readonly typeLine?: string;
   /** The category of its type in the catalog, for example `web`: it gives the header its color. */
   readonly category: string;
   /** In the order of the specification; empty when the editor cannot know them. */
@@ -233,31 +230,40 @@ function canvasPin(
   };
 }
 
-/** The longest value a title shows. */
-const TITLE_VALUE_LENGTH = 24;
+/** The longest value a type line shows. */
+const VALUE_LENGTH = 24;
 
 /**
- * The title of a node type with what the settings of the node name: the variable of Get and Set
- * variable ("Set variable: retries"), the parameter of Get parameter, the value of a Literal.
+ * What a node is: the title of its type, with what the settings of the node name: the variable of
+ * Get and Set variable ("Set variable: retries"), the parameter of Get parameter, the value of a
+ * Literal, the function of Call function.
  */
-function titleOf(descriptor: NodeDescriptor, node: Node): string {
+export function typeLineOf(graph: GraphView, node: Node): string {
+  const descriptor = graph.catalog.get(node.type);
+  if (descriptor === undefined) return node.type;
+  const called = graph.function(calledFunction(node) ?? "")?.name;
+  if (called !== undefined) return `${descriptor.title}: ${called}`;
   const binding = Object.values(descriptor.type_bindings ?? {})[0];
   if (binding === undefined) return descriptor.title;
   const named = node.config?.[binding.from === "config" ? "value" : binding.config];
   const text = typeof named === "string" ? named : (JSON.stringify(named) ?? "");
   if (text === "") return descriptor.title;
-  const shown = text.length > TITLE_VALUE_LENGTH ? `${text.slice(0, TITLE_VALUE_LENGTH)}…` : text;
+  const shown = text.length > VALUE_LENGTH ? `${text.slice(0, VALUE_LENGTH)}…` : text;
   return `${descriptor.title}: ${shown}`;
 }
 
 function canvasNode(graph: GraphView, node: Node, fallback: Orientation): TestcaseCanvasNode {
   const place = graph.layout?.nodes[node.id];
   const pins = graph.pins(node.id);
-  // A node that calls a function has the name of the function.
-  const called = graph.function(calledFunction(node) ?? "")?.name;
+  const title = nodeName(graph, node);
+  const typeLine =
+    node.type === COMMENT_TYPE || REROUTE_TYPES.has(node.type)
+      ? undefined
+      : typeLineOf(graph, node);
   const shared = {
     node,
-    title: node.title ?? called ?? (pins.found ? titleOf(pins.descriptor, node) : node.type),
+    title,
+    ...(typeLine === undefined ? {} : { typeLine }),
     category: graph.catalog.category(node.type) ?? "",
     orientation: place?.orientation ?? fallback,
   };
@@ -278,6 +284,7 @@ function canvasNode(graph: GraphView, node: Node, fallback: Orientation): Testca
     id: node.id,
     type: NODE_TYPE,
     position: { x: place?.x ?? 0, y: place?.y ?? 0 },
+    ariaLabel: typeLine === undefined ? title : `${title}, ${typeLine}`,
     // A comment box has the size the user gave it; every other node is as large as its content.
     ...(node.type === COMMENT_TYPE
       ? {
@@ -307,6 +314,7 @@ function canvasGroup(graph: GraphView, { group, pins }: CollapsedGroup): GroupCa
     id: groupNodeId(group.id),
     type: GROUP_TYPE,
     position: cornerOf(graph, group),
+    ariaLabel: group.name,
     data: {
       group,
       title: group.name,
@@ -354,6 +362,7 @@ function sameNode(one: CanvasBox, other: CanvasBox): boolean {
     a["node"] === b["node"] &&
     a["group"] === b["group"] &&
     a.title === b.title &&
+    a.typeLine === b.typeLine &&
     a.orientation === b.orientation &&
     a.problem === b.problem &&
     a.pins.length === b.pins.length &&
@@ -409,6 +418,12 @@ export function canvasEdges(
       ? { node, handle: handleId(side, pin) }
       : { node: groupNodeId(group), handle: handleId(side, groupPinId(node, pin)) };
   };
+  const nameOf = (node: string): string => {
+    const found = graph.node(node);
+    return (
+      graph.group(groupOfNode.get(node) ?? "")?.name ?? (found && nodeName(graph, found)) ?? node
+    );
+  };
   return graph.edges.flatMap(({ kind, from, to }) => {
     const source = shown(from, "output");
     const target = shown(to, "input");
@@ -417,8 +432,15 @@ export function canvasEdges(
     const pin = graph.pin({ node: from[0], pin: from[1], side: "output" });
     // A data edge has the color of the type it carries.
     const look = pin?.kind === "data" ? `edge-data type-${colorOf(pin.type)}` : `edge-${kind}`;
+    // Without it the library would say the ids of the two nodes to a screen reader.
+    const ariaLabel = `${nameOf(from[0])} → ${nameOf(to[0])}`;
     const old = before.get(id);
-    if (old?.class === look && old.source === source.node && old.target === target.node) {
+    if (
+      old?.class === look &&
+      old.source === source.node &&
+      old.target === target.node &&
+      old.ariaLabel === ariaLabel
+    ) {
       return [old];
     }
     return [
@@ -430,6 +452,7 @@ export function canvasEdges(
         target: target.node,
         targetHandle: target.handle,
         class: look,
+        ariaLabel,
         data: { kind },
         // The arrow head says which way the execution goes.
         ...(kind === "exec" ? { markerEnd: "arrowclosed" } : {}),

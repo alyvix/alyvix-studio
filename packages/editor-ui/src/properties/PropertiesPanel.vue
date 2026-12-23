@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import "./properties.css";
 import {
+  nodeName,
   scalarTypes,
   type GraphRef,
   type MeasureSettings,
@@ -90,6 +91,12 @@ const node = computed(() =>
   props.nodes.length === 1 && props.nodes[0] !== undefined
     ? view.value?.node(props.nodes[0])
     : undefined,
+);
+/** The name the node has without a title of its own. */
+const automaticName = computed(() =>
+  view.value === undefined || node.value === undefined
+    ? undefined
+    : nodeName(view.value, { ...node.value, title: "" }),
 );
 const pins = computed(() =>
   node.value === undefined ? undefined : view.value?.pins(node.value.id),
@@ -323,6 +330,7 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
           data-test="node-title"
           :label="t('properties.node_title')"
           :helper="t('properties.node_title_help')"
+          :placeholder="automaticName"
           :value="node.title ?? ''"
           :error="errors['title']"
           @commit="

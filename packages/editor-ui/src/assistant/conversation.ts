@@ -16,7 +16,12 @@ import {
   type ToolDefinition,
   type ToolResult,
 } from "@alyvix/assistant-tools";
-import type { GraphRef, TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
+import {
+  nodeName,
+  type GraphRef,
+  type TestcaseEditor,
+  type TestcaseModel,
+} from "@alyvix/graph-model";
 import type {
   AssistantAccess,
   AssistantEndReason,
@@ -166,10 +171,8 @@ export function selectionNote(
       : `the function ${shown?.definition?.name ?? graph.id} (id ${graph.id})`;
   const nodes = selection.slice(0, MAX_NOTED_NODES).map((id) => {
     const node = shown?.node(id);
-    if (node === undefined) return id;
-    return node.title === undefined
-      ? `${id} (${node.type})`
-      : `${id} (${node.type}, "${node.title}")`;
+    if (shown === undefined || node === undefined) return id;
+    return `${id} (${node.type}, "${nodeName(shown, node)}")`;
   });
   const more = selection.length - nodes.length;
   const selected =

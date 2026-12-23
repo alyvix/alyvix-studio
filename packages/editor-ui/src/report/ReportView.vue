@@ -4,6 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import {
+  nodeName,
   TestcaseEditor,
   type EventGraphId,
   type GraphRef,
@@ -23,7 +24,6 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import { titleOf } from "../app/find.js";
 import { edgeId, groupNodeId } from "../canvas/adapter.js";
 import EdgeMarker from "../canvas/EdgeMarker.vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
@@ -151,7 +151,7 @@ function nameOf(step: NodeRef): string {
   const target = refOf(step.graph);
   const view = target === undefined ? undefined : model.graph(target);
   const node = view?.node(step.node);
-  return view === undefined || node === undefined ? step.node : titleOf(view, node);
+  return view === undefined || node === undefined ? step.node : nodeName(view, node);
 }
 
 function nodeOf(step: NodeRef): Node | undefined {

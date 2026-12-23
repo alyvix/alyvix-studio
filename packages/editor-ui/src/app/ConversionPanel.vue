@@ -3,14 +3,16 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import type { TestcaseModel } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { notesByKind, type ConversionNote, type NoteKind } from "./conversion.js";
+import { placeName } from "./names.js";
 
 // The report of the conversion of an imported script: its notes, by kind, with the line of the
 // script each one is about. A note about a node leads to it.
 
-const props = defineProps<{ notes: readonly ConversionNote[] }>();
+const props = defineProps<{ notes: readonly ConversionNote[]; model: TestcaseModel }>();
 const emit = defineEmits<{ choose: [note: ConversionNote] }>();
 const { t } = useTranslation();
 
@@ -30,6 +32,14 @@ const summary = computed(() => {
     info: count("info"),
   });
 });
+
+/** The runtime names only the node: the ids of a converted test case are not used twice. */
+function placeOf(node: string): string {
+  const graph = props.model.graphs.find((each) => each.node(node) !== undefined);
+  return graph === undefined
+    ? t("place.node_gone")
+    : placeName(props.model, { graph: graph.ref.id, node }, t);
+}
 </script>
 
 <template>
@@ -62,7 +72,9 @@ const summary = computed(() => {
                 }}
               </span>
               <span>{{ note.message }}</span>
-              <span v-if="note.node !== undefined" class="conversion__node">{{ note.node }}</span>
+              <span v-if="note.node !== undefined" class="conversion__node">{{
+                placeOf(note.node)
+              }}</span>
             </button>
           </li>
         </ul>

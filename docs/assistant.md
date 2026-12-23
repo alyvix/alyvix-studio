@@ -102,7 +102,7 @@ that the tool was not done, and shows those words only to who opens _What the as
   the test case, the graph the user looks at and the selected nodes, and what the tools answer;
   never the value of a secret, never a picture.
 - **"This node".** Each message of the user goes with a note (`selectionNote`): the open graph
-  and at most 20 selected nodes with id, type and title. It sits in the history before the text,
+  and at most 20 selected nodes with id, type and name. It sits in the history before the text,
   so the history says what was selected when; the panel shows only the text.
 - **Three switches**, off at the start of each conversation: _Apply changes without asking_
   (`autoApply`: no review), _Let the assistant read the page of the browser_

@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import {
   literalProblem,
+  nodeName,
   parameterReadType,
   typeFits,
   type DataPin,
@@ -105,9 +106,8 @@ const from = computed(() => {
   if (found === undefined) return undefined;
   const [nodeId, pinId] = found.from;
   const node = props.graph.node(nodeId);
-  const pins = props.graph.pins(nodeId);
-  const title = node?.title ?? (pins.found ? pins.descriptor.title : nodeId);
-  return t("properties.source.connected", { node: title, pin: pinId.replaceAll("_", " ") });
+  const name = node === undefined ? nodeId : nodeName(props.graph, node);
+  return t("properties.source.connected", { node: name, pin: pinId.replaceAll("_", " ") });
 });
 
 function write(next: InputSource | null): void {

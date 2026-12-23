@@ -200,7 +200,11 @@ describe("the window", () => {
       .locator('[data-type="web.goto"]')
       .dragTo(page.locator(".graph-canvas"), { targetPosition: { x: 60, y: 60 } });
     await page.waitForSelector(canvasNode("n2"));
-    expect(await page.textContent(`${canvasNode("n2")} .testcase-node__title`)).toBe("Go to");
+    // The name of the node, given automatically, and its type at the bottom of its block.
+    expect(await page.textContent(`${canvasNode("n2")} .testcase-node__title`)).toBe("Go to 2");
+    expect((await page.textContent(`${canvasNode("n2")} .testcase-node__type`))?.trim()).toBe(
+      "Go to",
+    );
 
     await page.click('[data-test="undo"]');
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
@@ -254,14 +258,15 @@ describe("the window", () => {
 
     // The node that calls the function has its name; a double click opens the function.
     const titles = page.locator(".testcase-node__title");
-    await titles.getByText("Function", { exact: true }).dblclick();
+    const call = titles.getByText(/^Function \d+$/);
+    await call.dblclick();
     const tab = page.locator('[role="tab"][data-test^="function-"]');
     await expect.poll(() => tab.getAttribute("aria-selected")).toBe("true");
     expect(await tab.textContent()).toContain("Function");
     expect(await page.getAttribute('[data-test="graph-main"]', "aria-selected")).toBe("false");
     await expect
       .poll(async () => (await titles.allTextContents()).sort())
-      .toEqual(["Function entry", "Go to", "Return"]);
+      .toEqual(["Function entry", "Go to 2", "Return 4"]);
 
     // With nothing selected, the panel shows the function: its name is the name of its tab.
     const panel = '[data-test="properties"]';
@@ -310,7 +315,7 @@ describe("the window", () => {
     await page.click('[data-test^="close-function-"]');
     expect(await tab.count()).toBe(0);
     expect(await page.getAttribute('[data-test="graph-main"]', "aria-selected")).toBe("true");
-    await titles.getByText("Function", { exact: true }).dblclick();
+    await call.dblclick();
     await expect.poll(() => tab.count()).toBe(1);
 
     // Without the function there is nothing to show in its tab.
@@ -319,7 +324,7 @@ describe("the window", () => {
     expect(await page.getAttribute('[data-test="graph-main"]', "aria-selected")).toBe("true");
     await expect
       .poll(async () => (await titles.allTextContents()).sort())
-      .toEqual(["Go to", "Start"]);
+      .toEqual(["Go to 2", "Start"]);
     await page.click('[data-test="undo"]');
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(1);
   });
@@ -352,7 +357,13 @@ describe("the window", () => {
     await item("variable::total").dragTo(canvas, { targetPosition: { x: 260, y: 60 } });
     await page.waitForSelector(canvasNode("n3"));
     expect((await titles.allTextContents()).sort()).toEqual([
-      "Function",
+      "Function 2",
+      "Get variable 3",
+      "Start",
+    ]);
+    const types = await page.locator(".testcase-node__type").allTextContents();
+    expect(types.map((type) => type.trim()).sort()).toEqual([
+      "Call function: Function",
       "Get variable: total",
       "Start",
     ]);
@@ -421,7 +432,7 @@ describe("the window", () => {
     await page.mouse.click(canvas.x + canvas.width - 200, canvas.y + 200);
     await page.keyboard.press(`${MAIN}+V`);
     await expect.poll(() => page.locator(".vue-flow__node").count()).toBe(2);
-    expect(await page.textContent(`${canvasNode("n2")} .testcase-node__title`)).toBe("Go to");
+    expect(await page.textContent(`${canvasNode("n2")} .testcase-node__title`)).toBe("Go to 2");
 
     await started.application.evaluate(({ clipboard }) => clipboard.writeText("Hello"));
     await page.keyboard.press(`${MAIN}+V`);
@@ -1143,9 +1154,9 @@ describe("the panel of the assistant", () => {
     expect(
       await page.locator('[data-test="assistant-review-changes"] li').allTextContents(),
     ).toEqual([
-      "Add the node “Go to” to “Main”",
-      "Add the node “Click” to “Main”",
-      "Connect “Go to” (then) to “Click” (in)",
+      "Add the node “Go to open” to “Main”",
+      "Add the node “Click press” to “Main”",
+      "Connect “Go to open” (then) to “Click press” (in)",
     ]);
     await page.waitForSelector(`[data-test="assistant-review-after"] ${canvasNode("press")}`);
     expect(
@@ -2430,6 +2441,10 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await expect.poll(name).toBe("broken");
     const problem = page.locator('[data-test="problem"]', { hasText: "has no value" });
     await problem.waitFor();
+    // It names the graph as its tab does and the node as its block does.
+    expect((await problem.locator('[data-test="problem-place"]').textContent())?.trim()).toBe(
+      "Main › Fill 3",
+    );
 
     await page.click('[data-test="graph-fail"]');
     await page.waitForSelector(canvasNode("f1"));
@@ -2475,7 +2490,7 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await node.locator(".testcase-node__title").click();
     await page.selectOption('[data-test="config-variable"] select', "retries");
     await expect
-      .poll(() => node.locator(".testcase-node__title").textContent())
+      .poll(() => node.locator(".testcase-node__type").textContent())
       .toContain("Set variable: retries");
     await expect.poll(() => problems("There is no variable").count()).toBe(0);
     await page.click('[data-test="left-nodes"]');
@@ -4550,6 +4565,38 @@ logic = {
 testcase.save(testcase.new(logic), Path(file))
 `;
 
+// A page and two Click nodes without titles, one after the other.
+const TWO_CLICKS = `
+import sys
+from pathlib import Path
+from alyvix import testcase
+site, file = sys.argv[1:3]
+def click(name):
+    return {"id": name, "type": "web.click", "measure": {"enabled": True},
+            "inputs": {"locator": {"value": {"strategy": "css", "value": "main p"}}}}
+nodes = [{"id": "n1", "type": "flow.start"},
+         {"id": "n2", "type": "web.goto", "title": "Open the cart", "inputs": {"url": {"value": site}}},
+         click("n3"), click("n4")]
+edges = [{"kind": "exec", "from": [a["id"], "then"], "to": [b["id"], "in"]}
+         for a, b in zip(nodes, nodes[1:])]
+def only_start(name):
+    return {"nodes": [{"id": name, "type": "flow.start"}], "edges": []}
+logic = {
+    "format": 1,
+    "settings": {
+        "browser": {"engine": "chromium", "viewport": {"width": 800, "height": 600},
+                    "device_scale_factor": 1, "locale": "en-US"},
+        "screenshots": {"on_success": False, "on_failure": False, "definition": False},
+        "artifacts": {"video": "off", "network_log": "off", "diagnostic_trace": "off"},
+        "measures": {"default_detail": "basic", "timing_source": "wall", "declared_from_code": True},
+    },
+    "parameters": [], "variables": [],
+    "graphs": {"main": {"nodes": nodes, "edges": edges}, "fail": only_start("f1"), "exit": only_start("e1")},
+    "functions": {},
+}
+testcase.save(testcase.new(logic), Path(file))
+`;
+
 describe.skipIf(realPython === "")("the report of a run of this computer, with a runtime", () => {
   let started: Started;
   let page: Page;
@@ -4701,6 +4748,44 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
     expect(await page.locator(keep).count()).toBe(0);
     await page.click('[data-test="report-close"]');
   });
+
+  test("two nodes without titles have the same names on the canvas, in the Run panel, in the Measures panel and in the report", async () => {
+    const file = join(folder, "clicks.alyvix");
+    await promisify(execFile)(realPython, ["-I", "-c", TWO_CLICKS, site, file]);
+    await answerDialogs(started.application, { open: file, discard: true });
+    await page.click('[data-test="file-open"]');
+    await expect.poll(name).toBe("clicks");
+    await page.waitForSelector(`.graph-canvas[aria-busy="false"] ${canvasNode("n4")}`, {
+      timeout: 30_000,
+    });
+    const nameOf = (id: string): Promise<string | null> =>
+      page.textContent(`${canvasNode(id)} .testcase-node__name`);
+    expect([await nameOf("n2"), await nameOf("n3"), await nameOf("n4")]).toEqual([
+      "Open the cart",
+      "Click 3",
+      "Click 4",
+    ]);
+
+    await page.click('[data-test="run-start"]');
+    await page.click('[data-test="run-confirm"]');
+    await page.waitForSelector('[data-test="run-state"][data-phase="finished"]', {
+      timeout: 90_000,
+    });
+    expect(await page.textContent('[data-test="run-state"]')).toBe("Passed");
+    const texts = async (selector: string): Promise<string[]> =>
+      (await page.locator(selector).allTextContents()).map((text) => text.trim());
+    const named = ["Main", "Open the cart", "Click 3", "Click 4", "Exit"];
+    expect(await texts('[data-test="run-span"] .run-panel__name')).toEqual(["clicks", ...named]);
+    await page.click('[data-test="bottom-measures"]');
+    expect(await texts('[data-test="measure"] .measures__name')).toEqual(named);
+
+    await page.click('[data-test="bottom-run"]');
+    await page.click('[data-test="run-replay"]');
+    await page.waitForSelector('[data-test="report-view"]', { timeout: 30_000 });
+    await page.click('[data-test="report-tab-transactions"]');
+    expect(await texts(".transactions__name")).toEqual(["Open the cart", "Click 3", "Click 4"]);
+    await page.click('[data-test="report-close"]');
+  }, 120_000);
 });
 
 describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () => {
@@ -6388,11 +6473,11 @@ describe.skipIf(realPython === "")("a recording from Studio, with a runtime", ()
     // The browser opens the address: two nodes come without any action of the user, and the
     // canvas shows the last one.
     await page.waitForSelector(`${canvasNode("n3")}.selected`, { timeout: 45_000 });
-    expect(await title("n3")).toBe("Expect URL");
+    expect(await title("n3")).toBe("Expect URL 3");
     expect(await page.isDisabled('[data-test="file-open"]')).toBe(true);
     await page.click('[data-test="zoom-to-fit"]');
     await expect.poll(nodes).toBe(3);
-    expect(await title("n2")).toBe("Go to");
+    expect(await title("n2")).toBe("Go to 2");
     await expect.poll(edges).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
 
     await page.click('[data-test="record-stop"]');
@@ -6650,7 +6735,7 @@ describe.skipIf(realPython === "")("definition screenshots, with a runtime", () 
 
     await page.click('[data-test="left-screenshots"]');
     await expect.poll(rows).toBe(2);
-    expect(await page.textContent('[data-test="screenshots"]')).toContain("(n2)");
+    expect(await page.textContent('[data-test="screenshots"]')).toContain("Used by Go to 2");
     await page.locator('[data-test="screenshot-choose"]').first().click();
     await page.waitForSelector('[data-test="screenshot-shown"] img');
 
@@ -6677,7 +6762,7 @@ describe.skipIf(realPython === "")("definition screenshots, with a runtime", () 
   });
 
   test("deleting a screenshot that a node uses asks first, clears the node, and one undo brings both back", async () => {
-    const row = page.locator('[data-test="screenshot-row"]', { hasText: "(n2)" });
+    const row = page.locator('[data-test="screenshot-row"]', { hasText: "Go to 2" });
     await row.locator('[data-test="screenshot-delete"]').click();
     await page.waitForSelector('[data-test="screenshot-in-use"]');
     await page.click('[data-test="screenshot-keep"]');
@@ -6778,6 +6863,12 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     `[data-nodeid="${node}"][data-handleid="${side}:${id}"]`;
   const select = (node: string, modifiers: ("ControlOrMeta" | "Shift")[] = []): Promise<void> =>
     page.click(`${canvasNode(node)} .testcase-node__title`, { modifiers });
+  /** Brings one node of a graph on screen to a zoom that shows all of it: not the far view. */
+  async function near(node: string): Promise<void> {
+    await page.click('[data-test="zoom-to-fit"]');
+    await select(node);
+    await page.click('[data-test="zoom-to-selection"]');
+  }
   /** Types into a field and leaves it, as a user does. */
   async function type(selector: string, text: string): Promise<void> {
     await page.fill(selector, text);
@@ -7058,6 +7149,7 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     await page.click('[data-test="graph-main"]');
     await page.click('[data-test="zoom-to-fit"]');
     await expect.poll(edges).toContain("n3.then>n4.in");
+    await near("n4");
     const thumbnail = `${canvasNode("n4")} [data-test="node-thumbnail"]`;
     await page.waitForSelector(`${thumbnail} img`, { timeout: 30_000 });
     expect(await page.getAttribute(`${thumbnail} img`, "src")).toMatch(
@@ -7119,7 +7211,7 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     await answerDialogs(started.application, { open: file });
     await page.click('[data-test="file-open"]');
     await page.waitForSelector(canvasNode("n4"));
-    await page.click('[data-test="zoom-to-fit"]');
+    await near("n4");
     const sentence = "but the viewport of the test case gives pictures of 1024 × 768 pixels";
     const mark = `${canvasNode("n4")} [data-test="node-capture-warning"]`;
     await expect.poll(() => page.textContent(mark)).toContain("Warnings of the picture: 1");

@@ -56,13 +56,20 @@ test("each change is a sentence with the names that the canvas shows", async () 
       position: { x: 600, y: 200 },
     });
     await tools.call("write_code_node", { node: "sum", code: "x = 1\n" });
+    // The test case gives the id, and so the name, of a node that comes without one.
+    await tools.call("add_node", {
+      graph: main,
+      node: { type: "web.click" },
+      position: { x: 900, y: 200 },
+    });
   });
 
   expect(changeSentences(proposal, translate)).toEqual([
     "Add the node “Open the shop” to “Main”",
-    "Add the node “Click” to “Main”",
-    "Connect “Open the shop” (then) to “Click” (in)",
+    "Add the node “Click press” to “Main”",
+    "Connect “Open the shop” (then) to “Click press” (in)",
     "Add the node “Sum” to “Main”",
+    "Add the node “Click 5” to “Main”",
     "Change the code of “Sum”",
   ]);
   expect(codeNodeName(proposal, "code/sum.py", translate)).toBe("Sum");

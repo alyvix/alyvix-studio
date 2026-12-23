@@ -6,6 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import "@xyflow/vue/dist/base.css";
 import "./canvas.css";
 import {
+  calledFunction,
   canBeAdded,
   copyNodes,
   pasteCommands,
@@ -54,7 +55,6 @@ import { NODE_DRAG_TYPE } from "../palette/palette.js";
 import {
   actionsOf,
   addConnectedCommands,
-  calledFunction,
   canConnect,
   canvasEdges,
   canvasNodes,

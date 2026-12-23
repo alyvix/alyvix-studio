@@ -3,12 +3,17 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TestcaseEditor, TestcaseModel, type Command, type GraphRef } from "@alyvix/graph-model";
+import {
+  calledFunction,
+  TestcaseEditor,
+  TestcaseModel,
+  type Command,
+  type GraphRef,
+} from "@alyvix/graph-model";
 import { expect, test } from "vitest";
 import {
   actionsOf,
   addConnectedCommands,
-  calledFunction,
   canConnect,
   canvasEdges,
   canvasNodes,
@@ -77,7 +82,9 @@ test("a graph becomes the nodes of the canvas, with their place, title, pins and
     "vertical",
     "horizontal",
   ]);
-  expect(nodes[1]?.data).toMatchObject({ title: "Go to", category: "web" });
+  expect(nodes[1]?.data).toMatchObject({ title: "Go to 2", typeLine: "Go to", category: "web" });
+  // A screen reader gets the name and the type.
+  expect(nodes[1]?.ariaLabel).toBe("Go to 2, Go to");
   expect(nodes[1]?.data).toHaveProperty("node.type", "web.goto");
   expect(nodes[1]?.data).not.toHaveProperty("problem");
 
@@ -214,7 +221,12 @@ test("a node of a type the editor does not know is drawn without pins, with the 
   if (second !== undefined) second.type = "web.teleport";
   const model = TestcaseModel.load(testcase, fixture("layout.json"));
   const node = canvasNodes(model.graph(main) ?? mainOf(portalLogin()))[1];
-  expect(node?.data).toMatchObject({ title: "web.teleport", pins: [], problem: "unknown_type" });
+  expect(node?.data).toMatchObject({
+    title: "web.teleport 2",
+    typeLine: "web.teleport",
+    pins: [],
+    problem: "unknown_type",
+  });
 });
 
 test("an edge of the graph names the handles of its two pins and says how it is drawn", () => {
@@ -227,6 +239,7 @@ test("an edge of the graph names the handles of its two pins and says how it is 
       target: "n2",
       targetHandle: "input:in",
       class: "edge-exec",
+      ariaLabel: "Start → Go to 2",
       markerEnd: "arrowclosed",
       data: { kind: "exec" },
     },
@@ -237,6 +250,7 @@ test("an edge of the graph names the handles of its two pins and says how it is 
       target: "n3",
       targetHandle: "input:in",
       class: "edge-exec",
+      ariaLabel: "Go to 2 → Fill 3",
       markerEnd: "arrowclosed",
       data: { kind: "exec" },
     },
@@ -255,6 +269,7 @@ test("an edge of the graph names the handles of its two pins and says how it is 
     target: "log",
     targetHandle: "input:message",
     class: "edge-data type-string",
+    ariaLabel: "Get text text → Log log",
     data: { kind: "data" },
   });
 });
@@ -647,14 +662,23 @@ test("the context menu offers what can be done with a node or a group", () => {
   const node = mainOf(editor).node(call);
   expect(node !== undefined && calledFunction(node)).toBe("login");
   // The node has the name of its function, until the user gives it a title of its own.
-  expect(canvasNodes(mainOf(editor)).at(-1)?.data.title).toBe("Login");
+  const drawn = () => canvasNodes(mainOf(editor)).at(-1)?.data;
+  expect(drawn()).toMatchObject({ title: "Login 4", typeLine: "Call function: Login" });
   const rename: Command = {
     type: "update_function",
     function: "login",
     changes: { name: "Sign in" },
   };
   expect(editor.execute(rename).ok).toBe(true);
-  expect(canvasNodes(mainOf(editor)).at(-1)?.data.title).toBe("Sign in");
+  expect(drawn()).toMatchObject({ title: "Sign in 4", typeLine: "Call function: Sign in" });
+  const title: Command = {
+    type: "update_node",
+    graph: main,
+    node: call,
+    changes: { title: "Enter the shop" },
+  };
+  expect(editor.execute(title).ok).toBe(true);
+  expect(drawn()).toMatchObject({ title: "Enter the shop", typeLine: "Call function: Sign in" });
   const start = mainOf(editor).node("n1");
   expect(start !== undefined && calledFunction(start)).toBeUndefined();
 });
@@ -720,7 +744,7 @@ test("a comment box has the size the user gave it, or a size of its own", () => 
   expect(nodes.find((box) => box.id === "n2")).not.toHaveProperty("width");
 });
 
-test("a new node has the settings its type needs, and its title shows what they name", () => {
+test("a new node has the settings its type needs, and its type line shows what they name", () => {
   const editor = portalLogin();
   const add = (type: string, config?: Record<string, unknown>) => {
     const result = editor.execute({
@@ -740,10 +764,10 @@ test("a new node has the settings its type needs, and its title shows what they 
   const graph = mainOf(editor);
   expect(graph.node(literal)?.config).toEqual({ type: "string", value: "" });
   expect(graph.node(code)?.config).toEqual({ inputs: [], outputs: [] });
-  const titles = new Map(canvasNodes(graph, []).map((box) => [box.id, box.data.title]));
-  expect(titles.get(set)).toBe("Set variable: retries");
-  expect(titles.get(unnamed)).toBe("Get variable");
-  expect(titles.get(literal)).toBe("Literal");
+  const types = new Map(canvasNodes(graph, []).map((box) => [box.id, box.data.typeLine]));
+  expect(types.get(set)).toBe("Set variable: retries");
+  expect(types.get(unnamed)).toBe("Get variable");
+  expect(types.get(literal)).toBe("Literal");
 
   editor.execute({
     type: "update_node",
@@ -752,5 +776,5 @@ test("a new node has the settings its type needs, and its title shows what they 
     changes: { config: { type: "integer", value: 42 } },
   });
   const changed = canvasNodes(mainOf(editor), []).find((box) => box.id === literal);
-  expect(changed?.data.title).toBe("Literal: 42");
+  expect(changed?.data.typeLine).toBe("Literal: 42");
 });

@@ -11,6 +11,7 @@ import type { NodeCatalog } from "./catalog.js";
 import { Refused, withGraph } from "./command-support.js";
 import type { InputSource, Node, Testcase } from "./generated/spec-types.js";
 import type { GraphView, TestcaseModel } from "./model.js";
+import { nodeName } from "./names.js";
 
 /** How a name is used: as a variable, as a parameter, or in a template, which takes both. */
 type NameUse = "variable" | "parameter" | "template";
@@ -172,7 +173,7 @@ export function withNamesKept(
     const scope = graph.ref.kind === "function" ? graph.ref.id : undefined;
     let changed = false;
     const nodes = graph.nodes.map((node) => {
-      const where = `the node ${node.id} of ${graphLabel(before, graph)}`;
+      const where = `the node “${nodeName(graph, node)}” of ${graphLabel(before, graph)}`;
       const renamed = renamedNode(node, after.catalog, (use, name) =>
         kept(scope, use, name, where),
       );

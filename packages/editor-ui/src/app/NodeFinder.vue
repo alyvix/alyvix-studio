@@ -3,10 +3,11 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import type { GraphRef, TestcaseModel } from "@alyvix/graph-model";
+import type { TestcaseModel } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed, ref, useId, useTemplateRef } from "vue";
 import { findNodes, type FoundNode } from "./find.js";
+import { graphName } from "./names.js";
 
 // The search for a node in every graph of the test case, in the top bar. Choosing a result shows
 // the node on the canvas.
@@ -21,11 +22,6 @@ const query = ref("");
 const open = ref(false);
 const active = ref(0);
 const results = computed(() => (open.value ? findNodes(props.model, query.value) : []));
-
-function graphName({ kind, id }: GraphRef): string {
-  if (kind === "function") return props.model.function(id)?.name ?? id;
-  return { main: t("graphs.main"), fail: t("graphs.fail"), exit: t("graphs.exit") }[id];
-}
 
 function choose(found: FoundNode | undefined): void {
   if (found === undefined) return;
@@ -98,9 +94,9 @@ defineExpose({ focus: () => box.value?.focus() });
         :aria-selected="index === active"
         @mousedown.prevent="choose(found)"
       >
-        <span>{{ found.title }}</span>
+        <span>{{ found.name }}</span>
         <span class="node-finder__where">{{
-          $t("find.where", { graph: graphName(found.graph), type: found.type })
+          $t("find.where", { graph: graphName(model, found.graph, t), type: found.type })
         }}</span>
       </li>
       <li v-if="results.length === 0" class="node-finder__none" role="presentation">

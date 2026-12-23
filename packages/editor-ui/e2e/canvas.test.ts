@@ -127,8 +127,8 @@ describe("a small graph", () => {
 
     expect(await page.locator(".testcase-node__title").allTextContents()).toEqual([
       "Start",
-      "Go to",
-      "Fill",
+      "Go to 2",
+      "Fill 3",
     ]);
     expect(await page.locator(`${node("n2")} .node-pins__label`).allTextContents()).toEqual([
       "url",
@@ -158,6 +158,98 @@ describe("a small graph", () => {
     expect((await shape(pin("n2", "input", "in"))).clipPath).toContain("polygon");
 
     expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the block of a node has its name on top and its type at the bottom, above its lower pins", async () => {
+    const main = { kind: "event", id: "main" } as const;
+    const long = "Type the number of the order that the shop gave after the payment";
+    const added = await page.evaluate(
+      ([graph, title]) =>
+        window.canvasTest?.execute(
+          { type: "add_function", function: { id: "login", name: "Log in" } },
+          {
+            type: "add_node",
+            graph,
+            node: { id: "n4", type: "flow.call_function", config: { function: "login" } },
+            position: { x: 400, y: 0 },
+          },
+          {
+            type: "add_node",
+            graph,
+            node: { id: "submit", type: "web.click" },
+            position: { x: 400, y: 300 },
+          },
+          { type: "update_node", graph, node: "n3", changes: { title } },
+        ),
+      [main, long] as const,
+    );
+    expect(added).toBe(true);
+    const block = (id: string) =>
+      page.locator(node(id)).evaluate((element) => {
+        const name = element.querySelector(".testcase-node__name");
+        const type = element.querySelector(".testcase-node__type");
+        const box = element.querySelector(".testcase-node")?.getBoundingClientRect();
+        const line = type?.getBoundingClientRect();
+        const text = document.createRange();
+        if (name === null || type === null || box === undefined || line === undefined) {
+          throw new Error("the block has no name or no type");
+        }
+        text.selectNodeContents(type);
+        const words = text.getBoundingClientRect();
+        const lower = [...element.querySelectorAll(".node-pins--bottom .pin, .node-pins__label")];
+        return {
+          name: name.textContent.trim(),
+          type: type.textContent.trim(),
+          said: element.getAttribute("aria-label"),
+          // Whole names, for the pointer, also where the block cuts them.
+          title: name.getAttribute("title"),
+          width: box.width,
+          under: line.top >= name.getBoundingClientRect().bottom,
+          inside: line.bottom <= box.bottom && words.left >= box.left,
+          covers: lower.some((pin) => {
+            const part = pin.getBoundingClientRect();
+            return (
+              part.left < words.right &&
+              part.right > words.left &&
+              part.top < words.bottom &&
+              part.bottom > words.top
+            );
+          }),
+        };
+      });
+    const placed = { under: true, inside: true, covers: false };
+    await page.waitForSelector(node("submit"));
+    // n1, n2, n4 and submit are vertical, n3 is horizontal.
+    expect(await block("n1")).toMatchObject({ name: "Start", type: "Start", ...placed });
+    expect(await block("n2")).toMatchObject({
+      name: "Go to 2",
+      type: "Go to",
+      said: "Go to 2, Go to",
+      ...placed,
+    });
+    expect(await block("n4")).toMatchObject({
+      name: "Log in 4",
+      type: "Call function: Log in",
+      ...placed,
+    });
+    expect(await block("submit")).toMatchObject({ name: "Click submit", type: "Click", ...placed });
+    await expect.poll(() => block("n3")).toMatchObject({ title: long, type: "Fill", ...placed });
+    expect((await block("n3")).width).toBeLessThan(340);
+    // A new name of the function reaches the block of its call.
+    await page.evaluate(() =>
+      window.canvasTest?.execute({
+        type: "update_function",
+        function: "login",
+        changes: { name: "Sign in" },
+      }),
+    );
+    await expect
+      .poll(() => block("n4"))
+      .toMatchObject({
+        name: "Sign in 4",
+        type: "Call function: Sign in",
+      });
     expect(started.errors).toEqual([]);
   });
 
@@ -332,9 +424,10 @@ describe("a small graph", () => {
     await page.waitForSelector(".graph-canvas--far");
     expect(await page.locator(".testcase-node__title").allTextContents()).toEqual([
       "Start",
-      "Go to",
-      "Fill",
+      "Go to 2",
+      "Fill 3",
     ]);
+    expect(await countOf(page, ".testcase-node__type")).toBe(0);
     expect(await countOf(page, ".node-pins__label")).toBe(0);
     expect(await countOf(page, ".pin--data")).toBe(0);
     // The execution edges still have their ends.
@@ -722,6 +815,9 @@ describe("groups and functions", () => {
     await page.waitForSelector(node("group:g1"));
     expect((await graph(page)).groups.g1).toEqual({ nodes: ["n2", "n3"], collapsed: true });
     expect(await page.textContent(title("group:g1"))).toBe("Login");
+    expect((await page.textContent(`${node("group:g1")} .testcase-node__type`))?.trim()).toBe(
+      "Group",
+    );
     expect(await countOf(page, node("n2"))).toBe(0);
     expect(await countOf(page, frame("g1"))).toBe(0);
     // The edge from Start ends at the pin of the group that stands for the input of Go to.
@@ -800,7 +896,7 @@ describe("groups and functions", () => {
     const call = Object.keys(made.types).find((id) => made.types[id] === "flow.call_function");
     if (call === undefined) throw new Error("no node calls the function");
     expect(Object.values(made.types).sort()).toEqual(["flow.call_function", "flow.start"]);
-    expect(await page.textContent(title(call))).toBe("Function");
+    expect(await page.textContent(title(call))).toBe("Function 4");
 
     await page.dblclick(title(call));
     const functions = await page.evaluate(() => window.canvasTest?.functions());
@@ -1355,7 +1451,7 @@ describe("the outline", () => {
     await expect.poll(async () => (await graph(page)).types.n5).toBe("data.set_variable");
     expect((await nodeOf("n5"))?.config).toEqual({ variable: "order_total" });
     await page.waitForSelector(node("n5"));
-    expect(await page.textContent(`${node("n5")} .testcase-node__title`)).toContain(
+    expect(await page.textContent(`${node("n5")} .testcase-node__type`)).toContain(
       "Set variable: ",
     );
 
@@ -1364,7 +1460,7 @@ describe("the outline", () => {
     await page.click(`${outline} [data-test="outline-remove"]`);
     await expect
       .poll(() => page.textContent(`${outline} [data-test="outline-details"] [role="alert"]`))
-      .toContain("The variable order_total is still used by the node n4 of Main.");
+      .toContain("The variable order_total is still used by the node “Get variable 4” of Main.");
     expect(await variables()).toHaveLength(1);
 
     // A new name follows into both nodes, in one step.
@@ -1391,7 +1487,7 @@ describe("the outline", () => {
     await expect.poll(async () => (await nodeOf("n4"))?.config).toEqual({ function: "fn1" });
     expect((await nodeOf("n4"))?.type).toBe("flow.call_function");
     await page.waitForSelector(node("n4"));
-    expect(await page.textContent(`${node("n4")} .testcase-node__title`)).toBe("Function");
+    expect(await page.textContent(`${node("n4")} .testcase-node__title`)).toBe("Function 4");
 
     // The function is called: it cannot be removed, and the outline says why.
     await page.click(`${outline} [data-test="outline-remove"]`);
@@ -1404,7 +1500,7 @@ describe("the outline", () => {
     expect(await page.evaluate(() => window.canvasTest?.opened)).toEqual(["fn1"]);
     await expect
       .poll(async () => (await page.locator(".testcase-node__title").allTextContents()).sort())
-      .toEqual(["Function entry", "Return"]);
+      .toEqual(["Function entry", "Return 2"]);
     // The graph of a function lists its own variables.
     await page.click(`${outline} [data-test="outline-add-function-variable"]`);
     await page.waitForSelector(item("variable:fn1:variable1"));
@@ -1615,11 +1711,11 @@ describe("comfort", () => {
           await box(node("n2")),
           await box(node("n3")),
         ];
-        return Math.round(
+        return Math.abs(
           middle.y - (start.y + start.height) - (last.y - (middle.y + middle.height)),
         );
       })
-      .toBe(0);
+      .toBeLessThan(0.5);
     expect(await refusals()).toEqual([]);
     expect(started.errors).toEqual([]);
   });

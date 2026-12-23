@@ -32,6 +32,7 @@ import type {
   TestcaseFunction,
 } from "./generated/spec-types.js";
 import type { GraphView, TestcaseModel } from "./model.js";
+import { nodeName } from "./names.js";
 
 type Pin = readonly [node: string, pin: string];
 type Place = GraphLayout["nodes"][string];
@@ -76,7 +77,7 @@ function refuseFunctionVariables(graph: GraphView, node: Node): void {
   if (used !== undefined) {
     throw new Refused(
       "uses_function_variable",
-      `The node ${node.id} uses the variable ${String(used)} of this function.`,
+      `The node “${nodeName(graph, node)}” uses the variable ${String(used)} of this function.`,
     );
   }
 }

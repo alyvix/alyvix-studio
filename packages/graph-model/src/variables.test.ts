@@ -260,7 +260,7 @@ test("a name that a node uses for something else is refused, also when it is hid
     ok: false,
     reason: "name_conflict",
     message:
-      "After this change, the node read of Pay would read another variable or parameter named total.",
+      "After this change, the node “Get variable read” of Pay would read another variable or parameter named total.",
   });
 });
 
@@ -271,7 +271,7 @@ test("a variable or a parameter that is used cannot be removed; an unused one ca
     ok: false,
     reason: "variable_in_use",
     message:
-      "The variable order_total is still used by the node get of Main. Remove that use first.",
+      "The variable order_total is still used by the node “Get variable get” of Main. Remove that use first.",
   });
   expect(refused(target, { type: "remove_parameter", parameter: "password" })).toBe(
     "parameter_in_use",

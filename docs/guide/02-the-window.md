@@ -8,7 +8,7 @@
 | ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Top bar            | at the top         | The files (New, Open…, Save…), Run, Debug, Record, Settings and Assistant                                                            |
 | Name and state     | second line, left  | The name of the test case ("New test case" until you save it) and "Not saved" after a change                                         |
-| Find a node…       | second line        | Finds a node by its title, its type, its measure or its locator                                                                      |
+| Find a node…       | second line        | Finds a node by its name, its type, its measure or its locator                                                                       |
 | Undo, Redo         | second line        | Take back a change, or do it again                                                                                                   |
 | Left panel         | on the left        | **Nodes**: every type of node. **Outline**: graphs, functions, variables, parameters. **Screenshots**: the pictures of the test case |
 | Tabs of the graphs | above the canvas   | **Main**, **Fail** and **Exit**, then a tab for each function or code file you open                                                  |
@@ -25,6 +25,13 @@ A test case has three graphs:
 
 Each graph begins at its **Start** node.
 
+### The names of the nodes
+
+The block of a node shows its name on top and its type at the bottom. A new node has an automatic
+name, made of its type and a number, for example **Click 3**. To give it a name of your own, click
+it and fill in **Title** in the panel **Properties**. The tabs **Problems**, **Run** and
+**Measures** and the reports use the same names, so you always know which node they mean.
+
 ### Move around on the canvas
 
 - Turn the mouse wheel to zoom in and out.
@@ -33,7 +40,7 @@ Each graph begins at its **Start** node.
 - **Selection** (or the key F) shows the selected nodes.
 - The small map at the bottom left shows the whole graph. Drag in it to move the canvas.
 
-When you zoom far out, the nodes become plain boxes with their title only. This is the **far
+When you zoom far out, the nodes become plain boxes with their name only. This is the **far
 view**: it keeps a large graph fast.
 
 ![The far view: every node is a plain box](images/far-view.png)
@@ -50,13 +57,14 @@ This test case opens one page. It has two nodes: Start, which is there already, 
    with an arrow joins them.
 4. In the node **Go to**, click the field under **url** and type the address of the page, for
    example `http://localhost:8765`. Press Tab to leave the field.
-5. Click the title of the node. The panel **Properties** on the right shows the node: its
+5. Click the name of the node. The panel **Properties** on the right shows the node: its
    **Title**, and its inputs with **Source of the value** and **Value**.
 
 ![Start connected to Go to, with the address of the page](images/first-testcase.png)
 
 The panel **Problems** at the bottom says what is still wrong in the test case. "No problems
-found." means that the test case is ready to run.
+found." means that the test case is ready to run. A problem names its graph and its node, for
+example "Main › Fill 3"; click it to see the node.
 
 ### Save the test case
 

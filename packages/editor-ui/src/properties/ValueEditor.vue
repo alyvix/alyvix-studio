@@ -23,6 +23,8 @@ const props = defineProps<{
   minimum?: number | undefined;
   maximum?: number | undefined;
   helper?: string | undefined;
+  /** What an empty text field stands for. */
+  placeholder?: string | undefined;
   /** Why the caller did not write the last value. */
   error?: string | undefined;
 }>();
@@ -87,6 +89,7 @@ function commitText(): void {
     class="value-editor"
     :label="label"
     :helper-text="helperText"
+    :placeholder="placeholder"
     :inputmode="kind === 'text' || kind === 'datetime' ? undefined : 'decimal'"
     @change="commitText"
   >

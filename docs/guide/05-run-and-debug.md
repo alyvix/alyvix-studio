@@ -10,7 +10,7 @@
 
 ![The dialog Run the test case, with the parameter product](images/run-form.png)
 
-While the test case runs, you cannot change it. Each node shows its state above its title:
+While the test case runs, you cannot change it. Each node shows its state above its name:
 **Running**, **Passed**, **Warning**, **Critical**, **Failed** or **Not run**. The top bar shows
 **Pause** and **Stop**.
 
@@ -68,7 +68,7 @@ recording goes on, while a debug run waits at a node, or on a page that it opens
 
 Debugging runs the test case and stops it before chosen nodes, so you can look at the values.
 
-1. Set a **breakpoint**: click the left edge of the title of a node. A red dot shows the
+1. Set a **breakpoint**: click the left edge of the name of a node. A red dot shows the
    breakpoint. Click again to remove it.
 2. Click **Debug** in the top bar, give the parameters, and start the run.
 3. The run stops before the node. The node shows **Next**, and the top bar shows **Continue**,

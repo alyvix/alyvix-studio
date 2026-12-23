@@ -4,7 +4,12 @@
 // What the reading tools answer. Everything here comes from the documents of the test case, which
 // never hold the value of a secret: a secret parameter has no default in the file.
 
-import type { GraphRef, NodeDescriptor, TestcaseModel } from "@alyvix/graph-model";
+import {
+  nodeName,
+  type GraphRef,
+  type NodeDescriptor,
+  type TestcaseModel,
+} from "@alyvix/graph-model";
 
 type JsonObject = Readonly<Record<string, unknown>>;
 
@@ -26,11 +31,12 @@ export function outline(model: TestcaseModel): JsonObject {
             variables: graph.definition.variables ?? [],
           }),
       orientation: graph.layout?.orientation,
-      nodes: graph.nodes.map(({ id, type, title }) => ({
-        id,
-        type,
-        ...(title === undefined ? {} : { title }),
-        position: positionOf(graph.layout?.nodes[id]),
+      nodes: graph.nodes.map((node) => ({
+        id: node.id,
+        type: node.type,
+        ...(node.title === undefined ? {} : { title: node.title }),
+        name: nodeName(graph, node),
+        position: positionOf(graph.layout?.nodes[node.id]),
       })),
       edges: graph.edges,
       groups: graph.groups.map(({ id, name, nodes }) => ({ id, name, nodes })),

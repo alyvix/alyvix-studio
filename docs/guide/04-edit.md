@@ -34,11 +34,12 @@ a value from one node to another, for example the text that a node read from the
 
 ## Change the properties of a node
 
-Click the title of a node. The panel **Properties** on the right shows its settings:
+Click the name of a node. The panel **Properties** on the right shows its settings:
 
 ![The properties of the node Search](images/node-properties.png)
 
-- **Title**: the name on the node. Empty: the name of the node type.
+- **Title**: the name of the node. Empty: the automatic name that the field shows, made of the
+  type and the number of the node.
 - **Inputs**: for each input, **Source of the value** says where its value comes from:
   - **Value**: a value you type, for example an address or a locator.
   - **Parameter**: a parameter of the test case (see below).

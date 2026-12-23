@@ -465,7 +465,9 @@ test("the note about the selection goes to the assistant before the text, and th
   const [first] = nodeIds(editor.model);
   expect(first).toBeDefined();
   const note = selectionNote(editor.model, main, [first ?? ""]);
-  expect(note).toMatch(/^Note from Studio: the user looks at the event graph main; selected: /);
+  expect(note).toBe(
+    'Note from Studio: the user looks at the event graph main; selected: n1 (flow.start, "Start").',
+  );
   await conversation.send("Change this node.", note);
   expect(access.requests[0]?.messages).toEqual([
     { role: "user", text: `${note}\n\nChange this node.` },
