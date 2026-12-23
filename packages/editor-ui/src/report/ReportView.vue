@@ -11,7 +11,7 @@ import {
   type Node,
   type TestcaseModel,
 } from "@alyvix/graph-model";
-import { useReplay, type NodeRef, type ReplayStep } from "@alyvix/report-player";
+import { useReplay, wasStopped, type NodeRef, type ReplayStep } from "@alyvix/report-player";
 import { useTranslation } from "i18next-vue";
 import {
   computed,
@@ -79,6 +79,8 @@ const host = useHost();
 const EVENT_GRAPHS: readonly EventGraphId[] = ["main", "fail", "exit"];
 const model = props.report.model;
 const run = props.report.content.run;
+/** How the run ended: a run that was stopped did not fail. */
+const exit = wasStopped(run) ? "stopped" : run.exit;
 const editor = new TestcaseEditor(model);
 const replay = useReplay(props.report.content);
 const { timeline, moment, current, travel, statuses, groups, failure } = replay;
@@ -352,8 +354,8 @@ const started = computed(() =>
       <h2 class="report-view__title">{{ t("report.title") }}</h2>
       <span class="report-view__name" data-test="report-name">{{ run.testcase_name }}</span>
       <span class="report-view__when">{{ started }}</span>
-      <span class="report-view__exit" role="status" data-test="report-exit" :data-exit="run.exit">
-        {{ statusLabel(run.exit, t) }}
+      <span class="report-view__exit" role="status" data-test="report-exit" :data-exit="exit">
+        {{ statusLabel(exit, t) }}
       </span>
       <cv-button
         v-if="report.lastRun === true"
@@ -378,7 +380,7 @@ const started = computed(() =>
     </header>
     <!-- A report without the way of the run can have no failed step: it still says why. -->
     <p
-      v-if="failure !== undefined || run.error_message !== undefined"
+      v-if="failure !== undefined || (exit !== 'stopped' && run.error_message !== undefined)"
       class="report-view__failure"
       data-test="report-failure"
     >
@@ -537,6 +539,10 @@ const started = computed(() =>
 
 .report-view__exit[data-exit="failed"] {
   background: var(--canvas-status-failed);
+}
+
+.report-view__exit[data-exit="stopped"] {
+  background: var(--canvas-status-stopped);
 }
 
 .report-view__save {

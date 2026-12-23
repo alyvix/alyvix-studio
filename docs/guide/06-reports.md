@@ -26,6 +26,7 @@ The report covers the editor:
 - For a failed run, a red line says where and why: "Failed at "The cart has the product": …".
   The report opens at that step, with its picture in the tab **Step**; **Show where it failed**
   brings the replay back to it after you moved.
+- For a run that was stopped, the result is **Stopped**, not **Failed**: the report opens at its end.
 - The graphs of the run, with the state of each node. A report cannot be changed: close it and
   open the test case to change it.
 - The details of the run, in tabs, under the graph.
@@ -33,15 +34,15 @@ The report covers the editor:
 
 ## Replay the run
 
-| Control                          | What it does                                                            |
-| -------------------------------- | ----------------------------------------------------------------------- |
-| **Play**, **Pause**              | Plays the run on the graph, or stops the replay                         |
-| **Step back**, **Step forward**  | Goes one step back or forward                                           |
-| **To the start**, **To the end** | Goes to the first or the last step                                      |
-| **Speed**                        | Plays faster or slower                                                  |
-| **Skip waits**                   | On: the time in which a step only waited passes in a moment             |
-| **Go into functions**            | On: the replay shows the nodes inside each called function              |
-| The colored line                 | One block for each step, green or red. Click a block to go to that step |
+| Control                          | What it does                                                              |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| **Play**, **Pause**              | Plays the run on the graph, or stops the replay                           |
+| **Step back**, **Step forward**  | Goes one step back or forward                                             |
+| **To the start**, **To the end** | Goes to the first or the last step                                        |
+| **Speed**                        | Plays faster or slower                                                    |
+| **Skip waits**                   | On: the time in which a step only waited passes in a moment               |
+| **Go into functions**            | On: the replay shows the nodes inside each called function                |
+| The colored line                 | One block for each step, in the color of its state. Click one to go to it |
 
 ## The details of a step
 

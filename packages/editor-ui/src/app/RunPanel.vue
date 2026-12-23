@@ -180,7 +180,11 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
               {{ t("run.panel.milliseconds", { value: milliseconds.format(span.durationMs) }) }}
             </span>
           </button>
-          <p v-if="span.errorMessage !== undefined" class="run-panel__error">
+          <!-- The sentence of a span that the stop ended says only that, and nothing went wrong. -->
+          <p
+            v-if="span.errorMessage !== undefined && span.status !== 'stopped'"
+            class="run-panel__error"
+          >
             {{ span.errorMessage }}
             <button
               v-if="failedBySettings(span.errorCode, span.errorMessage)"

@@ -35,7 +35,7 @@ case takes no change; the top bar offers Stop, and Pause while the run is runnin
 protocol, that names an unknown node, or that comes after the end is left out._
 
 - **On the canvas** each node the run reached shows its state with a word and an icon above it
-  (Running, Passed, Warning, Critical, Failed, Not run) and a coloured frame; a node the run has not
+  (Running, Passed, Warning, Critical, Failed, Stopped, Not run) and a coloured frame; a node the run has not
   reached yet has a dashed border, and the edge into the running node moves. Nodes of a function
   show their state in the tab of that function. The canvas reads the states through
   `RUN_STATUSES` (`canvas/view.ts`): a new state draws one node again, not the graph.
@@ -45,6 +45,48 @@ protocol, that names an unknown node, or that comes after the end is left out._
 - **Measures** (bottom panel) lists the measured steps with their value, warning and critical
   limits, and state. The limits are changed in the properties panel, not here.
 - A change of the test case takes the states of the nodes away; another test case forgets the run.
+
+### A run that was stopped
+
+A run ends early when the user chooses Stop, when "Run and take the picture" reached its node, or
+when a recording that began from a node ends. Nothing failed then, so what the stop ended shows
+**Stopped**, in a quiet gray, and not Failed. The runtime writes `failed` for both, and says the
+code `stop_requested` only on the run and on the innermost measured node: a node without a
+measure, and the calls, groups and graphs around the place of the stop, end without a code, as
+they do around a real failure. Studio tells them apart by what came before and after:
+
+```mermaid
+flowchart TD
+    END["a node, a call, a group or a graph ended as failed"]
+    CODE{"does it say why (error_code)?"}
+    LATER{"did a node of the same event graph begin after it?"}
+    RUN{"what ended the event graph?"}
+    STOPPED["Stopped"]
+    FAILED["Failed"]
+    END --> CODE
+    CODE -->|"stop_requested"| STOPPED
+    CODE -->|"another code, or it ran out of time"| FAILED
+    CODE -->|"no code"| LATER
+    LATER -->|"yes: its failure was handled"| FAILED
+    LATER -->|"no"| RUN
+    RUN -->|"a stop: exit begins and fail did not run, or run.finished says stop_requested"| STOPPED
+    RUN -->|"a failure: fail begins, or run.finished says another code"| FAILED
+```
+
+_How a `failed` of the runtime is shown. During a run `run-record.ts` keeps what ended without a
+code since the last node that began (`ended`) and decides when `exit` begins or the run ends. For a
+report `stoppedIn` (`report-player`, `stop.ts`) finds the same from the times. What still was
+running at the end of a stopped run is Stopped too._
+
+- A node that failed before the stop stays Failed, also when its failure was handled. When the node
+  that was running fails on its own while Stop waits for it, the runtime says that failure and the
+  run is Failed.
+- The report of a stopped run says Stopped next to its name and opens at its end. It has no line
+  "Failed at", because no step failed the run.
+- The answer of `get_run_result` (`run-result.ts`) says `exit` `stopped`, and a node that the stop
+  ended is not in `failed_nodes`.
+- The list of the runs of a server shows the result that the server keeps, which has no word for a
+  stop: a stopped run is Failed there.
 
 ## The report of a run
 
@@ -71,6 +113,7 @@ flowchart LR
     subgraph rp ["report-player"]
         UR["useReplay (replay.ts)"]
         ST["stepsOf, restOf (timeline.ts)"]
+        SI["stoppedIn (stop.ts)"]
         TL["Timeline (timeline.ts)"]
         MO["valuesAt, logUntil, transactionsOf (moment.ts)"]
     end
@@ -80,6 +123,7 @@ flowchart LR
     TF -->|"OpenedReport: model and content"| RV
     RV -->|"the content of the report"| UR
     UR -->|"the steps of the run"| ST
+    ST -->|"what the stop of the run ended"| SI
     UR -->|"a position of the replay: moment and states"| TL
     PB -->|"play, pause, step, seek, speed"| UR
     RV -->|"RUN_STATUSES, RUN_NOTES"| GC

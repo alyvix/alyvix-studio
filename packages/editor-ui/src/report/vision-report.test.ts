@@ -67,7 +67,7 @@ function span(
 }
 
 function report(spans: ReportSpan[]): ReportContent {
-  return { spans } as unknown as ReportContent;
+  return { spans, run: {} } as unknown as ReportContent;
 }
 
 test("the vision searches that ran are listed in their order, found or not by their outcome", () => {
@@ -110,6 +110,21 @@ test("the vision searches that ran are listed in their order, found or not by th
   // A rectangle has no score; an image has the one of the report, with its threshold.
   expect(steps[1]?.scores).toEqual([]);
   expect(steps[2]?.scores).toEqual([{ score: 0.97, threshold: 0.9 }]);
+});
+
+test("a search that the stop of the run ended is stopped, not failed", () => {
+  const steps = visionStepsOf(
+    {
+      ...report([
+        span(1, "boxes", 0, { status: "failed", error_code: "screenshot_geometry_mismatch" }),
+        span(2, "object", 100, { status: "failed", error_code: "stop_requested" }),
+      ]),
+      run: { error_code: "stop_requested" } as ReportContent["run"],
+      flow: [],
+    },
+    ({ node }) => NODES[node],
+  );
+  expect(steps.map(({ outcome }) => outcome)).toEqual(["failed", "stopped"]);
 });
 
 test("a run without vision nodes, or with a report older than the scores, lists them without scores", () => {

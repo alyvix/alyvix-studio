@@ -17,6 +17,7 @@ import {
   type Ref,
   type ShallowRef,
 } from "vue";
+import { wasStopped } from "./stop.js";
 import {
   originOf,
   restOf,
@@ -47,7 +48,7 @@ export interface Replay {
   readonly statuses: ShallowRef<ReadonlyMap<string, ReadonlyMap<string, ReplayStatus>>>;
   /** By graph, the status of each measured group: known only at the end of the replay. */
   readonly groups: ComputedRef<ReadonlyMap<string, ReadonlyMap<string, ReplayStatus>>>;
-  /** The step that the failure of a failed run comes from. */
+  /** The step that the failure of a failed run comes from; none when the run was stopped. */
   readonly failure: ComputedRef<ReplayStep | undefined>;
   /** Plays from here, or from the start when the replay is at its end. */
   play(): void;
@@ -87,9 +88,12 @@ export function useReplay(source: MaybeRefOrGetter<ReportContent>): Replay {
     return to === undefined || part === undefined ? undefined : { to, part };
   });
 
-  const failure = computed(() =>
-    report.value.run.exit === "failed" ? steps.value[originOf(steps.value)] : undefined,
-  );
+  const failure = computed(() => {
+    const { run } = report.value;
+    return run.exit === "failed" && !wasStopped(run)
+      ? steps.value[originOf(steps.value)]
+      : undefined;
+  });
 
   // Another way to play the same run: the replay stays at the same time of the run. At once,
   // so that a position set after the change is one of the new timeline.

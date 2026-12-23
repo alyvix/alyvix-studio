@@ -6,9 +6,14 @@
 // Nothing here knows a canvas or a clock: a view asks "what is there at this position".
 
 import type { ReportContent, ReportSpan } from "@alyvix/graph-model";
+import { stoppedIn, wasStopped } from "./stop.js";
 
-/** What a node shows at a moment of the replay. `skipped`: the flow stopped before it. */
-export type ReplayStatus = "running" | "ok" | "warning" | "critical" | "failed" | "skipped";
+/**
+ * What a node shows at a moment of the replay. `skipped`: the flow stopped before it. `stopped`:
+ * it ended because the run was stopped.
+ */
+export type ReplayStatus =
+  "running" | "ok" | "warning" | "critical" | "failed" | "stopped" | "skipped";
 /** How a step ended. */
 export type StepStatus = Exclude<ReplayStatus, "running" | "skipped">;
 
@@ -131,6 +136,7 @@ export function stepsOf(report: ReportContent): ReplayStep[] {
   const spans = new Map(report.spans.map((span) => [span.span_id, span]));
   const duration = report.run.duration_us;
   const busy = busyUntil(spans);
+  const stopped = stoppedIn(report);
   let steps: ReplayStep[];
   if (report.flow.length > 0) {
     steps = report.flow.map((line) => {
@@ -141,7 +147,10 @@ export function stepsOf(report: ReportContent): ReplayStep[] {
         start: line.start_offset_us,
         // A step without its end: the run was over before the node was.
         end: line.start_offset_us + (line.wall_us ?? Math.max(0, duration - line.start_offset_us)),
-        status: statusOf(span?.status ?? line.status),
+        status:
+          (span !== undefined && stopped.spans.has(span.span_id)) || stopped.steps.has(line)
+            ? "stopped"
+            : statusOf(span?.status ?? line.status),
         span,
         message: span?.error_message,
         busyUntil: span === undefined ? undefined : busy.get(span.span_id),
@@ -161,7 +170,7 @@ export function stepsOf(report: ReportContent): ReplayStep[] {
             callStack: callsAbove(span, spans),
             start: span.start_offset_us,
             end: span.start_offset_us + (span.wall_us ?? 0),
-            status: statusOf(span.status),
+            status: stopped.spans.has(span.span_id) ? "stopped" : statusOf(span.status),
             span,
             message: span.error_message,
             busyUntil: busy.get(span.span_id),
@@ -170,6 +179,7 @@ export function stepsOf(report: ReportContent): ReplayStep[] {
       })
       .sort((one, other) => one.start - other.start);
   }
+  if (wasStopped(report.run)) return steps;
   // The sentence of the run belongs to the node the failure comes from, when it has none.
   const origin = originOf(steps);
   const failed = steps[origin];
@@ -361,6 +371,7 @@ type Statuses = Map<string, Map<string, ReplayStatus>>;
  */
 export function restOf(report: ReportContent): { nodes: Statuses; groups: Statuses } {
   const rest = { nodes: new Map() as Statuses, groups: new Map() as Statuses };
+  const stopped = stoppedIn(report);
   for (const span of report.spans) {
     const { graph, node, group, detail } = span.ref;
     const skipped = span.status === "not_executed";
@@ -369,7 +380,8 @@ export function restOf(report: ReportContent): { nodes: Statuses; groups: Status
     const all = span.kind === "group" ? rest.groups : rest.nodes;
     let named = all.get(graph);
     if (named === undefined) all.set(graph, (named = new Map()));
-    named.set(name, skipped ? "skipped" : statusOf(span.status));
+    if (stopped.spans.has(span.span_id)) named.set(name, "stopped");
+    else named.set(name, skipped ? "skipped" : statusOf(span.status));
   }
   return rest;
 }

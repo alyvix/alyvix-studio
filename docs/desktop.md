@@ -368,7 +368,8 @@ cannot send `run` or `debug` through `runtime.request`, so this is the only way 
   their descriptor) get no line, whatever the error code.
 - **Stop** ends the run after the node that is running; the runtime still runs the exit graph. If
   that node fails on its own before it ends, the run failed and was not stopped: the run panel
-  says what the runtime says (`error_code` `stop_requested` or not).
+  says what the runtime says (`error_code` `stop_requested` or not). What the stop ended is shown
+  as Stopped, not as Failed ([runs-and-reports.md](runs-and-reports.md#a-run-that-was-stopped)).
 - **When the runtime goes away** during a run, what was running counts as failed and the run panel
   says that the runtime stopped.
 

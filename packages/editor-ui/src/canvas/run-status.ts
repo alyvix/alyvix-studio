@@ -9,11 +9,11 @@ import type { TestcaseCanvasEdge } from "./adapter.js";
 
 /**
  * What a run did with a node of the canvas. `skipped`: the node was not executed, because the
- * flow stopped before it. `next`: the run waits before the node. `ide`: the run waits on a line
+ * flow stopped before it. `stopped`: it ended because the run was stopped. `next`: the run waits before the node. `ide`: the run waits on a line
  * of the code of the node, in the IDE of the user.
  */
 export type NodeRunStatus =
-  "next" | "ide" | "running" | "ok" | "warning" | "critical" | "failed" | "skipped";
+  "next" | "ide" | "running" | "ok" | "warning" | "critical" | "failed" | "stopped" | "skipped";
 
 /** The word for a status, from the translation of the editor. */
 export function statusLabel(status: NodeRunStatus, t: (key: string) => string): string {
@@ -32,6 +32,8 @@ export function statusLabel(status: NodeRunStatus, t: (key: string) => string): 
       return t("run.status.critical");
     case "failed":
       return t("run.status.failed");
+    case "stopped":
+      return t("run.status.stopped");
     case "skipped":
       return t("run.status.skipped");
   }
@@ -43,6 +45,7 @@ const BY_WEIGHT: readonly NodeRunStatus[] = [
   "next",
   "running",
   "failed",
+  "stopped",
   "critical",
   "warning",
   "ok",

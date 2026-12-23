@@ -11,6 +11,7 @@ export {
 } from "./moment.js";
 export { SPEEDS, useReplay } from "./replay.js";
 export type { Replay } from "./replay.js";
+export { stoppedIn, wasStopped } from "./stop.js";
 export {
   MAX_DWELL_MS,
   MIN_DWELL_MS,

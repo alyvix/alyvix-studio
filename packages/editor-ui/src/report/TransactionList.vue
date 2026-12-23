@@ -4,11 +4,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import type { ReportContent, ReportSpan } from "@alyvix/graph-model";
-import { stepOfSpan, transactionsOf, type Replay } from "@alyvix/report-player";
+import { stepOfSpan, stoppedIn, transactionsOf, type Replay } from "@alyvix/report-player";
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { displayStatus } from "../app/run-record.js";
-import { statusLabel } from "../canvas/run-status.js";
+import { statusLabel, type NodeRunStatus } from "../canvas/run-status.js";
 
 // The measures of the run side by side, as the classic list of a report shows them: the name,
 // the state and the value of each one. A click takes the replay to the measure.
@@ -17,9 +17,14 @@ const props = defineProps<{ report: ReportContent; replay: Replay }>();
 const { t } = useTranslation();
 
 const transactions = computed(() => transactionsOf(props.report));
+const stopped = computed(() => stoppedIn(props.report).spans);
 const { timeline, current } = props.replay;
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+function statusOf(span: ReportSpan): NodeRunStatus {
+  return stopped.value.has(span.span_id) ? "stopped" : displayStatus(span.status);
+}
 
 function valueOf(span: ReportSpan): string {
   return span.duration_us === undefined
@@ -44,13 +49,13 @@ function choose(span: ReportSpan): void {
           type="button"
           class="transactions__button"
           data-test="report-transaction"
-          :data-status="displayStatus(span.status)"
+          :data-status="statusOf(span)"
           :aria-current="current?.span?.span_id === span.span_id ? 'step' : undefined"
           :disabled="stepOfSpan(timeline, span) < 0"
           :title="
             t('report.panels.transactions.item', {
               name: span.name,
-              status: statusLabel(displayStatus(span.status), t),
+              status: statusLabel(statusOf(span), t),
               value: valueOf(span),
             })
           "
@@ -58,9 +63,7 @@ function choose(span: ReportSpan): void {
         >
           <span class="transactions__name">{{ span.name }}</span>
           <span class="transactions__box">
-            <span class="transactions__state">{{
-              statusLabel(displayStatus(span.status), t)
-            }}</span>
+            <span class="transactions__state">{{ statusLabel(statusOf(span), t) }}</span>
             <span class="transactions__value">{{ valueOf(span) }}</span>
           </span>
         </button>
@@ -166,6 +169,10 @@ function choose(span: ReportSpan): void {
 
 [data-status="failed"] .transactions__box {
   border-left-color: var(--canvas-status-failed);
+}
+
+[data-status="stopped"] .transactions__box {
+  border-left-color: var(--canvas-status-stopped);
 }
 
 [data-status="skipped"] .transactions__box {

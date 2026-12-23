@@ -266,6 +266,10 @@ function dragged(event: Event): void {
   background: var(--canvas-status-failed);
 }
 
+.player-bar__block[data-status="stopped"] {
+  background: var(--canvas-status-stopped);
+}
+
 .player-bar__block[data-current="true"] {
   box-shadow: inset 0 0 0 2px var(--cds-text-01);
 }

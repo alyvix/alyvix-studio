@@ -19,6 +19,7 @@ import {
   withoutNodeStates,
   type RunState,
 } from "./run-record.js";
+import { runResult } from "./run-result.js";
 
 const RUN_ID = "019ae5c9-11d0-7a44-8c3e-5b6c7d8e9f10";
 
@@ -257,6 +258,7 @@ test("a stopped run: the run ends with run.finished, which says it was stopped",
     state,
   );
   expect(state).toMatchObject({ phase: "finished", end: { stopped: true } });
+  expect(statusesOf(state, "main")).toEqual(new Map([["n2", "stopped"]]));
   // A request to stop after the end changes nothing.
   expect(stopRequested(state)).toBe(state);
 
@@ -266,6 +268,128 @@ test("a stopped run: the run ends with run.finished, which says it was stopped",
     stopRequested(play([started(1, null, main("n2"))])),
   );
   expect(failed).toMatchObject({ phase: "finished", end: { stopped: false } });
+  expect(statusesOf(failed, "main")).toEqual(new Map([["n2", "failed"]]));
+  expect(failed.spans.map(({ status }) => status)).toEqual(["failed"]);
+});
+
+const STOP = { error_code: "stop_requested", error_message: "The run was ended on request." };
+const TIMEOUT = { error_code: "web_timeout", error_message: "The page took too long." };
+const ofGraph = (graph: string): JsonObject => ({ graph });
+
+/** A run whose node `check` failed, and whose failure was handled: the run went on. */
+const handled: readonly SessionEvent[] = [
+  started(1, null, {}, "run"),
+  started(2, 1, ofGraph("main"), "graph"),
+  reached("check"),
+  started(3, 2, main("check")),
+  reached("check", "failed"),
+  finished(3, 2, main("check"), "failed", TIMEOUT),
+];
+
+test("what the stop ended is stopped, as soon as exit begins; a node that failed before stays failed", () => {
+  const wait = { graph: "f1", node: "wait" };
+  // The stop comes in a node without a measure, inside a function, inside a measured group.
+  let state = play([
+    ...handled,
+    started(4, 2, { graph: "main", group: "g1" }, "group"),
+    reached("call"),
+    started(5, 4, main("call"), "function_call"),
+    event("node.started", { ref: wait, iteration: [] }),
+    event("node.finished", { ref: wait, iteration: [], status: "failed" }),
+    reached("call", "failed"),
+    finished(5, 4, main("call"), "failed", STOP, "function_call"),
+    finished(4, 2, { graph: "main", group: "g1" }, "failed", {}, "group"),
+    finished(2, 1, ofGraph("main"), "failed", {}, "graph"),
+    started(6, 1, ofGraph("exit"), "graph"),
+  ]);
+  const nodes = new Map([
+    ["check", "failed"],
+    ["group:g1", "stopped"],
+    ["call", "stopped"],
+  ]);
+  expect(statusesOf(state, "main")).toEqual(nodes);
+  expect(statusesOf(state, "f1")).toEqual(new Map([["wait", "stopped"]]));
+
+  state = play(
+    [
+      event("node.started", { ref: { graph: "exit", node: "bye" }, iteration: [] }),
+      event("node.finished", { ref: { graph: "exit", node: "bye" }, iteration: [], status: "ok" }),
+      finished(6, 1, ofGraph("exit"), "ok", {}, "graph"),
+      finished(1, null, {}, "failed", {}, "run"),
+      runFinished("failed", 3, STOP),
+    ],
+    state,
+  );
+  expect(statusesOf(state, "main")).toEqual(nodes);
+  expect(statusesOf(state, "exit")).toEqual(new Map([["bye", "ok"]]));
+  expect(state.spans.map(({ id, status }) => [id, status])).toEqual([
+    [1, "stopped"],
+    [2, "stopped"],
+    [3, "failed"],
+    [4, "stopped"],
+    [5, "stopped"],
+    [6, "ok"],
+  ]);
+  expect(failedStep(state)?.node).toBe("check");
+});
+
+test("a run stopped before its next node: only the graph and the run say so", () => {
+  const state = play([
+    started(1, null, {}, "run"),
+    started(2, 1, ofGraph("main"), "graph"),
+    reached("n2"),
+    reached("n2", "ok"),
+    finished(2, 1, ofGraph("main"), "failed", {}, "graph"),
+    started(3, 1, ofGraph("exit"), "graph"),
+    finished(3, 1, ofGraph("exit"), "ok", {}, "graph"),
+    finished(1, null, {}, "failed", {}, "run"),
+    runFinished("failed", 3, STOP),
+  ]);
+  expect(state.spans.map(({ status }) => status)).toEqual(["stopped", "stopped", "ok"]);
+  expect(statusesOf(state, "main")).toEqual(new Map([["n2", "ok"]]));
+});
+
+test("a failure of main stays one when the run is stopped after it, in fail", () => {
+  const note = { graph: "fail", node: "note" };
+  const state = play([
+    ...handled,
+    finished(2, 1, ofGraph("main"), "failed", {}, "graph"),
+    started(4, 1, ofGraph("fail"), "graph"),
+    event("node.started", { ref: note, iteration: [] }),
+    event("node.finished", { ref: note, iteration: [], status: "failed" }),
+    finished(4, 1, ofGraph("fail"), "failed", {}, "graph"),
+    started(5, 1, ofGraph("exit"), "graph"),
+    finished(5, 1, ofGraph("exit"), "ok", {}, "graph"),
+    finished(1, null, {}, "failed", {}, "run"),
+    runFinished("failed", 3, STOP),
+  ]);
+  expect(statusesOf(state, "main")).toEqual(new Map([["check", "failed"]]));
+  expect(statusesOf(state, "fail")).toEqual(new Map([["note", "stopped"]]));
+  expect(state.spans.map(({ status }) => status)).toEqual([
+    "stopped",
+    "failed",
+    "failed",
+    "stopped",
+    "ok",
+  ]);
+});
+
+test("what still was running when a stopped run ended was stopped", () => {
+  const state = play([
+    started(1, null, {}, "run"),
+    started(2, 1, ofGraph("main"), "graph"),
+    reached("n2"),
+    started(3, 2, main("n2")),
+    runFinished("failed", 3, STOP),
+  ]);
+  expect(state.spans.map(({ status }) => status)).toEqual(["stopped", "stopped", "stopped"]);
+  expect(statusesOf(state, "main")).toEqual(new Map([["n2", "stopped"]]));
+});
+
+test("what the assistant and the tool server are told of a stopped run does not call it failed", () => {
+  const result = runResult(play([...handled.slice(0, 2), runFinished("failed", 3, STOP)]));
+  expect(result).toMatchObject({ exit: "stopped", stopped: true, failed_nodes: [] });
+  expect(JSON.stringify(result)).not.toContain('"failed"');
 });
 
 test("when the runtime goes away, what was running failed, and later events are left out", () => {

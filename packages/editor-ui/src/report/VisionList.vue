@@ -34,6 +34,7 @@ const outcomes: Record<VisionOutcome, string> = {
   found: t("report.panels.vision.found"),
   not_found: t("report.panels.vision.not_found"),
   failed: t("report.panels.vision.failed"),
+  stopped: t("run.status.stopped"),
 };
 
 const decimals = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
@@ -107,7 +108,10 @@ function choose(span: ReportSpan): void {
           <td data-test="report-vision-outcome">
             <span class="vision-list__outcome">{{ outcomes[step.outcome] }}</span>
             <span
-              v-if="step.outcome !== 'found' && step.span.error_message !== undefined"
+              v-if="
+                (step.outcome === 'failed' || step.outcome === 'not_found') &&
+                step.span.error_message !== undefined
+              "
               class="vision-list__why"
             >
               {{ step.span.error_message }}

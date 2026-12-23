@@ -15,7 +15,7 @@ import type {
   Testcase,
   TestcaseModel,
 } from "@alyvix/graph-model";
-import type { NodeRef } from "@alyvix/report-player";
+import { stoppedIn, type NodeRef } from "@alyvix/report-player";
 import { roundHalfEven } from "../vision/capture-context.js";
 import { componentsOf, VISION_OBJECT } from "../vision/components.js";
 import type { CapturedPicture, MissingMember, ReportPicture } from "../vision/vision-session.js";
@@ -32,8 +32,9 @@ const SEARCHES: ReadonlySet<string> = new Set([
  * How a search ended, from the outcome of its span. A score never tells it: the score is taken
  * before the colors are checked, so a score over the threshold can still be "not found". A
  * search of a given picture ends well also with nothing found: its attribute `found` tells it.
+ * `stopped`: the run was stopped while it looked.
  */
-export type VisionOutcome = "found" | "not_found" | "failed";
+export type VisionOutcome = "found" | "not_found" | "failed" | "stopped";
 
 /** The best score of a template in the look that counted, from 0 to 1. */
 export interface VisionScore {
@@ -102,6 +103,7 @@ export function visionStepsOf(
   report: ReportContent,
   nodeOf: (ref: NodeRef) => Node | undefined,
 ): VisionStep[] {
+  const stopped = stoppedIn(report).spans;
   return report.spans
     .flatMap((span): VisionStep[] => {
       const { graph, node: id } = span.ref;
@@ -114,7 +116,7 @@ export function visionStepsOf(
         {
           ref,
           span,
-          outcome: outcomeOf(span),
+          outcome: stopped.has(span.span_id) ? "stopped" : outcomeOf(span),
           scores: scoresOf(node, span),
           time: span.duration_us ?? span.wall_us,
         },

@@ -70,6 +70,7 @@
   --canvas-status-warning: light-dark(#8e6a00, #f1c21b);
   --canvas-status-critical: light-dark(#ba4e00, #ff832b);
   --canvas-status-failed: light-dark(#da1e28, #ff8389);
+  --canvas-status-stopped: light-dark(#525252, #c6c6c6);
   --canvas-status-skipped: light-dark(#6f6f6f, #a8a8a8);
 }
 
@@ -188,6 +189,10 @@
   --canvas-status: var(--canvas-status-failed);
 }
 
+.testcase-node[data-status="stopped"] {
+  --canvas-status: var(--canvas-status-stopped);
+}
+
 /* Not executed: grey, dashed and hatched, so it cannot be taken for a node that passed. */
 .testcase-node[data-status="skipped"] {
   --canvas-status: var(--canvas-status-skipped);
@@ -297,6 +302,10 @@
 
 [data-status="failed"] .testcase-node__status::before {
   content: "\2715";
+}
+
+[data-status="stopped"] .testcase-node__status::before {
+  content: "\25A0";
 }
 
 [data-status="skipped"] .testcase-node__status::before {

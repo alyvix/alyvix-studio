@@ -900,6 +900,7 @@
       "warning": "Warning",
       "critical": "Critical",
       "failed": "Failed",
+      "stopped": "Stopped",
       "skipped": "Not run"
     },
     "panel": {

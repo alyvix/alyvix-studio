@@ -40,7 +40,8 @@ export function runResult(state: RunState): Readonly<Record<string, unknown>> {
     ...(end === undefined
       ? {}
       : {
-          exit: end.exit,
+          // The runtime ends a stopped run as failed.
+          exit: end.stopped ? "stopped" : end.exit,
           stopped: end.stopped,
           duration_ms: end.durationMs,
           message: end.errorMessage,

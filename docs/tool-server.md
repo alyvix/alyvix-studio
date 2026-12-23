@@ -170,7 +170,7 @@ Studio sends, without its sentence about the review, because here changes go in 
 | `write_code_node`      | A new Python text for a code node                                                               |
 | `validate`             | Full validation by the runtime; the pins of code nodes follow their code                        |
 | `run`                  | Saves the test case into its file and starts a run                                              |
-| `get_run_result`       | The state of the last run, or how it ended: the failed nodes, the message, the measures         |
+| `get_run_result`       | The state of the last run, or how it ended (also `stopped`): the failed nodes, the measures     |
 | `start_recording`      | Opens a browser where the user records; each step becomes a node                                |
 | `inspect_page`         | The accessibility tree of the page of the recording (only with `--allow-page-content`)          |
 | `test_locator`         | Counts and highlights what a locator finds in that page (only with `--allow-page-content`)      |

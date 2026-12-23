@@ -4356,6 +4356,29 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     expect(await page.locator('[data-test="run-failure"]').count()).toBe(0);
     expect(await page.isDisabled('[data-test="file-open"]')).toBe(false);
     expect(await page.locator('[data-test="run-start"]').count()).toBe(1);
+
+    // Nothing failed: the run and its graph were stopped, in the panels and in the report.
+    const failed = page.locator('[data-status="failed"], [data-exit="failed"]');
+    const stopped = page.locator('[data-test="run-span"][data-status="stopped"]');
+    expect(await stopped.allTextContents()).toEqual([
+      expect.stringMatching(/^Stoppedportal/),
+      expect.stringMatching(/^StoppedMain/),
+    ]);
+    expect(await failed.count()).toBe(0);
+    await page.click('[data-test="bottom-measures"]');
+    await page
+      .locator('[data-test="measure"][data-status="stopped"]', { hasText: "Main" })
+      .waitFor();
+    expect(await failed.count()).toBe(0);
+    await page.click('[data-test="bottom-run"]');
+    await page.click('[data-test="run-replay"]');
+    await page.waitForSelector('[data-test="report-view"]');
+    expect((await page.textContent('[data-test="report-exit"]'))?.trim()).toBe("Stopped");
+    expect(await page.locator('[data-test="report-failure"]').count()).toBe(0);
+    await expect.poll(() => reportStatus(page, "n2")).toBe("warning");
+    expect(await failed.count()).toBe(0);
+    await page.click('[data-test="report-close"]');
+    await page.waitForSelector('[data-test="report-view"]', { state: "detached" });
   });
 
   test("a secret kept in the vault runs the test case without being typed again, until it is removed", async () => {
@@ -7083,6 +7106,16 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     });
     await page.waitForSelector('[data-test="component-c1"]');
     expect(await page.locator('[data-test="component-not-whole"]').count()).toBe(0);
+    // The run was stopped on purpose once it had the picture: nothing says that it failed.
+    const failed = page.locator('[data-status="failed"]');
+    await page.click('[data-test="bottom-run"]');
+    await expect
+      .poll(() => page.textContent('[data-test="run-state"]'), { timeout: 30_000 })
+      .toBe("Stopped");
+    expect(await page.locator('[data-test="run-span"]').first().getAttribute("data-status")).toBe(
+      "stopped",
+    );
+    expect(await failed.count()).toBe(0);
 
     // A new vision node has nothing to look for yet, and the test case says so. A run up to it
     // still takes its picture: the run stops before the node, which never starts.
@@ -7106,6 +7139,14 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     await surface.waitFor({ timeout: 60_000 });
     expect(await page.locator('[data-test="refusal"]').count()).toBe(0);
     expect(await page.locator('[data-test="picture-sources"]').count()).toBe(0);
+    await page.click('[data-test="bottom-run"]');
+    await expect
+      .poll(() => page.textContent('[data-test="run-state"]'), { timeout: 30_000 })
+      .toBe("Stopped");
+    expect(await failed.count()).toBe(0);
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("n5"));
+    expect(await failed.count()).toBe(0);
   });
 
   test("Add vision step while recording: a vision node with the picture of the page after the recorded nodes, drawn on at once, and a run of it passes", async () => {

@@ -115,6 +115,11 @@ const sourceLabels: Record<"browser" | "wall", string> = {
 };
 
 const span = computed(() => props.step?.span);
+/** How the node of the step ended; undefined when it has no measure. */
+const status = computed(() => {
+  if (props.step?.status === "stopped") return "stopped";
+  return span.value === undefined ? undefined : displayStatus(span.value.status);
+});
 const details = computed(() =>
   span.value === undefined ? [] : detailsOf(props.report, span.value),
 );
@@ -280,10 +285,8 @@ const ofMicroseconds = (value: number | undefined): string =>
             <dd>{{ milliseconds(span.timeout_ms) }}</dd>
           </template>
           <dt>{{ t("report.panels.state") }}</dt>
-          <dd :data-status="displayStatus(span.status)">
-            {{ statusLabel(displayStatus(span.status), t) }}
-          </dd>
-          <template v-if="span.error_message !== undefined">
+          <dd v-if="status !== undefined" :data-status="status">{{ statusLabel(status, t) }}</dd>
+          <template v-if="span.error_message !== undefined && status !== 'stopped'">
             <dt>{{ t("report.panels.error") }}</dt>
             <dd>{{ span.error_message }}</dd>
           </template>

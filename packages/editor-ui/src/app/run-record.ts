@@ -4,7 +4,14 @@
 // What a run of the test case did, built from the events of the session protocol: the state of
 // the run, its spans and log lines, and what the canvas shows on each node. The events come from
 // the runtime, so each one is checked before it is used; an event of another shape is left out.
+//
+// A run that was stopped did not fail. The runtime ends as `failed` everything that a stop ends,
+// and says `stop_requested` only on the innermost measured node: the calls, groups and graphs
+// around it, and a node without a measure, end without a code, as after a failure inside them.
+// So this record keeps what ended that way since the last node that began, for each event graph
+// (`ended`), and shows it as stopped once it is known that the stop ended that graph.
 
+import type { EventGraphId } from "@alyvix/graph-model";
 import {
   IDE_NOT_OPENED_EVENT,
   type JsonObject,
@@ -38,7 +45,8 @@ export interface RunSpan {
   readonly graph?: string | undefined;
   readonly node?: string | undefined;
   readonly group?: string | undefined;
-  readonly status: SpanStatus | "running";
+  /** `stopped`: the span ended because the run was stopped, which the runtime calls `failed`. */
+  readonly status: SpanStatus | "running" | "stopped";
   readonly durationMs?: number | undefined;
   readonly warningMs?: number | undefined;
   readonly criticalMs?: number | undefined;
@@ -96,6 +104,12 @@ export interface IdeWait {
   readonly notOpened?: boolean | undefined;
 }
 
+/** What ended as `failed` without saying why, since the last node of the event graph began. */
+interface Ended {
+  readonly spans: readonly number[];
+  readonly nodes: readonly NodeReference[];
+}
+
 export interface RunState {
   readonly phase: RunPhase;
   readonly runId?: string | undefined;
@@ -119,15 +133,18 @@ export interface RunState {
    * named by its id on the canvas (`groupNodeId`).
    */
   readonly nodes: ReadonlyMap<string, ReadonlyMap<string, NodeRunStatus>>;
+  /** By event graph: what the stop ended, if it was the stop that ended the graph. */
+  readonly ended: ReadonlyMap<EventGraphId, Ended>;
 }
 
 /** A browser console can write a lot; older lines are dropped from the panel. */
 export const MAX_LOG_LINES = 1000;
 
 const NO_STATUSES: ReadonlyMap<string, NodeRunStatus> = new Map();
+const NOTHING_ENDED: Ended = { spans: [], nodes: [] };
 
 export function newRun(): RunState {
-  return { phase: "starting", spans: [], log: [], nodes: new Map() };
+  return { phase: "starting", spans: [], log: [], nodes: new Map(), ended: new Map() };
 }
 
 /** A run is going on: the test case must not change, and only Stop is offered. */
@@ -201,14 +218,23 @@ export function runEvent(state: RunState, event: SessionEvent): RunState {
     case "span.started":
     case "span.finished": {
       const span = spanOf(params, event.method === "span.finished");
-      return span === undefined ? state : withSpan(state, span);
+      if (span === undefined) return state;
+      // After a failure of `main` the runtime runs `fail`: when `exit` comes at once, it was a
+      // stop that ended `main`.
+      const atExit = event.method === "span.started" && isEventGraph(span) && span.graph === "exit";
+      return withSpan(atExit && endedGraph(state) === "main" ? shownStopped(state) : state, span);
     }
     case "node.started":
     case "node.finished": {
       const reached = nodeOf(params, event.method === "node.finished");
-      return reached === undefined
-        ? state
-        : withNodeStatus(state, reached.graph, reached.node, reached.status);
+      if (reached === undefined) return state;
+      const { graph, node, status } = reached;
+      const { spans, nodes } = endedIn(state);
+      const next = withNodeStatus(state, graph, node, status);
+      if (event.method === "node.started") return withEnded(next, NOTHING_ENDED);
+      return params["status"] === "failed"
+        ? withEnded(next, { spans, nodes: [...nodes, { graph, node }] })
+        : next;
     }
     case "log": {
       const line = logLineOf(params);
@@ -288,6 +314,12 @@ function count(value: JsonValue | undefined): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+/** The status of a span that ended. */
+function spanStatusOf(params: JsonObject): RunSpan["status"] | undefined {
+  const status = oneOf(SPAN_STATUSES, params["status"]);
+  return status === "failed" && params["error_code"] === STOP_CODE ? "stopped" : status;
+}
+
 /** A span of a `span.started` or `span.finished` event, without its depth. */
 type ReportedSpan = Omit<RunSpan, "depth"> & { readonly parent: number | null };
 
@@ -297,7 +329,7 @@ function spanOf(params: JsonObject, finished: boolean): ReportedSpan | undefined
   const kind = oneOf(SPAN_KINDS, params["kind"]);
   const name = text(params["name"]);
   const ref = params["ref"];
-  const status = finished ? oneOf(SPAN_STATUSES, params["status"]) : "running";
+  const status = finished ? spanStatusOf(params) : "running";
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return undefined;
   if (parent !== null && (typeof parent !== "number" || !Number.isSafeInteger(parent))) {
     return undefined;
@@ -334,6 +366,8 @@ export function failedStep(run: RunState): RunSpan | undefined {
   );
 }
 
+/** The runtime writes it on a span that the stop of the run ended, and on the run. */
+const STOP_CODE = "stop_requested";
 const NODE_ENDS: readonly SpanStatus[] = ["ok", "failed", "timed_out"];
 
 /**
@@ -414,8 +448,66 @@ function withSpan(state: RunState, { parent, ...span }: ReportedSpan): RunState 
     spans[index] = { ...span, depth: known.depth };
   }
   const node = canvasNodeOf({ parent, ...span });
-  if (node === undefined || span.graph === undefined) return { ...state, spans };
-  return withNodeStatus({ ...state, spans }, span.graph, node, displayStatus(span.status));
+  const { graph } = span;
+  const reached = node === undefined || graph === undefined ? [] : [{ graph, node }];
+  let next: RunState = { ...state, spans };
+  for (const at of reached) {
+    next = withNodeStatus(next, at.graph, at.node, displayStatus(span.status));
+  }
+  if (span.status !== "failed" && span.status !== "timed_out") return next;
+  // A failure that says why is a real one, and so is the end of its node.
+  if (span.status === "timed_out" || span.errorCode !== undefined) {
+    return withEnded(next, NOTHING_ENDED);
+  }
+  const { spans: ids, nodes } = endedIn(next);
+  return withEnded(next, { spans: [...ids, span.id], nodes: [...nodes, ...reached] });
+}
+
+const EVENT_GRAPHS: readonly EventGraphId[] = ["main", "fail", "exit"];
+
+function isEventGraph(span: Pick<RunSpan, "kind" | "graph">): boolean {
+  return span.kind === "graph" && EVENT_GRAPHS.some((id) => id === span.graph);
+}
+
+/** The event graph that runs, or ran last. */
+function eventGraphOf(state: RunState): EventGraphId {
+  const last = state.spans.findLast(isEventGraph);
+  return EVENT_GRAPHS.find((id) => id === last?.graph) ?? "main";
+}
+
+/**
+ * The event graph that a stop of the run ended, if there was one: the last one that did not end
+ * well. Not `main` when `fail` ran, because then `main` failed. Undefined when none did, or when
+ * the stopped one is known already.
+ */
+function endedGraph(state: RunState): EventGraphId | undefined {
+  const graphs = state.spans.filter(isEventGraph);
+  if (graphs.some(({ status }) => status === "stopped")) return undefined;
+  const last = graphs.findLast(({ status }) => status === "failed")?.graph;
+  if (last === "main" && graphs.some(({ graph }) => graph === "fail")) return undefined;
+  return EVENT_GRAPHS.find((id) => id === last);
+}
+
+function endedIn(state: RunState): Ended {
+  return state.ended.get(eventGraphOf(state)) ?? NOTHING_ENDED;
+}
+
+function withEnded(state: RunState, ended: Ended): RunState {
+  return { ...state, ended: new Map(state.ended).set(eventGraphOf(state), ended) };
+}
+
+/** Shows as stopped what the stop of the run ended. */
+function shownStopped(state: RunState): RunState {
+  const graph = endedGraph(state);
+  if (graph === undefined) return state;
+  const { spans, nodes } = state.ended.get(graph) ?? NOTHING_ENDED;
+  const ids = new Set(spans);
+  let shown: RunState = {
+    ...state,
+    spans: state.spans.map((span) => (ids.has(span.id) ? { ...span, status: "stopped" } : span)),
+  };
+  for (const node of nodes) shown = withNodeStatus(shown, node.graph, node.node, "stopped");
+  return shown;
 }
 
 function withNodeStatus(
@@ -438,15 +530,16 @@ function finished(state: RunState, params: JsonObject): RunState {
   if (typeof end !== "number" || !Number.isInteger(end) || end < 0 || end > 3) return state;
   // Another run of this session: not the one this record follows.
   if (state.runId !== undefined && state.runId !== runId) return state;
+  const stopped = params["error_code"] === STOP_CODE;
   return settled({
-    ...state,
+    ...(stopped ? shownStopped(state) : state),
     phase: "finished",
     runId,
     end: {
       exit,
       state: end,
       durationMs: duration / 1000,
-      stopped: params["error_code"] === "stop_requested",
+      stopped,
       errorMessage: text(params["error_message"]),
       reportPath: text(params["report_path"]),
     },
@@ -454,15 +547,16 @@ function finished(state: RunState, params: JsonObject): RunState {
 }
 
 /**
- * After the end of a run nothing is running or waiting any more: what still was running did not
- * end well.
+ * After the end of a run nothing is running or waiting any more: the stop ended what still was
+ * running, or it did not end well.
  */
 function settled(state: RunState): RunState {
+  const stopped = state.end?.stopped === true;
+  const left = stopped ? "stopped" : "failed";
   const nodes = new Map<string, ReadonlyMap<string, NodeRunStatus>>();
   for (const [graph, statuses] of state.nodes) {
     const ended = new Map<string, NodeRunStatus>();
-    for (const [node, status] of statuses)
-      ended.set(node, status === "running" ? "failed" : status);
+    for (const [node, status] of statuses) ended.set(node, status === "running" ? left : status);
     nodes.set(graph, ended);
   }
   return {
@@ -471,7 +565,9 @@ function settled(state: RunState): RunState {
     resuming: false,
     attach: undefined,
     spans: state.spans.map((span) =>
-      span.status === "running" ? { ...span, status: "failed" } : span,
+      span.status === "running" || (stopped && span.kind === "run")
+        ? { ...span, status: left }
+        : span,
     ),
     nodes,
   };
