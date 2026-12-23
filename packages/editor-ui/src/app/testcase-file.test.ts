@@ -24,8 +24,8 @@ import {
   RECOVERY_DELAY_MS,
   useTestcaseFile,
   VALIDATION_DELAY_MS,
-  viewportKey,
 } from "./testcase-file.js";
+import { viewportKey } from "./views.js";
 
 const fixtures = join(import.meta.dirname, "..", "..", "..", "..", "alyvix-alpha", "alyvix");
 const fixture = (file: string): JsonObject =>
@@ -290,6 +290,47 @@ describe("useTestcaseFile", () => {
     expect(file.editor.value.model.layout.graphs.main?.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
     expect(file.modified.value).toBe(false);
     expect(runtime.unsaved).toEqual([true, false]);
+  });
+
+  test("the views of the graphs and of the pictures follow the test case: over a reopen, a save as, another test case", async () => {
+    const items = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+    });
+    const main = { kind: "event", id: "main" } as const;
+    const graphView = { x: 7, y: 8, zoom: 0.75 };
+    const pictureView = { x: 640, y: 360, zoom: 2 };
+
+    const file = await opened();
+    expect(file.viewportOf(main)).toBeUndefined();
+    file.viewportChanged(main, graphView);
+    file.viewportChanged(main, pictureView, "n3");
+    file.viewportChanged(main, pictureView, "gone");
+    expect(file.viewportOf(main)).toEqual(graphView);
+    expect(file.viewportOf(main, "n3")).toEqual(pictureView);
+    // A view is no change: nothing to save, to undo or to keep a copy of.
+    await vi.advanceTimersByTimeAsync(RECOVERY_DELAY_MS);
+    expect(file.modified.value).toBe(false);
+    expect(file.editor.value.canUndo).toBe(false);
+    expect(runtime.kept).toEqual([]);
+
+    // Another test case, saved for the first time, has views of its own.
+    await file.newTestcase();
+    expect(file.viewportOf(main)).toBeUndefined();
+    file.viewportChanged(main, { x: 1, y: 2, zoom: 1 });
+    await file.save();
+    await file.open();
+    expect(file.viewportOf(main)).toEqual(graphView);
+    expect(file.viewportOf(main, "n3")).toEqual(pictureView);
+    expect(file.viewportOf(main, "gone")).toBeUndefined();
+    file.dispose();
+
+    // As after a new start of the window.
+    runtime.openPick = runtime.savePick;
+    const next = await opened();
+    expect(next.viewportOf(main)).toEqual({ x: 1, y: 2, zoom: 1 });
+    vi.unstubAllGlobals();
   });
 
   test("a change of the code is a change of the test case: marked, checked, kept and saved", async () => {

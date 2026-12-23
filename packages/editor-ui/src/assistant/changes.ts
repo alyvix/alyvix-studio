@@ -7,7 +7,7 @@
 import type { Proposal } from "@alyvix/assistant-tools";
 import { nodeName, type Command, type GraphRef, type TestcaseModel } from "@alyvix/graph-model";
 import type { Translate } from "../app/testcase-file.js";
-import { viewportKey } from "../app/testcase-file.js";
+import { viewportKey } from "../app/views.js";
 
 /** The node of a code file of the test case: `code/<node id>.py`. */
 const CODE_FILE = /^code\/([A-Za-z0-9_]+)\.py$/;

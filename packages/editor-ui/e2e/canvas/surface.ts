@@ -17,6 +17,7 @@ import {
   withDrawn,
   type Rect,
   type Region,
+  type Size,
   type SurfaceComponent,
 } from "../../src/vision/surface.js";
 import VisionSurface from "../../src/vision/VisionSurface.vue";
@@ -29,7 +30,8 @@ export interface SurfaceTest {
   changes(): number;
   /** How many times the surface asked to be closed. */
   closes(): number;
-  set(mode: { settingPoint?: boolean; showRange?: boolean; readOnly?: boolean }): void;
+  /** Other properties of the surface; `size`: a picture of another size is there. */
+  set(mode: { settingPoint?: boolean; showRange?: boolean; readOnly?: boolean; size?: Size }): void;
   select(id: string | undefined): void;
   /** The zoom and the place of the picture on the surface. */
   view(): { zoom: number; left: number; top: number };
@@ -93,7 +95,7 @@ function started(subs: number): readonly SurfaceComponent[] {
 
 const components = shallowRef(started(Number(query.get("subs"))));
 const selected = ref<string>();
-const mode = ref({ settingPoint: false, showRange: false, readOnly: false });
+const mode = ref({ settingPoint: false, showRange: false, readOnly: false, size: PICTURE });
 const surface = shallowRef<{ view: { zoom: number; left: number; top: number } }>();
 let changes = 0;
 let closes = 0;
@@ -144,7 +146,6 @@ createApp({
     h(VisionSurface, {
       ref: surface,
       src: picture,
-      size: PICTURE,
       components: components.value,
       selected: selected.value,
       suggestions:

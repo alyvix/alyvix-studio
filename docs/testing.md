@@ -16,7 +16,9 @@ choose the report folder or the secrets of a run. The report of the failing run 
 the graph from the Run panel, and a report fixture is opened as a file. One more test is a whole journey of a user: a
 new test case, two nodes from the palette connected with the mouse, an address, a locator, a
 measure and a new variable set in the panels, the two nodes grouped, the file saved, a run that
-passes with its states and its measure, and the file opened again with all of it. The test of the
+passes with its states and its measure, and the file opened again with all of it. The same
+journey ends with the place and zoom of a graph and of a picture, looked at again after another tab
+and after a new start of the application without a save. The test of the
 Python packages builds two versions of a small package in a temporary folder and gives the
 application `PIP_NO_INDEX`, `PIP_FIND_LINKS`, `PIP_CONFIG_FILE` and `ALYVIX_DATA_DIR`: the
 installer never uses the network, the settings of the installer of the machine or the data folder

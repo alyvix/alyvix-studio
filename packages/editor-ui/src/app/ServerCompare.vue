@@ -10,7 +10,8 @@ import type { CanvasRendering } from "../canvas/view.js";
 import { HostError, type ClipboardAccess } from "../host/index.js";
 import CompareCanvas from "./CompareCanvas.vue";
 import { differencesOf, type GraphDifferences } from "./revision-compare.js";
-import { viewportKey, type ServerConflict } from "./testcase-file.js";
+import type { ServerConflict } from "./testcase-file.js";
+import { viewportKey } from "./views.js";
 
 // Before the user saves on top of a newer revision of the server: that revision next to the
 // user's version, graph by graph, both read-only, with the nodes that differ marked.

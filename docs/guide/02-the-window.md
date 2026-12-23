@@ -40,6 +40,9 @@ it and fill in **Title** in the panel **Properties**. The tabs **Problems**, **R
 - **Selection** (or the key F) shows the selected nodes.
 - The small map at the bottom left shows the whole graph. Drag in it to move the canvas.
 
+Studio remembers the place and the zoom of each graph on this computer, also when you close the
+test case or Studio without saving.
+
 When you zoom far out, the nodes become plain boxes with their name only. This is the **far
 view**: it keeps a large graph fast.
 

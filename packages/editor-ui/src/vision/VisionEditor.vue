@@ -17,6 +17,7 @@ import {
   watch,
 } from "vue";
 import { keyOf } from "../app/shortcuts.js";
+import type { Viewport } from "../app/views.js";
 import { HostError, type JsonObject, type RuntimeSession } from "../host/index.js";
 import { TESTCASE_SCREENSHOTS } from "../screenshots/screenshots.js";
 import {
@@ -74,6 +75,8 @@ const props = withDefaults(
     address?: string;
     /** Where a run will differ from the picture: one sentence for each difference. */
     warnings?: readonly string[];
+    /** Where the user left the picture of a node. */
+    viewportOf?: (graph: GraphRef, node: string) => Viewport | undefined;
   }>(),
   {
     session: undefined,
@@ -84,6 +87,7 @@ const props = withDefaults(
     pageClosable: false,
     address: "",
     warnings: () => [],
+    viewportOf: () => undefined,
   },
 );
 const emit = defineEmits<{
@@ -96,6 +100,8 @@ const emit = defineEmits<{
   "close-page": [];
   /** A quiet line for the status bar; empty when there is nothing to say. */
   notice: [message: string];
+  /** The place or zoom of the picture changed. */
+  viewport: [graph: GraphRef, viewport: Viewport, node: string];
 }>();
 
 const { t } = useTranslation();
@@ -412,6 +418,8 @@ onBeforeUnmount(() => emit("notice", ""));
         :read-only="readOnly"
         :label="t('vision.label', { count: components.length })"
         :create="create"
+        :start="viewportOf(graph, node)"
+        @viewport="emit('viewport', graph, $event, node)"
         @change="drawn"
         @select="selected = $event"
         @point-set="settingPoint = false"

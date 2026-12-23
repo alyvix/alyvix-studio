@@ -6,7 +6,7 @@
 
 import type { GraphView, TestcaseModel } from "@alyvix/graph-model";
 import type { NodeDifference } from "../canvas/view.js";
-import { viewportKey } from "./testcase-file.js";
+import { viewportKey } from "./views.js";
 
 /** The marks of the nodes of one graph, by node id, on each side of the compare. */
 export interface GraphDifferences {

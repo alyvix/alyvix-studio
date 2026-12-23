@@ -42,6 +42,14 @@ import {
   type Opened,
   type Problem,
 } from "./testcase-documents.js";
+import {
+  pageStorage,
+  pictureKey,
+  rememberedViews,
+  viewportKey,
+  type ViewedTestcase,
+  type Viewport,
+} from "./views.js";
 
 /** How long the editor waits after the last change before the runtime checks the test case. */
 export const VALIDATION_DELAY_MS = 500;
@@ -51,13 +59,6 @@ export const RECOVERY_DELAY_MS = 1000;
 
 /** The runtime could not use a path: the user gets its sentence and what to do about it. */
 const FILE_REFUSALS: ReadonlySet<string> = new Set(["file_not_found", "file_not_readable"]);
-
-/** The place and zoom of a canvas, as `layout.json` keeps them. */
-export interface Viewport {
-  readonly x: number;
-  readonly y: number;
-  readonly zoom: number;
-}
 
 /** A translated sentence by its key in `en.json`. */
 export type Translate = (key: string, values?: Record<string, string>) => string;
@@ -95,10 +96,6 @@ export function graphOfProblem(
       ? { kind: "event", id }
       : { kind: "function", id };
   return model.graph(graph) === undefined ? undefined : graph;
-}
-
-export function viewportKey(graph: GraphRef): string {
-  return `${graph.kind}:${graph.id}`;
 }
 
 /** The layout of a model with the place and zoom that the canvas had on each graph. */
@@ -223,8 +220,16 @@ export interface TestcaseFile {
    * the test case: the promise resolves once it has it.
    */
   useSession(session: RuntimeSession | undefined): Promise<void>;
-  /** Remembers where the canvas of a graph is, to write it into `layout.json` when saving. */
-  viewportChanged(graph: GraphRef, viewport: Viewport): void;
+  /**
+   * Remembers where the user left the canvas of a graph, or with `node` the picture of that vision
+   * node. It is no change of the test case; saving writes the views of the graphs into
+   * `layout.json`.
+   */
+  viewportChanged(graph: GraphRef, viewport: Viewport, node?: string): void;
+  /** Where the user left that canvas or picture; undefined when it was never on screen. */
+  viewportOf(graph: GraphRef, node?: string): Viewport | undefined;
+  /** Writes the views that wait to be written: the window is about to go. */
+  keepViews(): void;
   /**
    * A new text of a code file, typed in the code view or saved by the IDE of the user: like any
    * change, the test case is not saved, and it is checked and kept in the recovery copy. It is no
@@ -299,7 +304,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   let savedCode = code.value;
   const requirements = ref("");
   let savedRequirements = "";
-  const viewports = new Map<string, Viewport>();
+  const views = rememberedViews(pageStorage(), viewed);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let keepTimer: ReturnType<typeof setTimeout> | undefined;
   let validations = 0;
@@ -308,6 +313,25 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
    * save leaves the screenshots of the file as they are.
    */
   let indexWanted = false;
+
+  function viewed(): ViewedTestcase {
+    const { model } = editor.value;
+    const copy = server.value;
+    return {
+      // The path of the copy of a server test case is another one each time.
+      location:
+        copy !== undefined
+          ? `server:${copy.profile}:${copy.testcase.id}`
+          : location === null
+            ? undefined
+            : `file:${location.path}`,
+      has: (key) =>
+        model.graphs.some(
+          ({ ref, nodes }) =>
+            key === viewportKey(ref) || nodes.some(({ id }) => key === pictureKey(ref, id)),
+        ),
+    };
+  }
 
   function followModified(): void {
     const unsaved =
@@ -337,7 +361,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         // The copy of a test case of a server does not outlive the editor.
         ...(location === null || server.value !== undefined ? {} : { location }),
         testcase: asJson(model.testcase),
-        layout: asJson(layoutWithViewports(model, viewports)),
+        layout: asJson(layoutWithViewports(model, views.all)),
         code: withStarterCode(model.testcase, code.value),
         requirements: requirements.value,
       });
@@ -369,6 +393,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     nextServer?: ServerCopy,
   ): void {
     stopListening();
+    views.keepNow();
     editor.value = next;
     stopListening = next.onChange(changed);
     location = nextLocation;
@@ -382,7 +407,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     codePins.value = [];
     conversion.value = undefined;
     indexWanted = false;
-    viewports.clear();
+    views.recall();
     followModified();
   }
 
@@ -641,7 +666,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     const answer = await session.request("save", {
       path: target.path,
       testcase: asJson(model.testcase),
-      layout: asJson(layoutWithViewports(model, viewports)),
+      layout: asJson(layoutWithViewports(model, views.all)),
       code: withStarterCode(model.testcase, files),
       // An empty list takes `requirements.txt` out of the file.
       requirements: listed,
@@ -666,6 +691,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     hasFile.value = true;
     testcaseId.value = written;
     useServer(copy);
+    // The views go with the test case to its new place.
+    views.keepSoon();
     const check = copy?.runCheck;
     if (check !== undefined) {
       serverNotice.value =
@@ -1017,7 +1044,11 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     setExecution,
     resolveConflict,
     useSession,
-    viewportChanged: (graph, viewport) => viewports.set(viewportKey(graph), viewport),
+    viewportChanged: (graph, viewport, node) =>
+      views.remember(node === undefined ? viewportKey(graph) : pictureKey(graph, node), viewport),
+    viewportOf: (graph, node) =>
+      views.all.get(node === undefined ? viewportKey(graph) : pictureKey(graph, node)),
+    keepViews: views.keepNow,
     changeCode,
     removeCode,
     changeRequirements,
@@ -1030,6 +1061,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     openInIde,
     restore,
     dispose: () => {
+      views.keepNow();
       clearTimeout(timer);
       clearTimeout(keepTimer);
       stopListening();

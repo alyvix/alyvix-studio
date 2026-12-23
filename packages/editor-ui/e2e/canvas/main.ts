@@ -6,6 +6,7 @@
 // to measure. The query chooses the graph:
 //   (nothing)      the fixture portal_login
 //   ?nodes=2000    a generated graph with that many nodes
+//   &zoom=0.2      and the zoom that its layout remembers
 // and `theme=dark` the dark theme instead of the light one.
 
 import "@alyvix/theme/styles.scss";
@@ -126,7 +127,7 @@ const COLUMN_LENGTH = 25;
  * A graph of `count` nodes in columns. Each node sends the execution and a text to the node below
  * it, so there are about two edges for each node.
  */
-function largeModel(count: number): TestcaseModel {
+function largeModel(count: number, zoom: string | null): TestcaseModel {
   const nodes: { id: string; type: string }[] = [{ id: "n0", type: "flow.start" }];
   const edges: { kind: "exec" | "data"; from: [string, string]; to: [string, string] }[] = [];
   const places: Record<string, { x: number; y: number }> = { n0: { x: 0, y: 0 } };
@@ -147,7 +148,14 @@ function largeModel(count: number): TestcaseModel {
     { ...minimalTestcase, graphs: { ...minimalTestcase.graphs, main: { nodes, edges } } },
     {
       ...minimalLayout,
-      graphs: { ...minimalLayout.graphs, main: { orientation: "vertical", nodes: places } },
+      graphs: {
+        ...minimalLayout.graphs,
+        main: {
+          orientation: "vertical",
+          nodes: places,
+          ...(zoom === null ? {} : { viewport: { x: 0, y: 0, zoom: Number(zoom) } }),
+        },
+      },
     },
   );
 }
@@ -163,7 +171,7 @@ const layout = query.has("unplaced")
     }
   : portalLayout;
 const editor = new TestcaseEditor(
-  count > 0 ? largeModel(count) : TestcaseModel.load(portalTestcase, layout),
+  count > 0 ? largeModel(count, query.get("zoom")) : TestcaseModel.load(portalTestcase, layout),
 );
 const rendering = shallowRef(DEFAULT_RENDERING);
 const statuses = shallowRef<ReadonlyMap<string, NodeRunStatus>>(new Map());

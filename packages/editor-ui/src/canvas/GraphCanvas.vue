@@ -110,6 +110,8 @@ const props = withDefaults(
     recordable?: boolean;
     /** The graph opens showing all of it, not where the file says it was looked at. */
     whole?: boolean;
+    /** Where the user left a graph; the file says it for a graph this gives nothing for. */
+    viewportOf?: (graph: GraphRef) => Viewport | undefined;
   }>(),
   {
     rendering: () => DEFAULT_RENDERING,
@@ -118,6 +120,7 @@ const props = withDefaults(
     shortcuts: () => DEFAULT_SHORTCUTS,
     recordable: false,
     whole: false,
+    viewportOf: () => undefined,
   },
 );
 
@@ -186,18 +189,34 @@ const NODES_PER_FRAME = 50;
 const root = ref<HTMLElement>();
 let revealing = 0;
 
-function reveal(): void {
-  let left = NODES_PER_FRAME;
+/** Shows the hidden nodes, at most `most` of them. Tells if some are still hidden. */
+function unhide(most: number): boolean {
+  const shown: string[] = [];
   let more = false;
   nodes.value = nodes.value.map((node) => {
     if (node.hidden !== true) return node;
-    if (left === 0) {
+    if (shown.length === most) {
       more = true;
       return node;
     }
-    left--;
+    shown.push(node.id);
     return { ...node, hidden: false };
   });
+  // The library does not measure a node that began hidden, and it draws no node without a size.
+  // So it is asked to, once the nodes are in the page.
+  const library = flow.value;
+  void nextTick(() => {
+    const unmeasured = shown.filter(
+      (id) => library?.getInternalNode(id)?.measured.width === undefined,
+    );
+    library?.updateNodeInternals(unmeasured);
+  });
+  return more;
+}
+
+function reveal(): void {
+  // Before the library is ready it cannot measure.
+  const more = flow.value === undefined || unhide(NODES_PER_FRAME);
   revealing = more ? requestAnimationFrame(reveal) : 0;
 }
 
@@ -216,9 +235,7 @@ watch(everyNode, (every) => {
   }
   // Only the nodes on screen are in the page again: the library leaves the others out by itself.
   cancelAnimationFrame(revealing);
-  nodes.value = nodes.value.map((node) =>
-    node.hidden === true ? { ...node, hidden: false } : node,
-  );
+  unhide(Infinity);
 });
 
 onBeforeUnmount(() => cancelAnimationFrame(revealing));
@@ -244,6 +261,8 @@ const flow = shallowRef<VueFlowInstance<CanvasBox, TestcaseCanvasEdge>>();
 let focusLater: string | undefined;
 /** The node this drawing was last asked to show. */
 let focused: string | undefined;
+/** The user left this graph somewhere, and the drawing began there. */
+let seen = false;
 
 /** The nodes of a graph that its layout gives no place. */
 function unplacedIn(graph: GraphView): Set<string> {
@@ -256,7 +275,9 @@ function show(keep: boolean): void {
   const graph = props.editor.model.graph(props.graph);
   view.value = graph;
   if (!keep) {
-    const remembered = props.whole ? undefined : graph?.layout?.viewport;
+    const left = props.viewportOf(props.graph);
+    const remembered = left ?? (props.whole ? undefined : graph?.layout?.viewport);
+    seen = left !== undefined;
     start.value =
       remembered === undefined
         ? { fitView: true, fitViewOptions: { maxZoom: 1 } }
@@ -873,9 +894,9 @@ async function placeNew(): Promise<void> {
 
 /**
  * The canvas was fitted to nodes that lay on each other: once they have their places it shows
- * the node it was asked for, or else the whole graph. A graph too long to read as a whole (a
- * converted script, for example) opens on its first nodes, from Start, at a zoom where they can
- * be read.
+ * the node it was asked for, or what the user looked at last, or else the whole graph. A graph
+ * too long to read as a whole (a converted script, for example) opens on its first nodes, from
+ * Start, at a zoom where they can be read.
  */
 async function viewPlaced(): Promise<void> {
   // The library takes the new places first.
@@ -884,6 +905,7 @@ async function viewPlaced(): Promise<void> {
     focusNode(focused);
     return;
   }
+  if (seen) return;
   const library = flow.value;
   const canvas = root.value;
   const boxes = measured(nodes.value);

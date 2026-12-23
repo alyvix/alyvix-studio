@@ -315,6 +315,26 @@ test("the wheel zooms at the pointer, the middle button moves the picture, the z
     .toEqual({ zoom: 1, left: 100, top: 50 });
 });
 
+test("a picture taken again with another size keeps the zoom, at a place inside it", async () => {
+  const page = await start("subs=1");
+  await page.click('[data-test="vision-zoom-in"]');
+  await page.click('[data-test="vision-zoom-in"]');
+  const scroller = page.locator('[data-test="vision-scroller"]');
+  await scroller.evaluate((box) => box.scrollTo(box.scrollWidth, box.scrollHeight));
+  await expect
+    .poll(async () => (await ask(page, (surface) => surface.view())).left)
+    .toBeLessThan(0);
+
+  await ask(page, (surface) => surface.set({ size: { width: 700, height: 460 } }));
+  const inside = await scroller.evaluate((box) => [
+    box.scrollWidth - box.clientWidth,
+    box.scrollHeight - box.clientHeight,
+  ]);
+  await expect
+    .poll(() => ask(page, (surface) => surface.view()))
+    .toEqual({ zoom: 1.5625, left: -(inside[0] ?? 0), top: -(inside[1] ?? 0) });
+});
+
 test("during a run the picture is shown and not changed; Enter and Escape ask to close", async () => {
   const page = await start("subs=1");
   await ask(page, (surface) => surface.set({ readOnly: true }));

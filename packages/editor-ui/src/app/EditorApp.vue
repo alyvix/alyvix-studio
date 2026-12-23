@@ -86,6 +86,7 @@ import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf, type ShortcutAction } from "./shortcuts.js";
 import { withStarterCode, type Problem } from "./testcase-documents.js";
 import { graphOfProblem, useTestcaseFile } from "./testcase-file.js";
+import { pictureKey } from "./views.js";
 import { useTestcaseInspector } from "./testcase-inspector.js";
 import { useTestcaseRecorder, type RecordRequest } from "./testcase-record.js";
 import { useTestcaseRun, type GoOnCommand, type RunRequest } from "./testcase-run.js";
@@ -1163,6 +1164,7 @@ const settingsListener = host.settings.onChanged((changes) => {
 
 onMounted(async () => {
   window.addEventListener("keydown", keyPressed);
+  window.addEventListener("pagehide", file.keepViews);
   try {
     settings.value = await host.settings.read();
     showTheme(settings.value["appearance.theme"]);
@@ -1219,6 +1221,7 @@ async function openGivenFile(): Promise<void> {
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", keyPressed);
+  window.removeEventListener("pagehide", file.keepViews);
   file.dispose();
   run.dispose();
   variables.dispose();
@@ -1603,6 +1606,7 @@ onBeforeUnmount(() => {
       </div>
       <VisionEditor
         v-if="picture !== undefined && pictureShown"
+        :key="pictureKey(picture.graph, picture.node)"
         class="editor__canvas"
         role="tabpanel"
         :editor="editor"
@@ -1617,6 +1621,8 @@ onBeforeUnmount(() => {
         :page-closable="inspectBrowser"
         :address="startAddress(editor.model.graph(picture.graph))"
         :warnings="captureSentences(picture.graph, picture.node)"
+        :viewport-of="file.viewportOf"
+        @viewport="file.viewportChanged"
         @close="closePicture"
         @refused="refusal = $event"
         @take-picture="takePicture"
@@ -1700,6 +1706,7 @@ onBeforeUnmount(() => {
         :clipboard="host.clipboard"
         :shortcuts="shortcuts"
         :recordable="hasRuntime && !running && !recording && !busy"
+        :viewport-of="file.viewportOf"
         @refused="refusal = review === undefined ? $event : $t('assistant.review.locked')"
         @open-function="openFunction"
         @selected="selection = $event"

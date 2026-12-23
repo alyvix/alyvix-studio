@@ -917,6 +917,27 @@ describe("groups and functions", () => {
   });
 });
 
+test("a large graph that was left in the far view opens there, and shows every node", async () => {
+  const { application, page, errors } = await start("nodes=2000&zoom=0.2");
+  try {
+    await page.waitForSelector(".graph-canvas--far");
+    const shown = () =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll(".vue-flow__node")].filter(
+            (node) => getComputedStyle(node).visibility === "visible",
+          ).length,
+      );
+    await expect.poll(shown, { timeout: 30_000 }).toBe(2000);
+    expect(await page.evaluate(() => window.canvasTest?.viewport().zoom)).toBe(0.2);
+    // The execution edges end at the nodes, so they are drawn once these have their sizes.
+    expect(await countOf(page, ".vue-flow__edge.edge-exec")).toBeGreaterThan(1000);
+    expect(errors).toEqual([]);
+  } finally {
+    await application.close();
+  }
+});
+
 describe("a graph of 2 000 nodes", () => {
   const NODES = 2000;
   // The limits while a run walks through the graph in the far view, with every node in the page.

@@ -98,7 +98,8 @@ command of the editor, so one undo takes it back._
   room of the surface and lies in a box that scrolls (`vision-surface__scroller`), whose
   content has the size of the picture at the zoom: the scroll bars of the box are the place of
   the picture, so a picture larger than its room is moved as any long page is. The zoom
-  changes only when the user asks, or when the node gets a picture of another size. Below
+  changes only when the user asks, also when the node gets a picture of another size; the picture
+  then opens again where the user left it ([editor.md](editor.md#the-view-of-a-graph-and-of-a-picture)). Below
   400 % the picture is drawn smooth, except at 100 %; from 400 % on, each pixel is a square.
 - **`VisionEditor.vue`** joins the surface to a node: it reads the components from the config of
   the node (`components.ts`), gives a new component its type (an image, with a template named by

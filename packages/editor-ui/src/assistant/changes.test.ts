@@ -4,7 +4,7 @@
 import { AssistantTools, type AssistantHost, type Proposal } from "@alyvix/assistant-tools";
 import { TestcaseEditor, TestcaseModel, type Command } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
-import { viewportKey } from "../app/testcase-file.js";
+import { viewportKey } from "../app/views.js";
 import { createTranslator } from "../i18n/index.js";
 import english from "../i18n/en.json" with { type: "json" };
 import { changedGraphs, changeSentences, codeNodeName } from "./changes.js";

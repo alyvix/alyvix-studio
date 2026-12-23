@@ -16,6 +16,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import type { Viewport } from "../app/views.js";
 import { MAIN_MODIFIER, mainModifierHeld, shownKey } from "../platform.js";
 import {
   cursorOf,
@@ -75,6 +76,8 @@ const props = withDefaults(
     label: string;
     /** Gives a new component its type and the settings of the type. */
     create: (id: string, rect: Rect, region: Region | undefined) => C;
+    /** What the surface shows first: the pixel in its corner, and the zoom. Missing: all of it. */
+    start?: Viewport | undefined;
   }>(),
   {
     selected: undefined,
@@ -83,6 +86,7 @@ const props = withDefaults(
     showRange: false,
     matches: () => [],
     readOnly: false,
+    start: undefined,
   },
 );
 const emit = defineEmits<{
@@ -93,6 +97,8 @@ const emit = defineEmits<{
   close: [];
   /** The picture once it is loaded, for the thumbnails of the component list. */
   picture: [image: HTMLImageElement | undefined];
+  /** The place or zoom changed: the pixel in the top left corner of the surface, and the zoom. */
+  viewport: [viewport: Viewport];
 }>();
 
 /** How transparent each fill is; the colors come from the theme. */
@@ -107,6 +113,11 @@ const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.25;
 /** From this zoom on, the pixels of the picture are drawn as squares; below, they are smoothed. */
 const PIXELS_FROM = 4;
+/**
+ * The view is remembered by the pixel here, not in the middle: a surface that gets another size
+ * keeps it.
+ */
+const CORNER: Point = { x: 0, y: 0 };
 const ARROWS: Readonly<Record<string, Side>> = {
   ArrowLeft: "left",
   ArrowUp: "up",
@@ -206,19 +217,26 @@ function fit(): void {
  * as far as the picture can be scrolled there.
  */
 function zoomTo(wanted: number, at: Point): void {
+  const pixel = pixelAt(at);
+  scale.value = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, wanted));
+  // The box has its new size once the page is drawn again: only then it scrolls that far.
+  void nextTick(() => bring(pixel, at));
+}
+
+/** The pixel of the picture at a point of the screen. */
+function pixelAt(at: Point): Point {
+  const { zoom, left, top } = view.value;
+  return { x: (at.x - left) / zoom, y: (at.y - top) / zoom };
+}
+
+/** Scrolls so that a pixel of the picture is at a point of the screen, as far as that goes. */
+function bring(pixel: Point, at: Point): void {
   const element = scroller.value;
   if (element === null) return;
-  const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, wanted));
-  const { zoom: old, left, top } = view.value;
-  const pixel = { x: (at.x - left) / old, y: (at.y - top) / old };
-  scale.value = next;
-  // The box has its new size once the page is drawn again: only then it scrolls that far.
-  void nextTick(() => {
-    const start = margin(next);
-    element.scrollLeft = Math.round(start.x + pixel.x * next - at.x);
-    element.scrollTop = Math.round(start.y + pixel.y * next - at.y);
-    scrolled();
-  });
+  const start = margin(scale.value);
+  element.scrollLeft = Math.round(start.x + pixel.x * scale.value - at.x);
+  element.scrollTop = Math.round(start.y + pixel.y * scale.value - at.y);
+  scrolled();
 }
 
 function middle(): Point {
@@ -584,8 +602,13 @@ watch(
   { immediate: true },
 );
 watch(image, (loaded) => emit("picture", loaded));
-// Only another size of the picture: the parent gives a new object for the same size.
-watch([() => props.size.width, () => props.size.height], fit);
+// Only another size of the picture: the parent gives a new object for the same size. The zoom
+// stays, and the box scrolls no further than the new picture goes.
+watch([() => props.size.width, () => props.size.height], () => void nextTick(scrolled));
+// A surface that is hidden has no size, and says nothing about the view of the user.
+watch(view, ({ zoom }) => {
+  if (port.value.width > 0) emit("viewport", { ...pixelAt(CORNER), zoom });
+});
 watch(
   [
     shown,
@@ -612,7 +635,17 @@ onMounted(() => {
   // The keys of the surface work from the start: it took the place of what had the focus.
   element.focus();
   measured();
-  fit();
+  const { start } = props;
+  if (start === undefined) {
+    fit();
+  } else {
+    scale.value = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, start.zoom));
+    // The scroll bars of the picture come with its size: its place is measured with them.
+    void nextTick(() => {
+      measured();
+      bring(start, CORNER);
+    });
+  }
   // The size of the surface follows its panel; the picture keeps its zoom.
   observer = new ResizeObserver(() => {
     measured();

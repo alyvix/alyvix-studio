@@ -66,7 +66,7 @@ or a part of another program. A **vision step** finds them on a picture of the s
 The panel on the right of the picture lists the components. **Test on the picture** tries them on
 the picture; **Test on the page** tries them on the page of the open browser. **Change picture**
 takes another picture for the node. Later, the button **Draw on the picture** in the properties of
-the node opens the picture again.
+the node opens the picture again, at the place and zoom where you left it.
 
 ![The recorded test case: Go to, Expect URL and the Vision object](images/recorded.png)
 

@@ -7208,7 +7208,10 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     }, file);
     expect(written).toMatchObject({ ok: true });
 
+    // The same file is open: a new test case takes its place first, to see when it is there again.
     await answerDialogs(started.application, { open: file });
+    await page.click('[data-test="file-new"]');
+    await page.waitForSelector(canvasNode("n4"), { state: "detached" });
     await page.click('[data-test="file-open"]');
     await page.waitForSelector(canvasNode("n4"));
     await near("n4");
@@ -7236,5 +7239,93 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
       .toBe("vision-viewport");
     expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
     expect(await page.locator('[data-test="file-failure"]').count()).toBe(0);
+  });
+
+  test("the place and zoom of a graph and of a picture are the ones the user left: over other tabs, and after a new start without a save", async () => {
+    const userData = join(folder, "views");
+    await mkdir(userData);
+    const file = join(folder, "vision-step.alyvix");
+    const openStudio = async (): Promise<Started> => {
+      const next = await start({ runtimePython: realPython, userData });
+      await next.page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+      await answerDialogs(next.application, { open: file, save: file });
+      await next.page.click('[data-test="file-open"]');
+      await next.page.waitForSelector(`.graph-canvas[aria-busy="false"] ${canvasNode("n4")}`);
+      return next;
+    };
+    const graphView = (shown: Page): Promise<string | null> =>
+      shown.locator(".vue-flow__viewport").getAttribute("style");
+    const pictureView = (shown: Page): Promise<unknown> =>
+      shown.locator('[data-test="vision-scroller"]').evaluate((box) => ({
+        left: box.scrollLeft,
+        top: box.scrollTop,
+        zoom: document.querySelector('[data-test="vision-zoom"]')?.textContent,
+      }));
+    const unsaved = '[data-test="unsaved"]';
+
+    let next = await openStudio();
+    let shown = next.page;
+    try {
+      // A function to go to, saved: from here on nothing changes the test case.
+      await shown.click('[data-test="left-outline"]');
+      await shown.click(`${outline} [data-test="outline-add-function"]`);
+      await shown.click('[data-test="file-save"]');
+      await shown.waitForSelector(unsaved, { state: "detached" });
+      await shown.click('[data-test="graph-main"]');
+      await shown.waitForSelector(canvasNode("n4"));
+
+      const canvas = await shown.locator(".graph-canvas").boundingBox();
+      if (canvas === null) throw new Error("the canvas is not on the page");
+      const first = await graphView(shown);
+      await shown.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+      for (let turn = 0; turn < 3; turn++) await shown.mouse.wheel(0, -120);
+      await expect.poll(() => graphView(shown)).not.toBe(first);
+      const left = await graphView(shown);
+      await shown.click(`${outline} [data-key^="function:"]`);
+      await shown.waitForSelector(canvasNode("n4"), { state: "detached" });
+      await shown.click('[data-test="graph-main"]');
+      await expect.poll(() => graphView(shown)).toBe(left);
+
+      // The picture of the vision node: larger than its room, and scrolled.
+      await shown.click('[data-test="zoom-to-fit"]');
+      await shown.click(`${canvasNode("n4")} .testcase-node__title`);
+      await shown.click(`${panel} [data-test="edit-picture"]`);
+      await shown.waitForSelector('[data-test="vision-surface"]');
+      const fitted = await pictureView(shown);
+      await shown.click('[data-test="vision-zoom-real"]');
+      await shown.click('[data-test="vision-zoom-in"]');
+      await expect.poll(() => pictureView(shown)).toMatchObject({ zoom: "125%" });
+      await shown.locator('[data-test="vision-scroller"]').evaluate((box) => box.scrollTo(140, 90));
+      const seen = { left: 140, top: 90, zoom: "125%" };
+      await expect.poll(() => pictureView(shown)).toEqual(seen);
+      expect(seen).not.toEqual(fitted);
+      const whole = await graphView(shown);
+      await shown.click('[data-test="graph-main"]');
+      await shown.waitForSelector('[data-test="vision-surface"]', { state: "detached" });
+      await shown.click('[data-test="picture-tab"]');
+      await expect.poll(() => pictureView(shown)).toEqual(seen);
+
+      // Closed at once: what waits to be written is written as the window goes.
+      await shown.click('[data-test="graph-main"]');
+      await shown.click('[data-test="zoom-to-selection"]');
+      await expect.poll(() => graphView(shown)).not.toBe(whole);
+      const near = await graphView(shown);
+      expect(await shown.locator(unsaved).count()).toBe(0);
+      const before = await readFile(file);
+      await next.stop();
+
+      next = await openStudio();
+      shown = next.page;
+      await expect.poll(() => graphView(shown)).toBe(near);
+      await shown.click(`${canvasNode("n4")} .testcase-node__title`);
+      await shown.click(`${panel} [data-test="edit-picture"]`);
+      await shown.waitForSelector('[data-test="vision-surface"]');
+      await expect.poll(() => pictureView(shown)).toEqual(seen);
+      expect(await shown.locator(unsaved).count()).toBe(0);
+      expect(await shown.locator('[data-test="undo"]').isDisabled()).toBe(true);
+      expect((await readFile(file)).equals(before)).toBe(true);
+    } finally {
+      await next.stop();
+    }
   });
 });

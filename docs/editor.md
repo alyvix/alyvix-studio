@@ -224,7 +224,8 @@ flowchart TB
     GRAPH -->|"the groups that are not collapsed"| FRAMES
     FRAMES -->|"select, collapse, menu: what the user did with the name of a group"| GRAPH
     GRAPH -->|"openFunction: the function of the node that calls it"| APP
-    GRAPH -->|"viewport: place and zoom, kept for saving"| APP
+    GRAPH -->|"viewport: place and zoom, after every change"| APP
+    APP -->|"viewportOf: where the user left the graph"| GRAPH
     APP -->|"focusNode: the node of a chosen problem"| GRAPH
     EDITOR -->|"onChange: the model after every step"| GRAPH
     GRAPH -->|"execute: the commands of the user"| EDITOR
@@ -458,16 +459,53 @@ number of variables or parameters there are, or the next free number after it. I
 takes the focus. A name that is not an identifier is not written, and the field says
 why; so does a refused command.
 
-A canvas opens at the place and zoom that `layout.json` remembers for its graph, or else on the
-whole graph. Saving writes the place and zoom of each canvas into `layout.json`; moving the canvas
-is not a step of the undo list and does not mark the test case as changed. The same holds for
-nodes that a file gave no place (a converted script, a file written by hand): the canvas lays
-them out; there is nothing to undo, and a file that was just opened still counts as saved. Until
-they have their places the nodes lie on each other, so the canvas hides the graph
-(`graph-canvas--placing`, `aria-busy`) and puts every node in the page, for the library to
-measure them all. Then it shows the whole graph, or, when the whole graph would be below the far
-view level, its first three nodes along the direction of the graph, which start with Start (or
-the entry of a function), at a zoom of at most 1. This holds for every way a graph reaches the
+## The view of a graph and of a picture
+
+A canvas opens at the place and zoom where the user
+left its graph, and the picture of a vision node at the zoom and place where the user left it:
+after another tab, after the test case was closed, and after Studio was closed, also without a
+save. The first time, a graph opens where `layout.json` says, or else as a whole, and a picture
+opens as a whole.
+
+```mermaid
+flowchart LR
+    GRAPH["GraphCanvas.vue"]
+    SURFACE["VisionSurface.vue, through VisionEditor.vue"]
+    FILE["testcase-file.ts: viewportChanged, viewportOf"]
+    VIEWS["views.ts: rememberedViews"]
+    STORAGE[("localStorage of the page: alyvix.views")]
+    LAYOUT[("layout.json in the file")]
+    GRAPH -->|"viewport: every move and zoom"| FILE
+    SURFACE -->|"viewport: every move and zoom"| FILE
+    FILE -->|"remember, by graph or by graph and node"| VIEWS
+    FILE -->|"viewportOf: at the start of a drawing"| GRAPH
+    FILE -->|"viewportOf: at the start of a drawing"| SURFACE
+    VIEWS -->|"0.3 s after the last change, and as the window goes"| STORAGE
+    STORAGE -->|"recall: when a test case comes on screen"| VIEWS
+    FILE -->|"only at a save: the views of the graphs"| LAYOUT
+```
+
+_Where the views are kept. The storage belongs to the origin of the page, so the desktop
+application keeps it in the user data folder and a web page in the profile of the browser._
+
+- The views are kept by the location of the test case: the path of its file, or the server and
+  the id of a test case of a server. A test case that is not saved yet keeps them in the window,
+  and takes them with it at its first save.
+- The storage has the 200 test cases looked at last, and no view of a graph or a node that is
+  gone. What is read is checked; a damaged value counts as no view.
+- A view is no change: it is no step of the undo list, it does not mark the test case as changed,
+  and it writes no file. A save writes the views of the graphs into `layout.json`, for another
+  computer.
+- The canvases of a report, of a compare and of the review of a proposal have no remembered view.
+
+**Nodes without a place.** The canvas lays out the nodes that a file gave no place (a converted
+script, a file written by hand). This is no change either: there is nothing to undo, and a file
+that was just opened still counts as saved. Until they have their places the nodes lie on each
+other, so the canvas hides the graph (`graph-canvas--placing`, `aria-busy`) and puts every node
+in the page, for the library to measure them all. Then it shows the graph where the user left it.
+The first time it shows the whole graph, or, when the whole graph would be below the far view
+level, its first three nodes along the direction of the graph, which start with Start (or the
+entry of a function), at a zoom of at most 1. This holds for every way a graph reaches the
 canvas: an import, an opened file or server copy, a recovery copy, a report.
 
 **Large graphs.** Four advanced settings of the user decide how much is in the page (see
