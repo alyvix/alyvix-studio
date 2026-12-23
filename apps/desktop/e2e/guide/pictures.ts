@@ -279,15 +279,17 @@ describe("the window, a first test case and a recording", () => {
     // The first component: a box around the field of the search.
     const surface = await page.locator('[data-test="vision-surface"]').boundingBox();
     if (surface === null) throw new Error("the picture is not on the page");
-    await page.mouse.move(surface.x + 60, surface.y + 90);
+    await page.mouse.move(surface.x + 3, surface.y + 114);
     await page.mouse.down();
-    await page.mouse.move(surface.x + 300, surface.y + 140, { steps: 10 });
+    await page.mouse.move(surface.x + 127, surface.y + 138, { steps: 10 });
     await page.mouse.up();
     await page.waitForSelector('[data-test="component-list"]');
     await picture(page, "vision-picture");
     await page.click('[data-test="record-stop"]');
     await page.waitForSelector('[data-test="record-start"]', { timeout: 30_000 });
     await page.click('[data-test="graph-main"]');
+    // Without the bottom panel the whole graph is large enough to show its nodes with their pins.
+    await page.dblclick('[data-test="border-bottom"]');
     await page.click('[data-test="zoom-to-fit"]');
     await picture(page, "recorded");
   });
@@ -304,7 +306,8 @@ describe("editing, running, debugging and reports", () => {
     await answerDialogs(started.application, { open: shopFile });
     await page.click('[data-test="file-open"]');
     await page.locator('[data-test="testcase-name"]', { hasText: /^shop$/ }).waitFor();
-    await page.waitForSelector(canvasNode("check"));
+    // The graph is too long to be read as a whole: it opens on its first nodes.
+    await page.waitForSelector(canvasNode("open"));
   });
   afterAll(async () => {
     await started.stop();
