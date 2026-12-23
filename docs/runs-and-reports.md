@@ -44,7 +44,9 @@ protocol, that names an unknown node, or that comes after the end is left out._
   to the node.
 - **Measures** (bottom panel) lists the measured steps with their value, warning and critical
   limits, and state. The limits are changed in the properties panel, not here.
-- A change of the test case takes the states of the nodes away; another test case forgets the run.
+- A change of what the test case does takes the states of the nodes away; another test case
+  forgets the run. Moving a node is no such change, and neither are the places that the editor
+  gives to the nodes of a graph opened for the first time: the states stay.
 
 ### A run that was stopped
 

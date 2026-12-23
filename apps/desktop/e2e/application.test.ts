@@ -4350,6 +4350,8 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
 
     await page.click('[data-test="run-stop"]');
     expect(await finished()).toBe("Stopped");
+    // Only how long it lasted: a stopped run has no exit state to tell.
+    expect(await page.textContent('[data-test="run-exit"]')).not.toContain("Exit state");
     // The page came after 3 s: the node passed with a warning, the next one did not run.
     expect(await nodeStatus("n2")).toBe("warning");
     expect(await nodeStatus("n3")).toBe("skipped");

@@ -85,8 +85,10 @@ export interface TestcaseRun {
 }
 
 /**
- * The runs of the test case of `editor`. Another test case forgets the last run; a change of the
- * test case takes the states of the nodes away, because they no longer describe it.
+ * The runs of the test case of `editor`. Another test case forgets the last run; a change of what
+ * the test case does takes the states of the nodes away, because they no longer describe it.
+ * Another place of a node is no such change: also the editor gives places, to the nodes of a
+ * graph that is opened for the first time.
  */
 export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun {
   const state = shallowRef<RunState>();
@@ -102,8 +104,11 @@ export function useTestcaseRun(editor: ShallowRef<TestcaseEditor>): TestcaseRun 
         state.value = undefined;
         parameters.value = undefined;
       }
+      let logic = current.model.testcase;
       onCleanup(
-        current.onChange(() => {
+        current.onChange(({ testcase }) => {
+          if (testcase === logic) return;
+          logic = testcase;
           if (state.value !== undefined) state.value = withoutNodeStates(state.value);
         }),
       );

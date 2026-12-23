@@ -547,7 +547,8 @@ watch(
 );
 
 // The nodes of the canvas read their state in the run from here. The test case does not change
-// during a run, and a change after it clears the states, so the groups are read when they do.
+// during a run, and a change of what it does clears the states, so the groups are read when they
+// do.
 provide(
   RUN_STATUSES,
   computed(() => {

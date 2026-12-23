@@ -208,10 +208,16 @@ test("a change of the test case clears the nodes; another test case forgets the 
   runtime.emit("run.finished", { run_id: RUN_ID, exit: "ok", state: 0, duration_us: 5 });
   expect(statusesOf(run.state.value, "main").size).toBe(1);
 
+  // Another place of a node changes nothing of what ran.
+  const main = { kind: "event", id: "main" } as const;
+  editor.value.execute({ type: "move_nodes", graph: main, positions: { n1: { x: 40, y: 0 } } });
+  expect(statusesOf(run.state.value, "main").size).toBe(1);
+
   editor.value.execute({
-    type: "move_nodes",
-    graph: { kind: "event", id: "main" },
-    positions: { n1: { x: 40, y: 0 } },
+    type: "update_node",
+    graph: main,
+    node: "n1",
+    changes: { title: "Begin" },
   });
   expect(statusesOf(run.state.value, "main").size).toBe(0);
   expect(run.state.value?.spans).toHaveLength(1);

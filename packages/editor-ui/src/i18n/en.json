@@ -926,6 +926,7 @@
       "critical": "Passed with a critical measure",
       "failed": "Failed",
       "exit": "Exit state {{state}}, {{seconds}} s",
+      "lasted": "{{seconds}} s",
       "steps": "Steps of the run",
       "log": "Log of the run",
       "milliseconds": "{{value}} ms"

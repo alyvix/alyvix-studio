@@ -118,11 +118,14 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
     <p class="run-panel__state">
       <span role="status" data-test="run-state" :data-phase="run?.phase">{{ state }}</span>
       <span v-if="run?.end !== undefined" class="run-panel__exit" data-test="run-exit">
+        <!-- The exit state of a stopped run says nothing: nobody asked how the check ended. -->
         {{
-          t("run.panel.exit", {
-            state: run.end.state,
-            seconds: seconds.format(run.end.durationMs / 1000),
-          })
+          run.end.stopped
+            ? t("run.panel.lasted", { seconds: seconds.format(run.end.durationMs / 1000) })
+            : t("run.panel.exit", {
+                state: run.end.state,
+                seconds: seconds.format(run.end.durationMs / 1000),
+              })
         }}
       </span>
       <button

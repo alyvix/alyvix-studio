@@ -21,7 +21,8 @@ of a vision node also stops the run when it has the picture.
 
 When the run ends, the tab **Run** of the bottom panel shows:
 
-- the result, for example **Passed** and "Exit state 0, 1.2 s";
+- the result, for example **Passed** and "Exit state 0, 1.2 s" (a stopped run shows only how
+  long it lasted);
 - each step with its state and its duration (click a step to see its node);
 - the log of the run on the right;
 - **Replay on the graph**, which opens the report of the run (see
