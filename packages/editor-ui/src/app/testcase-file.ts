@@ -172,7 +172,7 @@ export interface TestcaseFile {
   open(location?: TestCaseLocation): Promise<void>;
   /**
    * Opens the file that this window was opened for. Rejects with the HostError of the refusal,
-   * for the dialog to show: `alyvix4_file`, `not_valid` and the codes of the runtime.
+   * for the dialog to show: `alyvix3_file`, `not_valid` and the codes of the runtime.
    */
   openGiven(location: TestCaseLocation): Promise<void>;
   /** Opens the report file that the last run of this window wrote. */
@@ -477,8 +477,8 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         throw error;
       }
       if (error instanceof DocumentError) failure.value = t("file.not_valid");
-      else if (error instanceof HostError && error.code === "alyvix4_file") {
-        failure.value = t("file.alyvix4");
+      else if (error instanceof HostError && error.code === "alyvix3_file") {
+        failure.value = t("file.alyvix3");
       } else if (error instanceof HostError) failure.value = failed(error.message);
       else throw error;
     } finally {

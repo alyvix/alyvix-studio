@@ -45,7 +45,7 @@ import {
   listedPackages,
   PackagesInstall,
 } from "./packages.js";
-import { isAlyvix4File } from "./alyvix4.js";
+import { isAlyvix3File } from "./alyvix3.js";
 import type { Assistants } from "./assistants.js";
 import { BrowserDownload } from "./browser.js";
 import { copyReport, fileNameOf } from "./files.js";
@@ -588,15 +588,15 @@ export function registerHostHandlers(
       if (method === "load" && error instanceof HostError) {
         console.error(`The runtime did not load a file (${error.code}): ${error.message}`);
       }
-      // The runtime calls an Alyvix 4 test case an archive that is not valid.
+      // The runtime calls an Alyvix 3 test case an archive that is not valid.
       if (
         method === "load" &&
         typeof path === "string" &&
         error instanceof HostError &&
         error.code === "archive_invalid" &&
-        (await isAlyvix4File(path))
+        (await isAlyvix3File(path))
       ) {
-        throw new HostError("alyvix4_file", "This is a test case of Alyvix 4.");
+        throw new HostError("alyvix3_file", "This is a test case of Alyvix 3.");
       }
       throw error;
     });

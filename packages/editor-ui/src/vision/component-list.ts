@@ -96,7 +96,7 @@ export function presetOf({ width, height }: Size): RectanglePreset {
 }
 
 /**
- * The sizes that a rectangle component accepts with a preset, as the designer of Alyvix 4 gave
+ * The sizes that a rectangle component accepts with a preset, as the designer of Alyvix 3 gave
  * them. `limit` is the region of a sub, or the picture for the main.
  */
 export function rectangleSettings(
@@ -155,7 +155,7 @@ function sameRect(one: Rect, other: Rect): boolean {
 
 /**
  * The components after a gesture on the picture: a rectangle component with a preset whose box
- * changed gets the sizes of its preset again, as the designer of Alyvix 4 did.
+ * changed gets the sizes of its preset again, as the designer of Alyvix 3 did.
  */
 export function withPresetsAgain(
   before: readonly VisionComponent[],

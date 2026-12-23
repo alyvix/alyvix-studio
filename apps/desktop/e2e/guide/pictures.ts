@@ -443,7 +443,7 @@ describe("editing, running, debugging and reports", () => {
     await picture(page, "code-view");
   });
 
-  test("the assistant, a file of Alyvix 4", async () => {
+  test("the assistant, a file of Alyvix 3", async () => {
     await page.click('[data-test="graph-main"]');
     await page.click('[data-test="assistant-button"]');
     await page.waitForSelector('[data-test="assistant-none"]');
@@ -455,7 +455,7 @@ describe("editing, running, debugging and reports", () => {
     await answerDialogs(started.application, { open: old, discard: true });
     await page.click('[data-test="file-open"]');
     await page.waitForSelector('[data-test="file-failure"]');
-    await picture(page, "alyvix4", page.locator('[data-test="file-failure"]'));
+    await picture(page, "alyvix3", page.locator('[data-test="file-failure"]'));
   });
 
   test("a script imported", async () => {

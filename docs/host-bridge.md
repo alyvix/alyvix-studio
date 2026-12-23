@@ -120,8 +120,8 @@ Rules that every implementation follows:
   other one (`not_allowed`). `droppedFile` takes the `File` of a drop and gives null for a file
   that has no path on the machine, such as one that the page made itself. `givenFile` gives the
   file that the user opened with Studio (a double click, **Open with**, or an argument of
-  `alyvix-studio`), once: a second call gives null. A `load` of a test case of Alyvix 4 is
-  refused with `alyvix4_file`.
+  `alyvix-studio`), once: a second call gives null. A `load` of a test case of Alyvix 3 is
+  refused with `alyvix3_file`.
 - **`browser`** (optional) gets the browser of web pages ready before a recording, the
   inspector or a run of a test case with web nodes: `ensure` resolves once it is there, after a
   download when it was missing, and rejects with `browser_not_ready` and `data.reason`

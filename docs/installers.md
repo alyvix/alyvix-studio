@@ -117,8 +117,8 @@ A double click on an `.alyvix` file, or **Open with** Alyvix Studio, opens it in
 Studio is open already, the file opens in a new window of the running Studio (on macOS through
 the event of the system that opens a file). `alyvix-studio <file>` does the same from a terminal.
 A file that cannot be opened is named in a dialog that says why and what to do; a test case of
-Alyvix 4 (one JSON file) is one of them: this version cannot open it, and it still opens with
-Alyvix 4.
+Alyvix 3 (one JSON file) is one of them: this version cannot open it, and it still opens with
+Alyvix 3.
 
 ## The first start
 

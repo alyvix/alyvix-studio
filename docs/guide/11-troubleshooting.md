@@ -19,14 +19,14 @@ sources, or when the field **Python interpreter** of the settings names a Python
 2. Under **Runtime**, empty the field **Python interpreter** to use the Python of Studio, or type
    the full path of a Python where the `alyvix` package is installed.
 
-## A test case of Alyvix 4
+## A test case of Alyvix 3
 
-Alyvix 4 saved a test case as one JSON file, also with the ending `.alyvix`. This version of
+Alyvix 3 saved a test case as one JSON file, also with the ending `.alyvix`. This version of
 Studio cannot open it, and says so:
 
-![A test case of Alyvix 4 was not opened](images/alyvix4.png)
+![A test case of Alyvix 3 was not opened](images/alyvix3.png)
 
-The file is unchanged and still opens with Alyvix 4. Make the test case again in Studio, for
+The file is unchanged and still opens with Alyvix 3. Make the test case again in Studio, for
 example by recording it (see [chapter 3](03-record.md)).
 
 ## A file that does not open

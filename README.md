@@ -273,7 +273,7 @@ apps/desktop/               the desktop application (Electron)
                             processes (runtime/), settings file, recovery copies, atomic writes (files.ts),
                             the files of the editor for the window (pages.ts), the pictures the runtime wrote
                             (pictures.ts), the videos of a report (media.ts), the browser of the private
-                            Python (browser.ts), files of Alyvix 4 (alyvix4.ts), updates (updates.ts,
+                            Python (browser.ts), files of Alyvix 3 (alyvix3.ts), updates (updates.ts,
                             update-policy.ts), the command-line tool of macOS (command-line.ts,
                             command-line-script.ts), the IDE of the user at a breakpoint in the code
                             (ide.ts), the code written for the IDE and watched for changes (workspace.ts),

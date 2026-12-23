@@ -174,7 +174,7 @@ test.each([
   expect(presetOf(size)).toBe(preset);
 });
 
-test("each preset gives the sizes of the designer of Alyvix 4", () => {
+test("each preset gives the sizes of the designer of Alyvix 3", () => {
   const limit = { width: 300, height: 200 };
   expect(rectangleSettings({ width: 10, height: 11 }, limit)).toEqual({
     width: { min: 4, max: 19 },

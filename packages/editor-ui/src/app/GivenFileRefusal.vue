@@ -20,8 +20,8 @@ const { t } = useTranslation();
 /** Why the file was not opened, and what the user can do. */
 const text = computed((): { why: string; todo: string } => {
   switch (props.code) {
-    case "alyvix4_file":
-      return { why: t("file.given.alyvix4_file.why"), todo: t("file.given.alyvix4_file.todo") };
+    case "alyvix3_file":
+      return { why: t("file.given.alyvix3_file.why"), todo: t("file.given.alyvix3_file.todo") };
     case "file_not_found":
       return { why: t("file.given.file_not_found.why"), todo: t("file.given.file_not_found.todo") };
     case "file_not_readable":

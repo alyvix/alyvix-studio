@@ -61,14 +61,14 @@
     "open_failed": "The file was not opened: {{reason}}",
     "save_failed": "The test case was not saved: {{reason}}",
     "not_valid": "The file was not opened: its test case is not valid for this version of Alyvix Studio.",
-    "alyvix4": "The file was not opened: it is a test case of Alyvix 4, and this version of Alyvix Studio cannot open test cases of Alyvix 4. The file is unchanged and still opens with Alyvix 4.",
+    "alyvix3": "The file was not opened: it is a test case of Alyvix 3, and this version of Alyvix Studio cannot open test cases of Alyvix 3. The file is unchanged and still opens with Alyvix 3.",
     "given": {
       "title": "{{name}} was not opened",
       "close": "Close",
       "open": "Open another file…",
-      "alyvix4_file": {
-        "why": "It is a test case of Alyvix 4. This version of Alyvix Studio cannot open test cases of Alyvix 4.",
-        "todo": "The file is unchanged and still opens with Alyvix 4."
+      "alyvix3_file": {
+        "why": "It is a test case of Alyvix 3. This version of Alyvix Studio cannot open test cases of Alyvix 3.",
+        "todo": "The file is unchanged and still opens with Alyvix 3."
       },
       "file_not_found": {
         "why": "The file is not there any more: it was moved, renamed or deleted after it was opened.",

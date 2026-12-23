@@ -113,7 +113,7 @@ export const specSchemas: readonly Schema[] = [
       },
       locator: {
         description:
-          "How an element of a page is found. The field names are the ones of Alyvix 4, with one name per meaning.",
+          "How an element of a page is found. The field names are the ones of Alyvix 3, with one name per meaning.",
         type: "object",
         properties: {
           strategy: {

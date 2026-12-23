@@ -80,7 +80,7 @@ export function componentsOf(node: Node): readonly VisionComponent[] | null {
   return Array.isArray(components) && components.every(isComponent) ? components : null;
 }
 
-/** The settings of an image component, as in the designer of Alyvix 4: a file of the test case. */
+/** The settings of an image component, as in the designer of Alyvix 3: a file of the test case. */
 export function imageSettings(node: string, component: string): ImageSettings {
   return { template: `${node}_${component}.png`, threshold: 0.9, colors: true };
 }
