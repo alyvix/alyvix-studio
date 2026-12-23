@@ -232,7 +232,8 @@ export const generatedTools: readonly GeneratedTool[] = [
             },
             title: {
               type: "string",
-              description: "Label chosen by the user, shown instead of the title of the node type.",
+              description:
+                'Name chosen by the user. Without it the node has an automatic name: the name of the function it calls, or the title of its type, then the number of its id (n7 gives "Click 7"; an id of another form is taken whole).',
             },
             inputs: {
               type: "object",
@@ -289,7 +290,11 @@ export const generatedTools: readonly GeneratedTool[] = [
               type: "object",
               properties: {
                 enabled: { type: "boolean" },
-                name: { type: "string" },
+                name: {
+                  type: "string",
+                  description:
+                    "Name of the measure. Without it: the name of the node (its title, or its automatic name), of the group, of the function or of the graph.",
+                },
                 warning_ms: { type: "number" },
                 critical_ms: { type: "number" },
                 detail: {
@@ -743,7 +748,7 @@ export const generatedTools: readonly GeneratedTool[] = [
                 {
                   type: "string",
                   description:
-                    "Label chosen by the user, shown instead of the title of the node type.",
+                    'Name chosen by the user. Without it the node has an automatic name: the name of the function it calls, or the title of its type, then the number of its id (n7 gives "Click 7"; an id of another form is taken whole).',
                 },
                 { type: "null" },
               ],
@@ -765,7 +770,11 @@ export const generatedTools: readonly GeneratedTool[] = [
                   type: "object",
                   properties: {
                     enabled: { type: "boolean" },
-                    name: { type: "string" },
+                    name: {
+                      type: "string",
+                      description:
+                        "Name of the measure. Without it: the name of the node (its title, or its automatic name), of the group, of the function or of the graph.",
+                    },
                     warning_ms: { type: "number" },
                     critical_ms: { type: "number" },
                     detail: {
@@ -888,7 +897,11 @@ export const generatedTools: readonly GeneratedTool[] = [
               type: "object",
               properties: {
                 enabled: { type: "boolean" },
-                name: { type: "string" },
+                name: {
+                  type: "string",
+                  description:
+                    "Name of the measure. Without it: the name of the node (its title, or its automatic name), of the group, of the function or of the graph.",
+                },
                 warning_ms: { type: "number" },
                 critical_ms: { type: "number" },
                 detail: {
@@ -1010,7 +1023,11 @@ export const generatedTools: readonly GeneratedTool[] = [
                   additionalProperties: false,
                   properties: {
                     enabled: { type: "boolean" },
-                    name: { type: "string" },
+                    name: {
+                      type: "string",
+                      description:
+                        "Name of the measure. Without it: the name of the node (its title, or its automatic name), of the group, of the function or of the graph.",
+                    },
                     warning_ms: { type: "number" },
                     critical_ms: { type: "number" },
                     detail: {
@@ -1182,7 +1199,11 @@ export const generatedTools: readonly GeneratedTool[] = [
                   additionalProperties: false,
                   properties: {
                     enabled: { type: "boolean" },
-                    name: { type: "string" },
+                    name: {
+                      type: "string",
+                      description:
+                        "Name of the measure. Without it: the name of the node (its title, or its automatic name), of the group, of the function or of the graph.",
+                    },
                     warning_ms: { type: "number" },
                     critical_ms: { type: "number" },
                     detail: {

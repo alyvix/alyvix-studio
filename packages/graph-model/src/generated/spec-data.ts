@@ -75,7 +75,13 @@ export const specSchemas: readonly Schema[] = [
         type: "object",
         properties: {
           enabled: { type: "boolean" },
-          name: { type: "string", minLength: 1, maxLength: 200 },
+          name: {
+            description:
+              "Name of the measure. Without it: the name of the node (its title, or its automatic name), of the group, of the function or of the graph.",
+            type: "string",
+            minLength: 1,
+            maxLength: 200,
+          },
           warning_ms: { $ref: "#/$defs/milliseconds" },
           critical_ms: { $ref: "#/$defs/milliseconds" },
           detail: { $ref: "#/$defs/detailLevel" },
@@ -712,7 +718,8 @@ export const specSchemas: readonly Schema[] = [
             minimum: 1,
           },
           title: {
-            description: "Label chosen by the user, shown instead of the title of the node type.",
+            description:
+              'Name chosen by the user. Without it the node has an automatic name: the name of the function it calls, or the title of its type, then the number of its id (n7 gives "Click 7"; an id of another form is taken whole).',
             type: "string",
             maxLength: 200,
           },

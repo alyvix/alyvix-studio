@@ -170,7 +170,7 @@ export interface Node {
    */
   version?: number;
   /**
-   * Label chosen by the user, shown instead of the title of the node type.
+   * Name chosen by the user. Without it the node has an automatic name: the name of the function it calls, or the title of its type, then the number of its id (n7 gives "Click 7"; an id of another form is taken whole).
    */
   title?: string;
   /**
@@ -211,6 +211,9 @@ export interface Node {
  */
 export interface MeasureSettings {
   enabled: boolean;
+  /**
+   * Name of the measure. Without it: the name of the node (its title, or its automatic name), of the group, of the function or of the graph.
+   */
   name?: string;
   warning_ms?: number;
   critical_ms?: number;
