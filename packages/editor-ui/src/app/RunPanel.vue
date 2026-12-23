@@ -252,7 +252,7 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
   padding: 0;
   border: 0;
   background: none;
-  color: var(--cds-link-01);
+  color: inherit;
   font: inherit;
   text-decoration: underline;
   cursor: pointer;

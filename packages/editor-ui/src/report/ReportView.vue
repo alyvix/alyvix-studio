@@ -574,7 +574,7 @@ const started = computed(() =>
   padding: 0;
   border: 0;
   background: none;
-  color: var(--cds-link-01);
+  color: inherit;
   font: inherit;
   text-decoration: underline;
   white-space: nowrap;
