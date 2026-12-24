@@ -126,7 +126,8 @@ commands, and what the canvas draws is always made from the model again._
   is a code and a sentence that can be shown to the user.
 - **What the user did not do is no step.** `TestcaseEditor.adjust` applies commands without a
   step of the undo list, and a test case that was saved stays saved. The canvas uses it for the
-  places it gives to nodes that a file gave none.
+  places it gives to nodes that a file gave none. A listener of `onChange` can tell it from a change
+  of the user: the message of the window about what was refused stays.
 - **Undo is a walk through models, not a list of opposite commands.** A command never changes
   the documents it starts from: it gives back new ones that share every part that did not
   change. The editor keeps the last 200 models; undo and redo move between them.
@@ -348,7 +349,9 @@ that an edge goes from one layer to the next, and the box around them keeps its 
 The engine is a large file, so it is loaded when the first layout is asked for. The same layout
 places the nodes that `layout.json` says nothing about (a test case written by hand, or by another
 program) when their graph is shown: next to the nodes that have a place. The user did not ask for
-that, so it is no step of the undo list and no change to save (`TestcaseEditor.adjust`).
+that, so it is no step of the undo list and no change to save (`TestcaseEditor.adjust`). A graph
+that opens behind another tab, such as a picture, has no sizes to measure: its nodes get their
+places when the canvas is shown.
 
 ```mermaid
 flowchart LR

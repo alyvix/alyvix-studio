@@ -235,8 +235,11 @@ it as it places a recorded action._
     the vision node and `until_before`: the run waits before the node, the picture is taken
     and the run ends. The node never starts, so the runtime does not refuse the run for what
     is wrong with that node: a new node, which has nothing to look for yet, gets its first
-    picture this way. Problems of other nodes still refuse the run, and the tab then says to
-    correct them or to open the page by hand.
+    picture this way. Problems of other nodes do not refuse the run either. When the flow comes
+    to a node with a problem before the picture, the run ends there with `node_invalid`: a message
+    gives the sentence of the runtime, which names the node, the Problems panel comes to the front
+    and the canvas shows the node. Only a problem of the test case itself, such as two parameters
+    with one name, refuses the run, and the Problems panel lists it.
   - **A screenshot of the test case.** Every other screenshot is shown with its size and the
     nodes that use it; a click makes it the picture of the node (`update_node` with its
     `screenshot_id`). Nodes can share one picture. The old picture stays in the Screenshots

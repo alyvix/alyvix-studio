@@ -499,11 +499,12 @@ function useLocator(locator: JsonObject): void {
 watch(
   editor,
   (current, before, onCleanup) => {
-    const follow = (): void => {
-      model.value = current.model;
+    const follow = (changed = current.model, adjusted = false): void => {
+      model.value = changed;
       canUndo.value = current.canUndo;
       canRedo.value = current.canRedo;
-      refusal.value = "";
+      // A graph that gets its places when it opens did not answer the user: the message stays.
+      if (!adjusted) refusal.value = "";
       // A function can get another name, and it can go away: with an undo, for example.
       for (const { id } of functionTabs.value) {
         if (current.model.function(id) === undefined) closeFunction(id);
@@ -670,7 +671,7 @@ async function startRun(request: RunRequest): Promise<void> {
     // A run that did not start takes no picture.
     if (!running.value) pictureRun.value = undefined;
     if (refused === "testcase_invalid") {
-      // The other nodes that stop the run are in the Problems panel: it comes to the front.
+      // A problem of the test case itself, not of a node: the Problems panel lists it.
       refusal.value = t("vision.picture_run_refused");
       bottomTab.value = "problems";
     }
@@ -802,6 +803,9 @@ async function addVisionStep(): Promise<void> {
   showPicture();
 }
 
+/** The code of a run that reached a node with a problem, which cannot run. */
+const NODE_INVALID = "node_invalid";
+
 // The run for a picture waits before the node: the picture is taken there, then the run ends.
 watch(
   () => runState.value?.paused,
@@ -822,9 +826,26 @@ watch(
 );
 watch(running, (active) => {
   if (active || pictureRun.value === undefined) return;
-  // The run ended before it waited at the node: the node failed, or it was never reached.
+  // The run ended before it waited at the node: another node failed, or it was never reached.
   pictureRun.value = undefined;
-  if (runState.value?.phase !== "refused") refusal.value = t("vision.picture_not_reached");
+  if (runState.value?.phase === "refused") return;
+  const end = runState.value?.end;
+  if (end?.errorCode !== NODE_INVALID || end.errorMessage === undefined) {
+    refusal.value = t("vision.picture_not_reached");
+    return;
+  }
+  const { errorMessage } = end;
+  refusal.value = t("vision.picture_run_node", { reason: errorMessage });
+  bottomTab.value = "problems";
+  // The sentence of the runtime ends with the one of the problem, and the node failed in this run.
+  const problem = problems.value.find(
+    ({ graph: at, node, message }) =>
+      at !== undefined &&
+      node !== undefined &&
+      runState.value?.nodes.get(at)?.get(node) === "failed" &&
+      errorMessage.endsWith(message),
+  );
+  if (problem !== undefined) showProblem(problem);
 });
 
 /** Where the nodes of a recording go, with the settings of the recorder. */

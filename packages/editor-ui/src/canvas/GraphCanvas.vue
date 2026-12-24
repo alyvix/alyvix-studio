@@ -290,6 +290,11 @@ let focusLater: string | undefined;
 let focused: string | undefined;
 /** The user left this graph somewhere, and the drawing began there. */
 let seen = false;
+/**
+ * New nodes wait for their places and have no size yet: a canvas behind another tab, such as a
+ * picture, measures nothing. They get their places when it is shown.
+ */
+let waitingForSizes = false;
 
 /** The nodes of a graph that its layout gives no place. */
 function unplacedIn(graph: GraphView): Set<string> {
@@ -316,6 +321,7 @@ function show(keep: boolean): void {
     // follows its own zoom.
     zoom.value = remembered?.zoom ?? 1;
     placing.value = graph !== undefined && unplacedIn(graph).size > 0;
+    waitingForSizes = false;
   }
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
   edges.value =
@@ -890,6 +896,8 @@ function tidy(): void {
  * them along the direction of the graph. The graph is shown once they have their places.
  */
 async function placeNew(): Promise<void> {
+  waitingForSizes = placing.value && !sizesKnown();
+  if (waitingForSizes) return;
   const drawn = drawing.value;
   try {
     const graph = view.value;
@@ -917,6 +925,17 @@ async function placeNew(): Promise<void> {
     // Another graph may be on the canvas meanwhile, with places of its own to wait for.
     if (drawing.value === drawn) placing.value = false;
   }
+}
+
+function sizesKnown(): boolean {
+  return (
+    flow.value !== undefined &&
+    measured(nodes.value).every(({ width, height }) => width > 0 && height > 0)
+  );
+}
+
+function sizesChanged(): void {
+  if (waitingForSizes && sizesKnown()) void placeNew();
 }
 
 /**
@@ -1088,6 +1107,7 @@ function ready(instance: VueFlowInstance<CanvasBox, TestcaseCanvasEdge>): void {
   flow.value = instance;
   zoomOf(instance.getViewport());
   if (focusLater !== undefined) focusNode(focusLater);
+  sizesChanged();
 }
 
 /** Selects one node of the graph and brings it to the middle of the canvas, at a working zoom. */
@@ -1177,6 +1197,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
       :pro-options="LIBRARY_OPTIONS"
       @init="ready"
       @nodes-initialized="placeNew"
+      @nodes-change="sizesChanged"
       @viewport-change="zoomOf"
       @connect="connected"
       @connect-start="dragged = $event"

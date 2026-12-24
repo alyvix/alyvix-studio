@@ -197,7 +197,12 @@ test("a run that fails keeps the sentence of the runtime, and the nodes it did n
     errorMessage: sentence,
   });
   expect(state.spans[2]).toMatchObject({ id: 3, depth: 1, status: "not_executed" });
-  expect(state.end).toMatchObject({ exit: "failed", state: 3, errorMessage: sentence });
+  expect(state.end).toMatchObject({
+    exit: "failed",
+    state: 3,
+    errorCode: "web_timeout",
+    errorMessage: sentence,
+  });
 });
 
 test("the step where a run failed is the innermost failed node, with whether the page has a picture", () => {

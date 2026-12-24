@@ -843,6 +843,10 @@ test("an adjustment is no undo step, and a saved test case stays saved", () => {
     positions: { [start]: { x: 40, y: 60 } },
   } as const;
 
+  // Who listens can tell it from a change of the user.
+  const adjusted: boolean[] = [];
+  editor.onChange((_, byItself) => adjusted.push(byItself));
+
   expect(editor.adjust(moved)).toEqual({ ok: true, created: [] });
   expect(editor.model.graph(main)?.layout?.nodes[start]).toMatchObject({ x: 40, y: 60 });
   expect(editor.canUndo).toBe(false);
@@ -852,6 +856,7 @@ test("an adjustment is no undo step, and a saved test case stays saved", () => {
   editor.execute({ type: "add_variable", variable: { name: "count", type: "integer" } });
   editor.adjust({ ...moved, positions: { [start]: { x: 0, y: 0 } } });
   expect(editor.isModified).toBe(true);
+  expect(adjusted).toEqual([true, false, true]);
   expect(editor.adjust({ ...moved, positions: { missing: { x: 0, y: 0 } } })).toMatchObject({
     ok: false,
   });

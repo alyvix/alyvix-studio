@@ -75,6 +75,8 @@ export interface RunEnd {
    * ends first; when it fails, the run failed and was not stopped.
    */
   readonly stopped: boolean;
+  /** The stable code of the failure of the run: `node_invalid`, for example. */
+  readonly errorCode?: string | undefined;
   readonly errorMessage?: string | undefined;
   /** The report file of the run, when one was written. */
   readonly reportPath?: string | undefined;
@@ -540,6 +542,7 @@ function finished(state: RunState, params: JsonObject): RunState {
       state: end,
       durationMs: duration / 1000,
       stopped,
+      errorCode: text(params["error_code"]),
       errorMessage: text(params["error_message"]),
       reportPath: text(params["report_path"]),
     },

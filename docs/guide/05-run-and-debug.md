@@ -17,7 +17,9 @@ bar shows **Pause** and **Stop**.
 **Stop** ends the run after the node that is running; the graph **Exit** still runs. A run that you
 stopped is not a failed run: the result is **Stopped**, and so is each step that the stop ended, in
 gray. A step that failed before you stopped the run stays **Failed**. **Run and take the picture**
-of a vision node also stops the run when it has the picture.
+of a vision node also stops the run when it has the picture. It works also when other nodes still
+have problems: only a node with a problem that comes before the vision node stops it, and Studio
+then says which node that is.
 
 When the run ends, the tab **Run** of the bottom panel shows:
 

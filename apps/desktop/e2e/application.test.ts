@@ -5724,6 +5724,168 @@ describe.skipIf(realPython === "")("the vision nodes of a report, with a runtime
   });
 });
 
+// Four test cases that open a page and have a vision node without a picture: `after.alyvix` has a
+// click without a locator behind the vision node, `before.alyvix` has it in front of the vision
+// node, `inside.alyvix` calls a function that has it in front of the vision node, and `names.alyvix` has no such click but two parameters with one name, which is a problem
+// of no node.
+const PICTURE_CASE = `
+import sys
+from pathlib import Path
+from alyvix import testcase
+site, folder = sys.argv[1], Path(sys.argv[2])
+start = {"id": "start", "type": "flow.start"}
+opened = {"id": "open", "type": "web.goto", "inputs": {"url": {"value": site}}}
+look = {"id": "look", "type": "vision.object", "config": {"components": []}}
+press = {"id": "press", "type": "web.click", "title": "Press the button", "inputs": {}}
+def only_start(name):
+    return {"nodes": [{"id": name, "type": "flow.start"}], "edges": []}
+def write(name, nodes, parameters=(), functions={}):
+    testcase.save(testcase.new({
+        "format": 1,
+        "settings": {
+            "browser": {"engine": "chromium", "viewport": {"width": 640, "height": 400},
+                        "device_scale_factor": 1, "locale": "en-US"},
+            "screenshots": {"on_success": False, "on_failure": False, "definition": False},
+            "artifacts": {"video": "off", "network_log": "off", "diagnostic_trace": "off"},
+            "measures": {"default_detail": "basic", "timing_source": "browser", "declared_from_code": True},
+        },
+        "parameters": list(parameters),
+        "variables": [],
+        "graphs": {
+            "main": {"nodes": nodes, "edges": [
+                {"kind": "exec", "from": [a["id"], "then"], "to": [b["id"], "in"]}
+                for a, b in zip(nodes, nodes[1:])
+            ]},
+            "fail": only_start("f1"),
+            "exit": only_start("e1"),
+        },
+        "functions": functions,
+    }), folder / name)
+write("after.alyvix", [start, opened, look, press])
+write("before.alyvix", [start, opened, press, look])
+call = {"id": "call", "type": "flow.call_function", "config": {"function": "search"}}
+write("inside.alyvix", [start, opened, call, look], functions={"search": {
+    "name": "Search", "inputs": [], "outputs": [],
+    "nodes": [{"id": "entry", "type": "flow.function_entry"}, press],
+    "edges": [{"kind": "exec", "from": ["entry", "then"], "to": ["press", "in"]}],
+}})
+twice = {"name": "user", "type": "string", "default": ""}
+write("names.alyvix", [start, opened, look], [twice, twice])
+`;
+
+describe.skipIf(realPython === "")("a run for the picture of a vision node, with a runtime", () => {
+  let started: Started;
+  let page: Page;
+  let folder: string;
+  let site: Server;
+  const refusal = '[data-test="refusal"]';
+
+  /** Opens a test case and asks for the picture of its vision node with a run. */
+  async function runForPicture(name: string): Promise<void> {
+    await answerDialogs(started.application, {
+      open: join(folder, `${name}.alyvix`),
+      discard: true,
+    });
+    await page.click('[data-test="file-open"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe(name);
+    await page.click(`${canvasNode("look")} .testcase-node__title`);
+    // Another tab in front, to see that the Problems panel comes when it must.
+    await page.click('[data-test="bottom-variables"]');
+    await page.click('[data-test="properties"] [data-test="edit-picture"]');
+    await page.click('[data-test="vision-picture-run"]');
+  }
+  /** Several nodes are on the canvas, each at a place of its own. */
+  async function apart(): Promise<void> {
+    const places = await page
+      .locator(".vue-flow__node")
+      .evaluateAll((nodes) => nodes.map((each) => (each as HTMLElement).style.transform));
+    expect(places.length).toBeGreaterThan(1);
+    expect(new Set(places).size).toBe(places.length);
+  }
+  const inFront = (tab: string): Promise<string | null> =>
+    page.getAttribute(`[data-test="bottom-${tab}"]`, "aria-selected");
+
+  beforeAll(async () => {
+    folder = await mkdtemp(join(tmpdir(), "studio-picture-run-"));
+    site = createServer((_request, response) =>
+      response.writeHead(200, { "content-type": "text/html" }).end("<h1>Shop</h1>"),
+    );
+    await promisify(execFile)(realPython, ["-I", "-c", PICTURE_CASE, await listen(site), folder]);
+    started = await start({ runtimePython: realPython });
+    page = started.page;
+    await page.waitForSelector('[data-test="file-open"]', { timeout: 30_000 });
+  });
+  afterAll(async () => {
+    await started.stop();
+    site.closeAllConnections();
+    site.close();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  test("a node with a problem after the vision node does not stop the picture", async () => {
+    await runForPicture("after");
+    await page.waitForSelector('[data-test="vision-surface"]', { timeout: 60_000 });
+    expect(await page.locator(refusal).count()).toBe(0);
+    await page.click('[data-test="bottom-run"]');
+    await expect
+      .poll(() => page.textContent('[data-test="run-state"]'), { timeout: 30_000 })
+      .toBe("Stopped");
+    await page.click('[data-test="graph-main"]');
+    await page.waitForSelector(canvasNode("look"));
+    // The picture is a change of the test case that is not saved yet.
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(1);
+    expect(await page.locator('[data-status="failed"]').count()).toBe(0);
+  });
+
+  test("a node with a problem before the vision node ends the run, and the message leads to it", async () => {
+    await runForPicture("before");
+    await expect
+      .poll(() => page.locator(refusal).allTextContents(), { timeout: 60_000 })
+      .toEqual([
+        expect.stringMatching(
+          /^No picture was taken\. The node 'Press the button' has a problem and cannot run\. .*'locator'.* Correct that node, or open the page yourself/,
+        ),
+      ]);
+    expect(await inFront("problems")).toBe("true");
+    await page.waitForSelector(`${canvasNode("press")}.selected`);
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+  });
+
+  test("the message leads into a function that was never open, whose nodes get their places", async () => {
+    await runForPicture("inside");
+    await page.waitForSelector(`${canvasNode("press")}.selected`, { timeout: 60_000 });
+    await page.waitForSelector('.graph-canvas[aria-busy="false"]');
+    await page.click('[data-test="zoom-to-fit"]');
+    await apart();
+    expect(await page.textContent(refusal)).toContain("The node 'Press the button' has a problem");
+  });
+
+  test("a test case without a layout that opens behind a picture has its nodes in their places", async () => {
+    await page.click('[data-test="graph-main"]');
+    await page.click(`${canvasNode("look")} .testcase-node__title`);
+    await page.click('[data-test="properties"] [data-test="edit-picture"]');
+    await answerDialogs(started.application, { open: join(folder, "after.alyvix") });
+    await page.click('[data-test="file-open"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("after");
+    await page.waitForSelector('.graph-canvas[aria-busy="false"]');
+    await apart();
+  });
+
+  test("a problem of the test case itself refuses the run, and the message leads to the Problems panel", async () => {
+    await runForPicture("names");
+    // The test case has parameters: the run form asks for their values first.
+    await page.click('[data-test="run-confirm"]');
+    await expect
+      .poll(() => page.locator(refusal).allTextContents(), { timeout: 60_000 })
+      .toEqual([expect.stringContaining("because of a problem that is not in a node")]);
+    expect(await inFront("problems")).toBe("true");
+    await page
+      .locator('[data-test="problem"]', { hasText: "Two parameters have the name 'user'" })
+      .waitFor();
+    expect(await page.locator('[data-test="picture-sources"]').count()).toBe(1);
+  });
+});
+
 describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", () => {
   let started: Started;
   let page: Page;

@@ -14,6 +14,9 @@ export type EditResult =
   | { readonly ok: true; readonly created: readonly string[] }
   | { readonly ok: false; readonly reason: CommandRefusal; readonly message: string };
 
+/** `adjusted`: the change is one of `adjust`, which the user did not ask for. */
+type ChangeListener = (model: TestcaseModel, adjusted: boolean) => void;
+
 /** Older steps than this are forgotten. A step shares with its neighbours what did not change. */
 const MAX_UNDO_STEPS = 200;
 
@@ -27,7 +30,7 @@ export class TestcaseEditor {
   private saved: TestcaseModel | undefined;
   private readonly undone: TestcaseModel[] = [];
   private readonly earlier: TestcaseModel[] = [];
-  private readonly listeners = new Set<(model: TestcaseModel) => void>();
+  private readonly listeners = new Set<ChangeListener>();
 
   constructor(
     model: TestcaseModel,
@@ -84,7 +87,7 @@ export class TestcaseEditor {
     const result = this.applied(commands);
     if (!result.ok) return result;
     if (this.saved === this.current) this.saved = result.model;
-    if (result.model !== this.current) this.show(result.model);
+    if (result.model !== this.current) this.show(result.model, true);
     return { ok: true, created: result.created };
   }
 
@@ -137,7 +140,7 @@ export class TestcaseEditor {
   }
 
   /** Calls the listener after every change of the model. Returns the function that ends it. */
-  onChange(listener: (model: TestcaseModel) => void): () => void {
+  onChange(listener: ChangeListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -150,8 +153,8 @@ export class TestcaseEditor {
     return true;
   }
 
-  private show(model: TestcaseModel): void {
+  private show(model: TestcaseModel, adjusted = false): void {
     this.current = model;
-    for (const listener of this.listeners) listener(model);
+    for (const listener of this.listeners) listener(model, adjusted);
   }
 }

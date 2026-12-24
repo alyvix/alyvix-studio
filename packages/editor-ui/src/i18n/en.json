@@ -415,7 +415,8 @@
     "take_picture": "Take picture",
     "change_picture": "Change picture",
     "picture_not_reached": "No picture was taken: the run ended before it reached this node, and the Run panel shows where and why. You can also open the page yourself and take the picture from it.",
-    "picture_run_refused": "The test case cannot run up to this node yet, because other nodes have problems: the Problems panel lists them. Correct them, or open the page yourself and take the picture from it.",
+    "picture_run_node": "No picture was taken. {{reason}} Correct that node, or open the page yourself and take the picture from it.",
+    "picture_run_refused": "No picture was taken: the test case cannot run, because of a problem that is not in a node. The Problems panel lists it. Correct it, or open the page yourself and take the picture from it.",
     "sources": {
       "title": "Where does the picture come from?",
       "back": "Back to the picture",

@@ -51,7 +51,8 @@ protocol, that names an unknown node, or that comes after the end is left out._
 ### A run that was stopped
 
 A run ends early when the user chooses Stop, when "Run and take the picture" reached its node, or
-when a recording that began from a node ends. Nothing failed then, so what the stop ended shows
+when a recording that began from a node ends. (When "Run and take the picture" meets a node with a
+problem on the way, that node and the run are **Failed**.) Nothing failed then, so what the stop ended shows
 **Stopped**, in a quiet gray, and not Failed. The runtime writes `failed` for both, and says the
 code `stop_requested` only on the run and on the innermost measured node: a node without a
 measure, and the calls, groups and graphs around the place of the stop, end without a code, as
