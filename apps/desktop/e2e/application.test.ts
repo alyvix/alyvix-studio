@@ -7057,8 +7057,8 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     await surface.waitFor({ timeout: 30_000 });
 
     // A component on the label and the field of the page. The picture is as large as the page of
-    // the browser, 1280 by 720, in the middle of the surface and never larger than it is.
-    const box = await surface.boundingBox();
+    // the browser, 1280 by 720, in the middle of its room and never larger than it is.
+    const box = await page.locator('[data-test="vision-scroller"]').boundingBox();
     if (box === null) throw new Error("the picture is not on the page");
     const zoom = Math.min(1, box.width / 1280, box.height / 720);
     const onPage = (x: number, y: number): [number, number] => [
@@ -7179,7 +7179,7 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     expect(await page.getAttribute('[data-test="picture-tab"]', "aria-selected")).toBe("true");
 
     // A component on the label and the field of the page, drawn as in the test before.
-    const box = await surface.boundingBox();
+    const box = await page.locator('[data-test="vision-scroller"]').boundingBox();
     if (box === null) throw new Error("the picture is not on the page");
     const zoom = Math.min(1, box.width / 1280, box.height / 720);
     const onPage = (x: number, y: number): [number, number] => [

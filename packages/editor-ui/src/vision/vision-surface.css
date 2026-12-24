@@ -6,8 +6,12 @@
 /* The drawing surface of a vision node. The colors of what is drawn on the picture are values
    of the theme (--vision-*): the canvas reads them from here. */
 
+/* The picture, and the line of help under it, which takes the lines it needs. */
 .vision-surface {
   position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -17,8 +21,6 @@
 /* The box that scrolls. The canvas and the room of the picture lie in the same cell: the room
    gives the scroll bars their length, and the canvas stays in the corner that is shown. */
 .vision-surface__scroller {
-  position: absolute;
-  inset: 0;
   display: grid;
   overflow: auto;
 }
@@ -114,25 +116,13 @@
   color: var(--cds-text-02);
 }
 
-/* The hint lies on the picture and lets the pointer through. */
+/* Under the picture and always there: it is read while the pointer works on the picture. */
 .vision-surface__hint {
-  position: absolute;
-  /* Above the scroll bar of the picture. */
-  bottom: 1.5rem;
-  left: 50%;
-  max-width: calc(100% - 1rem);
   margin: 0;
   padding: 0.25rem 0.75rem;
-  transform: translateX(-50%);
-  border-radius: 2px;
-  background: rgb(22 22 22 / 80%);
-  color: #f4f4f4;
+  border-top: 1px solid var(--cds-ui-03);
+  background: var(--cds-ui-01);
+  color: var(--cds-text-02);
   font-size: 0.75rem;
-  pointer-events: none;
-  transition: opacity 0.15s;
-}
-
-/* While the pointer works on the picture, the hint does not cover a part of it. */
-.vision-surface__scroller:hover ~ .vision-surface__hint {
-  opacity: 0;
+  line-height: 1.34;
 }

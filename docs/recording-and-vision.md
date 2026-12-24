@@ -118,13 +118,13 @@ command of the editor, so one undo takes it back._
 | `Space`                                     | Shows or hides the proposed boxes; a right click takes one          |
 | Wheel, `+`, `-`, `0`, `Home`                | Zoom at the pointer, zoom in and out, real size, fit                |
 | `Shift` + wheel, middle button, scroll bars | Move a picture that is larger than its room                         |
-| The buttons at the bottom right             | Zoom out and in, the zoom now, 100 %, fit                           |
+| The buttons at the top right                | Zoom out and in, the zoom now, 100 %, fit                           |
 | `Enter`, `Escape`                           | Back to the graph (`Escape` during a drag only gives the drag up)   |
 | `Ctrl+Z`, `Ctrl+Y`                          | Undo and redo of the editor: they cover every change on the picture |
 
-During a run the picture is shown and not changed. The line of help lies on the bottom of the
-surface and goes away while the pointer is on the picture, so it never covers what the user
-draws on.
+During a run the picture is shown and not changed. The line of help is always there, under the
+picture: it covers neither the picture nor its scroll bars. In a narrow window it takes more
+lines, and the picture gets the room that is left.
 
 Next to the picture, the **component list** (`ComponentList.vue`, which a button hides and
 shows) has one row for each component: the main first, then the subs in the order the engine

@@ -14,6 +14,11 @@ body .vision-editor {
   position: fixed;
   top: 0;
   left: 0;
-  height: 600px;
+  height: 640px;
   grid-template-columns: 1000px auto;
+}
+
+/* The line of help is under the 600 pixels of the picture. */
+body .vision-surface {
+  grid-template-rows: 600px auto;
 }

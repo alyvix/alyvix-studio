@@ -16,6 +16,20 @@ const SURFACE = '[data-test="vision-surface"]';
 // macOS has Command where the other systems have Control.
 const MAIN_KEY = process.platform === "darwin" ? "Meta" : "Control";
 
+/** How far the line of help is under the box of the picture, and whether it is painted. */
+const hintUnderPicture = (page: Page) =>
+  page.evaluate(() => {
+    const picture = document.querySelector('[data-test="vision-scroller"]');
+    const hint = document.querySelector('[data-test="vision-hint"]');
+    if (picture === null || hint === null) throw new Error("the surface is not on the page");
+    const { opacity, visibility } = getComputedStyle(hint);
+    return {
+      gap: hint.getBoundingClientRect().top - picture.getBoundingClientRect().bottom,
+      painted: opacity === "1" && visibility === "visible",
+      describes: document.querySelector("canvas")?.getAttribute("aria-describedby") === hint.id,
+    };
+  });
+
 /** The colors that the fills of the designer give on the grey of the test picture. */
 const GREY = [128, 128, 128];
 const BORDER = [255, 0, 0];
@@ -232,6 +246,31 @@ test("a click sets the interaction point, and Ctrl+Z puts it back to the center"
   await page.keyboard.press(`${MAIN_KEY}+z`);
   expect((await components(page))[1]).not.toHaveProperty("point");
   expect(await pixel(page, 300, 300)).toEqual(GREY);
+});
+
+test("the line of help is under the picture, also while the pointer works on it, and wraps in a narrow surface", async () => {
+  const page = await start();
+  const under = { gap: 0, painted: true, describes: true };
+  await page.mouse.move(...at(300, 300));
+  expect(await hintUnderPicture(page)).toEqual(under);
+  const heights = () =>
+    page.evaluate(() => {
+      const surface = document.querySelector<HTMLElement>(".vision-surface");
+      if (surface === null) throw new Error("the surface is not on the page");
+      // As the window lays it out: a height for the whole, and what is left for the picture.
+      surface.style.height = "400px";
+      surface.style.gridTemplateRows = "minmax(0, 1fr) auto";
+      const height = (part: string) =>
+        document.querySelector(`[data-test="${part}"]`)?.getBoundingClientRect().height ?? 0;
+      return { picture: height("vision-scroller"), hint: height("vision-hint") };
+    });
+  const wide = await heights();
+  expect(wide.picture + wide.hint).toBeCloseTo(400, 0);
+  await page.locator(".vision-surface").evaluate((element) => (element.style.width = "320px"));
+  const narrow = await heights();
+  expect(narrow.hint).toBeGreaterThan(wide.hint * 2);
+  expect(narrow.picture + narrow.hint).toBeCloseTo(400, 0);
+  expect(await hintUnderPicture(page)).toEqual(under);
 });
 
 test("Space shows the proposals, and a right click takes the one under the pointer", async () => {
