@@ -10,6 +10,7 @@ import { _electron as electron, type ElectronApplication, type Page } from "play
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { contentSecurityPolicy } from "../../../apps/desktop/src/main/pages.js";
 import { SLACK } from "./budget.js";
+import type { CanvasRendering } from "../src/canvas/view.js";
 import type { Frames } from "./canvas/main.js";
 
 const windowProgram = join(import.meta.dirname, "canvas", "window.mjs");
@@ -82,6 +83,42 @@ const undo = (page: Page) => page.evaluate(() => window.canvasTest?.undo());
 const classesOf = (page: Page, selector: string) =>
   page.locator(selector).evaluate((element) => [...element.classList]);
 const countOf = (page: Page, selector: string) => page.locator(selector).count();
+/** How many of the elements are painted: a hidden one keeps its room in the page. */
+const paintedOf = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .evaluateAll(
+      (elements) =>
+        elements.filter((element) => getComputedStyle(element).visibility === "visible").length,
+    );
+/** Every node by its id: its size in the graph, which the zoom does not change, and its place. */
+const boxesOf = (page: Page) =>
+  page.locator(".vue-flow__node").evaluateAll((elements) =>
+    Object.fromEntries(
+      elements.map((element) => {
+        const { width, height } = getComputedStyle(element);
+        return [
+          element.getAttribute("data-id") ?? "",
+          { width, height, at: (element as HTMLElement).style.transform },
+        ];
+      }),
+    ),
+  );
+/** The line of every data edge on the canvas, to a tenth of a pixel, by the id of the edge. */
+const dataEdgesOf = (page: Page) =>
+  page
+    .locator(".vue-flow__edge.edge-data")
+    .evaluateAll((edges) =>
+      Object.fromEntries(
+        edges.map((edge) => [
+          edge.getAttribute("data-id") ?? "",
+          (edge.querySelector(".vue-flow__edge-path")?.getAttribute("d") ?? "").replace(
+            /-?\d+\.\d+/g,
+            (length) => Number(length).toFixed(1),
+          ),
+        ]),
+      ),
+    );
 
 /** How far the end of an edge is from the middle of the pin it goes into, in pixels of the page. */
 const gapAtTarget = (page: Page, edge: string, target: string) =>
@@ -419,27 +456,225 @@ describe("a small graph", () => {
     expect(started.errors).toEqual([]);
   });
 
-  test("below the zoom level of the setting the nodes are plain boxes", async () => {
+  /**
+   * Adds the kinds of nodes that the fixture does not have: a text wired to the address of Go to
+   * (which gets a reroute point on the way), a vision node with its picture, and a collapsed group
+   * of two nodes after Fill.
+   */
+  async function addEveryKind(): Promise<void> {
+    const main = { kind: "event", id: "main" } as const;
+    const size = { width: 800, height: 500 };
+    const added = await page.evaluate((commands) => window.canvasTest?.execute(...commands), [
+      {
+        type: "add_screenshot",
+        screenshot: {
+          id: "s1",
+          ...size,
+          context: {
+            viewport: size,
+            device_scale_factor: 1,
+            browser_engine: "chromium",
+            color_scheme: "light",
+            locale: "en-US",
+            operating_system: "windows",
+            font_rendering: "directwrite",
+          },
+        },
+      },
+      {
+        type: "add_node",
+        graph: main,
+        node: { id: "text", type: "data.literal", config: { type: "string", value: "a" } },
+        position: { x: -340, y: 120 },
+      },
+      {
+        type: "add_node",
+        graph: main,
+        node: { id: "point", type: "flow.reroute" },
+        position: { x: -60, y: 140 },
+      },
+      { type: "set_input", graph: main, node: "n2", input: "url", source: null },
+      { type: "connect", graph: main, from: ["text", "value"], to: ["point", "value"] },
+      { type: "connect", graph: main, from: ["point", "value"], to: ["n2", "url"] },
+      {
+        type: "add_node",
+        graph: main,
+        node: {
+          id: "look",
+          type: "vision.object",
+          screenshot_id: "s1",
+          config: {
+            components: [
+              {
+                id: "main",
+                type: "image",
+                rect: { x: 20, y: 20, width: 120, height: 60 },
+                image: { template: "look_main.png", threshold: 0.9, colors: true },
+              },
+            ],
+          },
+        },
+        position: { x: 400, y: 0 },
+      },
+      {
+        type: "add_node",
+        graph: main,
+        node: { id: "send", type: "web.click" },
+        position: { x: 400, y: 300 },
+      },
+      {
+        type: "add_node",
+        graph: main,
+        node: { id: "wait", type: "web.click" },
+        position: { x: 400, y: 480 },
+      },
+      { type: "connect", graph: main, from: ["n3", "then"], to: ["send", "in"] },
+      { type: "connect", graph: main, from: ["send", "then"], to: ["wait", "in"] },
+      {
+        type: "add_group",
+        graph: main,
+        group: { id: "g2", name: "Send" },
+        nodes: ["send", "wait"],
+      },
+      { type: "collapse_group", graph: main, group: "g2", collapsed: true },
+    ] satisfies Command[]);
+    expect(added).toBe(true);
+    await page.waitForSelector(node("group:g2"));
+    await expect.poll(() => countOf(page, ".vue-flow__edge.edge-data")).toBe(2);
+    await expect.poll(() => countOf(page, ".vue-flow__edge.edge-exec")).toBe(3);
+  }
+
+  test("a small graph is drawn in full however far it is zoomed out", async () => {
+    await addEveryKind();
+    const before = await boxesOf(page);
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 300, zoom: 0.05 }));
+    expect(await countOf(page, ".graph-canvas--far")).toBe(0);
+    expect(await countOf(page, '[data-test="minimap"]')).toBe(1);
+    expect(Object.keys(await dataEdgesOf(page))).toHaveLength(2);
+    expect(await countOf(page, `${node("look")} img`)).toBe(1);
+    expect(await countOf(page, ".pin--data")).toBeGreaterThan(0);
+    for (const part of [".testcase-node__type", ".node-pins__label", ".node-literal"]) {
+      expect(await paintedOf(page, part), part).toBe(await countOf(page, part));
+      expect(await countOf(page, part), part).toBeGreaterThan(0);
+    }
+    expect(await boxesOf(page)).toEqual(before);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the far view starts above the number of nodes and below the zoom level of the settings", async () => {
+    const set = (changes: Partial<CanvasRendering>) =>
+      page.evaluate((each) => window.canvasTest?.setRendering(each), changes);
+    const near = () => page.waitForSelector(".graph-canvas:not(.graph-canvas--far)");
+    const far = () => page.waitForSelector(".graph-canvas--far");
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 200, y: 100, zoom: 0.2 }));
+    // The fixture has three nodes: with that number of nodes a graph is not large yet.
+    await set({ farViewNodes: 2 });
+    await far();
+    await set({ farViewNodes: 3 });
+    await near();
+    await set({ farViewNodes: 0 });
+    await far();
+    await set({ farViewZoom: 0.1 });
+    await near();
+    await set({ farViewZoom: 0.35 });
+    await far();
+    await set({ farView: false });
+    await near();
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the far view hides what is too small to read, and paints names, execution pins and edges", async () => {
+    await addEveryKind();
+    await page.evaluate(() => window.canvasTest?.setRendering({ farViewNodes: 0 }));
     await page.evaluate(() => window.canvasTest?.setViewport({ x: 200, y: 100, zoom: 0.2 }));
     await page.waitForSelector(".graph-canvas--far");
-    expect(await page.locator(".testcase-node__title").allTextContents()).toEqual([
-      "Start",
-      "Go to 2",
-      "Fill 3",
-    ]);
-    expect(await countOf(page, ".testcase-node__type")).toBe(0);
-    expect(await countOf(page, ".node-pins__label")).toBe(0);
-    expect(await countOf(page, ".pin--data")).toBe(0);
-    // The execution edges still have their ends.
-    await expect.poll(() => countOf(page, ".vue-flow__edge.edge-exec")).toBe(2);
-
-    await page.evaluate(() => window.canvasTest?.setRendering({ farViewZoom: 0.1 }));
-    await page.waitForSelector(".graph-canvas:not(.graph-canvas--far)");
-    await expect.poll(() => countOf(page, ".node-pins__label")).toBeGreaterThan(0);
-    await page.evaluate(() =>
-      window.canvasTest?.setRendering({ farViewZoom: 0.35, farView: false }),
+    expect(await page.locator(".testcase-node__title").allTextContents()).toEqual(
+      expect.arrayContaining(["Start", "Go to 2", "Fill 3", "Send"]),
     );
-    expect(await countOf(page, ".graph-canvas--far")).toBe(0);
+    expect(await paintedOf(page, ".testcase-node__name")).toBe(
+      await countOf(page, ".testcase-node__name"),
+    );
+    for (const part of [
+      ".testcase-node__type",
+      ".testcase-node__subs",
+      ".node-pins__label",
+      ".node-literal",
+    ]) {
+      expect(await countOf(page, part), part).toBeGreaterThan(0);
+      expect(await paintedOf(page, part), part).toBe(0);
+    }
+    expect(await countOf(page, '[data-test="node-thumbnail"]')).toBe(1);
+    expect(await countOf(page, '[data-test="node-thumbnail"] img')).toBe(0);
+    expect(await countOf(page, ".pin--data")).toBe(0);
+    await expect.poll(() => countOf(page, ".vue-flow__edge.edge-data")).toBe(0);
+    expect(await countOf(page, '[data-test="minimap"]')).toBe(0);
+    expect(await countOf(page, ".vue-flow__edge.edge-exec")).toBe(3);
+    expect(await paintedOf(page, ".pin--exec")).toBe(await countOf(page, ".pin--exec"));
+    expect(started.errors).toEqual([]);
+  });
+
+  test("in the far view every node keeps its size and place, and the execution edges end on the nodes", async () => {
+    await addEveryKind();
+    const full = await boxesOf(page);
+    expect(Object.keys(full).sort()).toEqual(
+      ["group:g2", "look", "n1", "n2", "n3", "point", "text"].sort(),
+    );
+    const zoom = 0.3;
+    await page.evaluate(() => window.canvasTest?.setRendering({ farViewNodes: 0 }));
+    await page.evaluate(
+      (level) => window.canvasTest?.setViewport({ x: 200, y: 100, zoom: level }),
+      zoom,
+    );
+    await page.waitForSelector(".graph-canvas--far");
+    expect(await boxesOf(page)).toEqual(full);
+
+    /** How far each end of each execution edge is from the border of the nearest node. */
+    const gaps = await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll(".vue-flow__node")].map((element) =>
+        element.getBoundingClientRect(),
+      );
+      const toBorder = ({ x, y }: DOMPoint, box: DOMRect): number => {
+        const [dx, dy] = [
+          Math.max(box.left - x, x - box.right),
+          Math.max(box.top - y, y - box.bottom),
+        ];
+        return dx <= 0 && dy <= 0
+          ? Math.min(-dx, -dy)
+          : Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
+      };
+      const paths = document.querySelectorAll<SVGPathElement>(
+        ".vue-flow__edge.edge-exec .vue-flow__edge-path",
+      );
+      return [...paths].flatMap((path) => {
+        const matrix = path.getScreenCTM() ?? undefined;
+        return [0, path.getTotalLength()].map((at) => {
+          const point = path.getPointAtLength(at).matrixTransform(matrix);
+          return Math.min(...boxes.map((box) => toBorder(point, box)));
+        });
+      });
+    });
+    expect(gaps).toHaveLength(6);
+    // A pin is 12 pixels wide in the graph, and half of it is outside the node.
+    for (const gap of gaps) expect(gap).toBeLessThan(12 * zoom);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("zoomed out and in again, every node and data edge is where it was", async () => {
+    await addEveryKind();
+    await page.evaluate(() => window.canvasTest?.setRendering({ farViewNodes: 0 }));
+    const nodes = await boxesOf(page);
+    const lines = await dataEdgesOf(page);
+    for (let time = 0; time < 3; time++) {
+      await page.evaluate(() => window.canvasTest?.setViewport({ x: 200, y: 100, zoom: 0.2 }));
+      await page.waitForSelector(".graph-canvas--far");
+      await expect.poll(() => dataEdgesOf(page)).toEqual({});
+      await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
+      await page.waitForSelector(".graph-canvas:not(.graph-canvas--far)");
+      await expect.poll(() => dataEdgesOf(page)).toEqual(lines);
+      expect(await boxesOf(page)).toEqual(nodes);
+    }
+    const edge = '.vue-flow__edge[data-id="point.value>n2.url"] .vue-flow__edge-path';
+    expect(await gapAtTarget(page, edge, pin("n2", "input", "url"))).toBeLessThan(8);
     expect(started.errors).toEqual([]);
   });
 
@@ -470,6 +705,7 @@ describe("a small graph", () => {
     expect((await graph(page)).nodes.n3?.orientation).toBe("horizontal");
 
     // The far view keeps the icon of each state.
+    await page.evaluate(() => window.canvasTest?.setRendering({ farViewNodes: 0 }));
     await page.evaluate(() =>
       window.canvasTest?.setRun({ n1: "ok", n2: "failed", n3: "skipped" }, false),
     );
@@ -973,6 +1209,28 @@ describe("a graph of 2 000 nodes", () => {
     const shown = await nodesInPage();
     expect(shown).toBeGreaterThan(0);
     expect(shown).toBeLessThan(100);
+    // The nodes were measured in the far view, which has no data pins: each data edge between two
+    // nodes in the page is drawn all the same.
+    const missing = () =>
+      page.evaluate(() => {
+        const inPage = (selector: string) =>
+          new Set(
+            [...document.querySelectorAll(selector)].map((element) =>
+              element.getAttribute("data-id"),
+            ),
+          );
+        const [nodes, drawn] = [inPage(".vue-flow__node"), inPage(".vue-flow__edge.edge-data")];
+        return (window.canvasTest?.graph().edges ?? []).filter((edge) => {
+          const [from, to] = edge.split(">").map((end) => end.split("."));
+          return (
+            to?.[1] === "name" &&
+            nodes.has(from?.[0] ?? "") &&
+            nodes.has(to[0] ?? "") &&
+            !drawn.has(edge)
+          );
+        });
+      });
+    await expect.poll(missing).toEqual([]);
     expect(await countOf(page, ".vue-flow__edge.edge-data")).toBeGreaterThan(0);
   });
 
@@ -1338,10 +1596,12 @@ describe("the properties panel", () => {
       .toBe("Enter a whole number.");
     expect((await nodeOf("extract"))?.inputs).toBeUndefined();
 
-    // In the far view the nodes have no editors.
+    // In the far view the editors are not seen and cannot be used: only their room is left.
+    await page.evaluate(() => window.canvasTest?.setRendering({ farViewNodes: 0 }));
     await page.evaluate(() => window.canvasTest?.setViewport({ x: 200, y: 100, zoom: 0.2 }));
     await page.waitForSelector(".graph-canvas--far");
-    expect(await countOf(page, ".node-literal")).toBe(0);
+    expect(await countOf(page, ".vue-flow__node :is(input, select)")).toBe(0);
+    expect(await paintedOf(page, ".node-literal")).toBe(0);
     expect(started.errors).toEqual([]);
   });
 });
@@ -1875,12 +2135,14 @@ describe("comfort", () => {
     expect(await maps()).toBe(1);
     // The library does not write its name on the canvas.
     expect(await countOf(page, ".vue-flow__attribution")).toBe(0);
-    // The user can turn the map off, and the far view never has it.
+    // The user can turn the map off, and the far view of a large graph never has it.
     await page.evaluate(() => window.canvasTest?.setRendering({ minimap: false }));
     await expect.poll(maps).toBe(0);
     await page.evaluate(() => window.canvasTest?.setRendering({ minimap: true }));
     await expect.poll(maps).toBe(1);
     await page.evaluate(() => window.canvasTest?.setViewport({ x: 0, y: 0, zoom: 0.2 }));
+    expect(await maps()).toBe(1);
+    await page.evaluate(() => window.canvasTest?.setRendering({ farViewNodes: 0 }));
     await expect.poll(maps).toBe(0);
     const canvas = await box(".graph-canvas");
     const inside = async (id: string) => {
@@ -1997,6 +2259,41 @@ describe("a graph whose layout has no places", () => {
     expect(await page.evaluate(() => window.canvasTest?.blocked)).toEqual([]);
     expect(started.errors).toEqual([]);
   });
+});
+
+test("a large graph whose layout has no places is laid out with the full size of its nodes, also from the far view", async () => {
+  const { application, page, errors } = await start("nodes=300&unplaced&zoom=0.2");
+  try {
+    // It opens in the far view, where the nodes get their places. Then the canvas shows the first
+    // nodes at a zoom where they can be read.
+    await page.waitForSelector('.graph-canvas[aria-busy="false"]:not(.graph-canvas--far)', {
+      timeout: 30_000,
+    });
+    await page.evaluate(() =>
+      window.canvasTest?.setRendering({ farView: false, onlyVisibleNodes: false }),
+    );
+    await expect.poll(() => countOf(page, ".vue-flow__node")).toBe(300);
+    const overlaps = await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll(".vue-flow__node")].map((element) =>
+        element.getBoundingClientRect(),
+      );
+      return boxes.flatMap((one, index) =>
+        boxes
+          .slice(index + 1)
+          .filter(
+            (other) =>
+              one.left < other.right &&
+              other.left < one.right &&
+              one.top < other.bottom &&
+              other.top < one.bottom,
+          ),
+      ).length;
+    });
+    expect(overlaps).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await application.close();
+  }
 });
 
 // The acceptance test of the far view: with the default

@@ -21,6 +21,7 @@ const DEFAULTS = {
   "debug.ide": "folder",
   "debug.ide_command": "",
   "advanced.far_view": true,
+  "advanced.far_view_nodes": 200,
   "advanced.far_view_zoom": 0.35,
   "advanced.only_visible_nodes": true,
   "advanced.far_view_keeps_all_nodes": true,
@@ -62,6 +63,10 @@ test("a missing or wrong value is read as its default, and the rest of the file 
     "advanced.far_view": false,
   });
   expect(effectiveSettings({ advanced: [false] })).toEqual(DEFAULTS);
+  expect(effectiveSettings({ advanced: { far_view_nodes: 0 } })["advanced.far_view_nodes"]).toBe(0);
+  for (const wrong of [-1, 12.5, "200"]) {
+    expect(effectiveSettings({ advanced: { far_view_nodes: wrong } })).toEqual(DEFAULTS);
+  }
 });
 
 test("a change keeps every other key of the file; null removes a value and an empty section", () => {

@@ -31,7 +31,9 @@ import {
 
 // One component draws every node type, and a collapsed group: what it shows comes from the
 // descriptor of the node, or from the edges across the border of the group. A comment is a box
-// with its text that can be resized; a reroute point is a dot with its two pins.
+// with its text that can be resized; a reroute point is a dot with its two pins. In the far view
+// every part that gives a node its size stays in the page: the style sheet hides the ones that are
+// too small to read.
 
 const props = defineProps<NodeProps<CanvasBox>>();
 // Outside a canvas a node is drawn in full, no edge is being dragged and nothing is written.
@@ -96,8 +98,6 @@ const captureWarnings = inject(CAPTURE_WARNINGS, undefined);
 // The same empty list each time, so a node without warnings is not drawn again after a change.
 const NO_WARNINGS: readonly string[] = [];
 const warnings = computed(() => captureWarnings?.value.get(props.id) ?? NO_WARNINGS);
-/** A reroute point shows no names: it is only a point on an edge. */
-const labels = computed(() => !far.value && !reroute.value);
 
 /**
  * A run can wait before a node that the flow goes through, and before a group: not before a
@@ -118,14 +118,11 @@ function resized({ params }: OnResizeEnd): void {
 
 /**
  * Where the pins are. Vertical node: execution on top and at the bottom, data on the left and on
- * the right. Horizontal node: every input on the left, every output on the right. In the far view
- * only the execution pins are left, for the ends of the execution edges.
+ * the right. Horizontal node: every input on the left, every output on the right.
  */
 const sides = computed(() => {
   const pins = (kind: CanvasPin["kind"], side: CanvasPin["side"]): CanvasPin[] =>
-    props.data.pins.filter(
-      (pin) => pin.kind === kind && pin.side === side && !(far.value && kind === "data"),
-    );
+    props.data.pins.filter((pin) => pin.kind === kind && pin.side === side);
   const inputs = [...pins("exec", "input"), ...pins("data", "input")];
   const outputs = [...pins("exec", "output"), ...pins("data", "output")];
   return vertical.value
@@ -170,9 +167,11 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       :node="id"
       :pins="sides.top"
       :position="Position.Top"
-      :labels="labels"
+      :labels="!reroute"
+      :far="far"
       :accepts="accepts"
     />
+    <!-- A reroute point has no title and no names of pins: it is only a point on an edge. -->
     <header v-if="!reroute" class="testcase-node__title">
       <!-- The left edge of the header sets the breakpoint; a dot shows it. -->
       <button
@@ -218,22 +217,22 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
     >
       {{ note }}
     </p>
-    <p v-if="comment !== undefined && !far" class="testcase-node__comment">{{ comment }}</p>
-    <p v-if="data.problem !== undefined && !far" class="testcase-node__problem">
+    <p v-if="comment !== undefined" class="testcase-node__comment">{{ comment }}</p>
+    <p v-if="data.problem !== undefined" class="testcase-node__problem">
       {{ $t("canvas.unknown_node") }}
     </p>
     <ScreenshotPicture
-      v-if="screenshot !== undefined && !far"
+      v-if="screenshot !== undefined"
       class="testcase-node__thumbnail"
       data-test="node-thumbnail"
       :screenshot="screenshot"
-      :src="shots?.pictureOf(screenshot)"
+      :src="far ? undefined : shots?.pictureOf(screenshot)"
       :label="components === undefined ? t('screenshots.thumbnail') : t('vision.thumbnail')"
       :max-height="40"
       crop
     />
     <p
-      v-if="components !== undefined && components.length > 0 && !far"
+      v-if="components !== undefined && components.length > 0"
       class="testcase-node__subs"
       data-test="node-subs"
     >
@@ -241,7 +240,7 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
     </p>
     <!-- The icon comes from the style sheet; the word is read, and the sentences are its title. -->
     <p
-      v-if="warnings.length > 0 && !far"
+      v-if="warnings.length > 0"
       class="testcase-node__warning"
       data-test="node-capture-warning"
       :title="warnings.join('\n')"
@@ -253,19 +252,21 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
         :node="id"
         :pins="sides.left"
         :position="Position.Left"
-        :labels="labels"
+        :labels="!reroute"
+        :far="far"
         :accepts="accepts"
       />
       <NodePins
         :node="id"
         :pins="sides.right"
         :position="Position.Right"
-        :labels="labels"
+        :labels="!reroute"
+        :far="far"
         :accepts="accepts"
       />
     </div>
     <p
-      v-if="typeLine !== undefined && !far"
+      v-if="typeLine !== undefined"
       class="testcase-node__type"
       data-test="node-type-line"
       :title="typeLine"
@@ -277,7 +278,8 @@ watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
       :node="id"
       :pins="sides.bottom"
       :position="Position.Bottom"
-      :labels="labels"
+      :labels="!reroute"
+      :far="far"
       :accepts="accepts"
     />
   </div>

@@ -298,8 +298,8 @@ _One rule for the name of a node. A place that shows a node to the user asks `no
 
 The id of a node never changes, so an automatic name does not change either when other nodes are
 added or removed. The block shows the name on top and the type at the bottom, in smaller and
-quieter text; a long name or type is cut, with the whole text in its hint. The far view shows
-the name only.
+quieter text; a long name or type is cut, with the whole text in its hint. The far view paints
+the name only, in a block of the same size.
 
 | The user                                                     | The canvas                                                                                                                                     |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -309,7 +309,7 @@ the name only.
 | presses Delete or Backspace                                  | sends `remove_nodes` and `disconnect` for the selection, as one step                                                                           |
 | presses O                                                    | sends `orient_nodes`: the selected nodes take the direction the first of them does not have                                                    |
 | types in the editor of an input                              | sends `set_input`; keys and drags in that editor never reach the canvas                                                                        |
-| zooms out below the far view level                           | draws the nodes as plain boxes with their execution edges: no pins, no data edges                                                              |
+| zooms out below the far view level, in a large graph         | keeps the size of the nodes and leaves out their texts, pictures and data edges                                                                |
 | drops a node type of the palette                             | sends `add_node` at the place of the drop                                                                                                      |
 | drops a variable, a parameter or a function of the outline   | sends `add_node` of Get variable (Set variable with Alt), Get parameter or Call function at that place                                         |
 | drops it on an execution edge                                | sends `add_node`, `disconnect` and two `connect` as one step: the node goes between the two ends                                               |
@@ -508,12 +508,25 @@ level, its first three nodes along the direction of the graph, which start with 
 entry of a function), at a zoom of at most 1. This holds for every way a graph reaches the
 canvas: an import, an opened file or server copy, a recovery copy, a report.
 
-**Large graphs.** Four advanced settings of the user decide how much is in the page (see
+**Large graphs.** Five advanced settings of the user decide how much is in the page (see
 [settings.md](settings.md)); the defaults keep a graph of 2 000 nodes usable on a
 machine without a graphics processor:
 
 - At a working zoom only the nodes on screen are in the page.
-- Below the far view level (zoom 0.35) every node is in the page, as a plain box. The nodes that
+- A graph of up to 200 boxes (nodes and collapsed groups) is always drawn in full, with its data
+  edges and its minimap, at any zoom. The next points are for a larger one.
+- Below the far view level (zoom 0.35) a larger graph is in the **far view**. A node has the same
+  box as in the full view, so nothing moves when the view changes: every part that gives it its
+  size stays in the page, with the same style rules. Painted are its border, its title bar with
+  the name, its breakpoint, the state of a run or the difference of a compare, and its execution
+  pins, where the execution edges end (not below zoom 1/12, where a pin is smaller than one
+  pixel). The names of the pins, the small editors, the type line
+  and the marks of a vision node are hidden, so they take no pointer and no focus; a screenshot
+  is an empty box. The handles of the data pins, the data edges and the minimap are left out.
+- The library reads where the pins of a node are when the size of the node changes. The size does
+  not change between the two views, so the canvas asks the library to read the pins again when it
+  leaves the far view, before the data edges are drawn.
+- In the far view every node is in the page. The nodes that
   were not on screen come in 50 per frame, so the change of view does not stop the page: with
   2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.
   A graph that has nodes without a place is the exception: its nodes all come at once, hidden,

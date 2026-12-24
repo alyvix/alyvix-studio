@@ -14,11 +14,15 @@ export function canvasRendering(settings: JsonObject | null): CanvasRendering {
     const value = settings[name];
     return typeof value === "boolean" ? value : otherwise;
   };
-  const zoom = settings["advanced.far_view_zoom" satisfies SettingName];
+  const number = (name: SettingName, otherwise: number): number => {
+    const value = settings[name];
+    return typeof value === "number" ? value : otherwise;
+  };
   return {
     minimap: flag("editor.minimap", DEFAULT_RENDERING.minimap),
     farView: flag("advanced.far_view", DEFAULT_RENDERING.farView),
-    farViewZoom: typeof zoom === "number" ? zoom : DEFAULT_RENDERING.farViewZoom,
+    farViewNodes: number("advanced.far_view_nodes", DEFAULT_RENDERING.farViewNodes),
+    farViewZoom: number("advanced.far_view_zoom", DEFAULT_RENDERING.farViewZoom),
     onlyVisibleNodes: flag("advanced.only_visible_nodes", DEFAULT_RENDERING.onlyVisibleNodes),
     farViewKeepsAllNodes: flag(
       "advanced.far_view_keeps_all_nodes",

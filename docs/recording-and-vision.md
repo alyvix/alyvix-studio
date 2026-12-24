@@ -42,7 +42,7 @@ with a region of interest around it. A node that has no picture yet asks in the 
 picture comes from (see "The picture of the node" below). On the
 canvas a vision node shows its main component, cut out of its picture as the control of a web
 node is (`pictureView` of `screenshots.ts`, with the box of the main in the place of the
-control), and the number of its subs; the far view shows neither.
+control), and the number of its subs; the far view keeps their room and shows neither.
 
 ```mermaid
 flowchart LR

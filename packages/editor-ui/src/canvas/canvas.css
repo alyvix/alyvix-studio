@@ -115,7 +115,7 @@
 }
 
 .testcase-node__title {
-  position: relative;
+  display: flex;
   padding: 0.375rem 0.875rem;
   background: var(--canvas-category);
   color: #ffffff;
@@ -261,6 +261,11 @@
   border-style: dashed;
 }
 
+/* Only a title with a badge is positioned: on every node of a large graph it would cost frames. */
+.testcase-node__title:has(> .testcase-node__status) {
+  position: relative;
+}
+
 .testcase-node__status {
   position: absolute;
   right: -1px;
@@ -313,7 +318,7 @@
 }
 
 /*
- * In the far view a node is its title bar, which takes the color of the state. The badge keeps
+ * In the far view the title bar takes the color of the state. The badge keeps
  * its icon; the word stays for screen readers. The selector names the node twice to win over the
  * color of the category, which is set further down.
  */
@@ -457,11 +462,10 @@
   cursor: pointer;
 }
 
+/* It lies in the padding of the title and takes no room from the name. */
 .testcase-node__title .breakpoint-toggle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  flex: none;
+  margin: -0.375rem 0 -0.375rem -0.875rem;
 }
 
 .group-frame {
@@ -628,11 +632,16 @@
   padding: 0;
 }
 
-/* The small editor of a data input without an edge, under the name of the pin. */
+/*
+ * The small editor of a data input without an edge, under the name of the pin. Its size is set
+ * here, not taken from the kind of the field: the box that stands for it in the far view has the
+ * same one.
+ */
 .node-literal {
   display: block;
   box-sizing: border-box;
   width: 9rem;
+  height: 1.3125rem;
   margin-top: 0.125rem;
   padding: 0.0625rem 0.25rem;
   border: 1px solid var(--canvas-node-border);
@@ -642,7 +651,9 @@
 }
 
 .node-literal--switch {
-  width: auto;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  margin: 0.125rem 0.1875rem 0.1875rem 0.25rem;
   accent-color: var(--canvas-focus);
 }
 
@@ -652,18 +663,52 @@
 }
 
 /*
- * The far view: a node is a plain box with its title. Its execution pins are still there, in the
- * middle of their side and not painted, because the execution edges end at them.
+ * The far view: the parts that are too small to read are not painted and take no pointer and no
+ * focus. They stay in the page with their own style, so a node has the same size in both views.
  */
-.testcase-node--far .node-pins,
-.testcase-node--far .node-pins__pin {
-  position: static;
-  min-height: 0;
-  padding: 0;
+.testcase-node--far .node-pins__label,
+.testcase-node--far .node-literal,
+.testcase-node--far .testcase-node__comment,
+.testcase-node--far .testcase-node__problem,
+.testcase-node--far .testcase-node__subs,
+.testcase-node--far .testcase-node__warning,
+.testcase-node--far .testcase-node__type {
+  visibility: hidden;
 }
 
-.testcase-node--far .pin.vue-flow__handle {
+/*
+ * What a hidden part needs only to be painted is left out: with thousands of nodes, each box that
+ * is positioned or cuts its text costs frames.
+ */
+.testcase-node--far .testcase-node__type {
+  overflow: visible;
+}
+
+.testcase-node--far .node-pins__pin--bare {
+  position: static;
+}
+
+/*
+ * An execution pin is a square there, filled or as an outline: a pin of a few pixels shows no
+ * arrow, and thousands of shapes cut by `clip-path` cost half of the frames.
+ */
+.testcase-node--far .pin--exec.vue-flow__handle {
+  clip-path: none;
+}
+
+/* Smaller than one pixel of the screen: nobody sees it, and thousands of them cost frames. */
+.graph-canvas--pinless .pin.vue-flow__handle {
   visibility: hidden;
+}
+
+.testcase-node--far .pin--exec.vue-flow__handle::after {
+  content: none;
+}
+
+.testcase-node--far .pin--exec.vue-flow__handle:not(.pin--connected) {
+  box-sizing: border-box;
+  border: 2px solid var(--canvas-exec);
+  background: var(--canvas-node-background);
 }
 
 .type-boolean {
@@ -714,10 +759,17 @@
   --pin-color: var(--canvas-type-secret);
 }
 
-/* A pin is a shape in the color of its type; without an edge only its outline is painted. */
+/*
+ * A pin is a shape in the color of its type; without an edge only its outline is painted. A margin
+ * of half its size puts its middle on the border of the node. The library does that with a
+ * `transform`, which costs a large graph half of its frames: the browser paints each transformed
+ * pin by itself.
+ */
 .pin.vue-flow__handle {
   width: 0.75rem;
   height: 0.75rem;
+  margin: -0.375rem;
+  transform: none;
   border: 0;
   border-radius: 50%;
   background: var(--pin-color, var(--canvas-type-any));

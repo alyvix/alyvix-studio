@@ -153,7 +153,15 @@ const nodes = shallowRef<CanvasBox[]>([]);
 const edges = shallowRef<TestcaseCanvasEdge[]>([]);
 
 const zoom = ref(1);
-const far = computed(() => props.rendering.farView && zoom.value < props.rendering.farViewZoom);
+/** Only a large graph has a far view. */
+const far = computed(
+  () =>
+    props.rendering.farView &&
+    zoom.value < props.rendering.farViewZoom &&
+    nodes.value.length > props.rendering.farViewNodes,
+);
+/** Below this zoom a pin, 12 pixels wide in the graph, is smaller than one pixel of the screen. */
+const SMALLEST_PIN_ZOOM = 1 / 12;
 /**
  * Nodes of a new drawing are waiting for the places the canvas gives them: until then they lie on
  * each other, so the graph is not shown. All of them are in the page, so that the library measures
@@ -180,6 +188,19 @@ function forView(all: TestcaseCanvasEdge[]): TestcaseCanvasEdge[] {
 watch(far, () => (edges.value = forView(edges.value)));
 
 /**
+ * The library reads where the pins of a node are when the size of the node changes, and the far
+ * view does not change it. So the library is asked to read them once the data pins are back in the
+ * page, all in one call: each pin would else ask for its own node.
+ */
+watch(
+  far,
+  (isFar) => {
+    if (!isFar) flow.value?.updateNodeInternals(nodesInPage());
+  },
+  { flush: "post" },
+);
+
+/**
  * In the far view every node is in the page (unless the user set otherwise). Creating them all at
  * once stops the page for seconds with a large graph, so the nodes that are not in the page yet
  * start hidden and come in a few per frame.
@@ -188,6 +209,12 @@ const everyNode = computed(() => far.value && props.rendering.farViewKeepsAllNod
 const NODES_PER_FRAME = 50;
 const root = ref<HTMLElement>();
 let revealing = 0;
+
+/** The ids of the nodes that are in the page now. */
+function nodesInPage(): string[] {
+  const drawn = root.value?.querySelectorAll<HTMLElement>(".vue-flow__node") ?? [];
+  return Array.from(drawn, (element) => element.dataset.id ?? "");
+}
 
 /** Shows the hidden nodes, at most `most` of them. Tells if some are still hidden. */
 function unhide(most: number): boolean {
@@ -221,7 +248,7 @@ function reveal(): void {
 }
 
 /** Hides the nodes that are not in the page and starts bringing them in. */
-function stage(inPage: ReadonlySet<string | undefined>): void {
+function stage(inPage: ReadonlySet<string>): void {
   cancelAnimationFrame(revealing);
   nodes.value = nodes.value.map((node) => (inPage.has(node.id) ? node : { ...node, hidden: true }));
   revealing = requestAnimationFrame(reveal);
@@ -229,8 +256,8 @@ function stage(inPage: ReadonlySet<string | undefined>): void {
 
 watch(everyNode, (every) => {
   if (every) {
-    const drawn = root.value?.querySelectorAll<HTMLElement>(".vue-flow__node") ?? [];
-    stage(new Set(Array.from(drawn, (element) => element.dataset.id)));
+    // Nodes that wait for their places are all in the page already, and a hidden one is not measured.
+    if (!placing.value) stage(new Set(nodesInPage()));
     return;
   }
   // Only the nodes on screen are in the page again: the library leaves the others out by itself.
@@ -1111,6 +1138,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
     class="graph-canvas"
     :class="{
       'graph-canvas--far': far,
+      'graph-canvas--pinless': far && zoom < SMALLEST_PIN_ZOOM,
       'graph-canvas--running': running,
       'graph-canvas--placing': placing,
     }"

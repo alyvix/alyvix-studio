@@ -763,6 +763,7 @@ describe("the theme and the settings", () => {
 
   test("the Advanced section can be changed and brought back to its defaults", async () => {
     await page.locator('label[for="' + (await idOf('input[data-test="far-view"]')) + '"]').click();
+    await page.fill('[data-test="far-view-nodes"]', "50");
     await page.fill('[data-test="far-view-zoom"]', "0.5");
     await expect
       .poll(
@@ -770,7 +771,7 @@ describe("the theme and the settings", () => {
           ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
         { timeout: SETTINGS_WRITE_MS },
       )
-      .toEqual({ far_view: false, far_view_zoom: 0.5 });
+      .toEqual({ far_view: false, far_view_nodes: 50, far_view_zoom: 0.5 });
 
     await page.click('[data-test="restore-advanced"]');
     await expect
@@ -782,11 +783,14 @@ describe("the theme and the settings", () => {
       .toBeUndefined();
     // The page shows the defaults after the file is written, not at the same moment.
     await expect.poll(() => page.isChecked('input[data-test="far-view"]')).toBe(true);
+    await expect.poll(() => page.inputValue('[data-test="far-view-nodes"]')).toBe("200");
     await expect.poll(() => page.inputValue('[data-test="far-view-zoom"]')).toBe("0.35");
   });
 
   test("the canvas follows the Advanced section", async () => {
-    // With the highest level, the first step of zooming out is already the far view.
+    // With the highest level, the first step of zooming out is already the far view. The graph is
+    // small, so the number of nodes is set too.
+    await page.fill('[data-test="far-view-nodes"]', "0");
     await page.fill('[data-test="far-view-zoom"]', "1");
     await expect
       .poll(
@@ -794,7 +798,7 @@ describe("the theme and the settings", () => {
           ((await settingsOnDisk(started.settingsFile)) as { advanced?: object }).advanced,
         { timeout: SETTINGS_WRITE_MS },
       )
-      .toEqual({ far_view_zoom: 1 });
+      .toEqual({ far_view_nodes: 0, far_view_zoom: 1 });
     await page.click('[data-test="settings-button"]');
     await page.waitForSelector(".graph-canvas:not(.graph-canvas--far)");
     const canvas = await page.locator(".graph-canvas").boundingBox();
@@ -2595,7 +2599,11 @@ describe.skipIf(realPython === "")("importing a script, with a runtime", () => {
 
   beforeAll(async () => {
     folder = await mkdtemp(join(tmpdir(), "studio-import-"));
-    started = await start({ runtimePython: realPython });
+    // The far view also for the small graphs of these scripts.
+    started = await start({
+      runtimePython: realPython,
+      settings: { advanced: { far_view_nodes: 0 } },
+    });
     page = started.page;
     await page.waitForSelector('[data-test="file-import"]', { timeout: 30_000 });
   });
@@ -5511,6 +5519,8 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
   }, 180_000);
 
   test("a graph without a layout that is first shown in the far view has its nodes in the page", async () => {
+    // The far view also for the small graphs of this test case.
+    await writeFile(started.settingsFile, JSON.stringify({ advanced: { far_view_nodes: 0 } }));
     await openFile(join(folder, "colours.alyvix"));
     await page.waitForSelector(canvasNode("open"));
     const canvas = await page.locator(".graph-canvas").boundingBox();
@@ -6888,7 +6898,7 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     `[data-nodeid="${node}"][data-handleid="${side}:${id}"]`;
   const select = (node: string, modifiers: ("ControlOrMeta" | "Shift")[] = []): Promise<void> =>
     page.click(`${canvasNode(node)} .testcase-node__title`, { modifiers });
-  /** Brings one node of a graph on screen to a zoom that shows all of it: not the far view. */
+  /** Brings one node of a graph on screen to a zoom where its small editors can be used. */
   async function near(node: string): Promise<void> {
     await page.click('[data-test="zoom-to-fit"]');
     await select(node);

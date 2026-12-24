@@ -119,6 +119,7 @@ test("the payloads the window sends are accepted", () => {
         "appearance.theme": "dark",
         "runtime.python": "C:\\envs\\alyvix\\Scripts\\python.exe",
         "advanced.far_view_zoom": 0.5,
+        "advanced.far_view_nodes": 0,
         "advanced.far_view": null,
       },
     }),
@@ -353,6 +354,8 @@ test.each<[string, HostChannel, unknown]>([
   ["a setting that does not exist", "settings.write", { changes: { "editor.snap": true } }],
   ["a theme that does not exist", "settings.write", { changes: { "appearance.theme": "blue" } }],
   ["a zoom level of zero", "settings.write", { changes: { "advanced.far_view_zoom": 0 } }],
+  ["half a node", "settings.write", { changes: { "advanced.far_view_nodes": 1.5 } }],
+  ["fewer nodes than none", "settings.write", { changes: { "advanced.far_view_nodes": -1 } }],
   ["a toggle that is not on or off", "settings.write", { changes: { "advanced.far_view": "yes" } }],
   [
     "an interpreter without a full path",

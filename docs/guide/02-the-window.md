@@ -43,10 +43,12 @@ it and fill in **Title** in the panel **Properties**. The tabs **Problems**, **R
 Studio remembers the place and the zoom of each graph on this computer, also when you close the
 test case or Studio without saving.
 
-When you zoom far out, the nodes become plain boxes with their name only. This is the **far
-view**: it keeps a large graph fast.
+A graph of up to 200 nodes is always drawn in full, however far you zoom out. When you zoom far out
+in a larger one, the nodes keep their size, their place and their name, and Studio leaves out the
+other texts, the pictures, the edges that carry data and the small map. This is the **far view**:
+it keeps a large graph fast.
 
-![The far view: every node is a plain box](images/far-view.png)
+![The far view of a large graph: the nodes keep their size and their name](images/far-view.png)
 
 ## Make a first test case
 

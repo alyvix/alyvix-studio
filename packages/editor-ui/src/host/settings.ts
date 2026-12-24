@@ -132,8 +132,12 @@ export const SETTINGS = {
   },
   // The rendering of large graphs. A wrong value here can make a large graph slow.
   advanced: {
-    /** Below `far_view_zoom` the nodes are drawn as plain boxes. */
+    /**
+     * Below `far_view_zoom` a graph of more than `far_view_nodes` nodes is drawn without its
+     * texts, pictures and data edges.
+     */
     far_view: { schema: { type: "boolean" }, default: true },
+    far_view_nodes: { schema: { type: "integer", minimum: 0 }, default: 200 },
     far_view_zoom: { schema: { type: "number", exclusiveMinimum: 0, maximum: 1 }, default: 0.35 },
     /** At a working zoom, only the nodes on screen are in the page. */
     only_visible_nodes: { schema: { type: "boolean" }, default: true },

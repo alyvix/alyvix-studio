@@ -7,6 +7,7 @@
 //   (nothing)      the fixture portal_login
 //   ?nodes=2000    a generated graph with that many nodes
 //   &zoom=0.2      and the zoom that its layout remembers
+//   &unplaced      with either: the layout says nothing about where the nodes are
 // and `theme=dark` the dark theme instead of the light one.
 
 import "@alyvix/theme/styles.scss";
@@ -38,6 +39,7 @@ import { DEFAULT_RENDERING, RUN_STATUSES, type CanvasRendering } from "../../src
 import type { ClipboardAccess } from "../../src/host/index.js";
 import { createTranslator } from "../../src/i18n/index.js";
 import PropertiesPanel from "../../src/properties/PropertiesPanel.vue";
+import { TESTCASE_SCREENSHOTS, useTestcaseScreenshots } from "../../src/screenshots/screenshots.js";
 
 /** The frames of a stretch of time. */
 export interface Frames {
@@ -127,7 +129,7 @@ const COLUMN_LENGTH = 25;
  * A graph of `count` nodes in columns. Each node sends the execution and a text to the node below
  * it, so there are about two edges for each node.
  */
-function largeModel(count: number, zoom: string | null): TestcaseModel {
+function largeModel(count: number, zoom: string | null, unplaced: boolean): TestcaseModel {
   const nodes: { id: string; type: string }[] = [{ id: "n0", type: "flow.start" }];
   const edges: { kind: "exec" | "data"; from: [string, string]; to: [string, string] }[] = [];
   const places: Record<string, { x: number; y: number }> = { n0: { x: 0, y: 0 } };
@@ -152,7 +154,7 @@ function largeModel(count: number, zoom: string | null): TestcaseModel {
         ...minimalLayout.graphs,
         main: {
           orientation: "vertical",
-          nodes: places,
+          nodes: unplaced ? {} : places,
           ...(zoom === null ? {} : { viewport: { x: 0, y: 0, zoom: Number(zoom) } }),
         },
       },
@@ -171,8 +173,16 @@ const layout = query.has("unplaced")
     }
   : portalLayout;
 const editor = new TestcaseEditor(
-  count > 0 ? largeModel(count, query.get("zoom")) : TestcaseModel.load(portalTestcase, layout),
+  count > 0
+    ? largeModel(count, query.get("zoom"), query.has("unplaced"))
+    : TestcaseModel.load(portalTestcase, layout),
 );
+/** The picture of every definition screenshot that a test adds: one grey pixel. */
+const PICTURE = "data:image/gif;base64,R0lGODdhAQABAIAAAICAgAAAACwAAAAAAQABAAACAkQBADs=";
+const screenshots = {
+  ...useTestcaseScreenshots(shallowRef(editor)),
+  pictureOf: () => PICTURE,
+};
 const rendering = shallowRef(DEFAULT_RENDERING);
 const statuses = shallowRef<ReadonlyMap<string, NodeRunStatus>>(new Map());
 const running = ref(false);
@@ -372,6 +382,7 @@ createApp({
     ]),
 })
   .provide(RUN_STATUSES, statuses)
+  .provide(TESTCASE_SCREENSHOTS, screenshots)
   .use(I18NextVue, { i18next: createTranslator() })
   // A CommonJS package: as in Node.js, its default export is the whole module.
   .use(CarbonVue.default, CARBON_COMPONENTS)

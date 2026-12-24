@@ -9,12 +9,14 @@ import { handleId, type CanvasPin } from "./adapter.js";
 import InlineLiteral from "./InlineLiteral.vue";
 
 // The pins of one side of a node. Without `labels` only the handles are drawn, which is what an
-// edge needs to find its end.
+// edge needs to find its end. The far view has no data edges, so it has no handles for them, and a
+// plain box in the place of each editor: the rows stay, because they give the node its size.
 const props = defineProps<{
   node: string;
   pins: readonly CanvasPin[];
   position: Position;
   labels: boolean;
+  far: boolean;
   accepts: (node: string, pin: CanvasPin) => boolean | undefined;
 }>();
 
@@ -37,10 +39,16 @@ const named = (pin: CanvasPin): boolean =>
 
 <template>
   <ul class="node-pins" :class="`node-pins--${position}`">
-    <li v-for="pin in pins" :key="`${pin.side}:${pin.id}`" class="node-pins__pin">
+    <li
+      v-for="pin in pins"
+      :key="`${pin.side}:${pin.id}`"
+      class="node-pins__pin"
+      :class="{ 'node-pins__pin--bare': far && pin.kind === 'data' }"
+    >
       <!-- The library labels every pin with one fixed word and gives it no role: a screen
            reader gets what the pin is instead. -->
       <Handle
+        v-if="pin.kind === 'exec' || !far"
         :id="handleId(pin.side, pin.id)"
         class="pin"
         :class="[
@@ -59,8 +67,13 @@ const named = (pin: CanvasPin): boolean =>
         :aria-label="hint(pin)"
       />
       <span v-if="labels && named(pin)" class="node-pins__label">{{ pin.label }}</span>
+      <span
+        v-if="far && pin.literal !== undefined"
+        class="node-literal"
+        :class="{ 'node-literal--switch': pin.literal.kind === 'boolean' }"
+      />
       <InlineLiteral
-        v-if="labels && pin.literal !== undefined"
+        v-else-if="labels && pin.literal !== undefined"
         :node="node"
         :pin="pin.id"
         :label="pin.label"

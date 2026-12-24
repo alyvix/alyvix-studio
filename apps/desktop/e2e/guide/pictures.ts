@@ -52,13 +52,14 @@ const panel = '[data-test="properties"]';
 /**
  * The test case of the guide: it opens the shop, searches for the product of its parameter,
  * puts it into the cart and checks the cart. Studio has no way to type a whole test case in a
- * script: the file is made with the runtime, and Studio opens it.
+ * script: the file is made with the runtime, and Studio opens it. More than one round of the steps
+ * makes a large graph, in columns of two rounds, which opens from far away.
  */
 const SHOP_CASE = `
 import sys
 from pathlib import Path
 from alyvix import testcase
-site, file = sys.argv[1:3]
+site, file, rounds = sys.argv[1], sys.argv[2], int(sys.argv[3])
 def measure(name):
     return {"enabled": True, "name": name, "warning_ms": 2000, "critical_ms": 4000}
 def button(name):
@@ -75,11 +76,24 @@ steps = [
       "expected": {"param": "product"}}, None),
 ]
 nodes = [{"id": "start", "type": "flow.start"}]
-for name, kind, title, inputs, measured in steps:
-    node = {"id": name, "type": kind, "title": title, "inputs": inputs}
-    if measured is not None:
-        node["measure"] = measured
-    nodes.append(node)
+for turn in range(rounds):
+    for name, kind, title, inputs, measured in steps:
+        node = {"id": f"{name}{turn or ''}", "type": kind, "title": title, "inputs": inputs}
+        if measured is not None:
+            node["measure"] = measured
+        nodes.append(node)
+layout = None if rounds == 1 else {
+    "format": 1,
+    "graphs": {"main": {
+        "orientation": "vertical",
+        "nodes": {
+            node["id"]: {"x": index // 10 * 340, "y": index % 10 * 240}
+            for index, node in enumerate(nodes)
+        },
+        "viewport": {"x": 40, "y": 40, "zoom": 0.3},
+    }},
+    "functions": {},
+}
 edges = [
     {"kind": "exec", "from": [a["id"], "then"], "to": [b["id"], "in"]}
     for a, b in zip(nodes, nodes[1:])
@@ -106,7 +120,7 @@ logic = {
     },
     "functions": {},
 }
-testcase.save(testcase.new(logic), Path(file))
+testcase.save(testcase.new(logic, layout), Path(file))
 `;
 
 /**
@@ -207,6 +221,8 @@ let folder = "";
 let shopServer: Server;
 /** The file of the test case of the guide, and a report of one of its runs. */
 let shopFile = "";
+/** The same steps many times: a graph large enough for the far view. */
+let largeFile = "";
 let shopReport = "";
 
 beforeAll(async () => {
@@ -215,7 +231,9 @@ beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "studio-guide-"));
   shopServer = await startShop();
   shopFile = join(folder, "shop.alyvix");
-  await run(python, ["-I", "-c", SHOP_CASE, SHOP, shopFile]);
+  await run(python, ["-I", "-c", SHOP_CASE, SHOP, shopFile, "1"]);
+  largeFile = join(folder, "every-product.alyvix");
+  await run(python, ["-I", "-c", SHOP_CASE, SHOP, largeFile, "42"]);
 });
 afterAll(async () => {
   shopServer.closeAllConnections();
@@ -313,10 +331,19 @@ describe("editing, running, debugging and reports", () => {
     await started.stop();
   });
 
-  test("the nodes of a test case and their properties", async () => {
-    // The whole graph is far: its nodes are plain boxes.
-    await page.click('[data-test="zoom-to-fit"]');
+  test("the far view of a large graph", async () => {
+    await answerDialogs(started.application, { open: largeFile });
+    await page.click('[data-test="file-open"]');
+    await page.waitForSelector(`.graph-canvas--far ${canvasNode("check20")}`);
     await picture(page, "far-view", canvasArea(page));
+    await answerDialogs(started.application, { open: shopFile });
+    await page.click('[data-test="file-open"]');
+    await page.locator('[data-test="testcase-name"]', { hasText: /^shop$/ }).waitFor();
+    await page.waitForSelector(canvasNode("open"));
+  });
+
+  test("the nodes of a test case and their properties", async () => {
+    await page.click('[data-test="zoom-to-fit"]');
     await page.click(canvasNode("open"));
     await page.click(canvasNode("search"), { modifiers: ["Control"] });
     await page.click('[data-test="zoom-to-selection"]');

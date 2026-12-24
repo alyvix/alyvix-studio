@@ -17,8 +17,12 @@ export interface CanvasRendering {
    * screen there, and drawing it twice costs the most.
    */
   readonly minimap: boolean;
-  /** Below `farViewZoom` the nodes are plain boxes: a title, no pins, no data edges. */
+  /**
+   * Below `farViewZoom` a graph of more than `farViewNodes` boxes keeps the size of its nodes and
+   * leaves out what costs frames: texts, small editors, pictures and data edges.
+   */
   readonly farView: boolean;
+  readonly farViewNodes: number;
   readonly farViewZoom: number;
   /** At a working zoom, only the nodes on screen are in the page. */
   readonly onlyVisibleNodes: boolean;
@@ -29,6 +33,7 @@ export interface CanvasRendering {
 export const DEFAULT_RENDERING: CanvasRendering = {
   minimap: SETTINGS.editor.minimap.default,
   farView: SETTINGS.advanced.far_view.default,
+  farViewNodes: SETTINGS.advanced.far_view_nodes.default,
   farViewZoom: SETTINGS.advanced.far_view_zoom.default,
   onlyVisibleNodes: SETTINGS.advanced.only_visible_nodes.default,
   farViewKeepsAllNodes: SETTINGS.advanced.far_view_keeps_all_nodes.default,

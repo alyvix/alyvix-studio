@@ -26,8 +26,11 @@ a code node (see [chapter 5](05-run-and-debug.md)): **Visual Studio Code**, **Cu
 - **Editor**: the small map of the graph at the bottom left of the canvas.
 - **Recorder**: **Group the new nodes by page**, and **Take a definition screenshot for each
   action** (see [chapter 3](03-record.md#settings-of-the-recorder)).
-- **Advanced**: how large graphs are drawn, such as the far view. Keep the default values unless
-  a large graph is slow.
+- **Advanced**: how large graphs are drawn, such as the far view (see
+  [chapter 2](02-the-window.md#move-around-on-the-canvas)). **Number of nodes above which a graph is large** is
+  200: a graph with more nodes has a far view, any other is always drawn in full. A higher number
+  can make a graph of that size slow on a computer without a graphics processor. Keep the default
+  values unless a large graph is slow.
 
 ## Updates
 

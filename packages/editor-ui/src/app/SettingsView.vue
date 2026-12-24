@@ -107,6 +107,20 @@ watch(zoom, (value) => {
   }
 });
 
+const farNodes = ref(Number(props.settings["advanced.far_view_nodes"]));
+const farNodesValid = ref(true);
+watch(
+  () => props.settings["advanced.far_view_nodes"],
+  (value) => (farNodes.value = Number(value)),
+);
+watch(farNodes, (value) => {
+  const { minimum } = SETTINGS.advanced.far_view_nodes.schema;
+  farNodesValid.value = Number.isSafeInteger(value) && value >= minimum;
+  if (farNodesValid.value && value !== props.settings["advanced.far_view_nodes"]) {
+    void save({ "advanced.far_view_nodes": value });
+  }
+});
+
 /** Why the log folder could not be shown; empty when nothing failed. */
 const logFailure = ref("");
 async function openLogFolder(): Promise<void> {
@@ -305,6 +319,16 @@ function restoreAdvanced(): void {
       @update:model-value="(on: boolean) => save({ 'advanced.far_view': on })"
     />
     <p class="bx--form__helper-text">{{ $t("settings.advanced.far_view_help") }}</p>
+    <cv-number-input
+      v-model="farNodes"
+      data-test="far-view-nodes"
+      step="50"
+      :label="$t('settings.advanced.far_view_nodes')"
+      :helper-text="$t('settings.advanced.far_view_nodes_help')"
+      :invalid-message="farNodesValid ? undefined : $t('settings.advanced.far_view_nodes_invalid')"
+      :aria-label-for-up-button="$t('settings.advanced.increase')"
+      :aria-label-for-down-button="$t('settings.advanced.decrease')"
+    />
     <cv-number-input
       v-model="zoom"
       data-test="far-view-zoom"

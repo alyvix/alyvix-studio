@@ -1101,7 +1101,7 @@
     "editor": {
       "title": "Editor",
       "minimap": "Minimap: a small map of the graph in a corner of the canvas",
-      "minimap_help": "The far view never shows the map: the whole graph is on screen there."
+      "minimap_help": "The far view of a large graph never shows the map: the whole graph is on screen there."
     },
     "recorder": {
       "title": "Recorder",
@@ -1113,10 +1113,13 @@
     "advanced": {
       "title": "Advanced",
       "help": "How large graphs are drawn. Values other than the defaults can make a large graph slow.",
-      "far_view": "Far view: plain boxes when zoomed out",
-      "far_view_help": "Off draws every node in full at every zoom level: a large graph can become slow.",
+      "far_view": "Far view: a large graph that is zoomed out is drawn without texts, pictures and data edges",
+      "far_view_help": "The nodes keep their size and their names. Off draws every node in full at every zoom level: a large graph can become slow.",
+      "far_view_nodes": "Number of nodes above which a graph is large",
+      "far_view_nodes_help": "A graph with this many nodes or fewer has no far view: it is drawn in full at every zoom level. A higher number can make a graph of that size slow on a computer without a graphics processor. 0 gives every graph a far view.",
+      "far_view_nodes_invalid": "Enter a whole number, 0 or more.",
       "far_view_zoom": "Zoom level below which the far view starts",
-      "far_view_zoom_help": "A higher value shows plain boxes sooner; a lower one keeps full nodes longer and can make a large graph slow.",
+      "far_view_zoom_help": "A higher value starts the far view sooner; a lower one keeps full nodes longer and can make a large graph slow.",
       "far_view_zoom_invalid": "Enter a number above 0 and not above 1.",
       "only_visible_nodes": "At a working zoom, only the nodes on screen are in the page",
       "only_visible_nodes_help": "Off keeps every node in the page: a large graph can become slow.",

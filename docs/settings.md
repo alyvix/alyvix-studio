@@ -38,7 +38,8 @@ The file has one object per section. A setting that is not in the file has its d
 | `recorder.screenshots`              | `true`, `false`                                            | `true`     | A recording takes a definition screenshot for each action                                                                                               |
 | `editor.shortcuts`                  | an object of action and key                                | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                               |
 | `updates.check`                     | `true`, `false`                                            | `true`     | An installed Studio looks for a newer version once at each start ([installers.md](installers.md), "Updates"); `false`: it never asks                    |
-| `advanced.far_view`                 | `true`, `false`                                            | `true`     | Below the zoom level of the far view, nodes are drawn as plain boxes                                                                                    |
+| `advanced.far_view`                 | `true`, `false`                                            | `true`     | Below the zoom level of the far view, a large graph is drawn without its texts, pictures and data edges; its nodes keep their size                      |
+| `advanced.far_view_nodes`           | a whole number, 0 or more                                  | `200`      | The number of nodes above which a graph is large: a graph with more has a far view, any other is always drawn in full. `0`: every graph has one         |
 | `advanced.far_view_zoom`            | a number above 0, at most 1                                | `0.35`     | The zoom level below which the far view starts                                                                                                          |
 | `advanced.only_visible_nodes`       | `true`, `false`                                            | `true`     | At a working zoom, only the nodes on screen are in the page                                                                                             |
 | `advanced.far_view_keeps_all_nodes` | `true`, `false`                                            | `true`     | In the far view, every node stays in the page                                                                                                           |
@@ -93,11 +94,13 @@ so the window asks the user before it takes a new command; a command written by 
 file is taken as it is. How the IDE gets to the line and attaches is in
 [desktop.md](desktop.md) ("A breakpoint in the code").
 
-The four settings of `advanced` decide how large graphs are drawn. Their defaults come from
+The five settings of `advanced` decide how large graphs are drawn. Their defaults come from
 measures with 2 000 nodes: with other values a large graph can become slow, and "Restore
-defaults" in the window removes the four of them from the file. The default zoom level of the far
+defaults" in the window removes the five of them from the file. The
+number of nodes counts the boxes of the graph on screen: its nodes, and each collapsed group as
+one. The default zoom level of the far
 view was measured again with the canvas and kept: just above it, a full HD window shows at most
-about 270 full nodes of a dense graph. The window gives these four values to the canvas as its
+about 270 full nodes of a dense graph. The window gives these five values to the canvas as its
 `rendering` property (`canvasRendering` in `packages/editor-ui/src/app/rendering.ts`), so the
 canvas follows a change at once.
 
