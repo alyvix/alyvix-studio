@@ -9,6 +9,7 @@ import {
   MIN_PANEL_SIZES,
   panelSize,
   panelSizesOf,
+  rightPanelFits,
 } from "./panel-size.js";
 
 test("a dragged border gives a size between the smallest and the largest, or hides the panel", () => {
@@ -28,16 +29,37 @@ test("a panel leaves room for the canvas", () => {
   expect(largestPanel("bottom", 300)).toBe(MIN_PANEL_SIZES.bottom);
 });
 
-test("the left panel has room only when no panel gets narrower than its smallest size", () => {
-  const { left, right, assistant } = MIN_PANEL_SIZES;
+test("without the assistant, the left panel has room when no panel gets narrower than its smallest size", () => {
+  const { left, right } = MIN_PANEL_SIZES;
   // The canvas and the borders beside it.
   const canvas = 5 + 240 + 5;
+  expect(leftPanelFits(left + canvas + right, { right: true, assistant: false })).toBe(true);
+  expect(leftPanelFits(left + canvas + right - 1, { right: true, assistant: false })).toBe(false);
+  expect(leftPanelFits(left + canvas, { right: false, assistant: false })).toBe(true);
+  // The narrowest window has room for it.
+  expect(leftPanelFits(784, { right: true, assistant: false })).toBe(true);
+});
+
+test("beside the assistant, the left panel is shown only when the canvas keeps room to work in", () => {
+  const { left, right, assistant } = DEFAULT_PANEL_SIZES;
+  const canvas = 5 + 480 + 5;
   const all = left + canvas + right + 5 + assistant;
+  expect(all).toBe(1487);
   expect(leftPanelFits(all, { right: true, assistant: true })).toBe(true);
   expect(leftPanelFits(all - 1, { right: true, assistant: true })).toBe(false);
-  expect(leftPanelFits(all - right, { right: false, assistant: true })).toBe(true);
-  // The narrowest window has room for it without the assistant.
-  expect(leftPanelFits(784, { right: true, assistant: false })).toBe(true);
+  // The window of a new start: the left panel comes back once the Properties panel is hidden.
+  expect(leftPanelFits(1280, { right: true, assistant: true })).toBe(false);
+  expect(leftPanelFits(1280, { right: false, assistant: true })).toBe(true);
+  expect(leftPanelFits(all - right - 1, { right: false, assistant: true })).toBe(false);
+});
+
+test("the Properties panel has room beside the assistant when both and the canvas have their smallest sizes", () => {
+  const all = 5 + 240 + 5 + MIN_PANEL_SIZES.right + 5 + MIN_PANEL_SIZES.assistant;
+  expect(rightPanelFits(all, true)).toBe(true);
+  expect(rightPanelFits(all - 1, true)).toBe(false);
+  expect(rightPanelFits(all - 1, false)).toBe(true);
+  // The narrowest window has room for both.
+  expect(rightPanelFits(784, true)).toBe(true);
 });
 
 test("the sizes of the setting are read; what is missing or wrong is the default", () => {

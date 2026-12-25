@@ -919,6 +919,12 @@ test("the borders of the panels resize and hide them, and the sizes are remember
     await page.mouse.move(border.x - 58, border.y + 100, { steps: 4 });
     await page.mouse.up();
     await expect.poll(async () => Math.round((await box("aside.left-panel")).width)).toBe(196);
+    // No tab of the narrower panel is cut off.
+    expect(
+      await page
+        .locator(".left-panel__tabs")
+        .evaluate((tabs) => tabs.scrollWidth - tabs.clientWidth),
+    ).toBe(0);
     expect((await box(".graph-canvas")).width).toBeCloseTo(canvas.width + 60, 0);
     await expect
       .poll(
@@ -954,7 +960,7 @@ test("the borders of the panels resize and hide them, and the sizes are remember
   }
 });
 
-test("in a narrow window with the assistant the left panel is hidden as a whole, says how to come back, and does", async () => {
+test("beside the assistant the left panel is hidden as a whole when the canvas would get too narrow, says how to come back, and does", async () => {
   const { application, page, settingsFile, stop } = await start({
     settings: { editor: { panels: { left: 300, right: 352, bottom: 192, assistant: 384 } } },
   });
@@ -1000,26 +1006,24 @@ test("in a narrow window with the assistant the left panel is hidden as a whole,
       );
     const fine = { narrow: 0, overlaps: 0, scrolls: false };
     const withoutLeft = { ...fine, shown: [".graph-canvas", right, assistant] };
-    const every = { ...fine, shown: [left, ...withoutLeft.shown] };
 
+    // In the window of a new start the canvas would keep too little beside the three panels.
+    expect(await places()).toEqual({ ...fine, shown: [left, ".graph-canvas", right] });
     await page.click('[data-test="assistant-button"]');
-    for (const width of [800, 900]) {
+    await expect.poll(places).toEqual(withoutLeft);
+    expect(await page.textContent(notice)).toContain("too narrow for it and the assistant");
+    expect((await page.locator(".graph-canvas").boundingBox())?.width).toBeGreaterThan(480);
+    // It comes back by itself with the room: here the one of the Properties panel.
+    await page.dblclick('[data-test="border-right"]');
+    await expect.poll(places).toEqual({ ...fine, shown: [left, ".graph-canvas", assistant] });
+    expect(await page.locator(notice).count()).toBe(0);
+    await page.dblclick('[data-test="border-right"]');
+    for (const width of [1280, 900, 800]) {
       await setWidth(width);
       await expect.poll(places, { message: String(width) }).toEqual(withoutLeft);
       expect(await page.textContent(notice)).toContain("too narrow for it and the assistant");
     }
-    // It comes back by itself, with the room or with the assistant closed.
-    await setWidth(1000);
-    await expect.poll(places).toEqual(every);
-    // Narrower than the user made it, but no tab of it is cut off.
-    expect(
-      await page
-        .locator(".left-panel__tabs")
-        .evaluate((tabs) => tabs.scrollWidth - tabs.clientWidth),
-    ).toBe(0);
-    expect(await page.locator(notice).count()).toBe(0);
-    await setWidth(800);
-    await expect.poll(places).toEqual(withoutLeft);
+    // And with the assistant closed.
     await page.click('[data-test="assistant-button"]');
     await expect.poll(places).toEqual({ ...fine, shown: [left, ".graph-canvas", right] });
     expect(await page.locator(notice).count()).toBe(0);
@@ -1046,6 +1050,30 @@ test("in a narrow window with the assistant the left panel is hidden as a whole,
     await expect
       .poll(async () => Math.round((await page.locator(left).boundingBox())?.width ?? 0))
       .toBe(300);
+
+    // A page made twice as large leaves no room for the Properties panel beside the assistant
+    // either: both panels are hidden, nothing scrolls sideways, and a border brings its panel back.
+    const zoom = (factor: number): Promise<void> =>
+      application.evaluate(({ BrowserWindow }, wanted) => {
+        BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(wanted);
+      }, factor);
+    await page.click('[data-test="assistant-button"]');
+    await zoom(2);
+    try {
+      await expect.poll(places).toEqual({ ...fine, shown: [".graph-canvas", assistant] });
+      expect(await page.textContent('[data-test="side-panels-hidden"]')).toContain(
+        "too narrow for them and the assistant",
+      );
+      expect(await page.locator(notice).count()).toBe(0);
+      // With the keyboard: the place of a pointer is not the same in a page made larger.
+      await page.focus('[data-test="border-right"]');
+      await page.keyboard.press("Enter");
+      await expect.poll(places).toEqual({ ...fine, shown: [".graph-canvas", right] });
+      expect(await page.textContent(notice)).toContain("too narrow for it and the Properties");
+    } finally {
+      await zoom(1);
+    }
+    await expect.poll(places).toEqual({ ...fine, shown: [left, ".graph-canvas", right] });
   } finally {
     await stop();
   }

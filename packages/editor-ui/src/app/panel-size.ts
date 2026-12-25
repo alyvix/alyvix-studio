@@ -24,24 +24,42 @@ export const MIN_PANEL_SIZES: PanelSizes = { left: 176, right: 240, bottom: 96, 
 /** What a panel leaves to the canvas at least, in the direction the panel grows. */
 const CANVAS_ROOM = 240;
 
+/** What the canvas keeps beside the assistant, so that the graph can still be worked on. */
+const CANVAS_BESIDE_ASSISTANT = 480;
+
 /** The width of the border of a panel, as `PanelBorder` draws it. */
 const BORDER = 5;
 
 /**
- * Whether a window of this width has room for the left panel, once the canvas and the panels that
- * are shown at its right have their smallest sizes.
+ * Whether a window of this width has room for the left panel. Without the assistant: once the
+ * canvas and the Properties panel have their smallest sizes. Beside the assistant the canvas keeps
+ * more room, and the panels count as wide as they start: the answer does not change while the user
+ * drags a border.
  */
 export function leftPanelFits(
   width: number,
   shown: { readonly right: boolean; readonly assistant: boolean },
 ): boolean {
+  const sizes = shown.assistant ? DEFAULT_PANEL_SIZES : MIN_PANEL_SIZES;
   const others =
     BORDER +
-    CANVAS_ROOM +
+    (shown.assistant ? CANVAS_BESIDE_ASSISTANT : CANVAS_ROOM) +
     BORDER +
-    (shown.right ? MIN_PANEL_SIZES.right : 0) +
-    (shown.assistant ? BORDER + MIN_PANEL_SIZES.assistant : 0);
-  return width - others >= MIN_PANEL_SIZES.left;
+    (shown.right ? sizes.right : 0) +
+    (shown.assistant ? BORDER + sizes.assistant : 0);
+  return width - others >= sizes.left;
+}
+
+/**
+ * Whether a window of this width has room for the Properties panel: beside the assistant, only
+ * when the canvas and the two panels have their smallest sizes.
+ */
+export function rightPanelFits(width: number, assistant: boolean): boolean {
+  return (
+    !assistant ||
+    width >=
+      BORDER + CANVAS_ROOM + BORDER + MIN_PANEL_SIZES.right + BORDER + MIN_PANEL_SIZES.assistant
+  );
 }
 
 /** The largest size of a panel in a window of this width or height. */

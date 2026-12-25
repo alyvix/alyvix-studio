@@ -60,7 +60,13 @@ import ProblemsPanel from "./ProblemsPanel.vue";
 import BottomPanel from "./BottomPanel.vue";
 import MeasuresPanel from "./MeasuresPanel.vue";
 import PanelBorder from "./PanelBorder.vue";
-import { DEFAULT_PANEL_SIZES, leftPanelFits, panelSizesOf, type PanelName } from "./panel-size.js";
+import {
+  DEFAULT_PANEL_SIZES,
+  leftPanelFits,
+  panelSizesOf,
+  rightPanelFits,
+  type PanelName,
+} from "./panel-size.js";
 import InspectorPanel from "./InspectorPanel.vue";
 import { inspectorAvailability } from "./inspector.js";
 import RecordForm from "./RecordForm.vue";
@@ -140,18 +146,18 @@ watch(
 );
 const windowWidth = ref(window.innerWidth);
 const readWindowWidth = (): number => (windowWidth.value = window.innerWidth);
-/** In a window too narrow for every panel the left one is hidden, and comes back with the room. */
+// In a window too narrow for every panel the left one is hidden, and in a still narrower one the
+// Properties panel too. They come back with the room.
+const rightFits = computed(() => rightPanelFits(windowWidth.value, assistantOpen.value));
+const rightSize = computed(() => (rightFits.value ? panels.value.right : 0));
 const leftFits = computed(() =>
-  leftPanelFits(windowWidth.value, {
-    right: panels.value.right > 0,
-    assistant: assistantOpen.value,
-  }),
+  leftPanelFits(windowWidth.value, { right: rightSize.value > 0, assistant: assistantOpen.value }),
 );
 const leftSize = computed(() => (leftFits.value ? panels.value.left : 0));
 // The style sheet reads the sizes; the settings view takes the place of the left panel.
 const panelStyle = computed(() => ({
   "--left-panel": `${settingsOpen.value ? 0 : leftSize.value}px`,
-  "--right-panel": `${panels.value.right}px`,
+  "--right-panel": `${rightSize.value}px`,
   "--bottom-panel": `${panels.value.bottom}px`,
   "--assistant-panel": `${assistantOpen.value ? panels.value.assistant : 0}px`,
 }));
@@ -173,6 +179,15 @@ function resizeLeft(size: number): void {
     if (!leftFits.value) resizePanel("right", 0);
   }
   resizePanel("left", size);
+}
+
+/** The border of a Properties panel that has no room shows it in the place of the assistant. */
+function resizeRight(size: number): void {
+  if (!rightFits.value) {
+    if (size === 0) return;
+    assistantOpen.value = false;
+  }
+  resizePanel("right", size);
 }
 
 /** Remembers the sizes. A host without settings keeps them until the editor closes. */
@@ -1760,13 +1775,13 @@ onBeforeUnmount(() => {
       <PanelBorder
         class="editor__right-border"
         panel="right"
-        :size="panels.right"
+        :size="rightSize"
         :label="$t('panels.right')"
-        @resize="resizePanel('right', $event)"
+        @resize="resizeRight"
         @settle="keepPanels"
       />
       <PropertiesPanel
-        v-show="panels.right > 0"
+        v-show="rightSize > 0"
         class="editor__properties"
         :locked="review !== undefined ? 'review' : locked ? 'run' : undefined"
         :editor="editor"
@@ -2015,7 +2030,13 @@ onBeforeUnmount(() => {
       </span>
       <span v-if="recordNote !== ''" role="status" data-test="record-note">{{ recordNote }}</span>
       <span
-        v-if="!settingsOpen && !leftFits && panels.left > 0"
+        v-if="!settingsOpen && !rightFits && panels.right > 0"
+        role="status"
+        data-test="side-panels-hidden"
+        >{{ $t("panels.sides_or_assistant") }}</span
+      >
+      <span
+        v-else-if="!settingsOpen && !leftFits && panels.left > 0"
         role="status"
         data-test="left-panel-hidden"
         >{{
@@ -2033,7 +2054,8 @@ onBeforeUnmount(() => {
    panel; the status bar. The panel of the assistant and its border are at the right of the graphs
    and of the bottom panel. Every part has its place, so a hidden one moves no other. In a window
    too narrow for their sizes the panels are drawn narrower, never below their smallest sizes
-   (`MIN_PANEL_SIZES`): the left panel is hidden before that (`leftPanelFits`). */
+   (`MIN_PANEL_SIZES`): the left panel is hidden before that (`leftPanelFits`), and beside the
+   assistant the Properties panel too (`rightPanelFits`). */
 .editor {
   --canvas-room: 15rem;
   display: grid;

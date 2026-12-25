@@ -18,9 +18,10 @@
 | Status bar         | at the very bottom | The version of the Alyvix runtime, and why something was refused                                                                     |
 
 Drag the border of a panel to make it wider or narrower; double-click the border to hide the panel
-or to show it again. A narrow window has no room for the left panel beside the assistant: the panel
-is hidden, and the status bar says so. It comes back when you make the window wider or close the
-assistant.
+or to show it again. Beside the assistant the canvas keeps room to work in: in a window narrower
+than about 1500 pixels the left panel is hidden while the assistant is open, and the status bar
+says so. It comes back when you close the assistant, hide the Properties panel or make the window
+wider; a double click on its border shows it in the place of the assistant.
 
 A test case has three graphs:
 
