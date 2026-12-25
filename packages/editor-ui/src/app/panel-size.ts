@@ -24,6 +24,26 @@ export const MIN_PANEL_SIZES: PanelSizes = { left: 176, right: 240, bottom: 96, 
 /** What a panel leaves to the canvas at least, in the direction the panel grows. */
 const CANVAS_ROOM = 240;
 
+/** The width of the border of a panel, as `PanelBorder` draws it. */
+const BORDER = 5;
+
+/**
+ * Whether a window of this width has room for the left panel, once the canvas and the panels that
+ * are shown at its right have their smallest sizes.
+ */
+export function leftPanelFits(
+  width: number,
+  shown: { readonly right: boolean; readonly assistant: boolean },
+): boolean {
+  const others =
+    BORDER +
+    CANVAS_ROOM +
+    BORDER +
+    (shown.right ? MIN_PANEL_SIZES.right : 0) +
+    (shown.assistant ? BORDER + MIN_PANEL_SIZES.assistant : 0);
+  return width - others >= MIN_PANEL_SIZES.left;
+}
+
 /** The largest size of a panel in a window of this width or height. */
 export function largestPanel(panel: PanelName, room: number): number {
   return Math.max(MIN_PANEL_SIZES[panel], room - CANVAS_ROOM);

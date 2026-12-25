@@ -60,7 +60,7 @@ import ProblemsPanel from "./ProblemsPanel.vue";
 import BottomPanel from "./BottomPanel.vue";
 import MeasuresPanel from "./MeasuresPanel.vue";
 import PanelBorder from "./PanelBorder.vue";
-import { DEFAULT_PANEL_SIZES, panelSizesOf, type PanelName } from "./panel-size.js";
+import { DEFAULT_PANEL_SIZES, leftPanelFits, panelSizesOf, type PanelName } from "./panel-size.js";
 import InspectorPanel from "./InspectorPanel.vue";
 import { inspectorAvailability } from "./inspector.js";
 import RecordForm from "./RecordForm.vue";
@@ -138,9 +138,19 @@ watch(
     if (panelWrites === 0) panels.value = panelSizesOf(sizes);
   },
 );
+const windowWidth = ref(window.innerWidth);
+const readWindowWidth = (): number => (windowWidth.value = window.innerWidth);
+/** In a window too narrow for every panel the left one is hidden, and comes back with the room. */
+const leftFits = computed(() =>
+  leftPanelFits(windowWidth.value, {
+    right: panels.value.right > 0,
+    assistant: assistantOpen.value,
+  }),
+);
+const leftSize = computed(() => (leftFits.value ? panels.value.left : 0));
 // The style sheet reads the sizes; the settings view takes the place of the left panel.
 const panelStyle = computed(() => ({
-  "--left-panel": `${settingsOpen.value ? 0 : panels.value.left}px`,
+  "--left-panel": `${settingsOpen.value ? 0 : leftSize.value}px`,
   "--right-panel": `${panels.value.right}px`,
   "--bottom-panel": `${panels.value.bottom}px`,
   "--assistant-panel": `${assistantOpen.value ? panels.value.assistant : 0}px`,
@@ -153,6 +163,16 @@ function resizePanel(panel: PanelName, size: number): void {
     return;
   }
   panels.value = { ...panels.value, [panel]: size };
+}
+
+/** The border of a left panel that has no room shows it in the place of a panel at the right. */
+function resizeLeft(size: number): void {
+  if (!leftFits.value) {
+    if (size === 0) return;
+    assistantOpen.value = false;
+    if (!leftFits.value) resizePanel("right", 0);
+  }
+  resizePanel("left", size);
 }
 
 /** Remembers the sizes. A host without settings keeps them until the editor closes. */
@@ -1187,6 +1207,7 @@ const settingsListener = host.settings.onChanged((changes) => {
 onMounted(async () => {
   window.addEventListener("keydown", keyPressed);
   window.addEventListener("pagehide", file.keepViews);
+  window.addEventListener("resize", readWindowWidth);
   try {
     settings.value = await host.settings.read();
     showTheme(settings.value["appearance.theme"]);
@@ -1244,6 +1265,7 @@ async function openGivenFile(): Promise<void> {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", keyPressed);
   window.removeEventListener("pagehide", file.keepViews);
+  window.removeEventListener("resize", readWindowWidth);
   file.dispose();
   run.dispose();
   variables.dispose();
@@ -1520,7 +1542,7 @@ onBeforeUnmount(() => {
     </header>
 
     <LeftPanel
-      v-show="!settingsOpen && panels.left > 0"
+      v-show="!settingsOpen && leftSize > 0"
       class="editor__left"
       :inert="locked"
       :editor="editor"
@@ -1534,9 +1556,9 @@ onBeforeUnmount(() => {
       v-show="!settingsOpen"
       class="editor__left-border"
       panel="left"
-      :size="panels.left"
+      :size="leftSize"
       :label="$t('panels.left')"
-      @resize="resizePanel('left', $event)"
+      @resize="resizeLeft"
       @settle="keepPanels"
     />
     <main v-if="settingsOpen && settings !== null" class="editor__page">
@@ -1992,6 +2014,14 @@ onBeforeUnmount(() => {
         {{ recordNotice }}
       </span>
       <span v-if="recordNote !== ''" role="status" data-test="record-note">{{ recordNote }}</span>
+      <span
+        v-if="!settingsOpen && !leftFits && panels.left > 0"
+        role="status"
+        data-test="left-panel-hidden"
+        >{{
+          assistantOpen ? $t("panels.left_or_assistant") : $t("panels.left_or_properties")
+        }}</span
+      >
       <span v-if="visionNotice !== ''" data-test="vision-notice">{{ visionNotice }}</span>
       <span v-if="refusal !== ''" role="alert" data-test="refusal">{{ refusal }}</span>
     </footer>
@@ -2002,16 +2032,15 @@ onBeforeUnmount(() => {
 /* The bar; the left panel, its border and the graphs; the border of the bottom panel; the bottom
    panel; the status bar. The panel of the assistant and its border are at the right of the graphs
    and of the bottom panel. Every part has its place, so a hidden one moves no other. In a window
-   too narrow for all of them the panels are drawn narrower than their size: the graphs keep room
-   for the canvas and for a right panel that can be read, the assistant its smallest size, and the
-   left panel gives way. */
+   too narrow for their sizes the panels are drawn narrower, never below their smallest sizes
+   (`MIN_PANEL_SIZES`): the left panel is hidden before that (`leftPanelFits`). */
 .editor {
   --canvas-room: 15rem;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto auto;
   grid-template-columns:
-    minmax(0, var(--left-panel)) auto
-    minmax(calc(var(--canvas-room) + min(15rem, var(--right-panel))), 1fr)
+    minmax(min(11rem, var(--left-panel)), var(--left-panel)) auto
+    minmax(calc(var(--canvas-room) + 5px + min(15rem, var(--right-panel))), 1fr)
     auto minmax(min(18rem, var(--assistant-panel)), var(--assistant-panel));
   height: 100vh;
 }

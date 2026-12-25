@@ -108,8 +108,12 @@ canvas follows a change at once.
 The user changes a size by dragging the border between a panel and the canvas; a double click on
 the border, or Enter while it has the focus, hides the panel or brings it back, and the arrow keys
 move it. A panel has a smallest size (176, 240, 96 and 288 pixels), and it always leaves room for
-the canvas: in a window that is too narrow for all of them, the panels are drawn narrower, the left
-one most of all. The panel of the assistant is opened and closed with its button in the top bar or
+the canvas: in a narrower window the panels are drawn narrower than their sizes, but never below the
+smallest ones. A window with no room for all of them (less than 959 pixels with the assistant open)
+hides the left panel as a whole (`leftPanelFits` in `panel-size.ts`), and the status bar says why
+and how to bring it back. The setting keeps its size: it comes back when the window gets wider or the
+assistant is closed. Its border shows it at once, in the place of the assistant. The panel of the
+assistant is opened and closed with its button in the top bar or
 its key; its border closes it instead of making it 0 wide, so it opens again with the width it had.
 
 `editor.shortcuts` holds only the keys that differ from the defaults, which are in

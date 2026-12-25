@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import {
   DEFAULT_PANEL_SIZES,
   largestPanel,
+  leftPanelFits,
   MIN_PANEL_SIZES,
   panelSize,
   panelSizesOf,
@@ -25,6 +26,18 @@ test("a dragged border gives a size between the smallest and the largest, or hid
 test("a panel leaves room for the canvas", () => {
   expect(largestPanel("left", 1280)).toBe(1040);
   expect(largestPanel("bottom", 300)).toBe(MIN_PANEL_SIZES.bottom);
+});
+
+test("the left panel has room only when no panel gets narrower than its smallest size", () => {
+  const { left, right, assistant } = MIN_PANEL_SIZES;
+  // The canvas and the borders beside it.
+  const canvas = 5 + 240 + 5;
+  const all = left + canvas + right + 5 + assistant;
+  expect(leftPanelFits(all, { right: true, assistant: true })).toBe(true);
+  expect(leftPanelFits(all - 1, { right: true, assistant: true })).toBe(false);
+  expect(leftPanelFits(all - right, { right: false, assistant: true })).toBe(true);
+  // The narrowest window has room for it without the assistant.
+  expect(leftPanelFits(784, { right: true, assistant: false })).toBe(true);
 });
 
 test("the sizes of the setting are read; what is missing or wrong is the default", () => {

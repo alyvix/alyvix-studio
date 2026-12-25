@@ -1057,6 +1057,8 @@
   },
   "panels": {
     "left": "Border of the left panel: drag to resize, double-click to hide or show",
+    "left_or_assistant": "The left panel is hidden: this window is too narrow for it and the assistant. Make the window wider, or double-click the border at the left of the canvas: the left panel takes the place of the assistant.",
+    "left_or_properties": "The left panel is hidden: this window is too narrow for it and the Properties panel. Make the window wider, or double-click the border at the left of the canvas: the left panel takes the place of the Properties panel.",
     "right": "Border of the properties panel: drag to resize, double-click to hide or show",
     "bottom": "Border of the bottom panel: drag to resize, double-click to hide or show",
     "assistant": "Border of the panel of the assistant: drag to resize, double-click to close it"

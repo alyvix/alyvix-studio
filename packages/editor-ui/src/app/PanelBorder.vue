@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { DEFAULT_PANEL_SIZES, largestPanel, panelSize, type PanelName } from "./panel-size.js";
 
 // The border between a panel and the canvas. Dragging it changes the size of the panel; a double
@@ -26,7 +26,14 @@ const emit = defineEmits<{
 const KEY_STEP = 24;
 const root = ref<HTMLElement>();
 /** The size before the panel was hidden, to bring it back as it was. */
-let shown = props.size > 0 ? props.size : DEFAULT_PANEL_SIZES[props.panel];
+let shown = DEFAULT_PANEL_SIZES[props.panel];
+watch(
+  () => props.size,
+  (size) => {
+    if (size > 0) shown = size;
+  },
+  { immediate: true },
+);
 let drag: { readonly from: number; readonly size: number } | undefined;
 
 const upright = props.panel !== "bottom";
@@ -43,9 +50,7 @@ function largest(): number {
 }
 
 function sized(wanted: number): number {
-  const size = panelSize(props.panel, wanted, largest());
-  if (size > 0) shown = size;
-  return size;
+  return panelSize(props.panel, wanted, largest());
 }
 
 function pressed(event: PointerEvent): void {

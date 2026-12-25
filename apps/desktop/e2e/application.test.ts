@@ -954,6 +954,103 @@ test("the borders of the panels resize and hide them, and the sizes are remember
   }
 });
 
+test("in a narrow window with the assistant the left panel is hidden as a whole, says how to come back, and does", async () => {
+  const { application, page, settingsFile, stop } = await start({
+    settings: { editor: { panels: { left: 300, right: 352, bottom: 192, assistant: 384 } } },
+  });
+  try {
+    await page.waitForSelector(canvasNode("n1"));
+    const setWidth = async (width: number): Promise<void> => {
+      await application.evaluate(({ BrowserWindow }, wanted) => {
+        BrowserWindow.getAllWindows()[0]?.setSize(wanted, 800);
+      }, width);
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width);
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThan(width - 40);
+    };
+    const left = "aside.left-panel";
+    const right = '[data-test="properties"]';
+    const assistant = '[data-test="assistant-panel"]';
+    const notice = '[data-test="left-panel-hidden"]';
+    /** The parts of the window from the left: which are shown, and whether each has its room. */
+    const places = () =>
+      page.evaluate(
+        (parts) => {
+          const shown = parts.flatMap(([selector, smallest]) => {
+            const box = document.querySelector(selector)?.getBoundingClientRect();
+            return box === undefined || box.width === 0 ? [] : [{ selector, smallest, box }];
+          });
+          const { scrollWidth, clientWidth } = document.documentElement;
+          return {
+            shown: shown.map(({ selector }) => selector),
+            narrow: shown.filter(({ box, smallest }) => box.width < smallest - 0.5).length,
+            overlaps: shown.filter(({ box }, index) => {
+              const next = shown[index + 1]?.box.left ?? clientWidth;
+              return box.right > next + 0.5;
+            }).length,
+            scrolls: scrollWidth > clientWidth,
+          };
+        },
+        // The smallest useful sizes: the ones that the borders of the panels keep to.
+        [
+          [left, 176],
+          [".graph-canvas", 240],
+          [right, 240],
+          [assistant, 288],
+        ] as const,
+      );
+    const fine = { narrow: 0, overlaps: 0, scrolls: false };
+    const withoutLeft = { ...fine, shown: [".graph-canvas", right, assistant] };
+    const every = { ...fine, shown: [left, ...withoutLeft.shown] };
+
+    await page.click('[data-test="assistant-button"]');
+    for (const width of [800, 900]) {
+      await setWidth(width);
+      await expect.poll(places, { message: String(width) }).toEqual(withoutLeft);
+      expect(await page.textContent(notice)).toContain("too narrow for it and the assistant");
+    }
+    // It comes back by itself, with the room or with the assistant closed.
+    await setWidth(1000);
+    await expect.poll(places).toEqual(every);
+    // Narrower than the user made it, but no tab of it is cut off.
+    expect(
+      await page
+        .locator(".left-panel__tabs")
+        .evaluate((tabs) => tabs.scrollWidth - tabs.clientWidth),
+    ).toBe(0);
+    expect(await page.locator(notice).count()).toBe(0);
+    await setWidth(800);
+    await expect.poll(places).toEqual(withoutLeft);
+    await page.click('[data-test="assistant-button"]');
+    await expect.poll(places).toEqual({ ...fine, shown: [left, ".graph-canvas", right] });
+    expect(await page.locator(notice).count()).toBe(0);
+
+    // Its border brings it back in the place of the assistant, as wide as it was. A border that
+    // only moved a little changes nothing.
+    await page.click('[data-test="assistant-button"]');
+    await expect.poll(places).toEqual(withoutLeft);
+    const border = await page.locator('[data-test="border-left"]').boundingBox();
+    if (border === null) throw new Error("the border is not on the page");
+    await page.mouse.move(border.x + 2, border.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(border.x + 12, border.y + 100, { steps: 3 });
+    await page.mouse.up();
+    expect(await places()).toEqual(withoutLeft);
+    await page.dblclick('[data-test="border-left"]');
+    await expect.poll(places).toEqual({ ...fine, shown: [left, ".graph-canvas", right] });
+    await expect
+      .poll(() => settingsOnDisk(settingsFile), { timeout: SETTINGS_WRITE_MS })
+      .toMatchObject({
+        editor: { panels: { left: 300, right: 352, bottom: 192, assistant: 384 } },
+      });
+    await setWidth(1280);
+    await expect
+      .poll(async () => Math.round((await page.locator(left).boundingBox())?.width ?? 0))
+      .toBe(300);
+  } finally {
+    await stop();
+  }
+});
+
 /** One step of the test assistant: an event of its answer, or "wait" for the user to stop it. */
 type AssistantStep = JsonObject | "wait";
 

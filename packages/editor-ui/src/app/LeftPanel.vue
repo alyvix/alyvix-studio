@@ -102,6 +102,8 @@ const tab = ref<"nodes" | "outline" | "screenshots">("nodes");
 
 .left-panel__tabs {
   display: flex;
+  /* At the smallest width of the panel the last tab goes to a second line rather than be cut off. */
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--cds-ui-03);
 }
 

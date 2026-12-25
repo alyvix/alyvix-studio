@@ -17,6 +17,11 @@
 | Bottom panel       | under the canvas   | **Problems**, **Run**, **Variables**, **Measures** and **Inspector**                                                                 |
 | Status bar         | at the very bottom | The version of the Alyvix runtime, and why something was refused                                                                     |
 
+Drag the border of a panel to make it wider or narrower; double-click the border to hide the panel
+or to show it again. A narrow window has no room for the left panel beside the assistant: the panel
+is hidden, and the status bar says so. It comes back when you make the window wider or close the
+assistant.
+
 A test case has three graphs:
 
 - **Main** runs first. It holds the steps of the test case.
