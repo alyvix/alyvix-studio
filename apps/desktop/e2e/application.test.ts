@@ -2440,8 +2440,9 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     const copy = join(folder, "copy.alyvix");
     await answerDialogs(started.application, { save: copy });
     await page.click('[data-test="file-save-as"]');
-    await expect.poll(name).toBe("copy");
+    // First the end of the save, which may take more than the second of a poll.
     await page.waitForSelector('[data-test="unsaved"]', { state: "detached" });
+    await expect.poll(name).toBe("copy");
 
     await page.click('[data-test="file-new"]');
     await expect.poll(name).toBe("New test case");
