@@ -297,9 +297,9 @@ describe("the window, a first test case and a recording", () => {
     // The first component: a box around the field of the search.
     const surface = await page.locator('[data-test="vision-surface"]').boundingBox();
     if (surface === null) throw new Error("the picture is not on the page");
-    await page.mouse.move(surface.x + 3, surface.y + 114);
+    await page.mouse.move(surface.x + 3, surface.y + 77);
     await page.mouse.down();
-    await page.mouse.move(surface.x + 127, surface.y + 138, { steps: 10 });
+    await page.mouse.move(surface.x + 127, surface.y + 101, { steps: 10 });
     await page.mouse.up();
     await page.waitForSelector('[data-test="component-list"]');
     await picture(page, "vision-picture");
