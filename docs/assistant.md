@@ -78,6 +78,12 @@ _One turn of an assistant. Nothing reaches the test case of the editor before th
   proposal first, and start nothing when the user rejects it.
 - **When the user changes the test case meanwhile**, the proposal no longer fits: it is dropped,
   and the next tool call tells the assistant to read the test case again.
+- **A change that the user did not make drops nothing** (`TestcaseEditor.changesMade`): the canvas
+  gives places to the nodes that have none when a graph is opened for the first time, and a save
+  stores the new screenshots. The commands of the proposal are then applied again to the test case
+  as it is now. The places of the canvas stay, except for a node that the assistant moves too: the
+  review shows it where the canvas put it and where the assistant puts it, and one undo gives it
+  back the place of the canvas.
 - **Privacy.** The documents of a test case never hold the value of a secret. `inspect_page`
   gives the content of a page, and `test_locator` tells whether a page holds what a locator asks
   for, so both answer only when `pageContentAllowed` is set, which the user does for a

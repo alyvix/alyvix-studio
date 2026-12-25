@@ -98,6 +98,8 @@ export class AssistantTools {
   /** True when the user allowed the content of pages to leave the machine for this conversation. */
   pageContentAllowed = false;
   private waiting: Proposal | undefined;
+  /** `changesMade` of the editor when `waiting` started. */
+  private startedAt = 0;
 
   constructor(
     private readonly editor: TestcaseEditor,
@@ -174,14 +176,28 @@ export class AssistantTools {
     return { ...this.host.code(), ...this.waiting?.code };
   }
 
-  /** Drops a proposal that no longer starts from the test case of the editor. True when it did. */
+  /**
+   * Drops a proposal when the user changed the test case since it started. True when it did. After
+   * a change that the user did not make (the canvas gave nodes their places, a save) the proposal
+   * starts from the test case as it is now: where both moved a node, the proposal says where it goes.
+   */
   private dropOutdated(): boolean {
-    if (this.waiting === undefined || this.waiting.before === this.editor.model) return false;
+    const { waiting, editor } = this;
+    if (waiting === undefined || waiting.before === editor.model) return false;
     this.waiting = undefined;
-    return true;
+    if (editor.changesMade !== this.startedAt) return true;
+    let after = editor.model;
+    for (const command of waiting.commands) {
+      const outcome = applyCommand(after, command, editor.options);
+      if (!outcome.ok) return true;
+      after = outcome.model;
+    }
+    this.waiting = { ...waiting, before: editor.model, after };
+    return false;
   }
 
   private propose(after: TestcaseModel, commands: readonly Command[], code: CodeFiles): void {
+    if (this.waiting === undefined) this.startedAt = this.editor.changesMade;
     this.waiting = { before: this.waiting?.before ?? this.editor.model, after, commands, code };
   }
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test } from "vitest";
-import { TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
+import { TestcaseEditor, TestcaseModel, type Command } from "@alyvix/graph-model";
 import {
   AssistantTools,
   toolDefinitions,
@@ -178,6 +178,60 @@ test("a change of the user drops the changes that wait", async () => {
   };
   expect(await tools.settle()).toBe("testcase_changed");
   expect(nodeIds(editor.model)).not.toContain("press");
+});
+
+test("places that the canvas gives by itself, and a save, leave the changes waiting", async () => {
+  const { editor, host, tools } = start();
+  const [first = ""] = nodeIds(editor.model);
+  editor.execute({
+    type: "add_node",
+    graph: main,
+    node: { type: "web.goto", id: "open" },
+    position: { x: 0, y: 0 },
+  });
+  const placeOf = (model: TestcaseModel, id: string) => model.graph(main)?.layout?.nodes[id];
+  const place = (id: string, x: number): Command => ({
+    type: "move_nodes",
+    graph: main,
+    positions: { [id]: { x, y: 0 } },
+  });
+
+  await addNode(tools, "web.click", "press");
+  await tools.call("move_nodes", { graph: main, positions: { open: { x: 500, y: 0 } } });
+  editor.adjust(place(first, 40), place("open", 80));
+  // The assistant goes on, on the test case as it is now.
+  expect(await tools.call("get_node", { graph: main, node: "press" })).toMatchObject({ ok: true });
+  expect(tools.proposal?.before).toBe(editor.model);
+
+  // The canvas may do it while the review is open too, and a save changes no more than the files
+  // of the screenshots.
+  host.duringReview = () => {
+    editor.adjust(place(first, 60));
+    editor.replaceScreenshots([]);
+  };
+  const { model: placed } = editor;
+  expect(await tools.settle()).toBe("accepted");
+  // The review showed the node that both moved where the canvas had put it, and where it goes.
+  const [reviewed] = host.reviews;
+  expect(reviewed?.before).toBe(placed);
+  expect(reviewed?.after && placeOf(reviewed.after, "open")).toMatchObject({ x: 500, y: 0 });
+
+  expect(nodeIds(editor.model)).toContain("press");
+  expect(placeOf(editor.model, first)).toMatchObject({ x: 60, y: 0 });
+  expect(placeOf(editor.model, "open")).toMatchObject({ x: 500, y: 0 });
+  // One undo takes the changes back, and with them the place of the assistant: not the canvas's.
+  editor.undo();
+  expect(nodeIds(editor.model)).not.toContain("press");
+  expect(placeOf(editor.model, first)).toMatchObject({ x: 60, y: 0 });
+  expect(placeOf(editor.model, "open")).toMatchObject({ x: 80, y: 0 });
+
+  // A move of the user is a change of the user, also after one of the canvas.
+  host.duringReview = () => undefined;
+  await addNode(tools, "web.click", "again");
+  editor.adjust(place(first, 20));
+  editor.execute(place(first, 30));
+  expect(await tools.settle()).toBe("testcase_changed");
+  expect(nodeIds(editor.model)).not.toContain("again");
 });
 
 test("a run settles the changes first, and does not start when they are rejected", async () => {

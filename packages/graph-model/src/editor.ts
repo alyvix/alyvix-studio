@@ -28,6 +28,7 @@ export class TestcaseEditor {
   private current: TestcaseModel;
   /** Undefined when the test case was never saved as it is now, nor as it was at any step. */
   private saved: TestcaseModel | undefined;
+  private made = 0;
   private readonly undone: TestcaseModel[] = [];
   private readonly earlier: TestcaseModel[] = [];
   private readonly listeners = new Set<ChangeListener>();
@@ -43,6 +44,14 @@ export class TestcaseEditor {
 
   get model(): TestcaseModel {
     return this.current;
+  }
+
+  /**
+   * How many changes the user made: grows with every step, undo and redo, not with `adjust` nor
+   * with the screenshots of a save.
+   */
+  get changesMade(): number {
+    return this.made;
   }
 
   get canUndo(): boolean {
@@ -74,6 +83,7 @@ export class TestcaseEditor {
       this.earlier.push(this.current);
       if (this.earlier.length > MAX_UNDO_STEPS) this.earlier.shift();
       this.undone.length = 0;
+      this.made += 1;
       this.show(result.model);
     }
     return result.ok ? { ok: true, created: result.created } : result;
@@ -149,6 +159,7 @@ export class TestcaseEditor {
     const model = from.pop();
     if (model === undefined) return false;
     to.push(this.current);
+    this.made += 1;
     this.show(model);
     return true;
   }
