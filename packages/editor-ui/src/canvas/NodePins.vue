@@ -11,6 +11,9 @@ import InlineLiteral from "./InlineLiteral.vue";
 // The pins of one side of a node. Without `labels` only the handles are drawn, which is what an
 // edge needs to find its end. The far view has no data edges, so it has no handles for them, and a
 // plain box in the place of each editor: the rows stay, because they give the node its size.
+// There the row itself tells the library where the data pin is, with the class and the attributes
+// of a handle: a node may be measured only in the far view, and at a working zoom an edge to it is
+// drawn also while the node is not on screen.
 const props = defineProps<{
   node: string;
   pins: readonly CanvasPin[];
@@ -43,7 +46,13 @@ const named = (pin: CanvasPin): boolean =>
       v-for="pin in pins"
       :key="`${pin.side}:${pin.id}`"
       class="node-pins__pin"
-      :class="{ 'node-pins__pin--bare': far && pin.kind === 'data' }"
+      :class="
+        far && pin.kind === 'data'
+          ? ['node-pins__pin--bare', pin.side === 'input' ? 'target' : 'source']
+          : undefined
+      "
+      :data-handleid="far && pin.kind === 'data' ? handleId(pin.side, pin.id) : undefined"
+      :data-handlepos="far && pin.kind === 'data' ? position : undefined"
     >
       <!-- The library labels every pin with one fixed word and gives it no role: a screen
            reader gets what the pin is instead. -->

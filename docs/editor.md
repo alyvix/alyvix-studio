@@ -528,9 +528,13 @@ machine without a graphics processor:
   pixel). The names of the pins, the small editors, the type line
   and the marks of a vision node are hidden, so they take no pointer and no focus; a screenshot
   is an empty box. The handles of the data pins, the data edges and the minimap are left out.
+- A node may be measured only in the far view, and then stay off the screen at a working zoom. An
+  edge to it is drawn all the same: in the far view the row of a data pin stands for its handle, with
+  the class and the attributes that the library looks for (`NodePins.vue`), and `canvas.css` gives
+  the row the side and the middle of the pin.
 - The library reads where the pins of a node are when the size of the node changes. The size does
   not change between the two views, so the canvas asks the library to read the pins again when it
-  leaves the far view, before the data edges are drawn.
+  leaves the far view: the nodes that stay in the page have their handles then, no longer the rows.
 - In the far view every node is in the page. The nodes that
   were not on screen come in 50 per frame, so the change of view does not stop the page: with
   2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.

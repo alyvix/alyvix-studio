@@ -1174,6 +1174,63 @@ test("a large graph that was left in the far view opens there, and shows every n
   }
 });
 
+// Opened in the far view, the nodes are measured there, where they have no handles for their data
+// pins; opened at a working zoom, they are measured in full and leave the page.
+test.each([0.2, 1])(
+  "in a large graph opened at zoom %d, a data edge from a node that was never on screen is drawn, and starts at its pin",
+  async (zoom) => {
+    const { application, page, errors } = await start(`nodes=300&zoom=${zoom}`);
+    try {
+      const showAt = async (left: number, top: number) => {
+        await page.evaluate((to) => window.canvasTest?.setViewport({ ...to, zoom: 1 }), {
+          x: 200 - left,
+          y: 100 - top,
+        });
+        await page.waitForSelector(".graph-canvas:not(.graph-canvas--far)");
+        await expect.poll(() => countOf(page, ".vue-flow__node")).toBeLessThan(100);
+      };
+      // Every node has its size before the graph changes.
+      await page.waitForFunction(() => {
+        const nodes = [...document.querySelectorAll<HTMLElement>(".vue-flow__node")];
+        return nodes.length > 0 && nodes.every((each) => each.style.visibility === "visible");
+      });
+      if (zoom < 0.35) {
+        await expect.poll(() => countOf(page, ".vue-flow__node"), { timeout: 30_000 }).toBe(300);
+      }
+      const added = await page.evaluate((commands) => window.canvasTest?.execute(...commands), [
+        {
+          type: "connect",
+          graph: { kind: "event", id: "main" },
+          from: ["n276", "value"],
+          to: ["n1", "name"],
+        },
+      ] satisfies Command[]);
+      expect(added).toBe(true);
+
+      await showAt(0, 0);
+      expect(await countOf(page, node("n1"))).toBe(1);
+      expect(await countOf(page, node("n276"))).toBe(0);
+      const line = async () => (await dataEdgesOf(page))["n276.value>n1.name"];
+      await expect.poll(line).toMatch(/^M/);
+      const before = await line();
+
+      const { x, y } = (await graph(page)).nodes["n276"] ?? { x: 0, y: 0 };
+      await showAt(x, y);
+      await page.waitForSelector(pin("n276", "output", "value"));
+      const box = await page.locator(pin("n276", "output", "value")).boundingBox();
+      const canvas = await page.locator(".vue-flow").boundingBox();
+      if (box === null || canvas === null) throw new Error("the pin is not on the page");
+      // The line starts on the outer side of the pin, at half its height.
+      const [, left = "", top = ""] = /^M(-?[\d.]+),(-?[\d.]+)/.exec(before ?? "") ?? [];
+      expect(canvas.x + 200 - x + Number(left)).toBeCloseTo(box.x + box.width, 0);
+      expect(canvas.y + 100 - y + Number(top)).toBeCloseTo(box.y + box.height / 2, 0);
+      expect(errors).toEqual([]);
+    } finally {
+      await application.close();
+    }
+  },
+);
+
 describe("a graph of 2 000 nodes", () => {
   const NODES = 2000;
   // The limits while a run walks through the graph in the far view, with every node in the page.
@@ -1209,8 +1266,8 @@ describe("a graph of 2 000 nodes", () => {
     const shown = await nodesInPage();
     expect(shown).toBeGreaterThan(0);
     expect(shown).toBeLessThan(100);
-    // The nodes were measured in the far view, which has no data pins: each data edge between two
-    // nodes in the page is drawn all the same.
+    // The nodes were measured in the far view, which has no handles for the data pins: each data
+    // edge between two nodes in the page is drawn all the same.
     const missing = () =>
       page.evaluate(() => {
         const inPage = (selector: string) =>

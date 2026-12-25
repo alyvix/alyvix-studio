@@ -668,6 +668,7 @@
  */
 .testcase-node--far .node-pins__label,
 .testcase-node--far .node-literal,
+.testcase-node--far .node-pins__pin--bare,
 .testcase-node--far .testcase-node__comment,
 .testcase-node--far .testcase-node__problem,
 .testcase-node--far .testcase-node__subs,
@@ -686,6 +687,28 @@
 
 .testcase-node--far .node-pins__pin--bare {
   position: static;
+}
+
+/*
+ * The library takes the box of the row for the box of its data pin. The row is moved over the
+ * border of the node as far as the pin is (half its size) and has the same middle, so an edge ends
+ * at the same point in both views. Its two margins make zero, so the node keeps its size. The row
+ * is hidden above: thousands of visible boxes that go over the border of their node cost a fifth
+ * of the frames of a zoom.
+ */
+.node-pins--left .node-pins__pin--bare {
+  margin: 0 0.375rem 0 -0.375rem;
+}
+
+.node-pins--right .node-pins__pin--bare {
+  margin: 0 -0.375rem 0 0.375rem;
+}
+
+/* The row of a reroute point is empty: its pins are at the height of the middle of the point. */
+.testcase-node--reroute .node-pins .node-pins__pin--bare {
+  position: absolute;
+  inset: 0 -0.375rem;
+  margin: 0;
 }
 
 /*
