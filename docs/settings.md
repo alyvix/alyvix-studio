@@ -108,8 +108,9 @@ canvas follows a change at once.
 The user changes a size by dragging the border between a panel and the canvas; a double click on
 the border, or Enter while it has the focus, hides the panel or brings it back, and the arrow keys
 move it. A panel has a smallest size (176, 240, 96 and 288 pixels), and it always leaves room for
-the canvas. The panel of the assistant is opened and closed with its button in the top bar or its
-key; its border closes it instead of making it 0 wide, so it opens again with the width it had.
+the canvas: in a window that is too narrow for all of them, the panels are drawn narrower, the left
+one most of all. The panel of the assistant is opened and closed with its button in the top bar or
+its key; its border closes it instead of making it 0 wide, so it opens again with the width it had.
 
 `editor.shortcuts` holds only the keys that differ from the defaults, which are in
 `DEFAULT_SHORTCUTS` of `packages/editor-ui/src/app/shortcuts.ts`. A key is written as its

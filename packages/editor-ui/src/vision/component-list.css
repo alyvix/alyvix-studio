@@ -3,27 +3,70 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-/* The node editor of a vision node: the picture, and next to it the buttons of the picture, the
-   component list and the settings of the selected component. */
+/* The node editor of a vision node: the picture, and with it the buttons of the picture, the
+   component list and the settings of the selected component. It is a container, so its parts find
+   their place by the room of the tab and not by the width of the window. */
 
 .vision-editor {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
+  container-type: size;
 }
 
-/* The column scrolls as a whole: the list shows every component and the settings every field,
-   whatever the height of the window. */
+/* The buttons and the list are under the picture in a narrow tab, and at any width while the list
+   is hidden: the picture has the whole width. All of it scrolls as one when the tab is too low. */
+.vision-editor__parts {
+  display: grid;
+  grid-template-rows: minmax(min-content, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  overflow-y: auto;
+}
+
+/* The least of the picture that the user can still draw on. */
+.vision-editor__parts .vision-surface__scroller {
+  min-height: 10rem;
+}
+
 .vision-editor__side {
   display: flex;
   flex-direction: column;
-  width: 20rem;
-  min-height: 0;
-  overflow-y: auto;
-  border-left: 1px solid var(--cds-ui-03);
+  border-top: 1px solid var(--cds-ui-03);
   background: var(--cds-ui-01);
+}
+
+/* Only the buttons are left of a hidden list: they take one line where there is room. */
+.vision-editor__parts--folded .vision-editor__side {
+  flex-flow: row wrap;
+  align-items: center;
+
+  > .vision-editor__tools,
+  > .vision-editor__toggle {
+    flex: 0 1 auto;
+    border: 0;
+  }
+}
+
+/* Next to the picture, when that leaves the picture enough of the width. The column scrolls by
+   itself: the list shows every component and the settings every field, whatever the height of the
+   window. */
+@container (min-width: 36rem) {
+  .vision-editor__parts:not(.vision-editor__parts--folded) {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 20rem;
+
+    .vision-surface__scroller {
+      min-height: 0;
+    }
+
+    .vision-editor__side {
+      min-height: 0;
+      overflow-y: auto;
+      border-top: 0;
+      border-left: 1px solid var(--cds-ui-03);
+    }
+  }
 }
 
 .vision-editor__side > * {

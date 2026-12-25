@@ -83,7 +83,9 @@ before the second command above; `CANVAS_TEST_QUERY=subs=30` gives thirty subs,
 `proposals=1` the proposed boxes, `type=rectangle` components of the rectangle type.
 
 The component list has a test page too (`e2e/canvas/vision.html`): the node editor of a vision
-node with a test case in memory, the same picture at the same place, and the list next to it.
+node with a test case in memory, the same picture at the same place, and the list next to it. The
+places of the picture and of the list in a narrow window, between the panels, are checked in the
+application itself (`apps/desktop/e2e/application.test.ts`).
 `packages/editor-ui/e2e/vision.test.ts` changes the order with the mouse and the keys, uses every
 item of the menu with the mouse and the keyboard, presses every key of the list on the picture
 and on the list and checks that none of them reaches the window, checks that a run changes

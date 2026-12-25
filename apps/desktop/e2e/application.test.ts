@@ -5923,6 +5923,89 @@ describe.skipIf(realPython === "")("a run for the picture of a vision node, with
     expect(await page.locator('[data-status="failed"]').count()).toBe(0);
   });
 
+  test("in a narrow window the list is under the picture and neither goes under a panel; a hidden list leaves the picture the whole width", async () => {
+    const [tab, picture, list] = [
+      ".vision-editor",
+      '[data-test="vision-scroller"]',
+      ".vision-editor__side",
+    ];
+    const toggle = '[data-test="component-list-toggle"]';
+    const setWidth = (width: number): Promise<void> =>
+      started.application.evaluate(({ BrowserWindow }, wanted) => {
+        BrowserWindow.getAllWindows()[0]?.setSize(wanted, 800);
+      }, width);
+    /** The parts of the tab, once they have the places of the window as it is now. */
+    const places = () =>
+      page.evaluate(
+        (selectors) => {
+          const [tab, picture, list, properties] = selectors.map((selector) => {
+            const box = document.querySelector(selector)?.getBoundingClientRect();
+            if (box === undefined) throw new Error(`${selector} is not on the page`);
+            return box;
+          }) as [DOMRect, DOMRect, DOMRect, DOMRect];
+          const inTab = (box: DOMRect) => box.left >= tab.left && box.right <= tab.right;
+          return {
+            tabBesideProperties: tab.right <= properties.left && properties.right <= innerWidth,
+            inside: inTab(picture) && inTab(list),
+            apart: picture.bottom <= list.top || picture.right <= list.left,
+            wide: picture.width >= 200,
+            tall: picture.height >= 150,
+            // A tab that is too low has a scroll bar beside the picture.
+            whole: picture.width >= tab.width - 20,
+          };
+        },
+        [tab, picture, list, '[data-test="properties"]'],
+      );
+    const right = { tabBesideProperties: true, inside: true, apart: true, wide: true, tall: true };
+    await page.click(`${canvasNode("look")} .testcase-node__title`);
+    await page.click('[data-test="properties"] [data-test="edit-picture"]');
+    await page.waitForSelector(picture);
+    const { innerWidth: before } = await page.evaluate(() => ({ innerWidth }));
+    try {
+      await expect.poll(places).toEqual({ ...right, whole: false });
+      for (const width of [800, 900]) {
+        await setWidth(width);
+        await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width);
+        await expect.poll(places, { message: `${width}` }).toMatchObject(right);
+        await page.click(toggle);
+        await expect
+          .poll(places, { message: `${width}, hidden` })
+          .toEqual({ ...right, whole: true });
+        await page.click(toggle);
+      }
+      // With the panel of the assistant too, the panels share the window and the page never scrolls.
+      await setWidth(800);
+      await page.click('[data-test="assistant-button"]');
+      await expect.poll(places, { message: "with the assistant" }).toMatchObject(right);
+      expect(
+        await page.evaluate(() => {
+          const { scrollWidth, scrollHeight, clientWidth, clientHeight } = document.documentElement;
+          return [scrollWidth - clientWidth, scrollHeight - clientHeight];
+        }),
+      ).toEqual([0, 0]);
+      await page.click('[data-test="assistant-button"]');
+    } finally {
+      await setWidth(1280);
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(before);
+    }
+    // In a wide window too; and a picture that fits its room has no scroll bar.
+    await page.click(toggle);
+    await expect.poll(places).toEqual({ ...right, whole: true });
+    await page.click('[data-test="vision-zoom-fit"]');
+    await expect
+      .poll(() =>
+        page
+          .locator(picture)
+          .evaluate((box: HTMLElement) => [
+            box.offsetWidth - box.clientWidth,
+            box.offsetHeight - box.clientHeight,
+          ]),
+      )
+      .toEqual([0, 0]);
+    await page.click(toggle);
+    await page.click('[data-test="graph-main"]');
+  });
+
   test("a node with a problem before the vision node ends the run, and the message leads to it", async () => {
     await runForPicture("before");
     await expect

@@ -126,7 +126,15 @@ During a run the picture is shown and not changed. The line of help is always th
 picture: it covers neither the picture nor its scroll bars. In a narrow window it takes more
 lines, and the picture gets the room that is left.
 
-Next to the picture, the **component list** (`ComponentList.vue`, which a button hides and
+The picture and the list share the tab by its width (`component-list.css`), not by the width of the
+window: the panels around it take their part first. From 576 pixels on, the list is a column of
+320 pixels next to the picture. In a narrower tab it is under the picture, and the tab scrolls when
+it is too low for both; the picture keeps at least 160 pixels of height. A hidden list leaves only
+its buttons, in a line under the picture, so the picture has the whole width of the tab. In the
+narrowest window (800 pixels) the panels are drawn narrower than their size, so that the tab keeps
+240 pixels.
+
+With the picture, the **component list** (`ComponentList.vue`, which a button hides and
 shows) has one row for each component: the main first, then the subs in the order the engine
 looks for them. A row shows the icon of the type, a thumbnail cut in the window from the picture
 the surface loaded (nothing is stored), and the name or the id. The list and the picture share

@@ -200,16 +200,22 @@ function hitAt(point: Point): Hit | null {
   return proposalsShown.value && hit?.kind === "region" ? null : hit;
 }
 
+/**
+ * The room of the surface in whole pixels, with its scroll bars. The lines of help under it can
+ * leave it a part of a pixel: rounded up, what fills the room would call for a scroll bar.
+ */
+function roomOf(element: HTMLElement): Size {
+  const { width, height } = element.getBoundingClientRect();
+  return { width: Math.floor(width), height: Math.floor(height) };
+}
+
 /** The whole picture in the middle of the surface, never larger than its real size. */
 function fit(): void {
   const element = scroller.value;
   if (element === null) return;
   // The whole room of the surface: a picture that fits needs no scroll bar.
-  scale.value = Math.min(
-    1,
-    element.offsetWidth / props.size.width,
-    element.offsetHeight / props.size.height,
-  );
+  const { width, height } = roomOf(element);
+  scale.value = Math.min(1, width / props.size.width, height / props.size.height);
 }
 
 /**
@@ -252,7 +258,11 @@ function scrolled(): void {
 function measured(): void {
   const element = scroller.value;
   if (element === null) return;
-  port.value = { width: element.clientWidth, height: element.clientHeight };
+  const { width, height } = roomOf(element);
+  port.value = {
+    width: width - (element.offsetWidth - element.clientWidth),
+    height: height - (element.offsetHeight - element.clientHeight),
+  };
   scrolled();
 }
 

@@ -19,10 +19,12 @@
 }
 
 /* The box that scrolls. The canvas and the room of the picture lie in the same cell: the room
-   gives the scroll bars their length, and the canvas stays in the corner that is shown. */
+   gives the scroll bars their length, and the canvas stays in the corner that is shown. The size of
+   the picture gives the box no size of its own. */
 .vision-surface__scroller {
   display: grid;
   overflow: auto;
+  contain: size;
 }
 
 .vision-surface__canvas {

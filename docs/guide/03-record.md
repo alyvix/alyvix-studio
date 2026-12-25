@@ -63,10 +63,11 @@ or a part of another program. A **vision step** finds them on a picture of the s
 
 ![The picture of a vision node with one component drawn](images/vision-picture.png)
 
-The panel on the right of the picture lists the components. **Test on the picture** tries them on
-the picture; **Test on the page** tries them on the page of the open browser. **Change picture**
-takes another picture for the node. Later, the button **Draw on the picture** in the properties of
-the node opens the picture again, at the place and zoom where you left it.
+The panel on the right of the picture lists the components; in a narrow window it is under the
+picture. **Test on the picture** tries them on the picture; **Test on the page** tries them on the
+page of the open browser. **Change picture** takes another picture for the node. Later, the button
+**Draw on the picture** in the properties of the node opens the picture again, at the place and
+zoom where you left it.
 
 ![The recorded test case: Go to, Expect URL and the Vision object](images/recorded.png)
 
@@ -76,7 +77,7 @@ A vision node can click any of its components: the **Main** or one of the subs, 
 the second sub.
 
 1. Select the **Vision object** node and click **Draw on the picture** in its properties.
-2. Find the component in the list on the right of the picture. The **Main** comes first, then
+2. Find the component in the list beside or under the picture. The **Main** comes first, then
    the subs in the order they are looked for: the second sub is the third row. Click a row to see
    its box on the picture.
 3. Right-click the row (or select it and press Shift+F10) and choose **Add click here**.

@@ -2001,11 +2001,18 @@ onBeforeUnmount(() => {
 <style scoped>
 /* The bar; the left panel, its border and the graphs; the border of the bottom panel; the bottom
    panel; the status bar. The panel of the assistant and its border are at the right of the graphs
-   and of the bottom panel. Every part has its place, so a hidden one moves no other. */
+   and of the bottom panel. Every part has its place, so a hidden one moves no other. In a window
+   too narrow for all of them the panels are drawn narrower than their size: the graphs keep room
+   for the canvas and for a right panel that can be read, the assistant its smallest size, and the
+   left panel gives way. */
 .editor {
+  --canvas-room: 15rem;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-  grid-template-columns: var(--left-panel) auto minmax(0, 1fr) auto var(--assistant-panel);
+  grid-template-columns:
+    minmax(0, var(--left-panel)) auto
+    minmax(calc(var(--canvas-room) + min(15rem, var(--right-panel))), 1fr)
+    auto minmax(min(18rem, var(--assistant-panel)), var(--assistant-panel));
   height: 100vh;
 }
 
@@ -2130,7 +2137,7 @@ onBeforeUnmount(() => {
 .editor__graphs {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) auto var(--right-panel);
+  grid-template-columns: minmax(var(--canvas-room), 1fr) auto minmax(0, var(--right-panel));
 }
 
 /* The right panel and its border go from the tabs down to the bottom panel. */
@@ -2146,6 +2153,8 @@ onBeforeUnmount(() => {
 
 .editor__tabs {
   display: flex;
+  /* As the bar: a tab goes to the next line rather than under the right panel. */
+  flex-wrap: wrap;
   grid-row: 1;
   grid-column: 1;
   border-bottom: 1px solid var(--cds-ui-03);

@@ -404,7 +404,11 @@ onBeforeUnmount(() => emit("notice", ""));
 
 <template>
   <div ref="root" class="vision-editor" @keydown="keyPressed" @keydown.capture="escapePressed">
-    <template v-if="screenshot !== undefined && components !== null">
+    <div
+      v-if="screenshot !== undefined && components !== null"
+      class="vision-editor__parts"
+      :class="{ 'vision-editor__parts--folded': !listShown }"
+    >
       <VisionSurface
         :inert="sourcesShown"
         :src="shots?.pictureOf(screenshot)"
@@ -503,7 +507,7 @@ onBeforeUnmount(() => emit("notice", ""));
           :write="written"
         />
       </div>
-    </template>
+    </div>
     <p v-else-if="components === null" class="vision-surface__missing" data-test="vision-missing">
       {{ t("vision.not_readable") }}
     </p>
