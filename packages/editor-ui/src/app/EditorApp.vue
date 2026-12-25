@@ -2001,7 +2001,7 @@ onBeforeUnmount(() => {
     />
 
     <footer class="editor__status">
-      <span role="status" data-test="runtime-status">{{ status }}</span>
+      <span class="editor__runtime" role="status" data-test="runtime-status">{{ status }}</span>
       <span v-if="failure !== ''" role="alert" data-test="file-failure">{{ failure }}</span>
       <span v-if="serverNotice !== ''" role="alert" data-test="server-notice">
         {{ serverNotice }}
@@ -2239,6 +2239,12 @@ onBeforeUnmount(() => {
   padding: var(--cds-spacing-02) var(--cds-spacing-05);
   border-top: 1px solid var(--cds-ui-03);
   font-size: 0.75rem;
+}
+
+/* A long message beside it does not squeeze a short state of the runtime into three lines; a long
+   state still wraps. */
+.editor__runtime {
+  min-width: min(11rem, 100%);
 }
 
 .editor__status [role="alert"] {
