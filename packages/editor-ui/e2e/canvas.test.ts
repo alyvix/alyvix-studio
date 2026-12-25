@@ -5,7 +5,7 @@
 // test page (e2e/canvas) is built first: `npm run test:e2e` does both.
 
 import { join } from "node:path";
-import type { Command } from "@alyvix/graph-model";
+import type { Command, PinRef } from "@alyvix/graph-model";
 import { _electron as electron, type ElectronApplication, type Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { contentSecurityPolicy } from "../../../apps/desktop/src/main/pages.js";
@@ -327,6 +327,52 @@ describe("a small graph", () => {
     // After the drag no pin stands out or fades.
     expect(await countOf(page, ".pin--accepts, .pin--refuses")).toBe(0);
     expect(await classesOf(page, pin("n2", "output", "on_failure"))).toContain("pin--connected");
+    expect(started.errors).toEqual([]);
+  });
+
+  test("an edge follows its pin when the pin moves and the node keeps its size", async () => {
+    const main = { kind: "event", id: "main" } as const;
+    const strings = (...ids: string[]) => ids.map((id) => ({ id, type: "string" }));
+    const execute = (...commands: Command[]) =>
+      page.evaluate((given) => window.canvasTest?.execute(...given), commands);
+    // The outputs give the node its height, and the last input its width.
+    const added = await execute(
+      { type: "add_function", function: { id: "calc", name: "Calculate" } },
+      {
+        type: "update_function",
+        function: "calc",
+        changes: {
+          inputs: strings("a", "b", "c"),
+          outputs: strings("o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8", "o9"),
+        },
+      },
+      {
+        type: "add_node",
+        graph: main,
+        node: { id: "call", type: "flow.call_function", config: { function: "calc" } },
+        position: { x: 700, y: 0 },
+      },
+      {
+        type: "add_node",
+        graph: main,
+        node: { id: "read", type: "web.get_attribute" },
+        position: { x: 400, y: 300 },
+      },
+      { type: "connect", graph: main, from: ["read", "value"], to: ["call", "b"] },
+    );
+    expect(added).toBe(true);
+    const target = pin("call", "input", "b");
+    const edge = '.vue-flow__edge[data-id="read.value>call.b"] .vue-flow__edge-path';
+    await page.waitForSelector(edge);
+    await expect.poll(() => gapAtTarget(page, edge, target)).toBeLessThan(9);
+    const size = (await boxesOf(page))["call"];
+    const { y } = await centerOf(page, target);
+
+    // An edge into the first input takes its editor away: the second input moves up.
+    await execute({ type: "connect", graph: main, from: ["read", "value"], to: ["call", "a"] });
+    await expect.poll(async () => (await centerOf(page, target)).y).toBeLessThan(y - 10);
+    expect((await boxesOf(page))["call"]).toEqual(size);
+    await expect.poll(() => gapAtTarget(page, edge, target)).toBeLessThan(9);
     expect(started.errors).toEqual([]);
   });
 
@@ -1230,6 +1276,81 @@ test.each([0.2, 1])(
     }
   },
 );
+
+test("in a large graph, an edge ends on the pin of a node that changed while it was not on screen, from the first frame", async () => {
+  const { application, page, errors } = await start("nodes=300&zoom=1");
+  try {
+    const main = { kind: "event", id: "main" } as const;
+    const connect = (from: PinRef, to: PinRef): Command => ({
+      type: "connect",
+      graph: main,
+      from,
+      to,
+    });
+    await page.waitForSelector(node("n1"));
+    await expect.poll(() => countOf(page, ".vue-flow__node")).toBeLessThan(100);
+    const show = (x: number, y: number) =>
+      page.evaluate((to) => window.canvasTest?.setViewport({ ...to, zoom: 1 }), { x, y });
+    const line = async () => (await dataEdgesOf(page))["n276.value>n1.name"];
+    await page.evaluate(
+      (command) => window.canvasTest?.execute(command),
+      connect(["n276", "value"], ["n1", "name"]),
+    );
+    const { x = 0, y = 0 } = (await graph(page)).nodes["n276"] ?? {};
+    await show(100, 100);
+    await expect.poll(line).toMatch(/^M/);
+
+    /** The edge in the first frame that shows a change of the node, which is not in the page. */
+    const lineAfter = async (change: Command | string[]): Promise<string | undefined> => {
+      expect(await countOf(page, node("n276"))).toBe(0);
+      await page.evaluate(async (given) => {
+        if (Array.isArray(given)) window.canvasTest?.setWarnings({ n276: given });
+        else window.canvasTest?.execute(given);
+        await new Promise(requestAnimationFrame);
+        // The task after the frame was drawn.
+        await new Promise((resolve) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = resolve;
+          port2.postMessage(undefined);
+        });
+      }, change);
+      return line();
+    };
+    const changes: Record<string, Command | string[]> = {
+      "an input loses its editor": connect(["n2", "value"], ["n276", "name"]),
+      "a longer name": {
+        type: "update_node",
+        graph: main,
+        node: "n276",
+        changes: { title: "Read the number of the order that the shop gave" },
+      },
+      "another direction": {
+        type: "orient_nodes",
+        graph: main,
+        nodes: ["n276"],
+        orientation: "horizontal",
+      },
+      "a line of warnings": ["The window of a run is smaller than the picture."],
+    };
+    let before = await line();
+    for (const [name, change] of Object.entries(changes)) {
+      const after = await lineAfter(change);
+      expect(after, name).toMatch(/^M/);
+      expect(after, name).not.toBe(before);
+      // On screen the library measures the node in any case: the edge was right before.
+      await show(200 - x, 100 - y);
+      await page.waitForSelector(pin("n276", "output", "value"));
+      await page.evaluate(() => window.canvasTest?.watch(0.2));
+      expect(await line(), name).toBe(after);
+      await show(100, 100);
+      await expect.poll(() => countOf(page, node("n276"))).toBe(0);
+      before = after;
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await application.close();
+  }
+});
 
 describe("a graph of 2 000 nodes", () => {
   const NODES = 2000;

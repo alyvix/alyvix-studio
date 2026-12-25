@@ -85,7 +85,13 @@ import NodeSearchMenu from "./NodeSearchMenu.vue";
 import { withAnimation, type NodeRunStatus } from "./run-status.js";
 import TestcaseNode from "./TestcaseNode.vue";
 import { tidied } from "./tidy.js";
-import { CANVAS_VIEW, DEFAULT_RENDERING, RUN_STATUSES, type CanvasRendering } from "./view.js";
+import {
+  CANVAS_VIEW,
+  CAPTURE_WARNINGS,
+  DEFAULT_RENDERING,
+  RUN_STATUSES,
+  type CanvasRendering,
+} from "./view.js";
 
 // One graph of a test case on the canvas. The canvas draws what the model has, and everything the
 // user does here goes to the editor as commands: the canvas never changes a test case by itself.
@@ -268,7 +274,63 @@ watch(everyNode, (every) => {
   unhide(Infinity);
 });
 
-onBeforeUnmount(() => cancelAnimationFrame(revealing));
+/**
+ * Nodes that show something else since the library read where their pins are. It reads them by
+ * itself only for a node that is in the page and gets another size, and the edges end where it read.
+ */
+const stale = new Set<string>();
+let measuring = 0;
+
+/** These nodes show something else: their edges get their new ends before the page is drawn. */
+function contentChanged(ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  for (const id of ids) stale.add(id);
+  void nextTick(measureStale);
+}
+
+/**
+ * Has the library measure the stale nodes again, a few per frame: first the ones in the page and at
+ * the ends of the edges on screen. A node that is not in the page loses its measure: the library
+ * then puts it in the page, measures it before the page is drawn, and takes it out again.
+ */
+function measureStale(): void {
+  cancelAnimationFrame(measuring);
+  const library = flow.value;
+  if (library === undefined) return;
+  const inPage = new Set(nodesInPage());
+  const ends = library.getEdges.value.flatMap(({ source, target }) => [source, target]);
+  const next = [...new Set([...inPage, ...ends, ...stale])]
+    .filter((id) => stale.has(id))
+    .slice(0, NODES_PER_FRAME);
+  for (const id of next) stale.delete(id);
+  library.updateNodeInternals(next.filter((id) => inPage.has(id)));
+  const away = new Set(next.filter((id) => !inPage.has(id)));
+  if (away.size > 0) {
+    nodes.value = nodes.value.map((node) => {
+      if (!away.has(node.id)) return node;
+      // With the old size the library would ask for the node once more for each of its pins.
+      const known = library.getInternalNode(node.id);
+      if (known !== undefined) known.measured = {};
+      const unmeasured = { ...node };
+      delete unmeasured.measured;
+      return unmeasured;
+    });
+  }
+  if (stale.size > 0) measuring = requestAnimationFrame(measureStale);
+}
+
+// The line of the warnings is over the pins of its node, and comes and goes without the graph.
+const warnings = inject(CAPTURE_WARNINGS, undefined);
+watch(
+  () => warnings?.value,
+  (now, before) =>
+    contentChanged(nodes.value.flatMap(({ id }) => (now?.has(id) === before?.has(id) ? [] : [id]))),
+);
+
+onBeforeUnmount(() => {
+  cancelAnimationFrame(revealing);
+  cancelAnimationFrame(measuring);
+});
 
 /**
  * Where the canvas starts on a graph: the place and zoom the layout remembers, or else the whole
@@ -325,8 +387,13 @@ function show(keep: boolean): void {
     zoom.value = remembered?.zoom ?? 1;
     placing.value = graph !== undefined && unplacedIn(graph).size > 0;
     waitingForSizes = false;
+    stale.clear();
   }
+  const shown = new Map((keep ? nodes.value : []).map((node) => [node.id, node.data]));
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
+  contentChanged(
+    nodes.value.flatMap(({ id, data }) => (shown.has(id) && shown.get(id) !== data ? [id] : [])),
+  );
   edges.value =
     graph === undefined
       ? []

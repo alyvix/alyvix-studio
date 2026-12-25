@@ -535,6 +535,14 @@ machine without a graphics processor:
 - The library reads where the pins of a node are when the size of the node changes. The size does
   not change between the two views, so the canvas asks the library to read the pins again when it
   leaves the far view: the nodes that stay in the page have their handles then, no longer the rows.
+- A change can move the pins of a node (an input gets an edge and loses its small editor, a longer
+  name, a new pin, a line of warnings) while the node is not in the page, or without a new size. The
+  library then keeps the old places, and an edge would end beside its pin. So the canvas has it
+  measure each node that shows something else (`measureStale` in `GraphCanvas.vue`): a node in the
+  page at once; for another one the canvas takes away its measure, and the library puts it in the page,
+  measures it before the page is drawn and takes it out again. This happens for 50 nodes per frame,
+  first for the nodes on screen and at the ends of the edges on screen: a change of thousands of nodes
+  does not stop the page. A node that only moved is not measured again.
 - In the far view every node is in the page. The nodes that
   were not on screen come in 50 per frame, so the change of view does not stop the page: with
   2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.

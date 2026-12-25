@@ -35,7 +35,12 @@ import { CARBON_COMPONENTS } from "../../src/app/mount.js";
 import type { NewNode } from "../../src/canvas/adapter.js";
 import GraphCanvas from "../../src/canvas/GraphCanvas.vue";
 import type { NodeRunStatus } from "../../src/canvas/run-status.js";
-import { DEFAULT_RENDERING, RUN_STATUSES, type CanvasRendering } from "../../src/canvas/view.js";
+import {
+  CAPTURE_WARNINGS,
+  DEFAULT_RENDERING,
+  RUN_STATUSES,
+  type CanvasRendering,
+} from "../../src/canvas/view.js";
 import type { ClipboardAccess } from "../../src/host/index.js";
 import { createTranslator } from "../../src/i18n/index.js";
 import PropertiesPanel from "../../src/properties/PropertiesPanel.vue";
@@ -97,6 +102,8 @@ export interface CanvasTest {
   zoom(seconds: number): Promise<Frames>;
   /** Counts the frames of some seconds, while the page does what it has to do. */
   watch(seconds: number): Promise<Frames>;
+  /** Shows the warnings of the capture context of nodes, as the window does for vision nodes. */
+  setWarnings(warnings: Record<string, string[]>): void;
   /** Shows the state of a run, as the window does from the events of the runtime. */
   setRun(statuses: Record<string, NodeRunStatus>, running: boolean): void;
   /**
@@ -185,6 +192,7 @@ const screenshots = {
 };
 const rendering = shallowRef(DEFAULT_RENDERING);
 const statuses = shallowRef<ReadonlyMap<string, NodeRunStatus>>(new Map());
+const warnings = shallowRef<ReadonlyMap<string, readonly string[]>>(new Map());
 const running = ref(false);
 const selection = ref<readonly string[]>([]);
 const refusals: string[] = [];
@@ -307,6 +315,7 @@ const Probe = defineComponent({
       pan,
       zoom,
       watch: (seconds) => watch(seconds),
+      setWarnings: (given) => (warnings.value = new Map(Object.entries(given))),
       setRun: (states, isRunning) => {
         statuses.value = new Map(Object.entries(states));
         running.value = isRunning;
@@ -382,6 +391,7 @@ createApp({
     ]),
 })
   .provide(RUN_STATUSES, statuses)
+  .provide(CAPTURE_WARNINGS, warnings)
   .provide(TESTCASE_SCREENSHOTS, screenshots)
   .use(I18NextVue, { i18next: createTranslator() })
   // A CommonJS package: as in Node.js, its default export is the whole module.

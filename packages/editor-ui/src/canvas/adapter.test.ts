@@ -284,6 +284,8 @@ test("what did not change stays the same object, and what changed keeps what the
   const moved = canvasNodes(mainOf(editor), nodes);
   expect(moved[0]).not.toBe(nodes[0]);
   expect(moved[0]).toMatchObject({ position: { x: 9, y: 9 }, selected: true, width: 80 });
+  // A moved node shows the same: its pins are where they were in it.
+  expect(moved[0]?.data).toBe(nodes[0]?.data);
   expect(moved[1]).toBe(nodes[1]);
   expect(moved[2]).toBe(nodes[2]);
   expect(canvasEdges(mainOf(editor), edges)).toEqual(edges);
@@ -295,6 +297,7 @@ test("what did not change stays the same object, and what changed keeps what the
   const after = canvasNodes(mainOf(editor), moved);
   expect(after[0]).toBe(moved[0]);
   expect(after[1]).not.toBe(moved[1]);
+  expect(after[1]?.data).not.toBe(moved[1]?.data);
   expect(after[2]).not.toBe(moved[2]);
   expect(canvasEdges(mainOf(editor), edges)).toEqual([edges[0]]);
 });

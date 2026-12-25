@@ -350,15 +350,20 @@ function cornerOf(graph: GraphView, group: Group): XYPosition {
   };
 }
 
-function sameNode(one: CanvasBox, other: CanvasBox): boolean {
-  const [a, b] = [one.data, other.data];
+function samePlace(one: CanvasBox, other: CanvasBox): boolean {
   return (
-    one.type === other.type &&
     one.position.x === other.position.x &&
     one.position.y === other.position.y &&
     // Only a comment box has a size of its own; the library may give one to the others.
     (other.width === undefined || one.width === other.width) &&
-    (other.height === undefined || one.height === other.height) &&
+    (other.height === undefined || one.height === other.height)
+  );
+}
+
+function sameContent(one: CanvasBox, other: CanvasBox): boolean {
+  const [a, b] = [one.data, other.data];
+  return (
+    one.type === other.type &&
     a["node"] === b["node"] &&
     a["group"] === b["group"] &&
     a.title === b.title &&
@@ -378,7 +383,8 @@ function sameNode(one: CanvasBox, other: CanvasBox): boolean {
  *
  * `previous` are the nodes the canvas has now. A node that did not change stays the same object,
  * so the library does not draw it again; a node that changed keeps what the library knows about
- * it (its size, whether it is selected).
+ * it (its size, whether it is selected). `data` is another object only when what the node shows
+ * changed, not when the node moved.
  */
 export function canvasNodes(graph: GraphView, previous: readonly CanvasBox[] = []): CanvasBox[] {
   const before = new Map(previous.map((node) => [node.id, node]));
@@ -394,7 +400,8 @@ export function canvasNodes(graph: GraphView, previous: readonly CanvasBox[] = [
   return fresh.map((box) => {
     const old = before.get(box.id);
     if (old === undefined) return box;
-    return sameNode(old, box) ? old : ({ ...old, ...box } as CanvasBox);
+    if (!sameContent(old, box)) return { ...old, ...box } as CanvasBox;
+    return samePlace(old, box) ? old : ({ ...old, ...box, data: old.data } as CanvasBox);
   });
 }
 

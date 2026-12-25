@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { NodeResizer, Position, useVueFlow, type NodeProps, type OnResizeEnd } from "@xyflow/vue";
+import { NodeResizer, Position, type NodeProps, type OnResizeEnd } from "@xyflow/vue";
 import { useTranslation } from "i18next-vue";
-import { computed, inject, nextTick, ref, watch } from "vue";
+import { computed, inject, ref } from "vue";
 import {
   COMMENT_TYPE,
   GROUP_TYPE,
@@ -44,7 +44,6 @@ const { far, accepts, resize } = inject(CANVAS_VIEW, {
   refuse: () => undefined,
   resize: () => undefined,
 });
-const { updateNodeInternals } = useVueFlow();
 const { t } = useTranslation();
 
 /** A name of this many characters always fits the block, whatever its letters are. */
@@ -134,10 +133,6 @@ const sides = computed(() => {
       }
     : { top: [], left: inputs, right: outputs, bottom: [] };
 });
-
-// The library measures where the handles are when the size of a node changes. Turning a node
-// moves its handles and may leave its size as it was.
-watch(vertical, () => void nextTick(() => updateNodeInternals([props.id])));
 </script>
 
 <template>
