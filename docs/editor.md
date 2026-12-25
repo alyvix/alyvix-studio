@@ -503,9 +503,11 @@ application keeps it in the user data folder and a web page in the profile of th
 
 **Nodes without a place.** The canvas lays out the nodes that a file gave no place (a converted
 script, a file written by hand). This is no change either: there is nothing to undo, and a file
-that was just opened still counts as saved. Until they have their places the nodes lie on each
-other, so the canvas hides the graph (`graph-canvas--placing`, `aria-busy`) and puts every node
-in the page, for the library to measure them all. Then it shows the graph where the user left it.
+that was just opened still counts as saved. A run has nothing to refuse either: a function that is
+opened for the first time while a run goes on or waits gets its places too. Until they have their
+places the nodes lie on each other, so the canvas hides the graph (`graph-canvas--placing`,
+`aria-busy`) and puts every node in the page, for the library to measure them all. Then it shows the
+graph where the user left it.
 The first time it shows the whole graph, or, when the whole graph would be below the far view
 level, its first three nodes along the direction of the graph, which start with Start (or the
 entry of a function), at a zoom of at most 1. This holds for every way a graph reaches the

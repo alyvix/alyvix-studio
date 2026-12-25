@@ -4821,6 +4821,40 @@ describe.skipIf(realPython === "")("the report of a run of this computer, with a
   }, 120_000);
 });
 
+// Writes a test case whose graphs have no layout, with a function of three nodes that the main
+// graph calls.
+const FUNCTION_CASE = `
+import sys
+from pathlib import Path
+from alyvix import testcase
+def log(name):
+    return {"id": name, "type": "util.log", "inputs": {"message": {"value": name}}}
+def chain(nodes):
+    return {"nodes": nodes, "edges": [{"kind": "exec", "from": [a["id"], "then"], "to": [b["id"], "in"]}
+                                      for a, b in zip(nodes, nodes[1:])]}
+call = {"id": "call", "type": "flow.call_function", "config": {"function": "search"}}
+testcase.save(testcase.new({
+    "format": 1,
+    "settings": {
+        "browser": {"engine": "chromium", "viewport": {"width": 800, "height": 600},
+                    "device_scale_factor": 1, "locale": "en-US"},
+        "screenshots": {"on_success": False, "on_failure": False, "definition": False},
+        "artifacts": {"video": "off", "network_log": "off", "diagnostic_trace": "off"},
+        "measures": {"default_detail": "basic", "timing_source": "wall", "declared_from_code": True},
+    },
+    "parameters": [], "variables": [],
+    "graphs": {
+        "main": chain([{"id": "start", "type": "flow.start"}, log("before"), call]),
+        "fail": chain([{"id": "f1", "type": "flow.start"}]),
+        "exit": chain([{"id": "e1", "type": "flow.start"}]),
+    },
+    "functions": {"search": {
+        "name": "Search", "inputs": [], "outputs": [],
+        **chain([{"id": "entry", "type": "flow.function_entry"}, log("first"), log("second")]),
+    }},
+}), Path(sys.argv[1]))
+`;
+
 describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () => {
   let started: Started;
   let page: Page;
@@ -4999,6 +5033,58 @@ describe.skipIf(realPython === "")("debugging from Studio, with a runtime", () =
     ]);
     expect(await readdir(folder)).toEqual(["portal.alyvix"]);
   });
+
+  test("a function that is opened for the first time while a run waits has its nodes in their places, also after the run", async () => {
+    const file = join(folder, "function.alyvix");
+    await promisify(execFile)(realPython, ["-I", "-c", FUNCTION_CASE, file]);
+    await answerDialogs(started.application, { open: file, discard: true });
+    await page.click('[data-test="file-open"]');
+    await expect.poll(() => page.textContent('[data-test="testcase-name"]')).toBe("function");
+    await page.waitForSelector(`.graph-canvas[aria-busy="false"] ${canvasNode("call")}`);
+    await page.click('[data-test="zoom-to-fit"]');
+    await page.click(`${canvasNode("before")} [data-test="node-breakpoint"]`);
+    await page.click('[data-test="debug-start"]');
+    await page.click('[data-test="run-confirm"]');
+    await expect.poll(() => nodeStatus("before"), { timeout: 30_000 }).toBe("next");
+
+    /** How many pairs of the three nodes of the function lie on each other, once it is shown. */
+    const overlaps = async (): Promise<number> => {
+      await page.waitForSelector(`.graph-canvas[aria-busy="false"] ${canvasNode("second")}`);
+      return page.locator(".vue-flow__node").evaluateAll((nodes) => {
+        const boxes = nodes.map((node) => node.getBoundingClientRect());
+        if (boxes.length !== 3) throw new Error(`${boxes.length} nodes in the function`);
+        return boxes.flatMap((one, index) =>
+          boxes
+            .slice(index + 1)
+            .filter(
+              (other) =>
+                one.left < other.right &&
+                other.left < one.right &&
+                one.top < other.bottom &&
+                other.top < one.bottom,
+            ),
+        ).length;
+      });
+    };
+    await page.dblclick(`${canvasNode("call")} .testcase-node__title`);
+    expect(await overlaps()).toBe(0);
+    // The canvas gave the places: no change to save, nothing to undo, no refusal. The run goes on
+    // waiting, and still takes no change of the user.
+    expect(await page.locator('[data-test="unsaved"]').count()).toBe(0);
+    expect(await page.locator('[data-test="refusal"]').count()).toBe(0);
+    expect(await page.textContent('[data-test="run-state"]')).toContain("Waiting");
+    await page.click(`${canvasNode("first")} .testcase-node__title`);
+    await page.keyboard.press("Delete");
+    await page.waitForSelector('[data-test="refusal"]');
+    expect(await overlaps()).toBe(0);
+
+    await page.click('[data-test="debug-continue"]');
+    await page.click('[data-test="bottom-run"]');
+    expect(await finished()).toBe("Passed");
+    expect(await nodeStatus("second")).toBe("ok");
+    expect(await overlaps()).toBe(0);
+    expect(await page.isDisabled('[data-test="undo"]')).toBe(true);
+  }, 120_000);
 });
 
 // A page that turns red at the first press of its button and green at the second.

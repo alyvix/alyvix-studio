@@ -96,11 +96,14 @@ const props = withDefaults(
     /** The graph to show: an event graph or a function. */
     graph: GraphRef;
     rendering?: CanvasRendering;
-    /** A run is going on: the graph shows it and takes no changes. */
+    /**
+     * A run is going on: the graph shows it and takes no changes of the user. Nodes without a place
+     * still get one: that changes only where they are drawn.
+     */
     running?: boolean;
     /**
      * With `running`: the run is over and the graph is a copy that nobody saves, so how it is
-     * drawn may still change (nodes without a place get one, a group opens and closes).
+     * drawn may still change (a group opens and closes).
      */
     replay?: boolean;
     /** Where copied nodes go, and where pasted ones come from: also other windows. */
@@ -354,8 +357,9 @@ watch(statuses, (states) => (edges.value = withAnimation(edges.value, states)));
 
 /**
  * Runs commands as one step; the ids of what they created. `layoutOnly`: the step changes only
- * how the graph is drawn, which a replay allows. `byItself`: the canvas does it without the
- * user, so it is no step to undo and no change to save.
+ * how the graph is drawn, which a replay allows. `byItself`: the canvas gives nodes their first
+ * places without the user, so it is no step to undo, no change to save, and no change that a run
+ * has to refuse.
  */
 function run(
   commands: readonly Command[],
@@ -363,16 +367,15 @@ function run(
   byItself = false,
 ): readonly string[] {
   if (commands.length === 0) return [];
-  // The test case does not change while it runs.
-  const result =
-    props.running && !(layoutOnly && props.replay)
+  // The user does not change the test case while it runs.
+  const result = byItself
+    ? props.editor.adjust(...commands)
+    : props.running && !(layoutOnly && props.replay)
       ? {
           ok: false as const,
           message: props.replay ? t("report.no_changes") : t("run.no_changes"),
         }
-      : byItself
-        ? props.editor.adjust(...commands)
-        : props.editor.execute(...commands);
+      : props.editor.execute(...commands);
   if (result.ok) return result.created;
   // The canvas shows the test case as it is again: a dragged node goes back to its place.
   show(true);
@@ -880,8 +883,7 @@ async function layOut(boxes: readonly CanvasBox[], corner?: XYPosition): Promise
     return was === undefined || was.x !== position.x || was.y !== position.y;
   });
   // With a corner, the canvas is giving places to nodes that had none.
-  if (moved.length > 0)
-    run([moveCommand(graph, moved)], corner !== undefined, corner !== undefined);
+  if (moved.length > 0) run([moveCommand(graph, moved)], false, corner !== undefined);
 }
 
 /** Tidy up: the selected boxes when there are several, else the whole graph. */
@@ -901,7 +903,7 @@ async function placeNew(): Promise<void> {
   const drawn = drawing.value;
   try {
     const graph = view.value;
-    if (graph === undefined || (props.running && !props.replay)) return;
+    if (graph === undefined) return;
     const unplaced = unplacedIn(graph);
     if (unplaced.size === 0) return;
     const fresh = nodes.value.filter(({ id }) => unplaced.has(id));
