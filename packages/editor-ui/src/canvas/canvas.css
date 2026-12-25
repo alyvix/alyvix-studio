@@ -696,6 +696,15 @@
   clip-path: none;
 }
 
+/*
+ * A canvas whose place is exactly 0, 0 is only scaled, and the browser then gives every node and
+ * every edge a layer of its own: with thousands of nodes each frame takes four times as long. A
+ * hundredth of a pixel, which nobody sees, keeps them all in one layer.
+ */
+.graph-canvas--far .vue-flow__viewport {
+  translate: 0.01px 0;
+}
+
 /* Smaller than one pixel of the screen: nobody sees it, and thousands of them cost frames. */
 .graph-canvas--pinless .pin.vue-flow__handle {
   visibility: hidden;

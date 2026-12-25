@@ -534,6 +534,10 @@ machine without a graphics processor:
   2 000 nodes its longest frame is about 0.25 s, against 2 s when they all come at once.
   A graph that has nodes without a place is the exception: its nodes all come at once, hidden,
   because the canvas lays them out when the library has measured every one of them.
+- In the far view the canvas is moved by a hundredth of a pixel (`translate` in `canvas.css`). A
+  canvas at exactly 0, 0 is only scaled, and the browser of Electron then makes a layer for every
+  node and edge: measured with 2 000 nodes, going into the far view took 15 s there, against 3.4 s
+  one pixel away. With the rule it is 3.4 s everywhere.
 - A node that did not change stays the same object from one model to the next, so the library
   does not draw it again.
 
