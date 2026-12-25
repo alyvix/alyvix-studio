@@ -113,15 +113,25 @@ smallest ones. A window with no room for all of them hides the left panel as a w
 (`leftPanelFits` in `panel-size.ts`), and the status bar says why and how to bring it back.
 Without the assistant that is a window where a panel would get narrower than its smallest size
 (less than 666 pixels: only a page made larger with the zoom of the View menu). Beside the assistant
-the canvas keeps 480 pixels with the panels at their default sizes: the left panel is hidden in a
-window narrower than 1487 pixels, or 1135 with the Properties panel hidden, so also in the window
-of a new start (1280 pixels). The rule does not read the sizes of the user, so that a panel does
-not come and go while a border is dragged. The setting keeps the size of the left panel: it comes
-back when the window gets wider or the assistant is closed. Its border shows it at once, in the
-place of the assistant. A page narrower than 783 pixels (a zoom of 175 % or more in the window of a
-new start) has no room for the Properties panel beside the assistant either: it is hidden in the
-same way (`rightPanelFits`), with its own sentence, and its border shows it in the place of the
-assistant. The panel of the
+the canvas keeps 480 pixels with the panels at their default sizes (`leftPanelLeavesRoom`): the
+left panel is hidden in a window narrower than 1487 pixels, or 1135 with the Properties panel
+hidden, so also in the window of a new start (1280 pixels). The rule does not read the sizes of the
+user, so that a panel does not come and go while a border is dragged. The setting keeps the size of
+the left panel: it comes back when the window gets wider or the assistant is closed. A page narrower
+than 783 pixels (a zoom of 175 % or more in the window of a new start) has no room for the
+Properties panel beside the assistant either: it is hidden in the same way (`rightPanelFits`), with
+its own sentence. The bottom panel is hidden, with its tabs left, when the graphs would keep less
+than their tabs and 120 pixels of canvas (`bottomPanelFits`): the window measures the height
+between the top bar and the panel, because the bar and the status bar wrap. That happens in a page
+made larger with the zoom, or in a low window with a high bottom panel.
+
+A panel that was hidden by one of these rules is shown again by the user at its border (a double
+click, Enter, or a drag), and the bottom panel also by a click on one of its tabs. A panel hidden
+for the room of the canvas (the left one beside the assistant, the bottom one) is then shown where
+it was, and the canvas gets what is left; the same border hides it again, and its size is kept. The
+choice lasts until Studio is closed and is not a setting. A panel hidden because the window has no
+room for it at all (the left one under 959 pixels with the assistant, Properties under 783) takes
+the place of the assistant. The panel of the
 assistant is opened and closed with its button in the top bar or
 its key; its border closes it instead of making it 0 wide, so it opens again with the width it had.
 

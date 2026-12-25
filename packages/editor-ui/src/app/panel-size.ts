@@ -27,27 +27,50 @@ const CANVAS_ROOM = 240;
 /** What the canvas keeps beside the assistant, so that the graph can still be worked on. */
 const CANVAS_BESIDE_ASSISTANT = 480;
 
+/**
+ * The height that the graphs keep above the bottom panel: their tabs, 120 pixels of canvas and
+ * the border of the panel.
+ */
+const GRAPHS_ROOM = 157;
+
 /** The width of the border of a panel, as `PanelBorder` draws it. */
 const BORDER = 5;
 
+/** The panels at the right of the canvas that are shown. */
+export interface BesideCanvas {
+  readonly right: boolean;
+  readonly assistant: boolean;
+}
+
+/** The width that the left panel gets when the canvas and the shown panels have these sizes. */
+function leftRoom(width: number, shown: BesideCanvas, canvas: number, sizes: PanelSizes): number {
+  return (
+    width -
+    (BORDER +
+      canvas +
+      BORDER +
+      (shown.right ? sizes.right : 0) +
+      (shown.assistant ? BORDER + sizes.assistant : 0))
+  );
+}
+
 /**
- * Whether a window of this width has room for the left panel. Without the assistant: once the
- * canvas and the Properties panel have their smallest sizes. Beside the assistant the canvas keeps
- * more room, and the panels count as wide as they start: the answer does not change while the user
- * drags a border.
+ * Whether a window of this width has room for the left panel, once the canvas and the panels that
+ * are shown at its right have their smallest sizes.
  */
-export function leftPanelFits(
-  width: number,
-  shown: { readonly right: boolean; readonly assistant: boolean },
-): boolean {
-  const sizes = shown.assistant ? DEFAULT_PANEL_SIZES : MIN_PANEL_SIZES;
-  const others =
-    BORDER +
-    (shown.assistant ? CANVAS_BESIDE_ASSISTANT : CANVAS_ROOM) +
-    BORDER +
-    (shown.right ? sizes.right : 0) +
-    (shown.assistant ? BORDER + sizes.assistant : 0);
-  return width - others >= sizes.left;
+export function leftPanelFits(width: number, shown: BesideCanvas): boolean {
+  return leftRoom(width, shown, CANVAS_ROOM, MIN_PANEL_SIZES) >= MIN_PANEL_SIZES.left;
+}
+
+/**
+ * Whether the canvas keeps room to work in with the left panel beside the assistant. The panels
+ * count as wide as they start: the answer does not change while the user drags a border.
+ */
+export function leftPanelLeavesRoom(width: number, shown: BesideCanvas): boolean {
+  return (
+    !shown.assistant ||
+    leftRoom(width, shown, CANVAS_BESIDE_ASSISTANT, DEFAULT_PANEL_SIZES) >= DEFAULT_PANEL_SIZES.left
+  );
 }
 
 /**
@@ -60,6 +83,14 @@ export function rightPanelFits(width: number, assistant: boolean): boolean {
     width >=
       BORDER + CANVAS_ROOM + BORDER + MIN_PANEL_SIZES.right + BORDER + MIN_PANEL_SIZES.assistant
   );
+}
+
+/**
+ * Whether a bottom panel of this size leaves the graphs their room. `free`: the height that the
+ * window has for the graphs and for what the panel shows under its tabs.
+ */
+export function bottomPanelFits(free: number, size: number): boolean {
+  return free - size >= GRAPHS_ROOM;
 }
 
 /** The largest size of a panel in a window of this width or height. */

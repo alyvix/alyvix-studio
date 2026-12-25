@@ -61,8 +61,10 @@ import BottomPanel from "./BottomPanel.vue";
 import MeasuresPanel from "./MeasuresPanel.vue";
 import PanelBorder from "./PanelBorder.vue";
 import {
+  bottomPanelFits,
   DEFAULT_PANEL_SIZES,
   leftPanelFits,
+  leftPanelLeavesRoom,
   panelSizesOf,
   rightPanelFits,
   type PanelName,
@@ -145,20 +147,57 @@ watch(
   },
 );
 const windowWidth = ref(window.innerWidth);
-const readWindowWidth = (): number => (windowWidth.value = window.innerWidth);
 // In a window too narrow for every panel the left one is hidden, and in a still narrower one the
 // Properties panel too. They come back with the room.
 const rightFits = computed(() => rightPanelFits(windowWidth.value, assistantOpen.value));
 const rightSize = computed(() => (rightFits.value ? panels.value.right : 0));
-const leftFits = computed(() =>
-  leftPanelFits(windowWidth.value, { right: rightSize.value > 0, assistant: assistantOpen.value }),
+const besideCanvas = computed(() => ({
+  right: rightSize.value > 0,
+  assistant: assistantOpen.value,
+}));
+const leftFits = computed(() => leftPanelFits(windowWidth.value, besideCanvas.value));
+// A panel that has room, but would leave the canvas too little of it, is hidden as well. That one
+// the user brings back at its border, and it then stays until the editor closes.
+const leftLeavesRoom = computed(() => leftPanelLeavesRoom(windowWidth.value, besideCanvas.value));
+const leftByHand = ref(false);
+const leftSize = computed(() =>
+  leftFits.value && (leftLeavesRoom.value || leftByHand.value) ? panels.value.left : 0,
 );
-const leftSize = computed(() => (leftFits.value ? panels.value.left : 0));
+/** The height that the window has for the graphs and for what the bottom panel shows. */
+const bottomFree = ref(Number.POSITIVE_INFINITY);
+const bottomFits = computed(() => bottomPanelFits(bottomFree.value, panels.value.bottom));
+const bottomByHand = ref(false);
+const bottomSize = computed(() =>
+  bottomFits.value || bottomByHand.value ? panels.value.bottom : 0,
+);
+const barElement = useTemplateRef<HTMLElement>("bar");
+const statusElement = useTemplateRef<HTMLElement>("status");
+const bottomPanel = useTemplateRef("bottomPanel");
+
+function bottomElement(): HTMLElement | undefined {
+  const element: unknown = bottomPanel.value?.$el;
+  return element instanceof HTMLElement ? element : undefined;
+}
+
+/** Reads what the rules of the panels need. The bar and the status bar wrap, so they are measured. */
+function measureWindow(): void {
+  windowWidth.value = window.innerWidth;
+  const bottom = bottomElement();
+  // Behind the settings the bottom panel has no place: the last measure stays.
+  if (barElement.value === null || bottom === undefined || bottom.getClientRects().length === 0) {
+    return;
+  }
+  bottomFree.value =
+    bottom.getBoundingClientRect().top -
+    barElement.value.getBoundingClientRect().bottom +
+    bottomSize.value;
+}
+const rowsObserver = new ResizeObserver(measureWindow);
 // The style sheet reads the sizes; the settings view takes the place of the left panel.
 const panelStyle = computed(() => ({
   "--left-panel": `${settingsOpen.value ? 0 : leftSize.value}px`,
   "--right-panel": `${rightSize.value}px`,
-  "--bottom-panel": `${panels.value.bottom}px`,
+  "--bottom-panel": `${bottomSize.value}px`,
   "--assistant-panel": `${assistantOpen.value ? panels.value.assistant : 0}px`,
 }));
 
@@ -171,12 +210,18 @@ function resizePanel(panel: PanelName, size: number): void {
   panels.value = { ...panels.value, [panel]: size };
 }
 
-/** The border of a left panel that has no room shows it in the place of a panel at the right. */
+/**
+ * The border of a left panel that has no room shows it in the place of a panel at the right. One
+ * that was hidden for the room of the canvas is shown and hidden beside them, and keeps its size.
+ */
 function resizeLeft(size: number): void {
   if (!leftFits.value) {
     if (size === 0) return;
     assistantOpen.value = false;
     if (!leftFits.value) resizePanel("right", 0);
+  } else if (!leftLeavesRoom.value) {
+    leftByHand.value = size > 0;
+    if (size === 0) return;
   }
   resizePanel("left", size);
 }
@@ -188,6 +233,27 @@ function resizeRight(size: number): void {
     assistantOpen.value = false;
   }
   resizePanel("right", size);
+}
+
+/** In a page too low for it, the border of the bottom panel shows and hides it, and it keeps its size. */
+function resizeBottom(size: number): void {
+  if (!bottomFits.value || !bottomPanelFits(bottomFree.value, size)) {
+    bottomByHand.value = size > 0;
+    if (size === 0) return;
+  }
+  resizePanel("bottom", size);
+}
+
+/** A tab of a bottom panel that was hidden for the room of the canvas shows the panel. */
+function bottomClicked(event: MouseEvent): void {
+  if (
+    panels.value.bottom > 0 &&
+    bottomSize.value === 0 &&
+    event.target instanceof Element &&
+    event.target.closest('[role="tab"]') !== null
+  ) {
+    bottomByHand.value = true;
+  }
 }
 
 /** Remembers the sizes. A host without settings keeps them until the editor closes. */
@@ -1222,7 +1288,10 @@ const settingsListener = host.settings.onChanged((changes) => {
 onMounted(async () => {
   window.addEventListener("keydown", keyPressed);
   window.addEventListener("pagehide", file.keepViews);
-  window.addEventListener("resize", readWindowWidth);
+  window.addEventListener("resize", measureWindow);
+  for (const element of [barElement.value, statusElement.value, bottomElement()]) {
+    if (element !== null && element !== undefined) rowsObserver.observe(element);
+  }
   try {
     settings.value = await host.settings.read();
     showTheme(settings.value["appearance.theme"]);
@@ -1280,7 +1349,8 @@ async function openGivenFile(): Promise<void> {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", keyPressed);
   window.removeEventListener("pagehide", file.keepViews);
-  window.removeEventListener("resize", readWindowWidth);
+  window.removeEventListener("resize", measureWindow);
+  rowsObserver.disconnect();
   file.dispose();
   run.dispose();
   variables.dispose();
@@ -1301,7 +1371,7 @@ onBeforeUnmount(() => {
     @dragover="draggedOver"
     @drop="droppedFile"
   >
-    <header class="editor__bar">
+    <header ref="bar" class="editor__bar">
       <h1 class="editor__title">{{ $t("app.title") }}</h1>
       <cv-button
         kind="ghost"
@@ -1847,16 +1917,18 @@ onBeforeUnmount(() => {
       v-show="!settingsOpen"
       class="editor__bottom-border"
       panel="bottom"
-      :size="panels.bottom"
+      :size="bottomSize"
       :label="$t('panels.bottom')"
-      @resize="resizePanel('bottom', $event)"
+      @resize="resizeBottom"
       @settle="keepPanels"
     />
     <BottomPanel
       v-show="!settingsOpen"
+      ref="bottomPanel"
       v-model="bottomTab"
       class="editor__bottom"
       :conversion="conversion !== undefined"
+      @click="bottomClicked"
     >
       <template #conversion>
         <ConversionPanel
@@ -2015,7 +2087,7 @@ onBeforeUnmount(() => {
       :give-picture="pictureFromReport"
     />
 
-    <footer class="editor__status">
+    <footer ref="status" class="editor__status">
       <span class="editor__runtime" role="status" data-test="runtime-status">{{ status }}</span>
       <span v-if="failure !== ''" role="alert" data-test="file-failure">{{ failure }}</span>
       <span v-if="serverNotice !== ''" role="alert" data-test="server-notice">
@@ -2043,6 +2115,18 @@ onBeforeUnmount(() => {
           assistantOpen ? $t("panels.left_or_assistant") : $t("panels.left_or_properties")
         }}</span
       >
+      <span
+        v-else-if="!settingsOpen && leftSize === 0 && panels.left > 0"
+        role="status"
+        data-test="left-panel-hidden"
+        >{{ $t("panels.left_beside_assistant") }}</span
+      >
+      <span
+        v-if="!settingsOpen && bottomSize === 0 && panels.bottom > 0"
+        role="status"
+        data-test="bottom-panel-hidden"
+        >{{ $t("panels.bottom_low") }}</span
+      >
       <span v-if="visionNotice !== ''" data-test="vision-notice">{{ visionNotice }}</span>
       <span v-if="refusal !== ''" role="alert" data-test="refusal">{{ refusal }}</span>
     </footer>
@@ -2055,7 +2139,8 @@ onBeforeUnmount(() => {
    and of the bottom panel. Every part has its place, so a hidden one moves no other. In a window
    too narrow for their sizes the panels are drawn narrower, never below their smallest sizes
    (`MIN_PANEL_SIZES`): the left panel is hidden before that (`leftPanelFits`), and beside the
-   assistant the Properties panel too (`rightPanelFits`). */
+   assistant the Properties panel too (`rightPanelFits`). The graphs keep their height in the same
+   way: the bottom panel is hidden before the canvas gets too low (`bottomPanelFits`). */
 .editor {
   --canvas-room: 15rem;
   display: grid;

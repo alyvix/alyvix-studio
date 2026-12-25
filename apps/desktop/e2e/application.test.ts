@@ -960,7 +960,7 @@ test("the borders of the panels resize and hide them, and the sizes are remember
   }
 });
 
-test("beside the assistant the left panel is hidden as a whole when the canvas would get too narrow, says how to come back, and does", async () => {
+test("a panel that is hidden for the room of the canvas says how to come back, and does: the left one and Properties beside the assistant, the bottom one in a low page", async () => {
   const { application, page, settingsFile, stop } = await start({
     settings: { editor: { panels: { left: 300, right: 352, bottom: 192, assistant: 384 } } },
   });
@@ -1011,14 +1011,25 @@ test("beside the assistant the left panel is hidden as a whole when the canvas w
     expect(await places()).toEqual({ ...fine, shown: [left, ".graph-canvas", right] });
     await page.click('[data-test="assistant-button"]');
     await expect.poll(places).toEqual(withoutLeft);
-    expect(await page.textContent(notice)).toContain("too narrow for it and the assistant");
+    expect(await page.textContent(notice)).toContain("to leave the canvas its room");
     expect((await page.locator(".graph-canvas").boundingBox())?.width).toBeGreaterThan(480);
+    // The user brings it back at its border, beside the assistant, and hides it there again.
+    await page.dblclick('[data-test="border-left"]');
+    await expect
+      .poll(places)
+      .toEqual({ ...fine, shown: [left, ".graph-canvas", right, assistant] });
+    expect(await page.locator(notice).count()).toBe(0);
+    await page.dblclick('[data-test="border-left"]');
+    await expect.poll(places).toEqual(withoutLeft);
+    expect(await page.textContent(notice)).toContain("to leave the canvas its room");
     // It comes back by itself with the room: here the one of the Properties panel.
     await page.dblclick('[data-test="border-right"]');
     await expect.poll(places).toEqual({ ...fine, shown: [left, ".graph-canvas", assistant] });
     expect(await page.locator(notice).count()).toBe(0);
     await page.dblclick('[data-test="border-right"]');
-    for (const width of [1280, 900, 800]) {
+    await expect.poll(places).toEqual(withoutLeft);
+    // A window with no room for it at all: there it can only take the place of another panel.
+    for (const width of [900, 800]) {
       await setWidth(width);
       await expect.poll(places, { message: String(width) }).toEqual(withoutLeft);
       expect(await page.textContent(notice)).toContain("too narrow for it and the assistant");
@@ -1070,9 +1081,44 @@ test("beside the assistant the left panel is hidden as a whole when the canvas w
       await page.keyboard.press("Enter");
       await expect.poll(places).toEqual({ ...fine, shown: [".graph-canvas", right] });
       expect(await page.textContent(notice)).toContain("too narrow for it and the Properties");
+
+      // That page is also too low for the bottom panel: only its tabs stay, and the canvas keeps
+      // a height. The border of the panel shows it and hides it again; so does one of its tabs.
+      const low = '[data-test="bottom-panel-hidden"]';
+      const heights = () =>
+        page.evaluate(() => {
+          const height = (selector: string): number =>
+            Math.round(document.querySelector(selector)?.getBoundingClientRect().height ?? 0);
+          return { bottom: height(".bottom-panel"), canvas: height(".graph-canvas") };
+        });
+      await expect.poll(async () => (await heights()).bottom).toBeLessThan(60);
+      expect((await heights()).canvas).toBeGreaterThan(40);
+      expect(await page.textContent(low)).toContain("too low for it and the canvas");
+      await page.focus('[data-test="border-bottom"]');
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await heights()).bottom).toBeGreaterThan(192);
+      expect(await page.locator(low).count()).toBe(0);
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await heights()).bottom).toBeLessThan(60);
+      await page.locator(".bottom-panel__tab").nth(1).dispatchEvent("click");
+      await expect.poll(async () => (await heights()).bottom).toBeGreaterThan(192);
+      await page.focus('[data-test="border-bottom"]');
+      await page.keyboard.press("Enter");
+      await expect.poll(async () => (await heights()).bottom).toBeLessThan(60);
+      expect(await page.textContent(low)).toContain("too low for it and the canvas");
     } finally {
       await zoom(1);
     }
+    // With its height back, the panel is shown again as high as the user made it.
+    await expect
+      .poll(async () =>
+        Math.round((await page.locator(".bottom-panel").boundingBox())?.height ?? 0),
+      )
+      .toBeGreaterThan(192);
+    expect(await page.locator('[data-test="bottom-panel-hidden"]').count()).toBe(0);
+    expect(await settingsOnDisk(settingsFile)).toMatchObject({
+      editor: { panels: { bottom: 192 } },
+    });
     await expect.poll(places).toEqual({ ...fine, shown: [left, ".graph-canvas", right] });
   } finally {
     await stop();

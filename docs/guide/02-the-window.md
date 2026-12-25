@@ -18,10 +18,20 @@
 | Status bar         | at the very bottom | The version of the Alyvix runtime, and why something was refused                                                                     |
 
 Drag the border of a panel to make it wider or narrower; double-click the border to hide the panel
-or to show it again. Beside the assistant the canvas keeps room to work in: in a window narrower
-than about 1500 pixels the left panel is hidden while the assistant is open, and the status bar
-says so. It comes back when you close the assistant, hide the Properties panel or make the window
-wider; a double click on its border shows it in the place of the assistant.
+or to show it again.
+
+Studio hides a panel by itself when the canvas would get too small, and the status bar says which
+one and how to show it again:
+
+- Beside the assistant, in a window narrower than about 1500 pixels, the left panel is hidden. It
+  comes back when you close the assistant, hide the Properties panel or make the window wider.
+- In a low window, or in a page that you made larger with the zoom of the **View** menu, the bottom
+  panel is hidden and only its tabs stay. It comes back when the window gets higher.
+
+You can always show such a panel yourself: double-click its border, or click a tab of the bottom
+panel. It then stays, and the canvas gets what is left. Only in a window with no room at all for
+the left panel or the Properties panel beside the assistant, the panel takes the place of the
+assistant.
 
 A test case has three graphs:
 
