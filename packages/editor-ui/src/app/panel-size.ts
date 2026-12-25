@@ -24,8 +24,23 @@ export const MIN_PANEL_SIZES: PanelSizes = { left: 176, right: 240, bottom: 96, 
 /** What a panel leaves to the canvas at least, in the direction the panel grows. */
 const CANVAS_ROOM = 240;
 
-/** What the canvas keeps beside the assistant, so that the graph can still be worked on. */
-const CANVAS_BESIDE_ASSISTANT = 480;
+/** The widths of the panels beside the canvas; 0 for one that is not shown. */
+export type SideWidths = Readonly<Record<Exclude<PanelName, "bottom">, number>>;
+
+/**
+ * The part that each panel beside the canvas has of the room that the canvas leaves, in a window
+ * too narrow for their smallest sizes: in proportion to those sizes, among the panels shown.
+ */
+export function panelParts(widths: SideWidths): SideWidths {
+  const least = {
+    left: Math.min(widths.left, MIN_PANEL_SIZES.left),
+    right: Math.min(widths.right, MIN_PANEL_SIZES.right),
+    assistant: Math.min(widths.assistant, MIN_PANEL_SIZES.assistant),
+  };
+  // No panel shown: the parts are not read, and must not be a division by zero.
+  const all = least.left + least.right + least.assistant || 1;
+  return { left: least.left / all, right: least.right / all, assistant: least.assistant / all };
+}
 
 /**
  * The height that the graphs keep above the bottom panel: their tabs, 120 pixels of canvas and
@@ -33,64 +48,15 @@ const CANVAS_BESIDE_ASSISTANT = 480;
  */
 const GRAPHS_ROOM = 157;
 
-/** The width of the border of a panel, as `PanelBorder` draws it. */
-const BORDER = 5;
-
-/** The panels at the right of the canvas that are shown. */
-export interface BesideCanvas {
-  readonly right: boolean;
-  readonly assistant: boolean;
-}
-
-/** The width that the left panel gets when the canvas and the shown panels have these sizes. */
-function leftRoom(width: number, shown: BesideCanvas, canvas: number, sizes: PanelSizes): number {
-  return (
-    width -
-    (BORDER +
-      canvas +
-      BORDER +
-      (shown.right ? sizes.right : 0) +
-      (shown.assistant ? BORDER + sizes.assistant : 0))
-  );
-}
-
 /**
- * Whether a window of this width has room for the left panel, once the canvas and the panels that
- * are shown at its right have their smallest sizes.
+ * The height the bottom panel is drawn with in a page that has `free` pixels for the graphs and
+ * for the panel. It is the size of the panel while the graphs keep their room, and lower in a
+ * lower page: down to the smallest size, and then half of the height. The window never hides it.
  */
-export function leftPanelFits(width: number, shown: BesideCanvas): boolean {
-  return leftRoom(width, shown, CANVAS_ROOM, MIN_PANEL_SIZES) >= MIN_PANEL_SIZES.left;
-}
-
-/**
- * Whether the canvas keeps room to work in with the left panel beside the assistant. The panels
- * count as wide as they start: the answer does not change while the user drags a border.
- */
-export function leftPanelLeavesRoom(width: number, shown: BesideCanvas): boolean {
-  return (
-    !shown.assistant ||
-    leftRoom(width, shown, CANVAS_BESIDE_ASSISTANT, DEFAULT_PANEL_SIZES) >= DEFAULT_PANEL_SIZES.left
-  );
-}
-
-/**
- * Whether a window of this width has room for the Properties panel: beside the assistant, only
- * when the canvas and the two panels have their smallest sizes.
- */
-export function rightPanelFits(width: number, assistant: boolean): boolean {
-  return (
-    !assistant ||
-    width >=
-      BORDER + CANVAS_ROOM + BORDER + MIN_PANEL_SIZES.right + BORDER + MIN_PANEL_SIZES.assistant
-  );
-}
-
-/**
- * Whether a bottom panel of this size leaves the graphs their room. `free`: the height that the
- * window has for the graphs and for what the panel shows under its tabs.
- */
-export function bottomPanelFits(free: number, size: number): boolean {
-  return free - size >= GRAPHS_ROOM;
+export function drawnBottom(free: number, size: number): number {
+  if (size === 0) return 0;
+  const low = Math.max(free - GRAPHS_ROOM, Math.min(MIN_PANEL_SIZES.bottom, free / 2));
+  return Math.max(0, Math.floor(Math.min(size, low)));
 }
 
 /** The largest size of a panel in a window of this width or height. */

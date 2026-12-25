@@ -131,8 +131,7 @@ window: the panels around it take their part first. From 576 pixels on, the list
 320 pixels next to the picture. In a narrower tab it is under the picture, and the tab scrolls when
 it is too low for both; the picture keeps at least 160 pixels of height. A hidden list leaves only
 its buttons, in a line under the picture, so the picture has the whole width of the tab. In the
-narrowest window (800 pixels) the panels are drawn narrower than their size and, with the assistant
-open, the left one is hidden (as in every window narrower than 1487 pixels), so that the tab keeps
+narrowest window (800 pixels) the panels are drawn narrower than their size, so that the tab keeps
 240 pixels.
 
 With the picture, the **component list** (`ComponentList.vue`, which a button hides and

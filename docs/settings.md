@@ -108,32 +108,20 @@ canvas follows a change at once.
 The user changes a size by dragging the border between a panel and the canvas; a double click on
 the border, or Enter while it has the focus, hides the panel or brings it back, and the arrow keys
 move it. A panel has a smallest size (176, 240, 96 and 288 pixels), and it always leaves room for
-the canvas: in a narrower window the panels are drawn narrower than their sizes, but never below the
-smallest ones. A window with no room for all of them hides the left panel as a whole
-(`leftPanelFits` in `panel-size.ts`), and the status bar says why and how to bring it back.
-Without the assistant that is a window where a panel would get narrower than its smallest size
-(less than 666 pixels: only a page made larger with the zoom of the View menu). Beside the assistant
-the canvas keeps 480 pixels with the panels at their default sizes (`leftPanelLeavesRoom`): the
-left panel is hidden in a window narrower than 1487 pixels, or 1135 with the Properties panel
-hidden, so also in the window of a new start (1280 pixels). The rule does not read the sizes of the
-user, so that a panel does not come and go while a border is dragged. The setting keeps the size of
-the left panel: it comes back when the window gets wider or the assistant is closed. A page narrower
-than 783 pixels (a zoom of 175 % or more in the window of a new start) has no room for the
-Properties panel beside the assistant either: it is hidden in the same way (`rightPanelFits`), with
-its own sentence. The bottom panel is hidden, with its tabs left, when the graphs would keep less
-than their tabs and 120 pixels of canvas (`bottomPanelFits`): the window measures the height
-between the top bar and the panel, because the bar and the status bar wrap. That happens in a page
-made larger with the zoom, or in a low window with a high bottom panel.
-
-A panel that was hidden by one of these rules is shown again by the user at its border (a double
-click, Enter, or a drag), and the bottom panel also by a click on one of its tabs. A panel hidden
-for the room of the canvas (the left one beside the assistant, the bottom one) is then shown where
-it was, and the canvas gets what is left; the same border hides it again, and its size is kept. The
-choice lasts until Studio is closed and is not a setting. A panel hidden because the window has no
-room for it at all (the left one under 959 pixels with the assistant, Properties under 783) takes
-the place of the assistant. The panel of the
-assistant is opened and closed with its button in the top bar or
-its key; its border closes it instead of making it 0 wide, so it opens again with the width it had.
+the canvas: in a narrower window the panels are drawn narrower than their sizes, down to the smallest
+ones, and the canvas keeps 240 pixels. No panel is hidden by the window: only the user hides one. A
+window too narrow for the smallest sizes too (less than 959 pixels with the left panel, the
+Properties panel and the assistant, so also a page made larger with the zoom of the View menu) still
+leaves the canvas its 240 pixels: the panels that are shown share the rest in proportion to their
+smallest sizes (`panelParts` in `panel-size.ts`), so that every panel stays and the page does not
+scroll sideways. At 800 pixels the three are 136, 185 and 223 pixels wide; a panel that the user
+hides leaves its part to the others. The style sheet of `EditorApp.vue` holds these rules. In a low page the bottom panel is drawn lower in the same way (`drawnBottom` in
+`panel-size.ts`): the graphs keep their tabs and 120 pixels of canvas, the panel its smallest
+size, and in a still lower page the panel has half of the height. The window measures that height,
+because the top bar and the status bar wrap. A panel that is drawn smaller keeps its size in the
+setting, and has it again when the window has the room. The panel of the assistant is opened and
+closed with its button in the top bar or its key; its border closes it instead of making it 0 wide,
+so it opens again with the width it had.
 
 `editor.shortcuts` holds only the keys that differ from the defaults, which are in
 `DEFAULT_SHORTCUTS` of `packages/editor-ui/src/app/shortcuts.ts`. A key is written as its

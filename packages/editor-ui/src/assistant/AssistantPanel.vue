@@ -732,6 +732,8 @@ onBeforeUnmount(() => {
   display: grid;
   justify-items: start;
   gap: var(--cds-spacing-05);
+  /* In a low panel the text scrolls here: it must not make the whole window scroll. */
+  overflow-y: auto;
 }
 
 /* A form item of Carbon grows in a column; the choice of assistant leaves the room to the log. */
