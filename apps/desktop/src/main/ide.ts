@@ -3,10 +3,11 @@
 
 // The IDE of the user, for the code of a test case: the folder where the code is written for the
 // IDE (by the runtime at a debug run, by Studio for "Open in the IDE"), the command that opens a
-// file of it on a line, and the attach configuration that Visual Studio Code and Cursor read from
-// that folder.
+// file of it on a line, and the attach configuration that Visual Studio Code, Cursor and PyCharm
+// read from that folder.
 
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawn } from "cross-spawn";
 import { writeAtomically } from "./files.js";
@@ -19,6 +20,97 @@ const IDE_COMMANDS: Readonly<Record<string, string>> = {
   cursor: "cursor {workspace} --goto {file}:{line}",
   pycharm: "pycharm {workspace} --line {line} {file}",
 };
+
+/** The name of the attach configuration, as the IDE shows it. */
+const ATTACH_NAME = "Alyvix: attach to the run";
+
+/**
+ * A place where an installer puts an IDE: the folders of `folder` whose names start with
+ * `start`, and the launcher inside one of them.
+ */
+type Place = readonly [folder: string, start: string, launcher: string];
+
+/** The places of the IDEs that Studio knows, on one operating system. */
+function places(
+  ide: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  home: string,
+): readonly Place[] {
+  if (platform === "win32") {
+    const local = env["LOCALAPPDATA"] ?? join(home, "AppData", "Local");
+    const forAll = env["ProgramFiles"] ?? "C:\\Program Files";
+    const forUser = join(local, "Programs");
+    const known: Readonly<Record<string, readonly Place[]>> = {
+      vscode: [
+        [forUser, "Microsoft VS Code", join("bin", "code.cmd")],
+        [forAll, "Microsoft VS Code", join("bin", "code.cmd")],
+      ],
+      cursor: [[forUser, "cursor", join("resources", "app", "bin", "cursor.cmd")]],
+      pycharm: [
+        [join(local, "JetBrains", "Toolbox"), "scripts", "pycharm.cmd"],
+        [join(forAll, "JetBrains"), "PyCharm", join("bin", "pycharm64.exe")],
+        [forUser, "PyCharm", join("bin", "pycharm64.exe")],
+      ],
+    };
+    return known[ide] ?? [];
+  }
+  if (platform === "darwin") {
+    const toolbox = join(home, "Library", "Application Support", "JetBrains", "Toolbox");
+    const inside: Readonly<Record<string, readonly [start: string, launcher: string]>> = {
+      vscode: ["Visual Studio Code", join("Contents", "Resources", "app", "bin", "code")],
+      cursor: ["Cursor", join("Contents", "Resources", "app", "bin", "cursor")],
+      pycharm: ["PyCharm", join("Contents", "MacOS", "pycharm")],
+    };
+    const application = inside[ide];
+    if (application === undefined) return [];
+    return [
+      ...(ide === "pycharm" ? [[toolbox, "scripts", "pycharm"] as const] : []),
+      ["/Applications", ...application],
+      [join(home, "Applications"), ...application],
+    ];
+  }
+  // On Linux a package puts its launcher on the search path; the Toolbox of JetBrains does not.
+  return ide === "pycharm"
+    ? [[join(home, ".local", "share", "JetBrains", "Toolbox"), "scripts", "pycharm"]]
+    : [];
+}
+
+/**
+ * The launchers of an IDE that Studio knows, where its installers put them, the newest version
+ * first. They are used when the command of the IDE is not on the search path: the installer of
+ * PyCharm adds it only when it is asked to, and on macOS a program that the Finder started does
+ * not have the search path of the shell. Empty for another IDE.
+ */
+export async function installedLaunchers(
+  ide: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const [folder, start, launcher] of places(ide, platform, env, home)) {
+    let names: string[];
+    try {
+      names = await readdir(folder);
+    } catch {
+      // A folder that is not there, or that cannot be read, has no IDE for Studio.
+      continue;
+    }
+    const versions = names
+      .filter((name) => name.toLowerCase().startsWith(start.toLowerCase()))
+      .sort((one, other) => other.localeCompare(one, undefined, { numeric: true }));
+    for (const version of versions) {
+      const path = join(folder, version, launcher);
+      try {
+        if ((await stat(path)).isFile()) found.push(path);
+      } catch {
+        // Another program with such a name: it has no launcher there.
+      }
+    }
+  }
+  return found;
+}
 
 /** How long a started command may take to fail; after that the IDE counts as started. */
 const START_WAIT_MS = 2000;
@@ -65,18 +157,49 @@ export function ideCommand(ide: string, custom: string, stop: CodeStop): string[
   );
 }
 
+/** A text as the value of an attribute of an XML document. */
+function attribute(text: string): string {
+  return text.replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt(0)};`);
+}
+
 /**
- * Writes the attach configuration of Visual Studio Code and Cursor into the workspace: the port
- * of the debug server is another one in every runtime process.
+ * Writes the attach configuration into the workspace: the port of the debug server is another
+ * one in every runtime process. PyCharm reads a run configuration of the type "Attach to DAP"
+ * from the folder `.run`; Visual Studio Code, Cursor and the editors made from them read
+ * `.vscode/launch.json`.
  */
-export async function writeAttachConfiguration(workspace: string, port: number): Promise<void> {
+export async function writeAttachConfiguration(
+  workspace: string,
+  port: number,
+  ide: string,
+): Promise<void> {
+  if (ide === "pycharm") {
+    const folder = join(workspace, ".run");
+    await mkdir(folder, { recursive: true });
+    // The code runs on this computer, from these very files: a path is the same on both sides.
+    const root = attribute(workspace.replaceAll("\\", "/"));
+    const configuration = [
+      '<component name="ProjectRunConfigurationManager">',
+      `  <configuration default="false" name="${ATTACH_NAME}" type="PythonDapAttachConfiguration">`,
+      `    <option name="remoteAddress" value="127.0.0.1:${port}" />`,
+      "    <pathMappings>",
+      `      <mapping local="${root}" remote="${root}" />`,
+      "    </pathMappings>",
+      '    <method v="2" />',
+      "  </configuration>",
+      "</component>",
+      "",
+    ].join("\n");
+    await writeAtomically(join(folder, "Alyvix attach.run.xml"), configuration);
+    return;
+  }
   const folder = join(workspace, ".vscode");
   await mkdir(folder, { recursive: true });
   const launch = {
     version: "0.2.0",
     configurations: [
       {
-        name: "Alyvix: attach to the run",
+        name: ATTACH_NAME,
         type: "debugpy",
         request: "attach",
         connect: { host: "127.0.0.1", port },

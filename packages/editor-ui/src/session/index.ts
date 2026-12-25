@@ -12,7 +12,7 @@ export {
   problemsOf,
   savedScreenshots,
   sentScreenshot,
-  withStarterCode,
+  testcaseCode,
 } from "../app/testcase-documents.js";
 export type { Opened } from "../app/testcase-documents.js";
 export {

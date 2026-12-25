@@ -37,7 +37,7 @@ import {
   savedScreenshots,
   sentScreenshot,
   testcaseIdOf,
-  withStarterCode,
+  testcaseCode,
   type CodeFiles,
   type Opened,
   type Problem,
@@ -362,7 +362,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         ...(location === null || server.value !== undefined ? {} : { location }),
         testcase: asJson(model.testcase),
         layout: asJson(layoutWithViewports(model, views.all)),
-        code: withStarterCode(model.testcase, code.value),
+        code: testcaseCode(model.testcase, code.value),
         requirements: requirements.value,
       });
       return true;
@@ -423,7 +423,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
     try {
       const answer = await runtime.request("validate", {
         testcase: asJson(editor.value.model.testcase),
-        code: withStarterCode(editor.value.model.testcase, code.value),
+        code: testcaseCode(editor.value.model.testcase, code.value),
         requirements: requirements.value,
       });
       if (mine !== validations) return;
@@ -667,7 +667,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       path: target.path,
       testcase: asJson(model.testcase),
       layout: asJson(layoutWithViewports(model, views.all)),
-      code: withStarterCode(model.testcase, files),
+      code: testcaseCode(model.testcase, files),
       // An empty list takes `requirements.txt` out of the file.
       requirements: listed,
       ...(sent === undefined ? {} : { screenshots: sent.map(sentScreenshot) }),
@@ -995,7 +995,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
 
   async function openInIde(file: string, line: number): Promise<void> {
     if (session === undefined || location === null) return;
-    await session.openInIde(withStarterCode(editor.value.model.testcase, code.value), file, line);
+    await session.openInIde(testcaseCode(editor.value.model.testcase, code.value), file, line);
   }
 
   async function useSession(next: RuntimeSession | undefined): Promise<void> {

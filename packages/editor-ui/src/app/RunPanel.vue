@@ -25,6 +25,8 @@ const props = defineProps<{
   run: RunState | undefined;
   /** The test case as it is now: it gives the names of the calls. */
   model: TestcaseModel;
+  /** The IDE of the settings (`debug.ide`): it says how the user attaches it to a run that waits. */
+  ide?: string | undefined;
   /** The report of the run can be opened now: nothing else is going on. */
   replayable?: boolean;
   /**
@@ -50,9 +52,22 @@ const state = computed((): string => {
       return t("run.panel.starting");
     case "running":
       if (run.attach !== undefined) {
-        const { file, line, port } = run.attach;
-        const wait = t("run.panel.attach", { file, line: String(line), port: String(port) });
-        return run.attach.notOpened === true ? `${wait} ${t("run.panel.ide_not_opened")}` : wait;
+        // The file as the test case names it, without the folder where the IDE has it.
+        const file = run.attach.file.replaceAll("\\", "/").replace(/^.*\/(?=code\/)/, "");
+        const place = { file, line: String(run.attach.line), port: String(run.attach.port) };
+        if (run.attach.notOpened === true) {
+          return `${t("run.panel.attach", place)} ${t("run.panel.ide_not_opened")}`;
+        }
+        switch (props.ide) {
+          case "vscode":
+            return t("run.panel.attach_code", { ...place, ide: t("settings.debug.ide_vscode") });
+          case "cursor":
+            return t("run.panel.attach_code", { ...place, ide: t("settings.debug.ide_cursor") });
+          case "pycharm":
+            return t("run.panel.attach_pycharm", place);
+          default:
+            return t("run.panel.attach", place);
+        }
       }
       if (run.paused === undefined || run.paused.reason === "until") return t("run.panel.running");
       return run.paused.reason === "code_breakpoint"

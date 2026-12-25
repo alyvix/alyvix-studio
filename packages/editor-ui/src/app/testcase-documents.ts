@@ -31,23 +31,30 @@ const STARTER_CODE: Readonly<Record<string, string>> = {
   "code.script": '"""Runs when the flow reaches this node."""\n',
 };
 
+/** The file of a node: a Python file of `code` itself. The modules of `code/lib` are shared. */
+const NODE_FILE = /^code\/[^/]+\.py$/;
+
 /**
- * The code files, with a starter file for every code node that has none: a code node that was
- * just added is not a problem of the test case.
+ * The code files that the test case has now, from the ones the editor keeps. A code node without
+ * a file gets a starter file: a code node that was just added is not a problem of the test case.
+ * The file of a node that is gone, or that is no code node any more, is left out: the editor
+ * keeps it, so that an undo brings the node back with its code, but it is not saved, not run and
+ * not shown in the IDE.
  */
-export function withStarterCode(
+export function testcaseCode(
   testcase: Pick<Testcase, "graphs" | "functions">,
   code: CodeFiles,
 ): CodeFiles {
-  const added: Record<string, string> = {};
+  const ofNodes: Record<string, string> = {};
   for (const graph of [...Object.values(testcase.graphs), ...Object.values(testcase.functions)]) {
     for (const node of graph.nodes) {
       const starter = STARTER_CODE[node.type];
       const path = `code/${node.id}.py`;
-      if (starter !== undefined && code[path] === undefined) added[path] = starter;
+      if (starter !== undefined) ofNodes[path] = code[path] ?? starter;
     }
   }
-  return { ...added, ...code };
+  const shared = Object.entries(code).filter(([path]) => !NODE_FILE.test(path));
+  return { ...ofNodes, ...Object.fromEntries(shared) };
 }
 
 /** One finding of the validation of the runtime: `problem` of the session protocol. */

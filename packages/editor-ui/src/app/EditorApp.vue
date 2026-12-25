@@ -90,7 +90,7 @@ import ServerRunsDialog from "./ServerRunsDialog.vue";
 import ServerSaveDialog from "./ServerSaveDialog.vue";
 import SettingsView from "./SettingsView.vue";
 import { actionOf, shortcutsOf, type ShortcutAction } from "./shortcuts.js";
-import { withStarterCode, type Problem } from "./testcase-documents.js";
+import { testcaseCode, type Problem } from "./testcase-documents.js";
 import { graphOfProblem, useTestcaseFile } from "./testcase-file.js";
 import { pictureKey } from "./views.js";
 import { useTestcaseInspector } from "./testcase-inspector.js";
@@ -105,6 +105,10 @@ const settings = ref<JsonObject | null>(null);
 const settingsOpen = ref(false);
 const rendering = computed(() => canvasRendering(settings.value));
 const shortcuts = computed(() => shortcutsOf(settings.value?.["editor.shortcuts"]));
+const ideSetting = computed(() => {
+  const ide = settings.value?.["debug.ide"];
+  return typeof ide === "string" ? ide : undefined;
+});
 
 /** The panel of the assistant is open; it is made the first time it opens, and then kept. */
 const assistantOpen = ref(false);
@@ -369,7 +373,7 @@ const NO_LINES: ReadonlySet<number> = new Set();
 const codeText = computed(() =>
   codeTab.value === undefined
     ? ""
-    : (withStarterCode(model.value.testcase, code.value)[codeTab.value.file] ?? ""),
+    : (testcaseCode(model.value.testcase, code.value)[codeTab.value.file] ?? ""),
 );
 /** The node of the code tab, when the tab is the code of a node. */
 const codeTabNode = computed(() => {
@@ -911,7 +915,7 @@ async function startRecording(url: string, waitForUser: boolean): Promise<void> 
 /** The tools of the assistant work on what the window has: its test case, run and recorder. */
 const assistantHost = editorAssistantHost({
   model: () => editor.value.model,
-  code: () => withStarterCode(editor.value.model.testcase, code.value),
+  code: () => testcaseCode(editor.value.model.testcase, code.value),
   writeCode: (files) => {
     for (const [path, text] of Object.entries(files)) file.changeCode(path, text);
   },
@@ -919,7 +923,7 @@ const assistantHost = editorAssistantHost({
     new Promise((resolve) => {
       review.value = {
         proposal,
-        code: withStarterCode(proposal.before.testcase, code.value),
+        code: testcaseCode(proposal.before.testcase, code.value),
         answer: (accepted) => {
           review.value = undefined;
           resolve(accepted);
@@ -1892,6 +1896,7 @@ onBeforeUnmount(() => {
         <RunPanel
           :model="model"
           :run="runState"
+          :ide="ideSetting"
           :replayable="hasRuntime && !running && !recording && !busy"
           :picture-off="pictureOff"
           @choose="showProblem"

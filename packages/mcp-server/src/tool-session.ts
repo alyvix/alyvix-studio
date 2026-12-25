@@ -44,7 +44,7 @@ import {
   savedScreenshots,
   sentScreenshot,
   updatePins,
-  withStarterCode,
+  testcaseCode,
   type Opened,
   type RecordingPlace,
   type RunState,
@@ -199,7 +199,7 @@ export class ToolSession implements AssistantHost {
     const runtime = await this.connection();
     const answer = await runtime.request("validate", {
       testcase: asJson(model.testcase),
-      code: withStarterCode(model.testcase, code),
+      code: testcaseCode(model.testcase, code),
       requirements: this.open?.requirements ?? "",
     });
     const updated = this.followCodePins(model, answer["code_pins"]);
@@ -327,7 +327,7 @@ export class ToolSession implements AssistantHost {
       path: target,
       testcase: asJson(model.testcase),
       layout: asJson(model.layout),
-      code: withStarterCode(model.testcase, open.code),
+      code: testcaseCode(model.testcase, open.code),
       requirements: open.requirements,
       screenshots: sent.map(sentScreenshot),
       // A new test case has an identity of its own and nothing of the last file loaded.

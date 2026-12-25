@@ -17,7 +17,7 @@ import {
   type UnsavedAnswer,
 } from "../host/index.js";
 import { createTranslator } from "../i18n/index.js";
-import { problemsOf, savedScreenshots, withStarterCode } from "./testcase-documents.js";
+import { problemsOf, savedScreenshots, testcaseCode } from "./testcase-documents.js";
 import {
   graphOfProblem,
   layoutWithViewports,
@@ -39,10 +39,17 @@ const index = (): JsonObject => fixture("assets/screenshots/index.json");
 const translator = createTranslator();
 const t = (key: string, values: Record<string, string> = {}): string => translator.t(key, values);
 
+/** portal_login with a script node, n7: the node of the code file that these tests change. */
+const withScript = (): JsonObject => {
+  const testcase = fixture("testcase.json") as { graphs: { main: { nodes: JsonObject[] } } };
+  testcase.graphs.main.nodes.push({ id: "n7", type: "code.script" });
+  return testcase;
+};
+
 const portalLogin = (): JsonObject => ({
   kind: "testcase",
   manifest: {},
-  testcase: fixture("testcase.json"),
+  testcase: withScript(),
   layout: fixture("layout.json"),
   screenshots: index(),
   code: { "code/n7.py": "print(1)\n" },
@@ -913,7 +920,7 @@ describe("useTestcaseFile", () => {
     const found: FoundRecoveryCopy = {
       name: "portal_login",
       location: { kind: "file", path: "C:\\cases\\portal_login.alyvix" },
-      testcase: fixture("testcase.json"),
+      testcase: withScript(),
       layout: fixture("layout.json"),
       code: { "code/n7.py": "print(2)\n" },
       requirements: "requests==2.32.3\n",
@@ -1120,8 +1127,25 @@ test("a code node without a file gets a starter file, and a file that is there i
       },
     },
   };
-  const code = withStarterCode(testcase, { "code/n3.py": "kept" });
+  const code = testcaseCode(testcase, { "code/n3.py": "kept" });
   expect(Object.keys(code).sort()).toEqual(["code/n2.py", "code/n3.py", "code/n9.py"]);
   expect(code["code/n2.py"]).toContain("@node\ndef run(ctx):");
   expect(code["code/n3.py"]).toBe("kept");
+
+  // The file of a node that was deleted (n8), or that is no code node (n1), is not of the test
+  // case any more. A shared module and the settings of pytest are.
+  const kept = {
+    "code/n3.py": "kept",
+    "code/lib/tools.py": "shared",
+    "code/pytest.ini": "[pytest]",
+  };
+  const now = testcaseCode(testcase, { ...kept, "code/n8.py": "gone", "code/n1.py": "gone" });
+  expect(Object.keys(now).sort()).toEqual([
+    "code/lib/tools.py",
+    "code/n2.py",
+    "code/n3.py",
+    "code/n9.py",
+    "code/pytest.ini",
+  ]);
+  expect(now).toMatchObject(kept);
 });

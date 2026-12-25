@@ -19,7 +19,7 @@ import { changedPins, codePinsOf } from "../app/code-pins.js";
 import { anchorOf } from "../app/record-nodes.js";
 import { isActive, type RunState } from "../app/run-record.js";
 import { runResult } from "../app/run-result.js";
-import { asJson, problemsOf, withStarterCode } from "../app/testcase-documents.js";
+import { asJson, problemsOf, testcaseCode } from "../app/testcase-documents.js";
 import { HostError, type JsonObject, type RuntimeSession } from "../host/index.js";
 
 /** What the window gives the host of the tools. */
@@ -115,7 +115,7 @@ export function editorAssistantHost(window: EditorWindow): AssistantHost {
     try {
       answer = await runtime.request("validate", {
         testcase: asJson(model.testcase),
-        code: withStarterCode(model.testcase, code),
+        code: testcaseCode(model.testcase, code),
         requirements: window.requirements(),
       });
     } catch (error) {

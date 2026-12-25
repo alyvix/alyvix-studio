@@ -19,7 +19,9 @@ runtime. The line under the field says which Python is in use, and why.
 
 **IDE for breakpoints in code files**: the program that opens when a debug run stops on a line of
 a code node (see [chapter 5](05-run-and-debug.md)): **Visual Studio Code**, **Cursor**,
-**PyCharm**, **Other, with a command**, or **None: show the file in its folder**.
+**PyCharm**, **Other, with a command**, or **None: show the file in its folder**. Studio finds
+the three IDEs it knows where their installers put them. For an IDE in another place, choose
+**Other, with a command** and write the whole path of its program.
 
 ## Editor, Recorder and Advanced
 

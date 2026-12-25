@@ -33,6 +33,7 @@ import {
 } from "../shared/ipc.js";
 import {
   ideCommand,
+  installedLaunchers,
   startIde,
   workspaceFolder,
   writeAttachConfiguration,
@@ -823,7 +824,7 @@ export function registerHostHandlers(
     if (!(await openInIde({ workspace, file: path, line }, settings.values))) {
       throw new HostError(
         "ide_not_opened",
-        "Studio could not open your IDE. Check the IDE in the settings, then try again.",
+        'Studio could not start your IDE: its program was not found on this computer. In the settings, under Debug, choose "Other, with a command" and write the whole path of the program.',
       );
     }
     return null;
@@ -1253,7 +1254,7 @@ async function showInIde(
   const inside = relative(workspace, file);
   if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return false;
   try {
-    await writeAttachConfiguration(workspace, port);
+    await writeAttachConfiguration(workspace, port, String(values["debug.ide"]));
   } catch (error) {
     console.error("The attach configuration of a breakpoint could not be written.", error);
     return false;
@@ -1265,15 +1266,19 @@ async function showInIde(
  * Opens a code file of the workspace on a line, in the IDE of the settings; without an IDE the
  * file is shown in its folder. False when the command of the IDE could not start.
  */
-function openInIde(stop: CodeStop, values: JsonObject): Promise<boolean> {
-  const command = ideCommand(
-    String(values["debug.ide"]),
-    String(values["debug.ide_command"]),
-    stop,
-  );
-  if (command !== null) return startIde(command);
-  shell.showItemInFolder(stop.file);
-  return Promise.resolve(true);
+async function openInIde(stop: CodeStop, values: JsonObject): Promise<boolean> {
+  const ide = String(values["debug.ide"]);
+  const command = ideCommand(ide, String(values["debug.ide_command"]), stop);
+  if (command === null) {
+    shell.showItemInFolder(stop.file);
+    return true;
+  }
+  if (await startIde(command)) return true;
+  // The command is not on the search path: the IDE may be where its installer puts it.
+  for (const launcher of await installedLaunchers(ide)) {
+    if (await startIde([launcher, ...command.slice(1)])) return true;
+  }
+  return false;
 }
 
 /**

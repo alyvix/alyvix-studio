@@ -100,8 +100,25 @@ Debugging runs the test case and stops it before chosen nodes, so you can look a
 To stop the run before the first node, turn on **Wait before the first node** in the dialog of
 **Debug**.
 
-In the code of a code node, click left of a line number (or press Control+F8) to set a
-breakpoint on a line. When the run stops there, Studio opens the code in your IDE (see
-[chapter 10](10-settings.md#debug)).
+### Breakpoints in the code of a node
+
+Studio does not debug Python code itself: your IDE does. A breakpoint on a line of code tells
+the run where to wait for the IDE.
+
+1. Choose your IDE in the settings (see [chapter 10](10-settings.md#debug)).
+2. In the code of a code node, click left of a line number (or press Control+F8) to set a
+   breakpoint on the line.
+3. Click **Debug**. When the run reaches the line, it waits, and Studio opens the code in your
+   IDE on that line. The **Run** tab says what to do next.
+4. In the IDE, start the configuration **Alyvix: attach to the run** that Studio prepared: F5
+   in Visual Studio Code and Cursor, the Debug button (Shift+F9) in PyCharm. The IDE stops on
+   the line: look at the values, step, and let the code go on from there.
+
+The IDE stays attached until you close Studio or end its debug session, so you start the
+configuration only once: the next debug runs stop in the IDE directly. A run started with
+**Run** never stops in the IDE, also when the IDE is still attached.
+
+The code that the IDE shows is a copy of the code of the test case. What you save there comes
+back into Studio.
 
 Next: [the reports of runs](06-reports.md).

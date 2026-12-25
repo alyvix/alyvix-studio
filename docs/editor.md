@@ -579,7 +579,9 @@ A node is never born as a problem, except for a name that the user must choose. 
 (`packages/graph-model/src/start-config.ts`: a Literal is an empty text, a Python code node has no
 pins; a setting that names a variable or a function starts empty, and the validation says that it
 is missing until the user chooses one), and a code node without a file gets a starter file when the test case is checked or saved
-(`withStarterCode` in `testcase-documents.ts`). A setting that names a variable or a parameter is a list
+(`testcaseCode` in `testcase-documents.ts`). The same function leaves out the code file of a node
+that was deleted: the editor keeps the text, so that an undo brings the node back with its code,
+but the file is not saved, not run and not shown in the IDE. A setting that names a variable or a parameter is a list
 of the ones the outline has, the type of a Literal is a list of types and its value has the editor
 of that type. On the canvas the type line of such a node shows the name or the value ("Set variable:
 retries"), and every pin has a hint with its type and where it can be connected.

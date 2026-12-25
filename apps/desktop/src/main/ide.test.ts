@@ -1,11 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { ideCommand, startIde, workspaceFolder, writeAttachConfiguration } from "./ide.js";
+import {
+  ideCommand,
+  installedLaunchers,
+  startIde,
+  workspaceFolder,
+  writeAttachConfiguration,
+} from "./ide.js";
 
 let folder: string;
 
@@ -65,9 +71,37 @@ test("no IDE, or no command for another one: there is nothing to start", () => {
   expect(ideCommand("other", "  ", stop)).toBeNull();
 });
 
+/** An empty file at a path under the test folder, with the folders that lead to it. */
+async function launcher(...parts: string[]): Promise<string> {
+  const path = join(folder, ...parts);
+  await mkdir(join(path, ".."), { recursive: true });
+  await writeFile(path, "");
+  return path;
+}
+
+test("an IDE that is not on the search path is found where its installer puts it", async () => {
+  const env = { LOCALAPPDATA: join(folder, "local"), ProgramFiles: join(folder, "programs") };
+  // The installer of PyCharm names the folder after the version: the newest one comes first.
+  const older = await launcher("programs", "JetBrains", "PyCharm 2025.3", "bin", "pycharm64.exe");
+  const newer = await launcher("programs", "JetBrains", "PyCharm 2026.1.2", "bin", "pycharm64.exe");
+  await launcher("programs", "JetBrains", "IntelliJ IDEA 2026.1", "bin", "idea64.exe");
+  const code = await launcher("local", "Programs", "Microsoft VS Code", "bin", "code.cmd");
+  expect(await installedLaunchers("pycharm", "win32", env, folder)).toEqual([newer, older]);
+  expect(await installedLaunchers("vscode", "win32", env, folder)).toEqual([code]);
+  expect(await installedLaunchers("cursor", "win32", env, folder)).toEqual([]);
+  // The command of the user is used as it is: Studio looks nowhere for it.
+  expect(await installedLaunchers("other", "win32", env, folder)).toEqual([]);
+
+  // On macOS the applications of the user are looked into, and the scripts of the Toolbox.
+  const ofUser = await launcher("Applications", "PyCharm CE.app", "Contents", "MacOS", "pycharm");
+  const toolbox = join("Library", "Application Support", "JetBrains", "Toolbox", "scripts");
+  const script = await launcher(toolbox, "pycharm");
+  expect(await installedLaunchers("pycharm", "darwin", {}, folder)).toEqual([script, ofUser]);
+});
+
 test("the attach configuration of the workspace has the port of the debug server", async () => {
-  await writeAttachConfiguration(folder, 50712);
-  await writeAttachConfiguration(folder, 50999);
+  await writeAttachConfiguration(folder, 50712, "vscode");
+  await writeAttachConfiguration(folder, 50999, "cursor");
   const launch: unknown = JSON.parse(
     await readFile(join(folder, ".vscode", "launch.json"), "utf8"),
   );
@@ -76,6 +110,18 @@ test("the attach configuration of the workspace has the port of the debug server
       { type: "debugpy", request: "attach", connect: { host: "127.0.0.1", port: 50999 } },
     ],
   });
+});
+
+test("PyCharm gets a run configuration that attaches to the port, with the paths as they are", async () => {
+  const workspace = join(folder, "this & that");
+  await mkdir(workspace);
+  await writeAttachConfiguration(workspace, 50712, "pycharm");
+  await writeAttachConfiguration(workspace, 50999, "pycharm");
+  const written = await readFile(join(workspace, ".run", "Alyvix attach.run.xml"), "utf8");
+  expect(written).toContain('name="Alyvix: attach to the run" type="PythonDapAttachConfiguration"');
+  expect(written).toContain('<option name="remoteAddress" value="127.0.0.1:50999" />');
+  const root = `${folder.replaceAll("\\", "/")}/this &#38; that`;
+  expect(written).toContain(`<mapping local="${root}" remote="${root}" />`);
 });
 
 test("a command that cannot start, or that fails at once, is told apart from one that starts", async () => {
