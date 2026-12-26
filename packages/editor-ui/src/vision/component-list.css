@@ -257,3 +257,44 @@
   background: var(--cds-interactive-01);
   pointer-events: none;
 }
+
+/* The question before a change removes connections: over the picture, which stays visible. */
+.vision-editor__question {
+  position: absolute;
+  z-index: 3;
+  top: var(--cds-spacing-07);
+  left: 50%;
+  display: grid;
+  gap: var(--cds-spacing-05);
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100% - 4rem);
+  overflow: auto;
+  padding: var(--cds-spacing-05);
+  border: 1px solid var(--cds-ui-03);
+  background: var(--cds-ui-01);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 30%);
+  transform: translateX(-50%);
+}
+
+.vision-editor__question-title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.vision-editor__question-list {
+  margin: var(--cds-spacing-03) 0;
+  padding-left: var(--cds-spacing-05);
+  list-style: disc;
+}
+
+.vision-editor__question-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--cds-spacing-03);
+}
+
+.vision-editor__question p,
+.vision-editor__question li {
+  font-size: 0.875rem;
+}

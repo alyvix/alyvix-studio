@@ -164,14 +164,15 @@ test("a vision node shows the pins of a sub when the sub says so, or when they h
     position: { x: 0, y: 0 },
   };
   expect(editor.execute(vision).ok).toBe(true);
-  const fixed = ["found", "main_rect", "main_point", "sub_rects", "sub_points", "sub_texts"];
-  expect(shownPins()).toEqual([...fixed, "measure", "b_rect", "b_point", "b_text"]);
+  const fixed = ["found", "main_area", "main_point", "sub_areas", "sub_points", "sub_scraped"];
+  expect(shownPins()).toEqual([...fixed, "measure", "b_area", "b_point"]);
 
   add(editor, "click", "vision.click_at");
   const wire = connectCommands(mainOf(editor), link("v.a_point", "click.point"));
   expect(editor.execute(...wire).ok).toBe(true);
-  // The pins keep the order of the descriptor: the rectangles, the points, the texts.
-  expect(shownPins()).toEqual([...fixed, "measure", "b_rect", "a_point", "b_point", "b_text"]);
+  // The pins keep the order of the descriptor: the areas, then the points. A rectangle has
+  // no text, so no pin of a text.
+  expect(shownPins()).toEqual([...fixed, "measure", "b_area", "a_point", "b_point"]);
 });
 
 test("a data input without an edge carries the small editor of its literal", () => {

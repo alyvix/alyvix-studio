@@ -13,11 +13,13 @@ import {
   clickHereCommands,
   componentsOf,
   hiddenPins,
+  lostConnections,
   newImageComponent,
   typeHereCommands,
   VISION_OBJECT,
   type VisionComponent,
 } from "./components.js";
+import { withType } from "./component-list.js";
 import { withDrawn, without } from "./surface.js";
 
 const main: GraphRef = { kind: "event", id: "main" };
@@ -116,14 +118,59 @@ test("the canvas leaves out the pins of a sub that is not shown as pins, unless 
     index === 2 ? { ...component, expose_pins: true } : component,
   );
   const node: Node = { id: "n2", type: VISION_OBJECT, config: { components: shown } };
-  expect([...hiddenPins(node)]).toEqual(["c2_rect", "c2_point", "c2_text"]);
+  expect([...hiddenPins(node)]).toEqual(["c2_area", "c2_point", "c2_scraped", "c2_extracted"]);
   expect(hiddenPins({ id: "n3", type: "web.click" }).size).toBe(0);
 
   // The pins are in the model whether they are shown or not.
   const editor = withVisionNode({ components: shown });
   const pins = editor.model.graph(main)?.pins("n2");
   const outputs = pins?.found === true ? pins.pins.map(({ id }) => id) : [];
-  expect(outputs).toEqual(expect.arrayContaining(["c2_rect", "c2_point", "c3_text"]));
+  expect(outputs).toEqual(expect.arrayContaining(["c2_area", "c2_point", "c3_area"]));
+  // An image has no text: only a text sub has the outputs of what it read.
+  expect(outputs).not.toContain("c3_scraped");
+});
+
+test("a sub that is no longer a text loses the text it read, and the connection of it", () => {
+  const create = newImageComponent("n2");
+  const alone = withDrawn([], { x: 100, y: 80, width: 40, height: 20 }, picture, create);
+  const images = withDrawn(alone, { x: 300, y: 200, width: 30, height: 30 }, picture, create);
+  const components = withType(images, 1, "text", "n2", picture);
+  const editor = withVisionNode({ components });
+  const graph = (): GraphView => {
+    const found = editor.model.graph(main);
+    if (found === undefined) throw new Error("The graph is missing.");
+    return found;
+  };
+  const wired = editor.execute(
+    {
+      type: "add_node",
+      graph: main,
+      node: { id: "n3", type: "vision.type_keys" },
+      position: { x: 400, y: 200 },
+    },
+    {
+      type: "add_node",
+      graph: main,
+      node: { id: "n4", type: "vision.click_at" },
+      position: { x: 400, y: 400 },
+    },
+    { type: "connect", graph: main, from: ["n2", "c2_scraped"], to: ["n3", "text"] },
+    { type: "connect", graph: main, from: ["n2", "c2_point"], to: ["n4", "point"] },
+  );
+  expect(wired.ok).toBe(true);
+  const before = graph();
+  expect(lostConnections(before, before, "n2")).toEqual([]);
+
+  const asImage = editor.execute({
+    type: "update_node",
+    graph: main,
+    node: "n2",
+    changes: { config: { components: withType(components, 1, "image", "n2", picture) } },
+  });
+  expect(asImage.ok).toBe(true);
+  // The point of the sub is still there, so its connection stays.
+  expect(lostConnections(before, graph(), "n2")).toEqual([{ pin: "c2_scraped", to: "n3" }]);
+  expect(lostConnections(before, undefined, "n2")).toHaveLength(2);
 });
 
 test("add click here: a click node beside the vision node, wired to the point, in one step", () => {

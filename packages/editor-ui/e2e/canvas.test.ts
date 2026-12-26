@@ -447,7 +447,7 @@ describe("a small graph", () => {
     await page.waitForSelector(node("n4"));
     const subs = await page.textContent(`${node("n4")} [data-test="node-subs"]`);
     expect(subs?.trim()).toBe("Subs: 2");
-    for (const shown of ["main_point", "b_rect", "b_point", "b_text"]) {
+    for (const shown of ["main_point", "b_area", "b_point"]) {
       expect(await countOf(page, pin("n4", "output", shown)), shown).toBe(1);
     }
     expect(await countOf(page, pin("n4", "output", "a_point"))).toBe(0);

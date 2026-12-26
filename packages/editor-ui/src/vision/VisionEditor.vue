@@ -3,7 +3,14 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import type { Command, GraphRef, TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
+import {
+  applyCommand,
+  nodeName,
+  type Command,
+  type GraphRef,
+  type TestcaseEditor,
+  type TestcaseModel,
+} from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import {
   computed,
@@ -35,6 +42,7 @@ import ComponentList from "./ComponentList.vue";
 import {
   clickHereCommands,
   componentsOf,
+  lostConnections,
   newImageComponent,
   typeHereCommands,
   type VisionComponent,
@@ -48,9 +56,11 @@ import VisionSurface from "./VisionSurface.vue";
 // The drawing surface of one `vision.object` node of the test case, in the place of the canvas:
 // the definition screenshot of the node with its components on it, the list of the components
 // next to it and the settings of the selected one. Each finished gesture on the surface, each
-// action of the list and each setting is one step of the undo list of the editor. With a runtime
-// the picture gets the proposals of the rectangle finder, and "test now" tries the components
-// before the test case is saved.
+// action of the list and each setting is one step of the undo list of the editor. A change that
+// would take a connection away from the node (a sub that is no longer a text loses the text it
+// read) is asked first: nothing is removed without the user saying so. With a runtime the picture
+// gets the proposals of the rectangle finder, and "test now" tries the components before the test
+// case is saved.
 
 const props = withDefaults(
   defineProps<{
@@ -184,6 +194,55 @@ function run(...commands: Command[]): void {
   if (!result.ok) emit("refused", result.message);
 }
 
+/** A change that waits for the answer of the user: it takes these connections away. */
+const question = shallowRef<{
+  readonly commands: readonly Command[];
+  readonly lost: readonly { readonly pin: string; readonly node: string }[];
+}>();
+/** Grows when the user keeps things as they are: the settings show the old values again. */
+const kept = ref(0);
+const questionId = useId();
+
+/**
+ * Asks before a change of the components that would take connections away: an output of this
+ * node that the change removes, and the node it is connected to, in the words of the user. False
+ * when the change takes nothing away (or the editor would refuse it anyway): there is no question
+ * then, and the caller makes the change.
+ */
+function asked(commands: readonly Command[]): boolean {
+  const before = model.value.graph(props.graph);
+  if (before === undefined) return false;
+  let after = model.value;
+  for (const command of commands) {
+    const outcome = applyCommand(after, command, props.editor.options);
+    if (!outcome.ok) return false;
+    after = outcome.model;
+  }
+  const lost = lostConnections(before, after.graph(props.graph), props.node).map(({ pin, to }) => {
+    const other = before.node(to);
+    return {
+      pin: pin.replaceAll("_", " "),
+      node: other === undefined ? to : nodeName(before, other),
+    };
+  });
+  if (lost.length === 0) return false;
+  question.value = { commands, lost };
+  void nextTick(() =>
+    root.value?.querySelector<HTMLElement>('[data-test="vision-connections-keep"]')?.focus(),
+  );
+  return true;
+}
+
+/** The answer to the question: make the change with what it removes, or leave everything. */
+function answer(change: boolean): void {
+  const waiting = question.value;
+  question.value = undefined;
+  if (waiting === undefined) return;
+  if (change) run(...waiting.commands);
+  else kept.value += 1;
+  focusPicture();
+}
+
 function updated(next: readonly VisionComponent[]): Command[] {
   const node = found.value;
   if (node === undefined || next === components.value) return [];
@@ -209,7 +268,8 @@ function reuse(id: string): void {
 }
 
 function changed(next: readonly VisionComponent[]): void {
-  run(...updated(next));
+  const commands = updated(next);
+  if (!asked(commands)) run(...commands);
 }
 
 /** A gesture on the picture: a rectangle with a preset whose box changed takes it again. */
@@ -221,7 +281,9 @@ function drawn(next: readonly VisionComponent[]): void {
 /** A change of the settings; false when the node refused it, so the field says so. */
 function written(next: readonly VisionComponent[]): boolean {
   const commands = updated(next);
-  return !props.readOnly && commands.length > 0 && props.editor.execute(...commands).ok;
+  if (props.readOnly || commands.length === 0) return false;
+  // With a question the field is not wrong: the question says what the change removes.
+  return asked(commands) || props.editor.execute(...commands).ok;
 }
 
 /** The keyboard goes to the picture, which draws a new component on free space. */
@@ -393,10 +455,12 @@ async function test(onPicture: boolean): Promise<void> {
   }
 }
 
-// The next change of the node clears what the last test found.
+// The next change of the node clears what the last test found, and a question about a change of
+// the node as it was.
 watch(found, () => {
   tested.value = undefined;
   testFailure.value = "";
+  question.value = undefined;
 });
 
 onBeforeUnmount(() => emit("notice", ""));
@@ -410,7 +474,7 @@ onBeforeUnmount(() => emit("notice", ""));
       :class="{ 'vision-editor__parts--folded': !listShown }"
     >
       <VisionSurface
-        :inert="sourcesShown"
+        :inert="sourcesShown || question !== undefined"
         :src="shots?.pictureOf(screenshot)"
         :size="{ width: screenshot.width, height: screenshot.height }"
         :components="components"
@@ -430,7 +494,7 @@ onBeforeUnmount(() => emit("notice", ""));
         @picture="image = $event"
         @close="emit('close')"
       />
-      <div class="vision-editor__side" :inert="sourcesShown">
+      <div class="vision-editor__side" :inert="sourcesShown || question !== undefined">
         <div class="vision-editor__tools">
           <cv-button
             kind="secondary"
@@ -499,7 +563,7 @@ onBeforeUnmount(() => emit("notice", ""));
         />
         <ComponentSettings
           v-if="settingsShown"
-          :key="selected ?? ''"
+          :key="`${selected ?? ''} ${kept}`"
           :inert="readOnly"
           :components="components"
           :index="selectedIndex"
@@ -511,6 +575,41 @@ onBeforeUnmount(() => emit("notice", ""));
     <p v-else-if="components === null" class="vision-surface__missing" data-test="vision-missing">
       {{ t("vision.not_readable") }}
     </p>
+    <div
+      v-if="question !== undefined"
+      class="vision-editor__question"
+      role="alertdialog"
+      data-test="vision-connections"
+      :aria-labelledby="`${questionId}-title`"
+      :aria-describedby="`${questionId}-text`"
+      @keydown.esc.stop.prevent="answer(false)"
+    >
+      <h2 :id="`${questionId}-title`" class="vision-editor__question-title">
+        {{ t("vision.connections.title") }}
+      </h2>
+      <div :id="`${questionId}-text`">
+        <p>{{ t("vision.connections.why") }}</p>
+        <ul class="vision-editor__question-list">
+          <li v-for="(lost, index) in question.lost" :key="index" data-test="vision-connection">
+            {{ t("vision.connections.one", lost) }}
+          </li>
+        </ul>
+        <p>{{ t("vision.connections.undo") }}</p>
+      </div>
+      <div class="vision-editor__question-buttons">
+        <cv-button
+          kind="secondary"
+          size="sm"
+          data-test="vision-connections-keep"
+          @click="answer(false)"
+        >
+          {{ t("vision.connections.keep") }}
+        </cv-button>
+        <cv-button kind="danger" size="sm" data-test="vision-connections-go" @click="answer(true)">
+          {{ t("vision.connections.go") }}
+        </cv-button>
+      </div>
+    </div>
     <PictureSources
       v-if="sourcesShown"
       :model="model"

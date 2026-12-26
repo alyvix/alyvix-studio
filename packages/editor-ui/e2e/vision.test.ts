@@ -19,6 +19,8 @@ const MENU = '[data-test="node-menu"]';
 // macOS has Command where the other systems have Control.
 const MAIN = process.platform === "darwin" ? "Meta" : "Control";
 const HINT = '[data-test="vision-hint"]';
+/** The button of the question that makes a change with its connections removed. */
+const GO = '[data-test="vision-connections-go"]';
 
 let application: ElectronApplication | undefined;
 let errors: string[] = [];
@@ -241,12 +243,15 @@ test("the menu of a row opens with the right button and with the keyboard, and d
     "n2.then>n3.in",
   ]);
   await choose("main");
+  // As the main, the sub has no point of its own: the editor asks before that edge goes away.
+  await page.click(GO);
   expect(await ids(page)).toEqual(["c4", "c2", "c1", "c3"]);
-  // The sub is the main now: the edge of its point went away in the same step.
+  // The edge went away in the same step as the change.
   expect(await ask(page, (vision) => vision.edges())).toEqual(["n2.then>n3.in"]);
   expect(await ask(page, (vision) => vision.undo())).toBe(true);
   expect(await ask(page, (vision) => vision.edges())).toHaveLength(2);
   await choose("main");
+  await page.click(GO);
   await choose("remove_all");
   expect(await ids(page)).toEqual([]);
   expect(await ask(page, (vision) => vision.undo())).toBe(true);
@@ -481,6 +486,61 @@ test("the settings of the selected component change it one step at a time, and a
   // During a run the settings are shown and cannot be used.
   await ask(page, (vision) => vision.setReadOnly(true));
   await expect.poll(() => page.locator(SETTINGS).getAttribute("inert")).not.toBeNull();
+});
+
+test("a change that takes away a connected output asks first, and keeps everything on request", async () => {
+  const page = await start();
+  const QUESTION = '[data-test="vision-connections"]';
+  const third = () => ask(page, (vision) => vision.components()[2]);
+  const edges = () => ask(page, (vision) => vision.edges());
+  // A text sub, and a node that types the text read there.
+  await page.click(row("c3"));
+  await page.locator(LIST).focus();
+  await page.keyboard.press(`${MAIN}+T`);
+  expect(await ask(page, (vision) => vision.feed("c3_scraped", "n8"))).toBe(true);
+  const scraped = "n2.c3_scraped>n8.text";
+  expect(await edges()).toEqual([scraped]);
+
+  // An image has no text: the editor says what the change removes, and waits.
+  await page.locator(LIST).focus();
+  await page.keyboard.press(`${MAIN}+I`);
+  await page.waitForSelector(QUESTION);
+  const listed = await page
+    .locator(`${QUESTION} [data-test="vision-connection"]`)
+    .allTextContents();
+  expect(listed.map((line) => line.trim())).toEqual(["“c3 scraped”, connected to “Type keys 8”"]);
+  expect(await focused(page)).toBe("vision-connections-keep");
+  expect((await third())?.type).toBe("text");
+  // Escape keeps everything, and does not leave the picture of the node.
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.locator(QUESTION).count()).toBe(0);
+  expect((await third())?.type).toBe("text");
+  expect(await edges()).toEqual([scraped]);
+  expect(await ask(page, (vision) => vision.closes())).toBe(0);
+
+  // The change with its connections removed is one step: undo brings both back.
+  await page.keyboard.press(`${MAIN}+I`);
+  await page.click(GO);
+  await expect.poll(() => page.locator(QUESTION).count()).toBe(0);
+  expect((await third())?.type).toBe("image");
+  expect(await edges()).toEqual([]);
+  expect(await ask(page, (vision) => vision.undo())).toBe(true);
+  expect((await third())?.type).toBe("text");
+  expect(await edges()).toEqual([scraped]);
+
+  // The settings ask too: a text that no longer extracts has no extracted value. The field
+  // shows the old mode again when everything is kept.
+  await page.selectOption(setting("mode"), "extract");
+  expect(await ask(page, (vision) => vision.feed("c3_extracted", "n9"))).toBe(true);
+  await page.selectOption(setting("mode"), "read");
+  await page.waitForSelector(QUESTION);
+  expect(await page.locator(`${QUESTION} [data-test="vision-connection"]`).count()).toBe(1);
+  await page.click('[data-test="vision-connections-keep"]');
+  await expect.poll(() => page.locator(QUESTION).count()).toBe(0);
+  expect(await page.locator(setting("mode")).inputValue()).toBe("extract");
+  expect((await third())?.text?.mode).toBe("extract");
+  expect(await edges()).toEqual([scraped, "n2.c3_extracted>n9.text"]);
+  expect(await ask(page, (vision) => vision.refusals)).toEqual([]);
 });
 
 test("a rectangle takes a preset, takes it again after a gesture on the picture, and loses it to a size typed by hand", async () => {

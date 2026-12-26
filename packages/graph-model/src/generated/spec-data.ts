@@ -1033,7 +1033,7 @@ export const specSchemas: readonly Schema[] = [
           },
           from: {
             description:
-              "config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.",
+              "config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items, or with `where` for each of those items that holds its values. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.",
             enum: [
               "config_count",
               "config_items",
@@ -1046,6 +1046,22 @@ export const specSchemas: readonly Schema[] = [
           config: { description: "Name of a property of the node config.", type: "string" },
           input: { $ref: "common.schema.json#/$defs/identifier" },
           skip: { type: "integer", minimum: 1 },
+          where: {
+            description:
+              "Only the items that hold these values give a pin: an item that is an object and has every property written here with the same value. A value is a text, a boolean, or an object of texts and booleans that is compared in the same way, property by property.",
+            type: "object",
+            minProperties: 1,
+            additionalProperties: {
+              anyOf: [
+                { type: ["string", "boolean"] },
+                {
+                  type: "object",
+                  minProperties: 1,
+                  additionalProperties: { type: ["string", "boolean"] },
+                },
+              ],
+            },
+          },
           id: {
             description:
               "Id of each pin. {index} is the position from 0 (in the whole list, for config_items); {item} is the item of a list of strings; {name of a property} is that property of an item that is an object.",
@@ -1069,7 +1085,7 @@ export const specSchemas: readonly Schema[] = [
           },
           {
             if: { properties: { from: { const: "config_items" } } },
-            else: { properties: { skip: false } },
+            else: { properties: { skip: false, where: false } },
           },
           {
             if: { properties: { from: { const: "config_pins" } } },
@@ -2608,7 +2624,7 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
     nodes: [
       {
         id: "vision.object",
-        version: 1,
+        version: 2,
         title: "Vision object",
         description:
           "Finds a group drawn on a screenshot: one main and any number of subs, each an image, a rectangle or a text. It measures the time until the group appears, disappears, or both.",
@@ -2632,11 +2648,28 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
         ],
         data_outputs: [
           { id: "found", type: "boolean" },
-          { id: "main_rect", type: "rect" },
-          { id: "main_point", type: "point" },
-          { id: "sub_rects", type: "list<rect>" },
-          { id: "sub_points", type: "list<point>" },
-          { id: "sub_texts", type: "list<string>" },
+          {
+            id: "main_area",
+            type: "rect",
+            description: "The area of the picture where the main was found, whatever its type is.",
+          },
+          { id: "main_point", type: "point", description: "The interaction point of the main." },
+          {
+            id: "sub_areas",
+            type: "list<rect>",
+            description: "The area where each sub was found, in the order of the subs.",
+          },
+          {
+            id: "sub_points",
+            type: "list<point>",
+            description: "The interaction point of each sub, in the order of the subs.",
+          },
+          {
+            id: "sub_scraped",
+            type: "list<string>",
+            description:
+              "The text read in each sub, in the order of the subs, so that a position is the same sub in the three lists. A sub that is not a text has an empty entry.",
+          },
           { id: "measure", type: "measure" },
         ],
         dynamic_pins: [
@@ -2645,7 +2678,7 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
             from: "config_items",
             config: "components",
             skip: 1,
-            id: "{id}_rect",
+            id: "{id}_area",
             type: "rect",
           },
           {
@@ -2661,7 +2694,17 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
             from: "config_items",
             config: "components",
             skip: 1,
-            id: "{id}_text",
+            where: { type: "text" },
+            id: "{id}_scraped",
+            type: "string",
+          },
+          {
+            as: "data_outputs",
+            from: "config_items",
+            config: "components",
+            skip: 1,
+            where: { type: "text", text: { mode: "extract" } },
+            id: "{id}_extracted",
             type: "string",
           },
         ],
@@ -2680,7 +2723,7 @@ export const builtinNodeFiles: readonly NodeDescriptorFile[] = [
                     pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
                     maxLength: 48,
                     description:
-                      "Stable id, different for each component. A sub has the outputs <id>_rect, <id>_point and <id>_text; the text is empty when the sub is not a text.",
+                      "Stable id, different for each component. A sub has the outputs <id>_area and <id>_point; a text sub also has <id>_scraped, the text that was read, and in the mode extract <id>_extracted, the value taken from it.",
                   },
                   name: { type: "string" },
                   type: { enum: ["image", "rectangle", "text"] },

@@ -456,6 +456,14 @@
       "locale": "The picture was taken with the locale {{picture}}, but the test case uses {{run}}: the page may show other words or formats. Retake the picture, or change the locale in the browser settings of the test case.",
       "size": "The picture is {{picture}} pixels, but the viewport of the test case gives pictures of {{run}} pixels: this node fails at run time. Retake the picture, or change the viewport in the browser settings of the test case."
     },
+    "connections": {
+      "title": "This change removes connections",
+      "why": "After this change the node no longer has these outputs, and other nodes use them:",
+      "one": "“{{pin}}”, connected to “{{node}}”",
+      "undo": "If you go on, these connections are removed with the change. Undo brings them back together.",
+      "keep": "Keep everything as it is",
+      "go": "Change and remove the connections"
+    },
     "test": {
       "picture": "Test on the picture",
       "page": "Test on the page",

@@ -86,6 +86,20 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Whether an item of a config list holds the values a rule asks for (`where`): every property at
+ * the same value, an object compared property by property.
+ */
+function holds(item: unknown, wanted: unknown): boolean {
+  if (!isRecord(wanted)) return item === wanted;
+  return (
+    isRecord(item) &&
+    Object.entries(wanted).every(
+      ([name, value]) => Object.hasOwn(item, name) && holds(item[name], value),
+    )
+  );
+}
+
 /** The text of `id` or `title` of a rule, with its places filled for one pin. */
 function fill(text: string, index: number, item: unknown): string {
   return text.replace(place, (_match, name: string) => {
@@ -242,11 +256,20 @@ export class GraphView {
         if (!Array.isArray(config) || rule.id === undefined) return [];
         const id = rule.id;
         const skip = rule.skip ?? 0;
-        return config.slice(skip, skip + maxPinsOfRule).map((item: unknown, position) => ({
-          id: fill(id, skip + position, item),
-          title: rule.title === undefined ? undefined : fill(rule.title, skip + position, item),
-          type: rule.type,
-        }));
+        const { where, title, type } = rule;
+        return config
+          .slice(skip, skip + maxPinsOfRule)
+          .flatMap((item: unknown, position): RulePin[] =>
+            where !== undefined && !holds(item, where)
+              ? []
+              : [
+                  {
+                    id: fill(id, skip + position, item),
+                    title: title === undefined ? undefined : fill(title, skip + position, item),
+                    type,
+                  },
+                ],
+          );
       }
       case "config_pins": {
         if (!Array.isArray(config)) return [];

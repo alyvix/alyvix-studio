@@ -161,10 +161,20 @@ scrolls as fast as one with three; over twenty rows a filter by name or id appea
 | Menu: Add typing here              | The same click, then a Type keys node: typing goes where the focus is                                                        |
 
 The keys of the list work while the picture or the list has the keyboard, and they do not reach
-the editor behind (`Ctrl+X` is "cut" on the canvas). Every sub has the outputs `<id>_rect`,
-`<id>_point` and `<id>_text`; the node on the canvas shows them when the sub is shown as pins
-(`expose_pins`), and any of them that has an edge (`hiddenPins` in `components.ts`, used by the
-adapter of the canvas). When a sub is removed, the edges of its pins go away in the same step.
+the editor behind (`Ctrl+X` is "cut" on the canvas). Every sub has the outputs `<id>_area` and
+`<id>_point`; a text sub also has `<id>_scraped` (the text read) and, in the mode extract,
+`<id>_extracted` (the value taken out of it). An image or a rectangle has no text output. The
+node on the canvas shows the outputs of a sub when the sub is shown as pins (`expose_pins`), and
+any of them that has an edge (`hiddenPins` in `components.ts`, used by the adapter of the
+canvas).
+
+A change of the components can take an output away: a text that becomes an image, a text that
+leaves the mode extract, a removed sub. The model removes the edges of such a pin in the same
+step, so the editor asks first when one of them is connected: `lostConnections` in
+`components.ts` compares the edges of the node before and after the change (applied with
+`applyCommand`, without touching the document), and `VisionEditor.vue` lists each output with the
+node it feeds. The user keeps everything as it is, or makes the change with the connections
+removed, as one step of undo.
 
 Under the list, the **settings** of the selected component (`ComponentSettings.vue`). Each
 change is one `update_node`; a value that the config schema of the node refuses (a threshold

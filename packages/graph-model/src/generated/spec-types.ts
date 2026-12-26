@@ -387,7 +387,7 @@ export type DynamicPinRule = {
    */
   as: "data_inputs" | "data_outputs" | "exec_outputs";
   /**
-   * config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.
+   * config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items, or with `where` for each of those items that holds its values. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.
    */
   from:
     | "config_count"
@@ -405,6 +405,17 @@ export type DynamicPinRule = {
    */
   input?: string;
   skip?: number;
+  /**
+   * Only the items that hold these values give a pin: an item that is an object and has every property written here with the same value. A value is a text, a boolean, or an object of texts and booleans that is compared in the same way, property by property.
+   */
+  where?: {
+    [k: string]:
+      | string
+      | boolean
+      | {
+          [k: string]: string | boolean;
+        };
+  };
   /**
    * Id of each pin. {index} is the position from 0 (in the whole list, for config_items); {item} is the item of a list of strings; {name of a property} is that property of an item that is an object.
    */
@@ -420,7 +431,7 @@ export type DynamicPinRule = {
    */
   as: "data_inputs" | "data_outputs" | "exec_outputs";
   /**
-   * config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.
+   * config_count: the config property is a whole number N; one pin for each index from 0 to N - 1. config_items: the config property is a list; one pin for each item after the first `skip` items, or with `where` for each of those items that holds its values. config_pins: the config property is a list of pin definitions (id, type, optional description and optional flag); the pins are those. function_inputs, function_outputs: the inputs or outputs declared by a function: the one whose id is in the config property, or without `config` the function whose graph holds the node. template_names: one pin for each different ${name} in the literal value of the data input `input`, in the order of their first place; the id of the pin is the name. The input has no such pins when its value is not a literal.
    */
   from:
     | "config_count"
@@ -438,6 +449,17 @@ export type DynamicPinRule = {
    */
   input?: string;
   skip?: number;
+  /**
+   * Only the items that hold these values give a pin: an item that is an object and has every property written here with the same value. A value is a text, a boolean, or an object of texts and booleans that is compared in the same way, property by property.
+   */
+  where?: {
+    [k: string]:
+      | string
+      | boolean
+      | {
+          [k: string]: string | boolean;
+        };
+  };
   /**
    * Id of each pin. {index} is the position from 0 (in the whole list, for config_items); {item} is the item of a list of strings; {name of a property} is that property of an item that is an object.
    */

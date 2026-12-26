@@ -42,6 +42,8 @@ export interface VisionTest {
   /** The ids and types of the nodes of the main graph. */
   types(): Record<string, string>;
   undo(): boolean;
+  /** Adds the node `id`, which types what an output of n2 gives; false when refused. */
+  feed(output: string, id: string): boolean;
   /** The messages of the commands that were refused. */
   readonly refusals: string[];
   /** The keys that went on to the window, where the editor of the application takes its own. */
@@ -187,6 +189,16 @@ window.visionTest = {
   edges: () => (graph()?.edges ?? []).map(({ from, to }) => `${from.join(".")}>${to.join(".")}`),
   types: () => Object.fromEntries((graph()?.nodes ?? []).map(({ id, type }) => [id, type])),
   undo: () => editor.undo(),
+  feed: (output, id) =>
+    editor.execute(
+      {
+        type: "add_node",
+        graph: main,
+        node: { id, type: "vision.type_keys" },
+        position: { x: 400, y: 200 },
+      },
+      { type: "connect", graph: main, from: ["n2", output], to: [id, "text"] },
+    ).ok,
   refusals,
   reachedWindow,
   closes: () => closes,

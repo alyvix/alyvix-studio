@@ -91,9 +91,17 @@ the click comes right after it; otherwise connect it yourself.
 - **Add typing here** adds the same click and then a **Type keys** node, which types where the
   click put the focus.
 - To connect the place yourself, choose **Show as pins**. The node on the canvas then shows the
-  pins of that sub: its box (`_rect`), its point (`_point`) and its text (`_text`), after the id
-  of the sub. Connect the `_point` pin to the input `point` of a **Click at** or **Move to**
-  node.
+  pins of that sub, named after the id of the sub: its area on the page (`_area`) and its
+  point (`_point`). A text sub also has the text that was read there (`_scraped`), and with
+  the mode **Extract** the value taken out of that text (`_extracted`). An image or a
+  rectangle has no text, so it has no text pin. Connect the `_point` pin to the input `point`
+  of a **Click at** or **Move to** node.
+- When a change would take away a pin that is connected to another node (a text sub becomes
+  an image, a sub is removed), Studio lists the connections and asks before it removes them.
+- A test case saved by an older Alyvix names these pins `_rect` and `_text`. Studio brings
+  them to the names of today when it opens the file, and the connections follow. A node that
+  took the text of an image or of a rectangle keeps the empty text it always got, as its own
+  value.
 
 ## Settings of the recorder
 

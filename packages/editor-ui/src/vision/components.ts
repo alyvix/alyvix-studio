@@ -44,8 +44,12 @@ interface TextSettings {
   readonly extract?: (typeof TEXT_EXTRACTS)[number];
 }
 
-/** The outputs that every sub has, after its id: `<id>_rect` and so on (see the descriptor). */
-const SUB_OUTPUTS = ["rect", "point", "text"] as const;
+/**
+ * The outputs that a sub can have, after its id (see the descriptor): `<id>_area` and
+ * `<id>_point` for every sub, `<id>_scraped` for a text and `<id>_extracted` for a text in the
+ * mode extract.
+ */
+const SUB_OUTPUTS = ["area", "point", "scraped", "extracted"] as const;
 const NO_PINS: ReadonlySet<string> = new Set();
 
 export function isRect(value: unknown): value is Rect {
@@ -109,6 +113,31 @@ export function hiddenPins(node: Node): ReadonlySet<string> {
     .filter((sub) => sub.expose_pins !== true)
     .flatMap(({ id }) => SUB_OUTPUTS.map((output) => `${id}_${output}`));
   return new Set(hidden);
+}
+
+/** An output of a node that has an edge, and the node the edge goes to. */
+export interface Connection {
+  readonly pin: string;
+  readonly to: string;
+}
+
+/**
+ * The connections that a change takes away from the outputs of a node: the edges that start at
+ * a pin the node has no more in `after`. The model takes such an edge away with its pin, so the
+ * editor asks first. A sub that becomes an image, for example, loses the text it read.
+ */
+export function lostConnections(
+  before: GraphView,
+  after: GraphView | undefined,
+  node: string,
+): Connection[] {
+  const key = ({ from, to }: { from: readonly string[]; to: readonly string[] }): string =>
+    [...from, ...to].join(" ");
+  const kept = new Set((after?.edgesOfNode(node) ?? []).map(key));
+  return before
+    .edgesOfNode(node)
+    .filter((edge) => edge.from[0] === node && !kept.has(key(edge)))
+    .map(({ from, to }) => ({ pin: from[1], to: to[0] }));
 }
 
 /** How far from a vision node a node added from its list goes, to the right of it. */
