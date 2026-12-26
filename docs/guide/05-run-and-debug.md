@@ -118,6 +118,10 @@ The IDE stays attached until you close Studio or end its debug session, so you s
 configuration only once: the next debug runs stop in the IDE directly. A run started with
 **Run** never stops in the IDE, also when the IDE is still attached.
 
+When you end the debug session in the IDE (**Disconnect** or **Stop**), or close the IDE, the
+run in Studio goes on to its end: to stop the run, click **Stop** in Studio. The next debug run
+waits for the IDE again, and you start the configuration once more.
+
 The code that the IDE shows is a copy of the code of the test case. What you save there comes
 back into Studio.
 
