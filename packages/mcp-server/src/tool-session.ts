@@ -268,9 +268,26 @@ export class ToolSession implements AssistantHost {
     this.run = undefined;
   }
 
+  /**
+   * An editor that knows the code files: a new code node never takes the id of a file that is
+   * kept, and the code that comes along with a new code node becomes its file.
+   */
+  private editorOf(model: TestcaseModel): TestcaseEditor {
+    const editor = new TestcaseEditor(model, {
+      defaultOrientation: "vertical",
+      codeOf: (node) => this.code()[`code/${node}.py`],
+    });
+    editor.onChange((_model, _adjusted, copied) =>
+      this.writeCode(
+        Object.fromEntries(Object.entries(copied).map(([node, text]) => [`code/${node}.py`, text])),
+      ),
+    );
+    return editor;
+  }
+
   private newTestcase(): ToolResult {
     if (this.recording !== undefined) return recordingGoesOn;
-    this.replace(new TestcaseEditor(TestcaseModel.blank()), undefined, {}, "");
+    this.replace(this.editorOf(TestcaseModel.blank()), undefined, {}, "");
     return done({});
   }
 
@@ -297,7 +314,7 @@ export class ToolSession implements AssistantHost {
         "This file is the report of a run, not a test case. Open the test case file that the run used.",
       );
     }
-    this.replace(new TestcaseEditor(opened.model), path, opened.code, opened.requirements);
+    this.replace(this.editorOf(opened.model), path, opened.code, opened.requirements);
     return done({ name: parse(path).name, problems: opened.problems });
   }
 

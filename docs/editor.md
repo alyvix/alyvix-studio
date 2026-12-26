@@ -160,6 +160,18 @@ commands, and what the canvas draws is always made from the model again._
   the commands of one step: new ids, the top left corner of the nodes at the place of the paste,
   the edges, and the groups with a new id. A Return node is pasted only into a function. A text
   that is not such a copy, or that does not pass the checks, gives no command at all.
+- **The id of a new node and the code of a copy** (`freeNodeId` in `command-support.ts`). A
+  new node gets the first id that is free in its graph. The file of a code node is named after
+  the id of the node alone (`code/n7.py`), so a new code node gets an id that no node of the
+  whole test case has, in any graph: two code nodes never share a file. The editor of the
+  window also gives the model the code files it keeps (`codeOf` of the options of
+  `TestcaseEditor`): the file of a deleted code node stays for an undo, and no new code node
+  takes its id, so a new code node never starts with the code of a deleted one. With the same
+  function a copy takes its code along: `copyNodes` writes the code of the copied code nodes into the text, the
+  `add_node` commands of a paste carry it, and `expand_function` reads the code of the nodes
+  of the function. The model keeps no code: a change tells its listeners the code of the new
+  nodes, and `useTestcaseFile` writes it as the files of the copies (the tool server does the
+  same in `tool-session.ts`).
 - **A command is about one graph or about the test case.** The commands of nodes, edges and
   groups name their graph, and so do `function_from_nodes` and `expand_function`; the other
   commands of functions do not.

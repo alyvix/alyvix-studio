@@ -352,7 +352,7 @@ export const generatedTools: readonly GeneratedTool[] = [
           },
           required: ["type"],
           description:
-            "Without an id the node gets the first free one of its graph. The version is always the one of its node type.",
+            "Without an id the node gets the first free one of its graph; a code node, the first one that is free in the whole test case. The version is always the one of its node type.",
         },
         position: {
           type: "object",
@@ -373,6 +373,11 @@ export const generatedTools: readonly GeneratedTool[] = [
           },
           required: ["x", "y"],
           description: "Where a new node stands, with what else `layout.json` keeps of it.",
+        },
+        code: {
+          type: "string",
+          description:
+            "The text of the code file of a new code node: a pasted code node takes its code along.",
         },
       },
       required: ["graph", "node", "position"],

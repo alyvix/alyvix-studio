@@ -1050,7 +1050,10 @@ const NEW_NODES_GAP = 80;
 /** Puts the selected nodes on the clipboard: the ids of the nodes copied. */
 async function copy(): Promise<string[]> {
   const graph = view.value;
-  const copied = graph === undefined ? undefined : copyNodes(graph, behind(graph, selectedBoxes()));
+  const copied =
+    graph === undefined
+      ? undefined
+      : copyNodes(graph, behind(graph, selectedBoxes()), props.editor.options.codeOf);
   if (copied === undefined) return [];
   try {
     await props.clipboard.writeText(copied.text);
@@ -1082,7 +1085,13 @@ async function paste(): Promise<void> {
     return;
   }
   if (point === undefined) return;
-  const commands = pasteCommands(props.editor.model, props.graph, text, point.at);
+  const commands = pasteCommands(
+    props.editor.model,
+    props.graph,
+    text,
+    point.at,
+    props.editor.options,
+  );
   if (commands === undefined) {
     emit("refused", t("canvas.nothing_to_paste"));
     return;

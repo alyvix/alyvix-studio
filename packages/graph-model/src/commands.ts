@@ -13,6 +13,7 @@ import {
   existingFunction,
   existingNode,
   freeId,
+  freeNodeId,
   FUNCTION_ENTRY,
   isGraphEntry,
   newFunctionId,
@@ -154,11 +155,13 @@ export type Command =
       readonly type: "add_node";
       readonly graph: GraphRef;
       /**
-       * Without an id the node gets the first free one of its graph. The version is always the
-       * one of its node type.
+       * Without an id the node gets the first free one of its graph; a code node, the first
+       * one that is free in the whole test case. The version is always the one of its node type.
        */
       readonly node: Pick<Node, "type"> & Partial<Omit<Node, "type" | "version">>;
       readonly position: Placement;
+      /** The text of the code file of a new code node: a pasted code node takes its code along. */
+      readonly code?: string;
     }
   | {
       /** Takes the nodes away with their edges, their places and their membership of groups. */
@@ -389,6 +392,8 @@ export type CommandOutcome =
       readonly model: TestcaseModel;
       /** The ids of the nodes, groups or functions the command added. */
       readonly created: readonly string[];
+      /** The code that came along with copied code nodes, by the id of the new node. */
+      readonly code?: Readonly<Record<string, string>>;
     }
   | {
       readonly ok: false;
@@ -400,6 +405,11 @@ export type CommandOutcome =
 export interface CommandOptions {
   /** The direction of a graph that has no layout yet. */
   readonly defaultOrientation: Orientation;
+  /**
+   * The text of the code file of a node, in an editor that keeps code files. A new node never
+   * takes an id that still has a file, and the copy of a code node takes the text along.
+   */
+  readonly codeOf?: (node: string) => string | undefined;
 }
 
 type GraphCommand = Extract<Command, { graph: GraphRef }>;
@@ -424,12 +434,17 @@ export function applyCommand(
       return { ok: true, ...moved };
     }
     if (command.type === "expand_function") {
-      return { ok: true, ...expandFunction(model, graph, command.node) };
+      return { ok: true, ...expandFunction(model, graph, command.node, options) };
     }
-    const change = changeOf(graph, command, options);
+    const change = changeOf(model, graph, command, options);
     let next = withGraph(model, graph, change);
     if (change.repinned !== undefined) next = withoutLostPins(next, command.graph, change.repinned);
-    return { ok: true, model: next, created: change.created ?? [] };
+    return {
+      ok: true,
+      model: next,
+      created: change.created ?? [],
+      ...(change.code === undefined ? {} : { code: change.code }),
+    };
   } catch (error) {
     if (error instanceof Refused)
       return { ok: false, reason: error.reason, message: error.message };
@@ -438,13 +453,14 @@ export function applyCommand(
 }
 
 function changeOf(
+  model: TestcaseModel,
   graph: GraphView,
   command: OneGraphCommand,
   options: CommandOptions,
 ): GraphChange {
   switch (command.type) {
     case "add_node":
-      return addNode(graph, command, options);
+      return addNode(model, graph, command, options);
     case "remove_nodes":
       return removeNodes(graph, command.nodes);
     case "move_nodes":
@@ -505,8 +521,9 @@ function testcaseChangeOf(
 }
 
 function addNode(
+  model: TestcaseModel,
   graph: GraphView,
-  { node, position }: Extract<Command, { type: "add_node" }>,
+  { node, position, code }: Extract<Command, { type: "add_node" }>,
   options: CommandOptions,
 ): GraphChange {
   const descriptor = graph.catalog.get(node.type);
@@ -521,7 +538,7 @@ function addNode(
         : `A ${descriptor.title} node belongs in a function.`,
     );
   }
-  const id = node.id ?? freeId("n", graph.nodes.length, (taken) => graph.node(taken) !== undefined);
+  const id = node.id ?? freeNodeId(model, graph, node.type, options);
   if (graph.node(id) !== undefined) {
     throw new Refused("id_in_use", `This graph already has a node with the id ${id}.`);
   }
@@ -539,6 +556,9 @@ function addNode(
     content: { ...graph.content, nodes: [...graph.nodes, added] },
     layout: { ...layout, nodes: { ...layout.nodes, [id]: place } },
     created: [id],
+    ...(code !== undefined && graph.catalog.category(node.type) === "code"
+      ? { code: { [id]: code } }
+      : {}),
   };
 }
 

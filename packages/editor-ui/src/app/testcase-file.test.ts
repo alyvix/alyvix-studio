@@ -3,7 +3,12 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TestcaseModel, type DefinitionScreenshot } from "@alyvix/graph-model";
+import {
+  copyNodes,
+  pasteCommands,
+  TestcaseModel,
+  type DefinitionScreenshot,
+} from "@alyvix/graph-model";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   HostError,
@@ -372,6 +377,44 @@ describe("useTestcaseFile", () => {
     });
     expect(file.modified.value).toBe(false);
     expect(runtime.unsaved).toEqual([true, false]);
+  });
+
+  test("a new code node never starts with the code of a deleted one, and a pasted one keeps its code", async () => {
+    const file = await opened();
+    const editor = file.editor.value;
+    const main = { kind: "event", id: "main" } as const;
+    const added = (): string[] => {
+      const result = editor.execute({
+        type: "add_node",
+        graph: main,
+        node: { type: "code.script" },
+        position: { x: 0, y: 0 },
+      });
+      return result.ok ? [...result.created] : [];
+    };
+    const [first = ""] = added();
+    file.changeCode(`code/${first}.py`, "print('first')\n");
+    editor.execute({ type: "remove_nodes", graph: main, nodes: [first] });
+    const [second = ""] = added();
+    // The file of the deleted node is kept for an undo, so its id is no id for a new node.
+    expect(first).not.toBe("");
+    expect(second).not.toBe("");
+    expect(second).not.toBe(first);
+    expect(file.code.value[`code/${second}.py`]).toBeUndefined();
+    editor.undo();
+    editor.undo();
+    expect(editor.model.graph(main)?.node(first)?.type).toBe("code.script");
+    expect(file.code.value[`code/${first}.py`]).toBe("print('first')\n");
+
+    const graph = editor.model.graph(main);
+    const text = (graph && copyNodes(graph, ["n7"], editor.options.codeOf))?.text ?? "";
+    const result = editor.execute(
+      ...(pasteCommands(editor.model, main, text, { x: 0, y: 0 }, editor.options) ?? []),
+    );
+    const [pasted = ""] = result.ok ? result.created : [];
+    expect(pasted).not.toBe("");
+    expect(file.code.value[`code/${pasted}.py`]).toBe("print(1)\n");
+    expect(file.modified.value).toBe(true);
   });
 
   test("the settings of pytest come with the code and go back with it; taken out, they are a change", async () => {

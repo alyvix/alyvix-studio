@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alan Pipitone
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Nodes on the clipboard: a copy keeps nodes of a graph, their places, the edges between them and
-// the groups they fill, as text. Pasting turns that text into commands. The text can come from
+// Nodes on the clipboard: a copy keeps nodes of a graph, their places, the edges between them,
+// the groups they fill and the code of the code nodes, as text. Pasting turns that text into commands. The text can come from
 // another window or from another program, so every part of it is checked against its part of the
 // schema before it becomes a command.
 
-import { canBeAdded, freeId, isGraphEntry } from "./command-support.js";
-import type { Command, Position } from "./commands.js";
+import { canBeAdded, freeNodeId, isGraphEntry } from "./command-support.js";
+import type { Command, CommandOptions, Position } from "./commands.js";
 import { partIssues, type DocumentPart } from "./documents.js";
 import type { Edge, GraphLayout, Group, Node } from "./generated/spec-types.js";
 import type { GraphRef, GraphView, TestcaseModel } from "./model.js";
@@ -26,15 +26,19 @@ interface Clip {
   readonly places: Readonly<Record<string, Place>>;
   readonly edges: readonly Edge[];
   readonly groups: readonly Group[];
+  /** The code of the copied code nodes, by the id of the node. */
+  readonly code: Readonly<Record<string, string>>;
 }
 
 /**
  * The text for the clipboard with nodes of a graph, and the nodes it holds: Start and Function
- * entry are left out. A group comes along when all its nodes do. Undefined when nothing is left.
+ * entry are left out. A group comes along when all its nodes do, and the code of a node when
+ * `codeOf` has it. Undefined when nothing is left.
  */
 export function copyNodes(
   graph: GraphView,
   ids: readonly string[],
+  codeOf?: (node: string) => string | undefined,
 ): { readonly text: string; readonly nodes: readonly string[] } | undefined {
   const copied = new Set(
     ids.filter((id) => {
@@ -52,6 +56,12 @@ export function copyNodes(
     ),
     edges: graph.edges.filter((edge) => copied.has(edge.from[0]) && copied.has(edge.to[0])),
     groups: graph.groups.filter((group) => group.nodes.every((id) => copied.has(id))),
+    code: Object.fromEntries(
+      [...copied].flatMap((id) => {
+        const text = codeOf?.(id);
+        return text === undefined ? [] : [[id, text]];
+      }),
+    ),
   };
   return { text: JSON.stringify(clip), nodes: [...copied] };
 }
@@ -74,13 +84,16 @@ function clipOf(text: string): Clip | undefined {
     return undefined;
   }
   if (!isRecord(value) || value[CLIP_MARK] !== CLIP_VERSION) return undefined;
-  const { nodes, places, edges, groups } = value;
+  // A text copied by an earlier version has no code.
+  const { nodes, places, edges, groups, code = {} } = value;
   if (
     !Array.isArray(nodes) ||
     nodes.length > MAX_CLIP_NODES ||
     !Array.isArray(edges) ||
     !Array.isArray(groups) ||
     !isRecord(places) ||
+    !isRecord(code) ||
+    !Object.values(code).every((text) => typeof text === "string") ||
     !follows("node", nodes) ||
     !follows("node_place", Object.values(places)) ||
     !follows("edge", edges) ||
@@ -88,13 +101,13 @@ function clipOf(text: string): Clip | undefined {
   ) {
     return undefined;
   }
-  return { nodes, places, edges, groups } as Clip;
+  return { nodes, places, edges, groups, code } as Clip;
 }
 
 /**
  * The commands that paste a text of the clipboard into a graph, to run as one step: every node
  * gets a new id, and the top left corner of the nodes lands at `at`. Undefined when the text holds
- * no nodes that the graph can take.
+ * no nodes that the graph can take. A code node takes its code along.
  *
  * Start and Function entry are never pasted, and Return only into a function. An edge or a group
  * comes along with its nodes; a group gets a new id.
@@ -104,17 +117,18 @@ export function pasteCommands(
   ref: GraphRef,
   text: string,
   at: Position,
+  options: CommandOptions,
 ): Command[] | undefined {
   const clip = clipOf(text);
   const graph = model.graph(ref);
   if (clip === undefined || graph === undefined) return undefined;
   const nodes = clip.nodes.filter((node) => canBeAdded(node.type, ref));
-  const taken = new Set(graph.nodes.map((node) => node.id));
+  const taken = new Set<string>();
   const ids = new Map<string, string>();
   for (const node of nodes) {
     // Two nodes with one id cannot both be pasted with their edges.
     if (ids.has(node.id)) return undefined;
-    const id = freeId("n", graph.nodes.length, (other) => taken.has(other));
+    const id = freeNodeId(model, graph, node.type, options, (other) => taken.has(other));
     taken.add(id);
     ids.set(node.id, id);
   }
@@ -134,11 +148,13 @@ export function pasteCommands(
       delete pasted.screenshot_id;
     }
     const place = places[index] ?? { x: 0, y: 0 };
+    const code = Object.hasOwn(clip.code, node.id) ? clip.code[node.id] : undefined;
     return {
       type: "add_node",
       graph: ref,
       node: pasted,
       position: { ...place, x: at.x + place.x - left, y: at.y + place.y - top },
+      ...(code === undefined ? {} : { code }),
     };
   });
   for (const { from, to } of clip.edges) {

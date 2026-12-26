@@ -4,7 +4,7 @@
 // What the commands share: the refusal, the check of a changed part, lookups that refuse, and
 // the model with one graph changed.
 
-import type { CommandRefusal } from "./commands.js";
+import type { CommandOptions, CommandRefusal } from "./commands.js";
 import { partIssues, type DocumentPart } from "./documents.js";
 import type { BuiltinNodeType } from "./generated/spec-data.js";
 import type {
@@ -46,6 +46,8 @@ export interface GraphChange {
   readonly content?: GraphContent;
   readonly layout?: GraphLayout;
   readonly created?: readonly string[];
+  /** The code that came along with a copied code node, by the id of the new node. */
+  readonly code?: Readonly<Record<string, string>>;
   /** A node whose pins may have changed: edges to pins it has no more are taken away. */
   readonly repinned?: string;
 }
@@ -144,6 +146,28 @@ export function freeId(prefix: string, count: number, taken: (id: string) => boo
   for (let number = count + 1; ; number++) {
     if (!taken(`${prefix}${number}`)) return `${prefix}${number}`;
   }
+}
+
+/**
+ * The id of a new node of a type: the first one that is free in its graph. The file of a code
+ * node is named after the id of the node alone (`code/n7.py`), so a code node gets an id that
+ * no node of the whole test case has, and that no code file the editor still keeps has: two
+ * code nodes never share a file, and a new one never starts with the code of a deleted one.
+ */
+export function freeNodeId(
+  model: TestcaseModel,
+  graph: GraphView,
+  type: string,
+  options: CommandOptions,
+  taken: (id: string) => boolean = () => false,
+): string {
+  const free =
+    model.catalog.category(type) === "code"
+      ? (id: string): boolean =>
+          options.codeOf?.(id) === undefined &&
+          model.graphs.every((one) => one.node(id) === undefined)
+      : (id: string): boolean => graph.node(id) === undefined;
+  return freeId("n", graph.nodes.length, (id) => taken(id) || !free(id));
 }
 
 export function without<Value>(

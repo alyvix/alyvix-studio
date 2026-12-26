@@ -10,6 +10,7 @@ import {
   checked,
   existingNode,
   freeId,
+  freeNodeId,
   FUNCTION_ENTRY,
   FUNCTION_RETURN,
   GRAPH_START,
@@ -330,13 +331,15 @@ type Feed = { readonly from: Pin } | { readonly source: InputSource } | undefine
 
 /**
  * Puts a copy of the nodes of a function in the place of a node that calls it. The function
- * stays. Refused when the copy would not do what the call does.
+ * stays. Refused when the copy would not do what the call does. `code` is the code of the
+ * copied code nodes, by the id of the copy.
  */
 export function expandFunction(
   model: TestcaseModel,
   graph: GraphView,
   callId: string,
-): { model: TestcaseModel; created: readonly string[] } {
+  options: CommandOptions,
+): { model: TestcaseModel; created: readonly string[]; code: Readonly<Record<string, string>> } {
   const call = existingNode(graph, callId);
   const functionId = call.type === CALL_FUNCTION ? call.config?.["function"] : undefined;
   const source =
@@ -390,13 +393,16 @@ export function expandFunction(
   const copied = source.nodes.filter(
     (node) => node.type !== FUNCTION_ENTRY && node.type !== FUNCTION_RETURN,
   );
-  const taken = new Set(graph.nodes.map((node) => node.id));
+  const taken = new Set<string>();
   const ids = new Map<string, string>();
+  const code: Record<string, string> = {};
   for (const node of copied) {
     refuseFunctionVariables(source, node);
-    const id = freeId("n", taken.size, (other) => taken.has(other));
+    const id = freeNodeId(model, graph, node.type, options, (other) => taken.has(other));
     taken.add(id);
     ids.set(node.id, id);
+    const text = options.codeOf?.(node.id);
+    if (text !== undefined) code[id] = text;
   }
   const isReturn = (id: string): boolean => returns.some((node) => node.id === id);
   const copyOf = ([node, pin]: Pin): Pin | undefined => {
@@ -499,7 +505,7 @@ export function expandFunction(
     ...(graph.content.groups === undefined && groups.length === 0 ? {} : { groups }),
   };
   if (graph.layout === undefined) {
-    return { model: withGraph(model, graph, { content }), created };
+    return { model: withGraph(model, graph, { content }), created, code };
   }
 
   // The copies keep their places among themselves; the corner of their box goes where the call was.
@@ -536,5 +542,5 @@ export function expandFunction(
       ? {}
       : { groups: groupPlaces }),
   };
-  return { model: withGraph(model, graph, { content, layout }), created };
+  return { model: withGraph(model, graph, { content, layout }), created, code };
 }

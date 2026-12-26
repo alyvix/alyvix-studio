@@ -48,7 +48,7 @@ function copied(editor: TestcaseEditor, ids: string[], ref: GraphRef = main): st
 
 /** Pastes as one step; the ids that the step created. */
 function paste(editor: TestcaseEditor, text: string, ref: GraphRef, x = 500, y = 600): string[] {
-  const commands = pasteCommands(editor.model, ref, text, { x, y });
+  const commands = pasteCommands(editor.model, ref, text, { x, y }, editor.options);
   if (commands === undefined) throw new Error("nothing to paste");
   const result = editor.execute(...commands);
   if (!result.ok) throw new Error(result.message);
@@ -113,7 +113,7 @@ test("nodes go into another graph and into a function; Return only into a functi
   const text = copied(editor, ["n1", "n2"], inside);
   expect(paste(editor, text, inside)).toEqual(["n3"]);
   expect(graphOf(editor, inside).node("n3")?.type).toBe("flow.return");
-  expect(pasteCommands(editor.model, main, text, { x: 0, y: 0 })).toBeUndefined();
+  expect(pasteCommands(editor.model, main, text, { x: 0, y: 0 }, editor.options)).toBeUndefined();
   reloaded(editor);
 });
 
@@ -121,7 +121,7 @@ test("a text that is not nodes of Studio, or that breaks the schema, pastes noth
   const editor = portalLogin();
   const good = JSON.parse(copied(editor, ["n2", "n3"])) as Record<string, unknown>;
   const nothing = (text: string): void =>
-    expect(pasteCommands(editor.model, main, text, { x: 0, y: 0 })).toBeUndefined();
+    expect(pasteCommands(editor.model, main, text, { x: 0, y: 0 }, editor.options)).toBeUndefined();
   nothing("Hello");
   nothing("[]");
   nothing(JSON.stringify({ ...good, alyvix_studio_nodes: 2 }));
@@ -132,6 +132,7 @@ test("a text that is not nodes of Studio, or that breaks the schema, pastes noth
   nothing(JSON.stringify({ ...good, groups: [{ id: "g1", nodes: ["n2"] }] }));
   nothing(JSON.stringify({ ...good, nodes: [good["nodes"], good["nodes"]].flat() }));
   nothing(JSON.stringify({ ...good, nodes: "n2" }));
+  nothing(JSON.stringify({ ...good, code: { n2: 5 } }));
 });
 
 test("a node of a type this editor does not know is refused with the reason", () => {
@@ -143,8 +144,41 @@ test("a node of a type this editor does not know is refused with the reason", ()
     edges: [],
     groups: [],
   });
-  const commands = pasteCommands(editor.model, main, text, { x: 0, y: 0 }) ?? [];
+  const commands = pasteCommands(editor.model, main, text, { x: 0, y: 0 }, editor.options) ?? [];
   const result = editor.execute(...commands);
   expect(result.ok).toBe(false);
   if (!result.ok) expect(result.message).toContain("web.teleport");
+});
+
+test("a code node is pasted with its code, under an id that no node and no kept code file has", () => {
+  // The file of a code node that was deleted is kept, for an undo.
+  const code: Record<string, string> = { n5: "print('old')\n" };
+  const editor = new TestcaseEditor(portalLogin().model, {
+    defaultOrientation: "vertical",
+    codeOf: (node) => code[node],
+  });
+  const came: Record<string, string>[] = [];
+  editor.onChange((_model, _adjusted, copied) => came.push(copied));
+
+  const script = { type: "add_node", graph: main, node: { type: "code.script" } } as const;
+  expect(editor.execute({ ...script, position: { x: 0, y: 0 } })).toEqual({
+    ok: true,
+    created: ["n4"],
+  });
+  code["n4"] = "print(1)\n";
+  const copy = copyNodes(graphOf(editor), ["n2", "n4"], editor.options.codeOf);
+  expect(JSON.parse(copy?.text ?? "{}")).toMatchObject({ code: { n4: "print(1)\n" } });
+
+  // The copy of Go to takes the first id that is free in its graph. The one of the code node
+  // takes none that the main graph has (n2 to n4), nor n5, which has a file.
+  expect(paste(editor, copy?.text ?? "", fail)).toEqual(["n2", "n6"]);
+  expect(came.at(-1)).toEqual({ n6: "print(1)\n" });
+  editor.undo();
+  expect(came.at(-1)).toEqual({});
+
+  // Code for a node that is no code node is left out.
+  const wrong = JSON.stringify({ ...JSON.parse(copy?.text ?? "{}"), code: { n2: "print(2)\n" } });
+  paste(editor, wrong, fail);
+  expect(came.at(-1)).toEqual({});
+  reloaded(editor);
 });

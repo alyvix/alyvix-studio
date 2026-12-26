@@ -425,3 +425,17 @@ test("closing the session ends its runtime", async () => {
   await session.close();
   expect(runtime.closed).toBe(1);
 });
+
+test("a code node that is added with its code has that code, and its id is not given again", async () => {
+  const { client } = await connect(new FakeRuntime());
+  await content(client, "new_testcase");
+  const script = { graph: main, node: { type: "code.script" }, position: { x: 0, y: 0 } };
+  const first = (await content(client, "add_node", { ...script, code: "print(1)\n" })) as {
+    created: string[];
+  };
+  const [node = ""] = first.created;
+  expect(await content(client, "read_code_node", { node })).toEqual({ code: "print(1)\n" });
+  await content(client, "remove_nodes", { graph: main, nodes: [node] });
+  const second = (await content(client, "add_node", script)) as { created: string[] };
+  expect(second.created).not.toEqual([node]);
+});

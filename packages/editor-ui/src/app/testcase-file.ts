@@ -279,7 +279,24 @@ export interface TestcaseFile {
 
 /** The test case of the editor, on a new test case until the user opens a file. */
 export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
-  const editor = shallowRef(new TestcaseEditor(TestcaseModel.blank()));
+  const code = shallowRef<CodeFiles>({});
+
+  /**
+   * An editor that knows the code files: a new node never takes the id of a file that is kept,
+   * and the code that comes along with a copied code node becomes the file of the copy.
+   */
+  function editorOf(model: TestcaseModel): TestcaseEditor {
+    const made = new TestcaseEditor(model, {
+      defaultOrientation: "vertical",
+      codeOf: (node) => code.value[`code/${node}.py`],
+    });
+    made.onChange((_model, _adjusted, copied) => {
+      for (const [node, text] of Object.entries(copied)) changeCode(`code/${node}.py`, text);
+    });
+    return made;
+  }
+
+  const editor = shallowRef(editorOf(TestcaseModel.blank()));
   const name = ref(t("file.untitled"));
   const modified = ref(false);
   const hasFile = ref(false);
@@ -299,7 +316,6 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   let session: RuntimeSession | undefined;
   let codeListener: Disposable | undefined;
   let location: FileLocation | null = null;
-  const code = shallowRef<CodeFiles>({});
   /** The code files as the file has them; each change makes a new object. */
   let savedCode = code.value;
   const requirements = ref("");
@@ -517,7 +533,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
   const newTestcase = (): Promise<void> =>
     exclusive(async () => {
       if (!(await mayDiscard())) return;
-      replace(new TestcaseEditor(TestcaseModel.blank()), null, {}, "");
+      replace(editorOf(TestcaseModel.blank()), null, {}, "");
       name.value = t("file.untitled");
       problems.value = [];
       validateSoon();
@@ -587,7 +603,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       return;
     }
     const displayed = await host.testCases.displayName(chosen);
-    replace(new TestcaseEditor(opened.model), chosen, opened.code, opened.requirements);
+    replace(editorOf(opened.model), chosen, opened.code, opened.requirements);
     testcaseId.value = opened.testcaseId;
     name.value = displayed;
     problems.value = opened.problems;
@@ -625,7 +641,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
         // `convert` changes nothing in the runtime, so the question can wait until here.
         if (!(await mayDiscard())) return;
         const displayed = await host.testCases.displayName(script);
-        const converted = new TestcaseEditor(model);
+        const converted = editorOf(model);
         // A new test case that is not saved yet: the user saves it where they want.
         converted.markUnsaved();
         replace(converted, null, files, "");
@@ -811,7 +827,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       throw new HostError("not_valid", t("file.not_valid"));
     }
     replace(
-      new TestcaseEditor(opened.model),
+      editorOf(opened.model),
       { kind: "file", path: copy.path },
       opened.code,
       opened.requirements,
@@ -929,7 +945,7 @@ export function useTestcaseFile(host: HostBridge, t: Translate): TestcaseFile {
       if (error instanceof DocumentError) return "not_valid";
       throw error;
     }
-    const restored = new TestcaseEditor(model);
+    const restored = editorOf(model);
     restored.markUnsaved();
     replace(
       restored,

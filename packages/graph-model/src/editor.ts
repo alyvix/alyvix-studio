@@ -14,8 +14,15 @@ export type EditResult =
   | { readonly ok: true; readonly created: readonly string[] }
   | { readonly ok: false; readonly reason: CommandRefusal; readonly message: string };
 
-/** `adjusted`: the change is one of `adjust`, which the user did not ask for. */
-type ChangeListener = (model: TestcaseModel, adjusted: boolean) => void;
+/**
+ * `adjusted`: the change is one of `adjust`, which the user did not ask for. `code`: the code
+ * that came along with copied code nodes, by the id of the new node; the editor keeps no code.
+ */
+type ChangeListener = (
+  model: TestcaseModel,
+  adjusted: boolean,
+  code: Readonly<Record<string, string>>,
+) => void;
 
 /** Older steps than this are forgotten. A step shares with its neighbours what did not change. */
 const MAX_UNDO_STEPS = 200;
@@ -84,7 +91,7 @@ export class TestcaseEditor {
       if (this.earlier.length > MAX_UNDO_STEPS) this.earlier.shift();
       this.undone.length = 0;
       this.made += 1;
-      this.show(result.model);
+      this.show(result.model, false, result.code);
     }
     return result.ok ? { ok: true, created: result.created } : result;
   }
@@ -97,25 +104,30 @@ export class TestcaseEditor {
     const result = this.applied(commands);
     if (!result.ok) return result;
     if (this.saved === this.current) this.saved = result.model;
-    if (result.model !== this.current) this.show(result.model, true);
+    if (result.model !== this.current) this.show(result.model, true, result.code);
     return { ok: true, created: result.created };
   }
 
   /** What the commands make of the test case, in order; the refusal of the first refused one. */
-  private applied(
-    commands: readonly Command[],
-  ):
-    | { readonly ok: true; readonly model: TestcaseModel; readonly created: string[] }
+  private applied(commands: readonly Command[]):
+    | {
+        readonly ok: true;
+        readonly model: TestcaseModel;
+        readonly created: string[];
+        readonly code: Record<string, string>;
+      }
     | (EditResult & { readonly ok: false }) {
     let model = this.current;
     const created: string[] = [];
+    const code: Record<string, string> = {};
     for (const command of commands) {
       const outcome = applyCommand(model, command, this.options);
       if (!outcome.ok) return outcome;
       model = outcome.model;
       created.push(...outcome.created);
+      Object.assign(code, outcome.code);
     }
-    return { ok: true, model, created };
+    return { ok: true, model, created, code };
   }
 
   /**
@@ -164,8 +176,12 @@ export class TestcaseEditor {
     return true;
   }
 
-  private show(model: TestcaseModel, adjusted = false): void {
+  private show(
+    model: TestcaseModel,
+    adjusted = false,
+    code: Readonly<Record<string, string>> = {},
+  ): void {
     this.current = model;
-    for (const listener of this.listeners) listener(model, adjusted);
+    for (const listener of this.listeners) listener(model, adjusted, code);
   }
 }

@@ -126,7 +126,7 @@ test("a pasted node keeps its screenshot only when the test case has it", () => 
   const text = copyNodes(graph, ["n2"])?.text ?? "";
   const paste = (target: TestcaseEditor): string | undefined => {
     const result = target.execute(
-      ...(pasteCommands(target.model, main, text, { x: 0, y: 0 }) ?? []),
+      ...(pasteCommands(target.model, main, text, { x: 0, y: 0 }, target.options) ?? []),
     );
     if (!result.ok) throw new Error(result.message);
     const id = result.created[0] ?? "";

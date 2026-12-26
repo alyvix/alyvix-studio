@@ -372,3 +372,18 @@ test("a value written in the call, or in the Return node, goes to the node that 
   expect(graph.edgesOfNode("show").map((edge) => edge.to.join("."))).toEqual(["open.url"]);
   expectSound(editor);
 });
+
+test("the copy of a code node of an expanded function takes the code of the node along", () => {
+  const editor = new TestcaseEditor(steps().model, {
+    defaultOrientation: "vertical",
+    codeOf: (node) => (node === "len" ? "print(1)\n" : undefined),
+  });
+  const came: Record<string, string>[] = [];
+  editor.onChange((_model, _adjusted, copied) => came.push(copied));
+  editor.execute(toFunction(["read", "len", "fill"]));
+  expect(came.at(-1)).toEqual({});
+  const result = editor.execute({ type: "expand_function", graph: main, node: "n8" });
+  expect(result).toEqual({ ok: true, created: ["n6", "n7", "n9"] });
+  // The copy of "len" is the second one.
+  expect(came.at(-1)).toEqual({ n7: "print(1)\n" });
+});
