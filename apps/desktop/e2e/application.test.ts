@@ -6466,7 +6466,63 @@ describe.skipIf(realPython === "")("a breakpoint in the code, with a runtime", (
       .toMatchObject({ debug: { ide: "vscode" } });
     // The file is written before the window hears the new choice.
     await expect.poll(() => page.locator('[data-test="debug-ide-command"]').count()).toBe(0);
+
+    // A known IDE has a field for its program. It shows the program that Studio finds on this
+    // computer, which is no choice of the user: nothing is written for it.
+    const program = '[data-test="debug-ide-program"]';
+    await page.waitForSelector(program);
+    const note = (): Promise<string | null> => page.textContent('[data-test="settings"]');
+    await expect.poll(note).toMatch(/Studio found (this program|no program of this IDE) on this/);
+    const found = await page.inputValue(program);
+    const chosen = async (): Promise<unknown> =>
+      ((await settingsOnDisk(started.settingsFile)) as { debug?: JsonObject }).debug?.[
+        "vscode_program"
+      ];
+    // A path with no program there is refused, with what to do under the field: the path stays
+    // there, for the user to correct it.
+    const missing = join(started.settingsFile, "no-such-program");
+    await page.fill(program, missing);
+    await page.locator(program).blur();
+    await expect.poll(note).toContain("There is no program at this path.");
+    expect(await page.inputValue(program)).toBe(missing);
+    expect(await chosen()).toBeUndefined();
+    // A program is taken only when the user says yes.
+    await answerDialogs(started.application, { interpreter: false });
+    await page.fill(program, process.execPath);
+    await page.locator(program).blur();
+    await expect.poll(note).toContain("The program of the IDE stays as it was.");
+    await expect.poll(() => page.inputValue(program)).toBe(found);
+    await answerDialogs(started.application, { interpreter: true });
+    await page.fill(program, process.execPath);
+    await page.locator(program).blur();
+    await expect.poll(chosen, { timeout: SETTINGS_WRITE_MS }).toBe(process.execPath);
+    await expect.poll(note).toContain("This is the path that you wrote.");
+    // An empty field brings back the program that Studio finds.
+    await page.fill(program, "");
+    await page.locator(program).blur();
+    await expect.poll(chosen, { timeout: SETTINGS_WRITE_MS }).toBe("");
+    await expect.poll(() => page.inputValue(program)).toBe(found);
+    // So does the button that is there while the user has a program of their own.
+    const restore = '[data-test="debug-ide-program-restore"]';
+    await expect.poll(() => page.locator(restore).count()).toBe(0);
+    await page.fill(program, process.execPath);
+    await page.locator(program).blur();
+    await expect.poll(chosen, { timeout: SETTINGS_WRITE_MS }).toBe(process.execPath);
+    await page.click(restore);
+    await expect.poll(chosen, { timeout: SETTINGS_WRITE_MS }).toBe("");
+    await expect.poll(() => page.inputValue(program)).toBe(found);
+    await expect.poll(() => page.locator(restore).count()).toBe(0);
+    // Another IDE has its own program.
+    await page.locator('[data-test="debug-ide-pycharm"]').check({ force: true });
+    await expect
+      .poll(async () => (await settingsOnDisk(started.settingsFile)) as object, {
+        timeout: SETTINGS_WRITE_MS,
+      })
+      .toMatchObject({ debug: { ide: "pycharm" } });
+    await expect.poll(note).toMatch(/Studio found (this program|no program of this IDE) on this/);
+
     await page.locator('[data-test="debug-ide-other"]').check({ force: true });
+    await expect.poll(() => page.locator(program).count()).toBe(0);
     const command = '[data-test="debug-ide-command"]';
     await page.waitForSelector(command);
     await answerDialogs(started.application, { interpreter: false });

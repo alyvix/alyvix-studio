@@ -93,6 +93,95 @@ async function saveIdeCommand(): Promise<void> {
   }
 }
 
+/** The IDEs whose program the host finds and the user may choose. */
+const KNOWN_IDES = ["vscode", "cursor", "pycharm"];
+/** The IDE of the settings when it is such an IDE, on a host that starts one. */
+const knownIde = computed(() => {
+  const ide = props.settings["debug.ide"];
+  return host.settings.foundIdeProgram !== undefined &&
+    typeof ide === "string" &&
+    KNOWN_IDES.includes(ide)
+    ? ide
+    : undefined;
+});
+/** The program that the user chose for that IDE; empty when the one of the host is used. */
+const chosenProgram = computed(() => {
+  const chosen =
+    knownIde.value === undefined ? "" : props.settings[`debug.${knownIde.value}_program`];
+  return typeof chosen === "string" ? chosen : "";
+});
+/** The program that the host finds for that IDE; empty when it finds none, undefined while it looks. */
+const foundProgram = ref<string>();
+// The field shows the program that is started: the one of the user, or else the found one.
+const ideProgram = ref(chosenProgram.value);
+/** What is wrong with the path in the field, shown under it; empty for nothing. */
+const ideProgramProblem = ref("");
+async function lookForProgram(ide: string | undefined): Promise<void> {
+  foundProgram.value = undefined;
+  if (ide === undefined) return;
+  let found = "";
+  try {
+    found = (await host.settings.foundIdeProgram?.(ide)) ?? "";
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+  }
+  // The user may have chosen another IDE meanwhile.
+  if (knownIde.value !== ide) return;
+  foundProgram.value = found;
+  if (chosenProgram.value === "") ideProgram.value = found;
+}
+/** The search of the host for the program of the chosen IDE: a change of the field waits for it. */
+let looking = Promise.resolve();
+watch(knownIde, (ide) => (looking = lookForProgram(ide)), { immediate: true });
+watch([knownIde, chosenProgram], ([, chosen]) => {
+  ideProgramProblem.value = "";
+  ideProgram.value = chosen === "" ? (foundProgram.value ?? "") : chosen;
+});
+const ideProgramNote = computed(() => {
+  if (chosenProgram.value !== "") return t("settings.debug.program_chosen");
+  // Nothing is said about the program before the host has looked for it.
+  if (foundProgram.value === undefined) return "";
+  return foundProgram.value === ""
+    ? t("settings.debug.program_missing")
+    : t("settings.debug.program_found");
+});
+async function saveIdeProgram(): Promise<void> {
+  const ide = knownIde.value;
+  await looking;
+  const found = foundProgram.value;
+  // Without a found program here, the user chose another IDE meanwhile.
+  if (ide === undefined || found === undefined || knownIde.value !== ide) return;
+  // An empty field, or the path that the host found, is no choice of the user.
+  const typed = ideProgram.value.trim();
+  const wanted = typed === found ? "" : typed;
+  ideProgramProblem.value = new RegExp(SETTINGS.debug.vscode_program.schema.pattern).test(wanted)
+    ? ""
+    : t("settings.debug.program_invalid");
+  if (ideProgramProblem.value !== "") return;
+  if (wanted !== chosenProgram.value) {
+    failure.value = "";
+    try {
+      await host.settings.write({ [`debug.${ide}_program`]: wanted });
+    } catch (error) {
+      if (!(error instanceof HostError)) throw error;
+      if (error.code !== "cancelled") {
+        // The path stays in the field, with what is wrong with it right under it.
+        ideProgramProblem.value = error.message;
+        return;
+      }
+      // The user said no to the question of the host: the old program stays.
+      failure.value = error.message;
+      ideProgram.value = chosenProgram.value === "" ? found : chosenProgram.value;
+      return;
+    }
+  }
+  ideProgram.value = wanted === "" ? found : wanted;
+}
+function restoreIdeProgram(): Promise<void> {
+  ideProgram.value = "";
+  return saveIdeProgram();
+}
+
 const zoom = ref(Number(props.settings["advanced.far_view_zoom"]));
 const zoomValid = ref(true);
 watch(
@@ -234,6 +323,24 @@ function restoreAdvanced(): void {
       />
     </cv-radio-group>
     <p class="bx--form__helper-text">{{ $t("settings.debug.ide_help") }}</p>
+    <cv-text-input
+      v-if="knownIde !== undefined"
+      v-model="ideProgram"
+      data-test="debug-ide-program"
+      :label="$t('settings.debug.ide_program')"
+      :helper-text="ideProgramNote"
+      :invalid-message="ideProgramProblem === '' ? undefined : ideProgramProblem"
+      @change="saveIdeProgram"
+    />
+    <cv-button
+      v-if="knownIde !== undefined && chosenProgram !== ''"
+      kind="tertiary"
+      size="sm"
+      data-test="debug-ide-program-restore"
+      @click="restoreIdeProgram"
+    >
+      {{ $t("settings.debug.program_restore") }}
+    </cv-button>
     <cv-text-input
       v-if="settings['debug.ide'] === 'other'"
       v-model="ideCommand"

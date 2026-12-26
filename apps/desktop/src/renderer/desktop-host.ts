@@ -181,6 +181,10 @@ export function createDesktopHost(api: DesktopApi): HostBridge {
         await ask("settings.write", { changes });
       },
       onChanged: (listener) => listening(settingsListeners, listener),
+      foundIdeProgram: (ide) =>
+        ide === "vscode" || ide === "cursor" || ide === "pycharm"
+          ? ask("settings.found_ide_program", { ide })
+          : Promise.resolve(""),
     },
     clipboard: {
       readText: () => ask("clipboard.read_text", {}),

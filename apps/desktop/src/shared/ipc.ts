@@ -106,6 +106,11 @@ export interface HostRequests {
   "logs.open_folder": { payload: Record<string, never>; value: null };
   "settings.read": { payload: Record<string, never>; value: JsonObject };
   "settings.write": { payload: { changes: JsonObject }; value: null };
+  /** The program that the main process finds for a known IDE; an empty text when it finds none. */
+  "settings.found_ide_program": {
+    payload: { ide: "vscode" | "cursor" | "pycharm" };
+    value: string;
+  };
   "clipboard.read_text": { payload: Record<string, never>; value: string };
   "clipboard.write_text": { payload: { text: string }; value: null };
   "recovery.keep": {
@@ -563,6 +568,12 @@ export const HOST_PAYLOAD_SCHEMAS: Readonly<Record<HostChannel, object>> = {
   "runtime.install_packages": onlySession,
   "runtime.cancel_install": onlySession,
   "settings.read": noProperties,
+  "settings.found_ide_program": {
+    type: "object",
+    properties: { ide: { enum: ["vscode", "cursor", "pycharm"] } },
+    required: ["ide"],
+    additionalProperties: false,
+  },
   "settings.write": {
     type: "object",
     properties: {

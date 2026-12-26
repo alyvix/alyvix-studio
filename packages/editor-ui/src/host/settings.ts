@@ -118,6 +118,22 @@ export const SETTINGS = {
      * `{workspace}` and `{port}` stand for the stop.
      */
     ide_command: { schema: { type: "string", maxLength: 1024 }, default: "" },
+    /**
+     * The program of each IDE that Studio knows, when the user chose it. Empty: the program
+     * that the host finds on the computer (`SettingsAccess.foundIdeProgram`).
+     */
+    vscode_program: {
+      schema: { type: "string", maxLength: 4096, pattern: ABSOLUTE_PATH_OR_EMPTY },
+      default: "",
+    },
+    cursor_program: {
+      schema: { type: "string", maxLength: 4096, pattern: ABSOLUTE_PATH_OR_EMPTY },
+      default: "",
+    },
+    pycharm_program: {
+      schema: { type: "string", maxLength: 4096, pattern: ABSOLUTE_PATH_OR_EMPTY },
+      default: "",
+    },
   },
   assistant: {
     /**

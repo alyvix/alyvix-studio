@@ -164,7 +164,11 @@ export async function answerDialogs(
     dialog.showMessageBox = ((...given: unknown[]) => {
       const { buttons = [], detail = "" } = given.at(-1) as { buttons?: string[]; detail?: string };
       let response: number;
-      if (buttons[0] === "Use this interpreter" || buttons[0] === "Use this command") {
+      if (
+        buttons[0] === "Use this interpreter" ||
+        buttons[0] === "Use this command" ||
+        buttons[0] === "Use this program"
+      ) {
         response = main.interpreter === true ? 0 : 1;
       } else if (buttons[0] === "Install") {
         main.installQuestion = detail;

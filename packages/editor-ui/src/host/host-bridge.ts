@@ -395,6 +395,12 @@ export interface SettingsAccess {
   write(changes: JsonObject): Promise<void>;
   /** The new values of the settings that changed, whoever changed them. */
   onChanged(listener: (changes: JsonObject) => void): Disposable;
+  /**
+   * The program that the host finds on this computer for an IDE it knows (`vscode`, `cursor`,
+   * `pycharm`): the one it starts while the setting `debug.<ide>_program` is empty. An empty
+   * text when it finds none. A host that starts no IDE leaves it out.
+   */
+  foundIdeProgram?(ide: string): Promise<string>;
 }
 
 // ------------------------------------------------------------------------------------- secrets

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
+  foundProgram,
   ideCommand,
   installedLaunchers,
   startIde,
@@ -97,6 +98,29 @@ test("an IDE that is not on the search path is found where its installer puts it
   const toolbox = join("Library", "Application Support", "JetBrains", "Toolbox", "scripts");
   const script = await launcher(toolbox, "pycharm");
   expect(await installedLaunchers("pycharm", "darwin", {}, folder)).toEqual([script, ofUser]);
+});
+
+test("the program of an IDE is its command on the search path, or else its newest launcher", async () => {
+  const windows = process.platform === "win32";
+  const onPath = await launcher("bin", windows ? "pycharm.cmd" : "pycharm");
+  const installed = await launcher(
+    "programs",
+    "JetBrains",
+    "PyCharm 2026.1",
+    "bin",
+    "pycharm64.exe",
+  );
+  const env = {
+    // A folder that is no whole path is never looked into.
+    PATH: ["bin", join(folder, "bin")].join(windows ? ";" : ":"),
+    PATHEXT: ".EXE;.CMD",
+    LOCALAPPDATA: join(folder, "local"),
+    ProgramFiles: join(folder, "programs"),
+  };
+  expect(await foundProgram("pycharm", process.platform, env, folder)).toBe(onPath);
+  expect(await foundProgram("pycharm", "win32", { ...env, PATH: "" }, folder)).toBe(installed);
+  expect(await foundProgram("cursor", "win32", { ...env, PATH: "" }, folder)).toBe("");
+  expect(await foundProgram("other", "win32", env, folder)).toBe("");
 });
 
 test("the attach configuration of the workspace has the port of the debug server", async () => {

@@ -26,24 +26,25 @@ The file has one object per section. A setting that is not in the file has its d
 }
 ```
 
-| Setting                             | Values                                                     | Default    | Meaning                                                                                                                                                 |
-| ----------------------------------- | ---------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appearance.theme`                  | `"light"`, `"dark"`, `"system"`                            | `"system"` | The theme of the window; `system` follows the operating system                                                                                          |
-| `runtime.python`                    | `""` or a full path                                        | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the variable `ALYVIX_STUDIO_PYTHON`, else the private Python   |
-| `debug.ide`                         | `"folder"`, `"vscode"`, `"cursor"`, `"pycharm"`, `"other"` | `"folder"` | The IDE that opens a code file when a debug run stops on one of its lines, or from the code view. `folder`: no IDE, the file is shown in its folder     |
-| `debug.ide_command`                 | a text, at most 1024 characters                            | `""`       | The command of the IDE `other`: a program and its arguments (see below)                                                                                 |
-| `editor.minimap`                    | `true`, `false`                                            | `true`     | The small map of the graph in a corner of the canvas. The far view never shows it                                                                       |
-| `editor.panels`                     | an object of panel and size                                | see below  | The width of the left and of the right panel, the height of the bottom one, and the width of the panel of the assistant, in CSS pixels; 0 hides a panel |
-| `recorder.group_by_page`            | `true`, `false`                                            | `false`    | A recording puts its nodes into a group for each page of the site, named by its address; `false` leaves them flat                                       |
-| `recorder.screenshots`              | `true`, `false`                                            | `true`     | A recording takes a definition screenshot for each action                                                                                               |
-| `editor.shortcuts`                  | an object of action and key                                | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                               |
-| `updates.check`                     | `true`, `false`                                            | `true`     | An installed Studio looks for a newer version once at each start ([installers.md](installers.md), "Updates"); `false`: it never asks                    |
-| `advanced.far_view`                 | `true`, `false`                                            | `true`     | Below the zoom level of the far view, a large graph is drawn without its texts, pictures and data edges; its nodes keep their size                      |
-| `advanced.far_view_nodes`           | a whole number, 0 or more                                  | `200`      | The number of nodes above which a graph is large: a graph with more has a far view, any other is always drawn in full. `0`: every graph has one         |
-| `advanced.far_view_zoom`            | a number above 0, at most 1                                | `0.35`     | The zoom level below which the far view starts                                                                                                          |
-| `advanced.only_visible_nodes`       | `true`, `false`                                            | `true`     | At a working zoom, only the nodes on screen are in the page                                                                                             |
-| `advanced.far_view_keeps_all_nodes` | `true`, `false`                                            | `true`     | In the far view, every node stays in the page                                                                                                           |
-| `assistant.list`                    | a list of at most 20 assistants                            | `[]`       | The assistants of the panel (see below); the window changes it only through the section Assistant                                                       |
+| Setting                                                                 | Values                                                     | Default    | Meaning                                                                                                                                                 |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appearance.theme`                                                      | `"light"`, `"dark"`, `"system"`                            | `"system"` | The theme of the window; `system` follows the operating system                                                                                          |
+| `runtime.python`                                                        | `""` or a full path                                        | `""`       | The Python interpreter of an environment where the `alyvix` package is installed. Empty: the variable `ALYVIX_STUDIO_PYTHON`, else the private Python   |
+| `debug.ide`                                                             | `"folder"`, `"vscode"`, `"cursor"`, `"pycharm"`, `"other"` | `"folder"` | The IDE that opens a code file when a debug run stops on one of its lines, or from the code view. `folder`: no IDE, the file is shown in its folder     |
+| `debug.ide_command`                                                     | a text, at most 1024 characters                            | `""`       | The command of the IDE `other`: a program and its arguments (see below)                                                                                 |
+| `debug.vscode_program`, `debug.cursor_program`, `debug.pycharm_program` | a whole path, or an empty text                             | `""`       | The program of that IDE, when the user chose it. Empty: the program that Studio finds on the computer (see below)                                       |
+| `editor.minimap`                                                        | `true`, `false`                                            | `true`     | The small map of the graph in a corner of the canvas. The far view never shows it                                                                       |
+| `editor.panels`                                                         | an object of panel and size                                | see below  | The width of the left and of the right panel, the height of the bottom one, and the width of the panel of the assistant, in CSS pixels; 0 hides a panel |
+| `recorder.group_by_page`                                                | `true`, `false`                                            | `false`    | A recording puts its nodes into a group for each page of the site, named by its address; `false` leaves them flat                                       |
+| `recorder.screenshots`                                                  | `true`, `false`                                            | `true`     | A recording takes a definition screenshot for each action                                                                                               |
+| `editor.shortcuts`                                                      | an object of action and key                                | `{}`       | The keys of the editor that the user changed; an action that is not in it has its default key (see below)                                               |
+| `updates.check`                                                         | `true`, `false`                                            | `true`     | An installed Studio looks for a newer version once at each start ([installers.md](installers.md), "Updates"); `false`: it never asks                    |
+| `advanced.far_view`                                                     | `true`, `false`                                            | `true`     | Below the zoom level of the far view, a large graph is drawn without its texts, pictures and data edges; its nodes keep their size                      |
+| `advanced.far_view_nodes`                                               | a whole number, 0 or more                                  | `200`      | The number of nodes above which a graph is large: a graph with more has a far view, any other is always drawn in full. `0`: every graph has one         |
+| `advanced.far_view_zoom`                                                | a number above 0, at most 1                                | `0.35`     | The zoom level below which the far view starts                                                                                                          |
+| `advanced.only_visible_nodes`                                           | `true`, `false`                                            | `true`     | At a working zoom, only the nodes on screen are in the page                                                                                             |
+| `advanced.far_view_keeps_all_nodes`                                     | `true`, `false`                                            | `true`     | In the far view, every node stays in the page                                                                                                           |
+| `assistant.list`                                                        | a list of at most 20 assistants                            | `[]`       | The assistants of the panel (see below); the window changes it only through the section Assistant                                                       |
 
 `assistant.list` holds one object per assistant, without its key:
 
@@ -93,6 +94,16 @@ An example: `"C:\Program Files\My Editor\editor.exe" {file}:{line}`. Studio star
 so the window asks the user before it takes a new command; a command written by hand into the
 file is taken as it is. How the IDE gets to the line and attaches is in
 [desktop.md](desktop.md) ("A breakpoint in the code").
+
+For Visual Studio Code, Cursor and PyCharm the section Debug has a field **Program of the
+IDE**. It shows the program that is started. While the setting of that IDE is empty, this is
+the program that Studio finds on the computer: the command of the IDE on the search path, or
+else the newest launcher in the folder where its installer puts it (`foundProgram` in
+`apps/desktop/src/main/ide.ts`). A path that the user writes there is kept in the setting and
+used instead; a field that the user clears, the button **Use the program that Studio finds** and a
+setting back at its default show and use the found program again. The path that Studio found is never written into the settings, so a
+newer version of the IDE is found without a change. The main process takes a path only when a
+file is there and the user says yes to the question, as for the command.
 
 The five settings of `advanced` decide how large graphs are drawn. Their defaults come from
 measures with 2 000 nodes: with other values a large graph can become slow, and "Restore

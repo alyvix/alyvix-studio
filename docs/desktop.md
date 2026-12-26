@@ -613,10 +613,13 @@ chooses the folder, and starts only the command of the settings._
   Studio has one for Visual Studio Code, Cursor and PyCharm, and `debug.ide_command` is the one
   of the user for any other. Each word of the command is one argument and the values are put in
   as they are, so no shell reads the path of a file. `startIde` starts the program and leaves it
-  alone. When the command of a known IDE is not on the search path, `installedLaunchers` looks
-  where the installers put it, the newest version first: the installer of PyCharm adds the
-  command to the path only when it is asked to, and on macOS a program that the Finder started
-  does not have the search path of the shell. Without an IDE in the settings the file is shown in its folder
+  alone. The program of a known IDE is the one of its setting (`debug.vscode_program`,
+  `debug.cursor_program`, `debug.pycharm_program`) when the user wrote one, or else the one
+  that `foundProgram` finds: the command on the search path, or the newest launcher where an
+  installer put it (`installedLaunchers`). The installer of PyCharm adds the command to the
+  path only when it is asked to, and on macOS a program that the Finder started does not have
+  the search path of the shell. The settings show the found program through
+  `settings.found_ide_program` ([settings.md](settings.md)). Without an IDE in the settings the file is shown in its folder
   (`shell.showItemInFolder`); the program that the operating system has for a Python file is
   never started, because on Windows it is often Python itself, which would run the file.
 - **Attaching.** Every IDE attaches in the same way, to the debug server of the runtime on the
@@ -630,8 +633,8 @@ chooses the folder, and starts only the command of the settings._
   by the next stop without a new `debug.attach`, and a run that is no debug run never stops in
   it.
 - **When the IDE does not come.** The main process adds an event of its own to the ones of the
-  runtime, `host.ide_not_opened` (`IDE_NOT_OPENED_EVENT`), and the Run tab says that the program
-  was not found, and to give its whole path in the settings or to open the file by hand. The run still waits: an IDE that attaches lets it go
+  runtime, `host.ide_not_opened` (`IDE_NOT_OPENED_EVENT`), and the Run tab says to check the
+  program of the IDE in the settings, or to open the file by hand. The run still waits: an IDE that attaches lets it go
   on, and Stop ends the wait.
 - **A command is a program that Studio starts**, so the main process asks the user before a
   window changes `debug.ide_command` (`confirmIdeCommand`), as it does for the Python

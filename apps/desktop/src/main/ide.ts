@@ -8,13 +8,20 @@
 
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { spawn } from "cross-spawn";
 import { writeAtomically } from "./files.js";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-/** The commands of the IDEs that Studio knows; "other" has the command of the user. */
+/** The IDEs that Studio knows: for each one a command, a program to find and a setting of the user. */
+export const KNOWN_IDES = ["vscode", "cursor", "pycharm"] as const;
+
+/**
+ * The commands of the IDEs that Studio knows; "other" has the command of the user. The first
+ * word is the name of the program on the search path: the program that is started is the one
+ * of the settings, or the one that `foundProgram` gives.
+ */
 const IDE_COMMANDS: Readonly<Record<string, string>> = {
   vscode: "code {workspace} --goto {file}:{line}",
   cursor: "cursor {workspace} --goto {file}:{line}",
@@ -76,11 +83,61 @@ function places(
     : [];
 }
 
+export async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    // Nothing there, or nothing that this user can read: no program for Studio.
+    return false;
+  }
+}
+
+/** The file that the search path has for a command; on Windows it ends like a program. */
+async function onSearchPath(
+  command: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+): Promise<string | undefined> {
+  const windows = platform === "win32";
+  // Windows names the variable `Path`: only the environment of a process ignores the case.
+  const folders = (env["PATH"] ?? env["Path"] ?? "").split(windows ? ";" : ":");
+  const endings = windows
+    ? (env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";")
+    : [""];
+  for (const folder of folders) {
+    // A folder that is no whole path would be looked for in the working folder.
+    if (!isAbsolute(folder)) continue;
+    for (const ending of endings) {
+      const path = join(folder, command + ending);
+      if (await isFile(path)) return path;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The program of an IDE that Studio knows, as Studio finds it on this computer: the command on
+ * the search path, or else the newest launcher where an installer put it. This is the program
+ * that the settings show and that is started while the user chose no other. An empty text when
+ * there is none, and for another IDE.
+ */
+export async function foundProgram(
+  ide: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): Promise<string> {
+  const command = IDE_COMMANDS[ide]?.split(" ", 1)[0];
+  if (command === undefined) return "";
+  const onPath = await onSearchPath(command, platform, env);
+  return onPath ?? (await installedLaunchers(ide, platform, env, home))[0] ?? "";
+}
+
 /**
  * The launchers of an IDE that Studio knows, where its installers put them, the newest version
- * first. They are used when the command of the IDE is not on the search path: the installer of
- * PyCharm adds it only when it is asked to, and on macOS a program that the Finder started does
- * not have the search path of the shell. Empty for another IDE.
+ * first. The command of the IDE is often not on the search path: the installer of PyCharm adds
+ * it only when it is asked to, and on macOS a program that the Finder started does not have
+ * the search path of the shell. Empty for another IDE.
  */
 export async function installedLaunchers(
   ide: string,
@@ -102,11 +159,7 @@ export async function installedLaunchers(
       .sort((one, other) => other.localeCompare(one, undefined, { numeric: true }));
     for (const version of versions) {
       const path = join(folder, version, launcher);
-      try {
-        if ((await stat(path)).isFile()) found.push(path);
-      } catch {
-        // Another program with such a name: it has no launcher there.
-      }
+      if (await isFile(path)) found.push(path);
     }
   }
   return found;

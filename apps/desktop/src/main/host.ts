@@ -32,8 +32,10 @@ import {
   type SessionMessage,
 } from "../shared/ipc.js";
 import {
+  foundProgram,
   ideCommand,
-  installedLaunchers,
+  isFile,
+  KNOWN_IDES,
   startIde,
   workspaceFolder,
   writeAttachConfiguration,
@@ -824,7 +826,7 @@ export function registerHostHandlers(
     if (!(await openInIde({ workspace, file: path, line }, settings.values))) {
       throw new HostError(
         "ide_not_opened",
-        'Studio could not start your IDE: its program was not found on this computer. In the settings, under Debug, choose "Other, with a command" and write the whole path of the program.',
+        "Studio could not start your IDE. In the settings, under Debug, check the program of the IDE: write the whole path of its program there.",
       );
     }
     return null;
@@ -1159,9 +1161,30 @@ export function registerHostHandlers(
     ) {
       throw new HostError("cancelled", "The command of the IDE stays as it was.");
     }
+    for (const ide of KNOWN_IDES) {
+      const program = changes[`debug.${ide}_program`];
+      if (
+        typeof program !== "string" ||
+        program === "" ||
+        program === settings.values[`debug.${ide}_program`]
+      ) {
+        continue;
+      }
+      if (!(await isFile(program))) {
+        throw new HostError(
+          "ide_program_missing",
+          "There is no program at this path. Write the whole path of the program of your IDE, or clear the field to use the one that Studio finds.",
+        );
+      }
+      if (!(await confirmIdeCommand(windowOf(sender), program, true))) {
+        throw new HostError("cancelled", "The program of the IDE stays as it was.");
+      }
+    }
     await settings.write(changes);
     return null;
   });
+
+  handle(appOrigin, "settings.found_ide_program", ({ ide }) => foundProgram(ide));
 }
 
 /** Ends every runtime process and every install. Called before the application quits. */
@@ -1218,13 +1241,20 @@ async function confirmRuntime(window: BrowserWindow, python: string): Promise<bo
   return response === 0;
 }
 
-/** Asks the user whether Studio may start this command at a breakpoint in a code file. */
-async function confirmIdeCommand(window: BrowserWindow, command: string): Promise<boolean> {
+/**
+ * Asks the user whether Studio may start this command at a breakpoint in a code file;
+ * `program`: it is the path of the program of a known IDE, without arguments.
+ */
+async function confirmIdeCommand(
+  window: BrowserWindow,
+  command: string,
+  program = false,
+): Promise<boolean> {
   const { response } = await dialog.showMessageBox(window, {
     type: "question",
-    message: "Use this command to open your IDE?",
+    message: program ? "Use this program to open your IDE?" : "Use this command to open your IDE?",
     detail: `${command}\n\nStudio starts this program when a debug run stops on a line of a code file. Choose only a program that you trust.`,
-    buttons: ["Use this command", "Cancel"],
+    buttons: [program ? "Use this program" : "Use this command", "Cancel"],
     defaultId: 1,
     cancelId: 1,
   });
@@ -1273,12 +1303,11 @@ async function openInIde(stop: CodeStop, values: JsonObject): Promise<boolean> {
     shell.showItemInFolder(stop.file);
     return true;
   }
-  if (await startIde(command)) return true;
-  // The command is not on the search path: the IDE may be where its installer puts it.
-  for (const launcher of await installedLaunchers(ide)) {
-    if (await startIde([launcher, ...command.slice(1)])) return true;
-  }
-  return false;
+  if (ide === "other") return startIde(command);
+  // The program that the user chose for this IDE, or else the one that Studio finds.
+  const chosen = values[`debug.${ide}_program`];
+  const program = typeof chosen === "string" && chosen !== "" ? chosen : await foundProgram(ide);
+  return program !== "" && (await startIde([program, ...command.slice(1)]));
 }
 
 /**
