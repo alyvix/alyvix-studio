@@ -2063,6 +2063,10 @@ onBeforeUnmount(() => {
    (`panelParts`): every panel stays, and the page never scrolls sideways. In a low page the bottom panel
    is drawn lower in the same way (`drawnBottom`). */
 .editor {
+  /* The window itself never scrolls: whatever a panel places outside it is cut here, so a field
+     that takes the focus there cannot pull the top bar out of the window. */
+  position: relative;
+  overflow: clip;
   --canvas-room: 15rem;
   /* What the window has for the three panels, without the canvas and the three borders. */
   --panels-room: calc(100% - var(--canvas-room) - 15px);

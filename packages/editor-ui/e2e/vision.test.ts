@@ -488,6 +488,21 @@ test("the settings of the selected component change it one step at a time, and a
   await expect.poll(() => page.locator(SETTINGS).getAttribute("inert")).not.toBeNull();
 });
 
+test("the hidden input of a switch is placed in its own switch, so it scrolls with the settings", async () => {
+  const page = await start();
+  await page.click(row("c2"));
+  await page.waitForSelector(SETTINGS);
+  // Placed in the window instead, it would stay where it was while the settings scroll, and the
+  // focus of a click would look for it outside the window.
+  const placed = await page
+    .locator(`${SETTINGS} input[role="switch"]`)
+    .evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLElement).offsetParent === input.parentElement),
+    );
+  expect(placed.length).toBeGreaterThan(0);
+  expect(placed).not.toContain(false);
+});
+
 test("a change that takes away a connected output asks first, and keeps everything on request", async () => {
   const page = await start();
   const QUESTION = '[data-test="vision-connections"]';

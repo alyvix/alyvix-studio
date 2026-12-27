@@ -16,7 +16,7 @@ const id = useId();
 </script>
 
 <template>
-  <div class="bx--form-item">
+  <div class="bx--form-item switch-toggle">
     <input
       :id="id"
       v-model="on"
@@ -43,3 +43,12 @@ const id = useId();
     </label>
   </div>
 </template>
+
+<style scoped>
+/* The input is hidden and placed absolutely: here it stays in its own switch and scrolls with the
+   panel. Placed in the window instead, it lies outside a scrolled panel, where the focus of a
+   click would look for it. */
+.switch-toggle {
+  position: relative;
+}
+</style>

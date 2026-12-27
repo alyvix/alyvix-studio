@@ -700,6 +700,30 @@ describe("the window", () => {
     expect(replies.wrongSetting).toMatchObject({ ok: false, error: { code: "invalid_request" } });
     expect(await settingsOnDisk(started.settingsFile)).toBeNull();
   });
+
+  test("never scrolls: a field that a panel places outside the window takes the focus without moving it", async () => {
+    // As the hidden input of a switch in a scrolled panel, which lay far under the window.
+    const moved = await page.evaluate(() => {
+      const field = document.createElement("button");
+      field.style.cssText = "position: absolute; top: 3000px; left: 3000px;";
+      document.querySelector(".editor")?.append(field);
+      field.focus();
+      const root = document.scrollingElement;
+      const seen =
+        root === null
+          ? null
+          : {
+              top: root.scrollTop,
+              left: root.scrollLeft,
+              higher: root.scrollHeight - root.clientHeight,
+              wider: root.scrollWidth - root.clientWidth,
+              focused: document.activeElement === field,
+            };
+      field.remove();
+      return seen;
+    });
+    expect(moved).toEqual({ top: 0, left: 0, higher: 0, wider: 0, focused: true });
+  });
 });
 
 describe("the theme and the settings", () => {
