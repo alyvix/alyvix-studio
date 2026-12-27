@@ -7603,6 +7603,28 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
       await page.textContent('[data-test="component-c1"] [data-test="component-result"]'),
     ).toContain("Found");
 
+    // A second component, made a text that checks a pattern nobody wrote: the test says which
+    // of the components cannot be used.
+    await page.mouse.move(...onPage(300, 100));
+    await page.mouse.down();
+    await page.mouse.move(...onPage(360, 120), { steps: 4 });
+    await page.mouse.move(...onPage(420, 140), { steps: 4 });
+    await page.mouse.up();
+    const second = '[data-test="component-c2"]';
+    await page.click(second);
+    await page.locator('[data-test="component-list"]').focus();
+    await page.keyboard.press(`${MAIN}+T`);
+    await page.selectOption('[data-test="setting-mode"] select', "check");
+    await page.click('[data-test="vision-test"]');
+    await expect
+      .poll(() => page.textContent('[data-test="vision-test-result"]'), { timeout: 30_000 })
+      .toContain("The component 'c2': This text needs a pattern to look for.");
+    // Without it the object is the one that was found.
+    await page.click(second);
+    await page.locator('[data-test="component-list"]').focus();
+    await page.keyboard.press(`${MAIN}+X`);
+    await expect.poll(() => page.locator(second).count()).toBe(0);
+
     await page.click('[data-test="record-stop"]');
     await page.waitForSelector('[data-test="record-start"]', { timeout: 30_000 });
     const file = join(folder, "vision.alyvix");
