@@ -239,7 +239,9 @@ it as it places a recorded action._
   the runtime cuts the templates, and as `image_path`. When a browser is open (a recording, a
   run that waits, Inspect at URL), "Test on the page" tries the components on its page, without
   `image_path`. The rows of the list say Found, Not found, or the text that was read; a test on
-  the picture also draws what was found on it. No score is shown. The next change of the node
+  the picture also draws what was found on it. No score is shown. A refusal about one
+  component names it and carries its id (`data.component_id`): the editor shows the message
+  and selects that component, so its settings are open. The next change of the node
   clears the result, and there is no test while a run runs, unless it waits at a node with its
   browser open.
 - **The picture of the node.** A node without a picture, and "Change picture" on one that has

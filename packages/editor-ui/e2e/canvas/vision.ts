@@ -25,7 +25,7 @@ import I18NextVue from "i18next-vue";
 import { createApp, h, ref, shallowRef } from "vue";
 import { CARBON_COMPONENTS } from "../../src/app/mount.js";
 import { keyOf } from "../../src/app/shortcuts.js";
-import type { JsonObject, RuntimeSession } from "../../src/host/index.js";
+import { HostError, type JsonObject, type RuntimeSession } from "../../src/host/index.js";
 import { createTranslator } from "../../src/i18n/index.js";
 import { TESTCASE_SCREENSHOTS } from "../../src/screenshots/screenshots.js";
 import { newImageComponent, type VisionComponent } from "../../src/vision/components.js";
@@ -160,6 +160,19 @@ const runtime = {
     requests.push({ method, params });
     if (method === "vision.suggest") return Promise.resolve({ boxes: [PROPOSAL] });
     const config = params["config"] as unknown as { components: VisionComponent[] };
+    // A text that checks a pattern nobody wrote is refused, as the runtime refuses it.
+    const unset = config.components.find(
+      ({ text }) => text?.mode === "check" && (text.pattern ?? "") === "",
+    );
+    if (unset !== undefined) {
+      return Promise.reject(
+        new HostError(
+          "pattern_missing",
+          `The component '${unset.id}': This text needs a pattern to look for.`,
+          { code: "pattern_missing", component_id: unset.id },
+        ),
+      );
+    }
     return Promise.resolve({
       found: true,
       duration_ms: 12.4,

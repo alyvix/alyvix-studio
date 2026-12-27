@@ -7604,7 +7604,7 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     ).toContain("Found");
 
     // A second component, made a text that checks a pattern nobody wrote: the test says which
-    // of the components cannot be used.
+    // of the components cannot be used, and selects it.
     await page.mouse.move(...onPage(300, 100));
     await page.mouse.down();
     await page.mouse.move(...onPage(360, 120), { steps: 4 });
@@ -7615,10 +7615,12 @@ describe.skipIf(realPython === "")("a test case made from nothing, with a runtim
     await page.locator('[data-test="component-list"]').focus();
     await page.keyboard.press(`${MAIN}+T`);
     await page.selectOption('[data-test="setting-mode"] select', "check");
+    await page.click('[data-test="component-c1"]');
     await page.click('[data-test="vision-test"]');
     await expect
       .poll(() => page.textContent('[data-test="vision-test-result"]'), { timeout: 30_000 })
       .toContain("The component 'c2': This text needs a pattern to look for.");
+    expect(await page.getAttribute(second, "aria-selected")).toBe("true");
     // Without it the object is the one that was found.
     await page.click(second);
     await page.locator('[data-test="component-list"]').focus();

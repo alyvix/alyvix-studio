@@ -702,6 +702,32 @@ test("with a runtime the picture gets proposals, and a test marks what it found 
   expect(await ask(page, (vision) => vision.refusals)).toEqual([]);
 });
 
+test("a test that one component stops says which, and opens the settings of that component", async () => {
+  const page = await start("runtime&browser");
+  // The last component becomes a text that checks a pattern nobody wrote.
+  await page.click(row("c3"));
+  await page.locator(LIST).focus();
+  await page.keyboard.press(`${MAIN}+T`);
+  await page.selectOption(setting("mode"), "check");
+  await page.click(row("c1"));
+  expect(await page.getAttribute(row("c3"), "aria-selected")).toBe("false");
+
+  await page.click('[data-test="vision-test"]');
+  await expect
+    .poll(() => page.textContent(TEST_RESULT))
+    .toContain("The component 'c3': This text needs a pattern to look for.");
+  // The component is selected in the list, and its settings show the field to fill in.
+  expect(await page.getAttribute(row("c3"), "aria-selected")).toBe("true");
+  expect(await page.getAttribute(row("c1"), "aria-selected")).toBe("false");
+  expect(await page.locator(setting("pattern")).count()).toBe(1);
+
+  // With the pattern written, the same test goes through and the selection stays.
+  await typeSetting(page, "pattern", "Sign");
+  await page.click('[data-test="vision-test"]');
+  await expect.poll(() => page.textContent(TEST_RESULT)).toContain("Found, in 12 ms.");
+  expect(await page.getAttribute(row("c3"), "aria-selected")).toBe("true");
+});
+
 test("without a runtime there are no proposals and no test, and a box past the picture is marked", async () => {
   const page = await start("outside");
   await expect

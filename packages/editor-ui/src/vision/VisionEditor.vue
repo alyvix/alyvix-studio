@@ -449,7 +449,13 @@ async function test(onPicture: boolean): Promise<void> {
     else tested.value = { ...outcome, onPicture };
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
-    if (found.value === node) testFailure.value = error.message;
+    if (found.value !== node) return;
+    testFailure.value = error.message;
+    // The test could not use one component: its settings open, where the user puts it right.
+    const about = error.data?.["component_id"];
+    if (typeof about === "string" && components.value?.some(({ id }) => id === about) === true) {
+      selected.value = about;
+    }
   } finally {
     testing.value = false;
   }

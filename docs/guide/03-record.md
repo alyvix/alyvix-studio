@@ -65,7 +65,9 @@ or a part of another program. A **vision step** finds them on a picture of the s
 
 The panel on the right of the picture lists the components; in a narrow window it is under the
 picture. **Test on the picture** tries them on the picture; **Test on the page** tries them on the
-page of the open browser. **Change picture** takes another picture for the node. Later, the button
+page of the open browser. When a test cannot use one component, for example a text that checks
+a pattern you did not write, the message names the component and its settings open. **Change
+picture** takes another picture for the node. Later, the button
 **Draw on the picture** in the properties of the node opens the picture again, at the place and
 zoom where you left it.
 
