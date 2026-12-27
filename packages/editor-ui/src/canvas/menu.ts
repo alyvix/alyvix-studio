@@ -9,6 +9,8 @@ export interface MenuItem {
   readonly label: string;
   /** The key that does the same. */
   readonly key?: string;
+  /** Why the entry cannot be chosen now: it is then drawn quiet, with this text under its label. */
+  readonly unavailable?: string;
 }
 
 /**

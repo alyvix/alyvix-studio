@@ -64,15 +64,18 @@ Right-click a node to see what you can do with it, or with all the selected node
 ![The menu of the node Search](images/node-menu.png)
 
 - **Turn**: draws the node from left to right instead of from top to bottom (or back).
-- **Group**: puts a box with a name around the selected nodes (not shown when a node is in a
-  group already).
+- **Group**: puts a box with a name around the selected nodes. A node that is in a group cannot go
+  into another one: the entry is not shown for it, and with several nodes selected it is grey and
+  says that one of them is in a group already.
 - **Create a function**: moves the selected nodes into a function, and puts one node that calls
   it in their place. Use a function for steps you need in several places.
 - **Record from here**: see [chapter 3](03-record.md#record-from-a-node).
 - **Delete**: takes away the node, or all the selected nodes, with their edges.
 
-To select several nodes, hold Control and click them (Command on macOS). **Tidy up**, at the top right of the canvas, lays out the selected
-nodes, or the whole graph.
+To select several nodes, hold Control and click them (Command on macOS). Or hold Shift and
+drag a rectangle on the canvas: every node that the rectangle touches is selected, also when
+only a corner of it is inside. A right click on the selection opens the same menu.
+**Tidy up**, at the top right of the canvas, lays out the selected nodes, or the whole graph.
 
 ## Groups
 

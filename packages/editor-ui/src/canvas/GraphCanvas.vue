@@ -21,6 +21,7 @@ import {
   Background,
   MiniMap,
   Panel,
+  SelectionMode,
   VueFlow,
   type Connection,
   type ConnectEndEvent,
@@ -691,8 +692,9 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
       ? ["record_from_here", "record_replacing_rest"]
       : [];
   const removal: MenuAction[] = boxes.length > 0 ? ["delete"] : [];
-  const items = [
-    ...actionsOf(graph, target, behind(graph, boxes)),
+  const actions = actionsOf(graph, target, behind(graph, boxes));
+  const items: (MenuItem & { readonly id: MenuAction })[] = [
+    ...actions,
     ...recording,
     ...arrangements,
     ...removal,
@@ -700,12 +702,37 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
     id,
     ...actionItems.value[id],
   }));
+  // Several nodes cannot be grouped when one of them is in a group already. The entry stays in
+  // its place, after Turn, and says why it cannot be chosen.
+  if (boxes.length > 1 && graph.node(target) !== undefined && !actions.includes("group")) {
+    items.splice(1, 0, {
+      id: "group",
+      label: t("canvas.group"),
+      unavailable: t("canvas.group_unavailable"),
+    });
+  }
   if (items.length > 0) menu.value = { ...point, kind: "node", target, items };
 }
 
 function nodeMenu({ event, node }: NodeMouseEvent<CanvasBox>): void {
   event.preventDefault();
   openActions(node.id, event);
+}
+
+/**
+ * After a selection with a rectangle the library lays a box over the selected nodes, and the box
+ * takes the mouse: a right click on it opens the menu of the selection, as a right click on one
+ * of its nodes does. The node under the mouse is the one the menu is opened on.
+ */
+function selectionMenu({ event, nodes: boxes }: { event: MouseEvent; nodes: CanvasBox[] }): void {
+  event.preventDefault();
+  const under = document
+    .elementsFromPoint(event.clientX, event.clientY)
+    .map((element) => element.closest(".vue-flow__node"))
+    .find((element) => element !== null)
+    ?.getAttribute("data-id");
+  const target = boxes.find(({ id }) => id === under) ?? boxes[0];
+  if (target !== undefined) openActions(target.id, event);
 }
 
 /** The edges that are selected, with one more that the user points at. */
@@ -1378,6 +1405,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
       :delete-key-code="['Backspace', 'Delete']"
       :edges-reconnectable="false"
       :elevate-edges-on-select="false"
+      :selection-mode="SelectionMode.Partial"
       :default-marker-color="null"
       :min-zoom="0.02"
       :max-zoom="2"
@@ -1393,6 +1421,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
       @selection-drag-stop="dropped"
       @pane-context-menu="paneMenu"
       @node-context-menu="nodeMenu"
+      @selection-context-menu="selectionMenu"
       @edge-context-menu="edgeMenu"
       @node-double-click="nodeOpened"
       @edge-double-click="edgeOpened"

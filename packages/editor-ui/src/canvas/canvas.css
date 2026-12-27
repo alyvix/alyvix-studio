@@ -991,6 +991,16 @@
   outline: none;
 }
 
+.node-menu__item[aria-disabled="true"] {
+  color: var(--canvas-node-text-quiet);
+  cursor: default;
+}
+
+.node-menu__reason {
+  display: block;
+  max-width: 14rem;
+}
+
 .node-menu__item:focus-visible {
   outline: 2px solid var(--canvas-focus);
   outline-offset: -2px;

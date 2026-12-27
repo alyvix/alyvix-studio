@@ -1214,6 +1214,70 @@ describe("groups and functions", () => {
     expect(started.errors).toEqual([]);
   });
 
+  test("a rectangle drawn with Shift selects every node it touches, and a right click on the selection groups them", async () => {
+    const selected = () =>
+      page
+        .locator(".vue-flow__node:has(.testcase-node--selected)")
+        .evaluateAll((nodes) => nodes.map((each) => each.getAttribute("data-id")).sort());
+    const start = await page.locator(node("n1")).boundingBox();
+    const inGroup = await page.locator(node("n2")).boundingBox();
+    if (start === null || inGroup === null) throw new Error("the nodes are not on the page");
+
+    // Go to (n2) is in the group of the fixture: with Start (n1) it cannot go into a new group,
+    // and the menu of the selection says so.
+    await page.keyboard.down("Shift");
+    await page.mouse.move(start.x - 60, start.y + start.height - 10);
+    await page.mouse.down();
+    await page.mouse.move(start.x - 20, inGroup.y, { steps: 3 });
+    await page.mouse.move(start.x + 25, inGroup.y + 20, { steps: 3 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expect.poll(selected).toEqual(["n1", "n2"]);
+    await page.click(".vue-flow__nodesselection-rect", { button: "right" });
+    expect(await page.getAttribute(menuItem("group"), "aria-disabled")).toBe("true");
+    expect(await page.textContent(`${menuItem("group")} .node-menu__reason`)).toContain(
+      "in a group already",
+    );
+    await page.keyboard.press("Escape");
+
+    // Without the group of the fixture, Go to (n2) and Fill (n3) can go into a new one.
+    await page.evaluate(() =>
+      window.canvasTest?.execute({
+        type: "remove_group",
+        graph: { kind: "event", id: "main" },
+        group: "g1",
+      }),
+    );
+    await expect.poll(async () => Object.keys((await graph(page)).groups)).toEqual([]);
+    const goTo = await page.locator(node("n2")).boundingBox();
+    const fill = await page.locator(node("n3")).boundingBox();
+    if (goTo === null || fill === null) throw new Error("the nodes are not on the page");
+
+    // The rectangle starts on the empty canvas, at the left, and takes only the lower left
+    // corner of Go to and the upper left corner of Fill: Start, above them, is not touched.
+    await page.keyboard.down("Shift");
+    await page.mouse.move(goTo.x - 60, goTo.y + goTo.height - 20);
+    await page.mouse.down();
+    await page.mouse.move(goTo.x - 20, fill.y, { steps: 3 });
+    await page.mouse.move(goTo.x + 25, fill.y + 20, { steps: 3 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expect.poll(selected).toEqual(["n2", "n3"]);
+
+    // The box that the library lays over the selection takes the mouse: its right click opens
+    // the menu of the selected nodes.
+    await page.click(".vue-flow__nodesselection-rect", { button: "right" });
+    expect(await page.getAttribute(menuItem("group"), "aria-disabled")).toBe("false");
+    await page.click(menuItem("group"));
+    // The node under the mouse is the first of the group: the order is not what is checked here.
+    await expect
+      .poll(async () =>
+        Object.values((await graph(page)).groups).map((group) => [...group.nodes].sort()),
+      )
+      .toEqual([["n2", "n3"]]);
+    expect(started.errors).toEqual([]);
+  });
+
   test("the menu makes a function from the selected nodes, opens it and expands it again", async () => {
     await page.click(name("g1"));
     await page.click(title("n2"), { button: "right" });

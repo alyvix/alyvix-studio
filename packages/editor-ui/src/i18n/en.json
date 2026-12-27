@@ -12,6 +12,7 @@
     "turn": "Turn",
     "delete": "Delete",
     "group": "Group",
+    "group_unavailable": "A selected node is in a group already: leave it out, or ungroup first.",
     "ungroup": "Ungroup",
     "collapse_group": "Collapse the group",
     "expand_group": "Expand the group",
