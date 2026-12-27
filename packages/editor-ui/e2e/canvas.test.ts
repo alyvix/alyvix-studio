@@ -2413,15 +2413,14 @@ describe("comfort", () => {
     await page.mouse.click(place.x, place.y);
     await expect.poll(selectedEdges).toEqual([place.under]);
     // The line keeps its color and its width, which the other edge of the pin has too: what
-    // shows that it is selected is that it fades in and out.
+    // shows that it is selected is that it is dashed.
     const look = (id: string) =>
       page.locator(`.vue-flow__edge[data-id="${id}"] .vue-flow__edge-path`).evaluate((line) => {
-        const { stroke, strokeWidth, animationName } = getComputedStyle(line);
-        return { stroke, strokeWidth, animationName };
+        const { stroke, strokeWidth, strokeDasharray } = getComputedStyle(line);
+        return { stroke, strokeWidth, dashed: strokeDasharray !== "none" };
       });
-    const [chosen, other] = [await look(place.under), await look(place.over)];
-    expect(chosen).toEqual({ ...other, animationName: "edge-selected" });
-    expect(other.animationName).toBe("none");
+    expect(await look(place.under)).toEqual({ ...(await look(place.over)), dashed: true });
+    expect((await look(place.over)).dashed).toBe(false);
     await page.keyboard.press(`${MAIN}+x`);
     await expect.poll(dataEdges).toEqual([place.over]);
     expect(await undo(page)).toBe(true);
@@ -2480,19 +2479,6 @@ describe("comfort", () => {
     await page.keyboard.press("Home");
     await expect.poll(() => inside("n1")).toBe(true);
 
-    // A selected node has a frame in the color of its category, which fades in and out.
-    await page.click(title("n2"));
-    const frame = await page.locator(`${node("n2")} .testcase-node`).evaluate((element) => {
-      const style = getComputedStyle(element);
-      return {
-        animation: style.animationName,
-        category: style.getPropertyValue("--canvas-category").trim(),
-        web: style.getPropertyValue("--canvas-category-web").trim(),
-      };
-    });
-    expect(frame.animation).toBe("node-selected");
-    expect(frame.web).not.toBe("");
-    expect(frame.category).toBe(frame.web);
     // A selected edge is shown as a selected node is: with the two nodes it joins. The click
     // is on a place of its line that no node covers.
     const place = await page.evaluate(() => {

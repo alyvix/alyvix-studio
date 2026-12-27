@@ -23,10 +23,7 @@
   --canvas-problem: light-dark(#da1e28, #ff8389);
   --canvas-exec: light-dark(#161616, #f4f4f4);
 
-  /*
-   * The header of a node has the color of its category, with white text on it, and so has the
-   * frame of a selected node.
-   */
+  /* The header of a node has the color of its category, with white text on it. */
   --canvas-category: #525252;
   --canvas-category-web: #0f62fe;
   --canvas-category-vision: #8a3ffc;
@@ -107,35 +104,9 @@
   line-height: 1.34;
 }
 
-/*
- * A selected node has a frame in the color of its category. In the dark theme the frame is a
- * lighter tone of that color: the dark ones (the grey of the flow nodes, the red of the code
- * nodes) would not show on the dark canvas.
- */
 .testcase-node--selected {
-  --canvas-selected: light-dark(
-    var(--canvas-category),
-    color-mix(in srgb, var(--canvas-category) 55%, #ffffff)
-  );
-  outline: 2px solid var(--canvas-selected);
+  outline: 2px solid var(--canvas-focus);
   outline-offset: 1px;
-}
-
-/*
- * What is selected fades in and out slowly: a node its frame, an edge its line. Not in the far
- * view, where the selection can be thousands of nodes, and not for a user who asked the system
- * for less motion: there the frame stays as it is, and a selected edge is dashed.
- */
-@media (prefers-reduced-motion: no-preference) {
-  .testcase-node--selected:not(.testcase-node--far) {
-    animation: node-selected 1.2s ease-in-out infinite alternate;
-  }
-}
-
-@keyframes node-selected {
-  to {
-    outline-color: color-mix(in srgb, var(--canvas-selected) 15%, transparent);
-  }
 }
 
 .testcase-node--problem {
@@ -894,8 +865,8 @@
 
 /*
  * A selected edge keeps the color and the width of its line, so it is never taken for an edge of
- * another type: the line fades in and out, as the frame of a selected node does. Where nothing
- * fades (see there) the line is dashed. The edge into a running node keeps its own movement.
+ * another type: what shows that it is selected is that the line is dashed. The edge into a
+ * running node keeps its own dashes, which move.
  */
 .graph-canvas .vue-flow__edge {
   --xy-edge-stroke-selected: var(--xy-edge-stroke);
@@ -903,21 +874,6 @@
 
 .graph-canvas .vue-flow__edge.selected:not(.animated) .vue-flow__edge-path {
   stroke-dasharray: 6 4;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .graph-canvas:not(.graph-canvas--far)
-    .vue-flow__edge.selected:not(.animated)
-    .vue-flow__edge-path {
-    stroke-dasharray: none;
-    animation: edge-selected 1.2s ease-in-out infinite alternate;
-  }
-}
-
-@keyframes edge-selected {
-  to {
-    opacity: 0.15;
-  }
 }
 
 .graph-canvas:focus-visible {

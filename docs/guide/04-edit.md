@@ -29,9 +29,9 @@ the node types that can take that edge. The new node comes already connected.
 - To take an edge away, click it and press Delete, or right-click it and choose **Delete**.
   A new edge dragged onto the same input also takes the old one away, and so does deleting one
   of its nodes.
-- What you select fades in and out slowly: a node shows a frame in the color of its title, and
-  an edge keeps its color and its width. Where edges run close together, the click takes the
-  one whose line is nearest to the mouse.
+- A selected node has a blue frame. A selected edge keeps its color and its width, and its line
+  is dashed. Where edges run close together, the click takes the one whose line is nearest to
+  the mouse.
 
 The arrows (execution edges) say which step comes next. The thin colored edges (data edges) carry
 a value from one node to another, for example the text that a node read from the page.

@@ -128,8 +128,6 @@ testcase.save(testcase.new(logic, layout), Path(file))
  * whole window. The pointer goes away first, so that nothing shows the state of a hover.
  */
 async function picture(page: Page, name: string, ...parts: Locator[]): Promise<void> {
-  // What is selected fades in and out on the canvas: a picture shows it still.
-  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.mouse.move(1, 1);
   await page.waitForTimeout(400);
   const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
