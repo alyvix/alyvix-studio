@@ -2493,22 +2493,37 @@ describe("comfort", () => {
     expect(frame.animation).toBe("node-selected");
     expect(frame.web).not.toBe("");
     expect(frame.category).toBe(frame.web);
-    // A selected edge is shown as a selected node is: with the two nodes it joins.
-    const middle = await page.evaluate(() => {
-      const path = document.querySelector<SVGPathElement>(
-        '.vue-flow__edge[data-id="n2.then>n3.in"] path',
-      );
-      const matrix = path?.getScreenCTM() ?? undefined;
-      if (path === null || matrix === undefined) throw new Error("the edge is not on the page");
-      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
-      return { x: point.x, y: point.y };
+    // A selected edge is shown as a selected node is: with the two nodes it joins. The click
+    // is on a place of its line that no node covers.
+    const place = await page.evaluate(() => {
+      const edge = document.querySelector('.vue-flow__edge[data-id="n1.then>n2.in"]');
+      const line = edge?.querySelector<SVGPathElement>(".vue-flow__edge-path");
+      const matrix = line?.getScreenCTM() ?? undefined;
+      if (line === null || line === undefined || matrix === undefined) {
+        throw new Error("the edge is not on the page");
+      }
+      const free: { x: number; y: number }[] = [];
+      for (let at = 0; at <= line.getTotalLength(); at += 2) {
+        const point = line.getPointAtLength(at).matrixTransform(matrix);
+        const top = document.elementFromPoint(point.x, point.y)?.closest(".vue-flow__edge");
+        if (top === edge) free.push({ x: point.x, y: point.y });
+      }
+      const middle = free[Math.floor(free.length / 2)];
+      if (middle === undefined) throw new Error("the whole edge lies under nodes");
+      return middle;
     });
-    await page.mouse.click(middle.x, middle.y);
-    await expect.poll(() => countOf(page, ".vue-flow__edge.selected")).toBe(1);
+    await page.mouse.click(place.x, place.y);
+    await expect
+      .poll(() =>
+        page
+          .locator(".vue-flow__edge.selected")
+          .evaluateAll((edges) => edges.map((edge) => edge.getAttribute("data-id"))),
+      )
+      .toEqual(["n1.then>n2.in"]);
     await page.evaluate(() => window.canvasTest?.setViewport({ x: 5000, y: 5000, zoom: 1 }));
     await page.click('[data-test="zoom-to-selection"]');
-    await expect.poll(() => inside("n2")).toBe(true);
-    expect(await inside("n3")).toBe(true);
+    await expect.poll(() => inside("n1")).toBe(true);
+    expect(await inside("n2")).toBe(true);
     expect(started.errors).toEqual([]);
   });
 
