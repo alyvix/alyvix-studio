@@ -396,6 +396,51 @@ describe("a small graph", () => {
     expect(await undo(page)).toBe(false);
   });
 
+  test("an edge lies behind every node, whatever is selected, and the line being drawn lies over them", async () => {
+    // What the page stacks by: the edges, the nodes, and the line that follows the mouse.
+    const levels = () =>
+      page.evaluate(() => {
+        const of = (selector: string): number[] =>
+          [...document.querySelectorAll(selector)].map(
+            (element) => Number(getComputedStyle(element).zIndex) || 0,
+          );
+        const edges = document.querySelector(".vue-flow__edges");
+        const nodes = document.querySelector(".vue-flow__nodes");
+        return {
+          edges: of(".vue-flow__edges svg"),
+          nodes: of(".vue-flow__node"),
+          line: of(".vue-flow__connectionline"),
+          // At the same level the nodes are painted last, so over the edges.
+          nodesLast:
+            edges !== null &&
+            nodes !== null &&
+            (edges.compareDocumentPosition(nodes) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+        };
+      });
+
+    // A selected node is lifted over the others: its edges stay under the nodes they cross.
+    await page.click(`${node("n3")} .testcase-node__title`);
+    let seen = await levels();
+    expect(seen.edges.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...seen.nodes)).toBeGreaterThan(Math.min(...seen.nodes));
+    expect(Math.max(...seen.edges)).toBeLessThanOrEqual(Math.min(...seen.nodes));
+    expect(seen.nodesLast).toBe(true);
+
+    // The line of a drag is over every node, the selected one too, until it is dropped.
+    await dragTo(
+      page,
+      pin("n2", "output", "on_failure"),
+      await centerOf(page, pin("n3", "input", "locator")),
+    );
+    seen = await levels();
+    expect(seen.line).toHaveLength(1);
+    expect(seen.line[0]).toBeGreaterThan(Math.max(...seen.nodes));
+    expect(Math.max(...seen.edges)).toBeLessThanOrEqual(Math.min(...seen.nodes));
+    await page.mouse.up();
+    expect((await graph(page)).edges).toEqual(["n1.then>n2.in", "n2.then>n3.in"]);
+    expect(started.errors).toEqual([]);
+  });
+
   test("Delete takes the selected node away with its edges", async () => {
     await page.click(`${node("n3")} .testcase-node__title`);
     expect(await classesOf(page, `${node("n3")} .testcase-node`)).toContain(

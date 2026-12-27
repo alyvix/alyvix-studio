@@ -1269,6 +1269,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
       :on-before-delete="beforeDelete"
       :delete-key-code="['Backspace', 'Delete']"
       :edges-reconnectable="false"
+      :elevate-edges-on-select="false"
       :default-marker-color="null"
       :min-zoom="0.02"
       :max-zoom="2"
