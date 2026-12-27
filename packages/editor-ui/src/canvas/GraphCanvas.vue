@@ -1141,11 +1141,18 @@ async function paste(): Promise<void> {
   );
 }
 
-/** The whole graph on screen, not larger than life; or only the selected nodes. */
+/**
+ * The whole graph on screen, not larger than life; or only what is selected: the nodes, and
+ * each edge with the two nodes it joins.
+ */
 function zoomTo(selection: boolean): void {
-  const ids = selectedBoxes().map(({ id }) => ({ id }));
+  const ends = selectedEdges().flatMap(({ source, target }) => [source, target]);
+  const ids = [...new Set([...selectedBoxes().map(({ id }) => id), ...ends])];
   if (selection && ids.length === 0) return;
-  void flow.value?.fitView({ maxZoom: 1, ...(selection ? { nodes: ids } : {}) });
+  void flow.value?.fitView({
+    maxZoom: 1,
+    ...(selection ? { nodes: ids.map((id) => ({ id })) } : {}),
+  });
 }
 
 /** How far apart the places are where a line is measured: all along it, then around the nearest. */

@@ -44,7 +44,8 @@ it and fill in **Title** in the panel **Properties**. The tabs **Problems**, **R
 - Turn the mouse wheel to zoom in and out.
 - Drag the empty canvas to move it.
 - **Whole graph** (top right of the canvas, or the key Home) shows the whole graph.
-- **Selection** (or the key F) shows the selected nodes.
+- **Selection** (or the key F) shows the selected nodes. A selected edge is shown with the two
+  nodes that it joins.
 - The small map at the bottom left shows the whole graph. Drag in it to move the canvas.
 
 Studio remembers the place and the zoom of each graph on this computer, also when you close the

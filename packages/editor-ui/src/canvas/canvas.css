@@ -23,7 +23,10 @@
   --canvas-problem: light-dark(#da1e28, #ff8389);
   --canvas-exec: light-dark(#161616, #f4f4f4);
 
-  /* The header of a node has the color of its category, with white text on it. */
+  /*
+   * The header of a node has the color of its category, with white text on it, and so has the
+   * frame of a selected node.
+   */
   --canvas-category: #525252;
   --canvas-category-web: #0f62fe;
   --canvas-category-vision: #8a3ffc;
@@ -104,9 +107,35 @@
   line-height: 1.34;
 }
 
+/*
+ * A selected node has a frame in the color of its category. In the dark theme the frame is a
+ * lighter tone of that color: the dark ones (the grey of the flow nodes, the red of the code
+ * nodes) would not show on the dark canvas.
+ */
 .testcase-node--selected {
-  outline: 2px solid var(--canvas-focus);
+  --canvas-selected: light-dark(
+    var(--canvas-category),
+    color-mix(in srgb, var(--canvas-category) 55%, #ffffff)
+  );
+  outline: 2px solid var(--canvas-selected);
   outline-offset: 1px;
+}
+
+/*
+ * What is selected fades in and out slowly: a node its frame, an edge its line. Not in the far
+ * view, where the selection can be thousands of nodes, and not for a user who asked the system
+ * for less motion: there the frame stays as it is, and a selected edge is dashed.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .testcase-node--selected:not(.testcase-node--far) {
+    animation: node-selected 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes node-selected {
+  to {
+    outline-color: color-mix(in srgb, var(--canvas-selected) 15%, transparent);
+  }
 }
 
 .testcase-node--problem {
@@ -385,32 +414,32 @@
   }
 }
 
-.testcase-node[data-category="web"] .testcase-node__title {
-  background: var(--canvas-category-web);
+.testcase-node[data-category="web"] {
+  --canvas-category: var(--canvas-category-web);
 }
 
-.testcase-node[data-category="vision"] .testcase-node__title {
-  background: var(--canvas-category-vision);
+.testcase-node[data-category="vision"] {
+  --canvas-category: var(--canvas-category-vision);
 }
 
-.testcase-node[data-category="flow"] .testcase-node__title {
-  background: var(--canvas-category-flow);
+.testcase-node[data-category="flow"] {
+  --canvas-category: var(--canvas-category-flow);
 }
 
-.testcase-node[data-category="code"] .testcase-node__title {
-  background: var(--canvas-category-code);
+.testcase-node[data-category="code"] {
+  --canvas-category: var(--canvas-category-code);
 }
 
-.testcase-node[data-category="perf"] .testcase-node__title {
-  background: var(--canvas-category-perf);
+.testcase-node[data-category="perf"] {
+  --canvas-category: var(--canvas-category-perf);
 }
 
-.testcase-node[data-category="data"] .testcase-node__title {
-  background: var(--canvas-category-data);
+.testcase-node[data-category="data"] {
+  --canvas-category: var(--canvas-category-data);
 }
 
-.testcase-node[data-category="group"] .testcase-node__title {
-  background: var(--canvas-category-group);
+.testcase-node[data-category="group"] {
+  --canvas-category: var(--canvas-category-group);
 }
 
 /*
@@ -864,22 +893,31 @@
 }
 
 /*
- * A selected edge keeps the color of its type, so it is never taken for an edge of another type.
- * What shows that it is selected is its line, twice as thick, and a pale band around it. The band
- * is the path that takes the mouse; it is wide, so among lines that run close together the thick
- * line says which one it is.
+ * A selected edge keeps the color and the width of its line, so it is never taken for an edge of
+ * another type: the line fades in and out, as the frame of a selected node does. Where nothing
+ * fades (see there) the line is dashed. The edge into a running node keeps its own movement.
  */
 .graph-canvas .vue-flow__edge {
   --xy-edge-stroke-selected: var(--xy-edge-stroke);
 }
 
-.graph-canvas .vue-flow__edge.selected .vue-flow__edge-path {
-  stroke-width: calc(var(--xy-edge-stroke-width) * 2);
+.graph-canvas .vue-flow__edge.selected:not(.animated) .vue-flow__edge-path {
+  stroke-dasharray: 6 4;
 }
 
-.graph-canvas .vue-flow__edge.selected .vue-flow__edge-interaction {
-  stroke: var(--canvas-focus);
-  stroke-opacity: 0.2;
+@media (prefers-reduced-motion: no-preference) {
+  .graph-canvas:not(.graph-canvas--far)
+    .vue-flow__edge.selected:not(.animated)
+    .vue-flow__edge-path {
+    stroke-dasharray: none;
+    animation: edge-selected 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes edge-selected {
+  to {
+    opacity: 0.15;
+  }
 }
 
 .graph-canvas:focus-visible {

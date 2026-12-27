@@ -348,7 +348,7 @@ the name only, in a block of the same size.
 | chooses Tidy up (button, menu of several nodes, Shift+T)     | lays out the selected nodes, or the whole graph when fewer than two are selected, in layers along the direction of the graph: one `move_nodes` |
 | double-clicks an edge                                        | puts a reroute point on it where the click was: `add_node`, `disconnect` and two `connect` as one step                                         |
 | drags the corner of a selected comment                       | sends `resize_node` when the corner is dropped                                                                                                 |
-| presses Home or F, or uses the buttons at the top right      | shows the whole graph, or the selected nodes                                                                                                   |
+| presses Home or F, or uses the buttons at the top right      | shows the whole graph, or the selection: the selected nodes, and each selected edge with the two nodes it joins                                |
 | drags or clicks in the minimap at the bottom left            | moves the canvas to that part of the graph; the wheel zooms (no map in the far view, or with the setting `editor.minimap` off)                 |
 
 The keys of the canvas and of the window are in one table, `DEFAULT_SHORTCUTS` in

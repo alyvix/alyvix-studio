@@ -2412,24 +2412,16 @@ describe("comfort", () => {
     // takes it away: an edge is not copied without its nodes.
     await page.mouse.click(place.x, place.y);
     await expect.poll(selectedEdges).toEqual([place.under]);
-    // The line keeps the color of its type, which the other edge of the pin has too: the band
-    // around it shows that it is selected.
+    // The line keeps its color and its width, which the other edge of the pin has too: what
+    // shows that it is selected is that it fades in and out.
     const look = (id: string) =>
-      page.locator(`.vue-flow__edge[data-id="${id}"]`).evaluate((edge) => {
-        const style = (selector: string) => {
-          const path = edge.querySelector(selector);
-          if (path === null) throw new Error(`${selector} is not in the edge`);
-          return getComputedStyle(path);
-        };
-        return {
-          line: style(".vue-flow__edge-path").stroke,
-          band: Number(style(".vue-flow__edge-interaction").strokeOpacity),
-        };
+      page.locator(`.vue-flow__edge[data-id="${id}"] .vue-flow__edge-path`).evaluate((line) => {
+        const { stroke, strokeWidth, animationName } = getComputedStyle(line);
+        return { stroke, strokeWidth, animationName };
       });
     const [chosen, other] = [await look(place.under), await look(place.over)];
-    expect(chosen.line).toBe(other.line);
-    expect(chosen.band).toBeGreaterThan(0);
-    expect(other.band).toBe(0);
+    expect(chosen).toEqual({ ...other, animationName: "edge-selected" });
+    expect(other.animationName).toBe("none");
     await page.keyboard.press(`${MAIN}+x`);
     await expect.poll(dataEdges).toEqual([place.over]);
     expect(await undo(page)).toBe(true);
@@ -2487,6 +2479,36 @@ describe("comfort", () => {
     await page.evaluate(() => window.canvasTest?.setViewport({ x: 5000, y: 5000, zoom: 1 }));
     await page.keyboard.press("Home");
     await expect.poll(() => inside("n1")).toBe(true);
+
+    // A selected node has a frame in the color of its category, which fades in and out.
+    await page.click(title("n2"));
+    const frame = await page.locator(`${node("n2")} .testcase-node`).evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        animation: style.animationName,
+        category: style.getPropertyValue("--canvas-category").trim(),
+        web: style.getPropertyValue("--canvas-category-web").trim(),
+      };
+    });
+    expect(frame.animation).toBe("node-selected");
+    expect(frame.web).not.toBe("");
+    expect(frame.category).toBe(frame.web);
+    // A selected edge is shown as a selected node is: with the two nodes it joins.
+    const middle = await page.evaluate(() => {
+      const path = document.querySelector<SVGPathElement>(
+        '.vue-flow__edge[data-id="n2.then>n3.in"] path',
+      );
+      const matrix = path?.getScreenCTM() ?? undefined;
+      if (path === null || matrix === undefined) throw new Error("the edge is not on the page");
+      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(matrix);
+      return { x: point.x, y: point.y };
+    });
+    await page.mouse.click(middle.x, middle.y);
+    await expect.poll(() => countOf(page, ".vue-flow__edge.selected")).toBe(1);
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 5000, y: 5000, zoom: 1 }));
+    await page.click('[data-test="zoom-to-selection"]');
+    await expect.poll(() => inside("n2")).toBe(true);
+    expect(await inside("n3")).toBe(true);
     expect(started.errors).toEqual([]);
   });
 
