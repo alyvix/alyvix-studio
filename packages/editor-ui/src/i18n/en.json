@@ -10,6 +10,7 @@
     "search_node": "Search for a node type",
     "node_menu": "Actions",
     "turn": "Turn",
+    "delete": "Delete",
     "group": "Group",
     "ungroup": "Ungroup",
     "collapse_group": "Collapse the group",

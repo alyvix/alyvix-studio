@@ -232,7 +232,7 @@ flowchart TB
     GRAPH -->|"right click, Tab, an edge dropped on the empty canvas"| SEARCH
     SEARCH -->|"choose: a node type"| GRAPH
     SEARCH -->|"draws the list with"| LIST
-    GRAPH -->|"right click on a node or on the name of a group: the actions of actionsOf"| MENU
+    GRAPH -->|"right click on a node, on the name of a group or on an edge: the actions of actionsOf, and Delete"| MENU
     MENU -->|"choose: one of the actions"| GRAPH
     GRAPH -->|"the groups that are not collapsed"| FRAMES
     FRAMES -->|"select, collapse, menu: what the user did with the name of a group"| GRAPH
@@ -339,7 +339,10 @@ the name only, in a block of the same size.
 | double-clicks the name of a group                            | sends `collapse_group`; a double click on the collapsed group opens it again                                                                   |
 | right-clicks the name of a group or a collapsed group        | opens its menu: Collapse or Expand the group, Ungroup (`remove_group`)                                                                         |
 | drags or deletes a collapsed group                           | sends `move_nodes` or `remove_nodes` for the nodes of the group                                                                                |
-| presses Control+C, Control+X                                 | copies the selection to the clipboard of the system; a cut also sends `remove_nodes`                                                           |
+| presses Control+C, Control+X                                 | copies the selection to the clipboard of the system; a cut also sends `remove_nodes`; with only edges selected, a cut sends their `disconnect` |
+| clicks, double-clicks or right-clicks where edges overlap    | the canvas gives the event to the edge whose line is nearest to the mouse (`toNearestEdge`), not to the one the browser drew last              |
+| right-clicks an edge                                         | selects it and opens its menu: Delete sends `disconnect` for the selected edges, as one step                                                   |
+| chooses Delete in the menu of a node or a collapsed group    | sends `remove_nodes` for the node or the selection it is in, as the Delete key does                                                            |
 | presses Control+V                                            | sends the commands of `pasteCommands`, at the mouse or in the middle; the pasted nodes are selected                                            |
 | chooses an Align or Spread action, or presses Shift+A ...    | sends one `move_nodes` for the selected nodes (align: two or more; spread: three or more)                                                      |
 | chooses Tidy up (button, menu of several nodes, Shift+T)     | lays out the selected nodes, or the whole graph when fewer than two are selected, in layers along the direction of the graph: one `move_nodes` |

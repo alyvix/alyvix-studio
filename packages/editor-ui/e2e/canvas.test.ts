@@ -2353,6 +2353,97 @@ describe("comfort", () => {
     expect(started.errors).toEqual([]);
   });
 
+  test("of edges that lie close together the one under the mouse is taken; a menu or a cut deletes an edge, a menu a node", async () => {
+    const main = { kind: "event", id: "main" } as const;
+    const dataEdges = async () =>
+      (await graph(page)).edges.filter((edge) => edge.startsWith("lit.value")).sort();
+    const selectedEdges = () =>
+      page
+        .locator(".vue-flow__edge.selected")
+        .evaluateAll((edges) => edges.map((edge) => edge.getAttribute("data-id")));
+    // One value goes to two inputs: its two edges leave the same pin, side by side.
+    await execute(
+      {
+        type: "add_node",
+        graph: main,
+        node: { id: "lit", type: "data.literal" },
+        position: { x: -260, y: 200 },
+      },
+      { type: "connect", graph: main, from: ["lit", "value"], to: ["n2", "url"] },
+      { type: "connect", graph: main, from: ["lit", "value"], to: ["n3", "value"] },
+    );
+    await expect.poll(dataEdges).toEqual(["lit.value>n2.url", "lit.value>n3.value"]);
+    await expect.poll(() => countOf(page, '.vue-flow__edge[data-id^="lit.value"]')).toBe(2);
+
+    // A place on the line of the edge that is drawn first, where the edge drawn over it still
+    // takes the mouse: the last such place, where the two lines are farthest from each other.
+    const place = await page.evaluate(() => {
+      const [under, over] = [
+        ...document.querySelectorAll<SVGElement>('.vue-flow__edge[data-id^="lit.value"]'),
+      ];
+      const line = under?.querySelector<SVGPathElement>(".vue-flow__edge-path");
+      const matrix = line?.getScreenCTM() ?? undefined;
+      if (line === null || line === undefined || matrix === undefined) {
+        throw new Error("the edges are not on the page");
+      }
+      let found: { x: number; y: number } | undefined;
+      for (let at = 0; at <= line.getTotalLength(); at += 2) {
+        const point = line.getPointAtLength(at).matrixTransform(matrix);
+        const top = document.elementFromPoint(point.x, point.y)?.closest(".vue-flow__edge");
+        if (top === over) found = { x: point.x, y: point.y };
+      }
+      if (found === undefined) throw new Error("the two edges are nowhere close together");
+      return {
+        ...found,
+        under: under?.getAttribute("data-id") ?? "",
+        over: over?.getAttribute("data-id") ?? "",
+      };
+    });
+
+    // A right click there is for the edge under the mouse: it is selected, and its menu deletes it.
+    await page.mouse.click(place.x, place.y, { button: "right" });
+    await expect.poll(selectedEdges).toEqual([place.under]);
+    await page.click(menuItem("delete"));
+    await expect.poll(dataEdges).toEqual([place.over]);
+    expect(await undo(page)).toBe(true);
+    await expect.poll(dataEdges).toHaveLength(2);
+
+    // A click there selects the same edge, whichever of the two is drawn last now, and a cut
+    // takes it away: an edge is not copied without its nodes.
+    await page.mouse.click(place.x, place.y);
+    await expect.poll(selectedEdges).toEqual([place.under]);
+    // The line keeps the color of its type, which the other edge of the pin has too: the band
+    // around it shows that it is selected.
+    const look = (id: string) =>
+      page.locator(`.vue-flow__edge[data-id="${id}"]`).evaluate((edge) => {
+        const style = (selector: string) => {
+          const path = edge.querySelector(selector);
+          if (path === null) throw new Error(`${selector} is not in the edge`);
+          return getComputedStyle(path);
+        };
+        return {
+          line: style(".vue-flow__edge-path").stroke,
+          band: Number(style(".vue-flow__edge-interaction").strokeOpacity),
+        };
+      });
+    const [chosen, other] = [await look(place.under), await look(place.over)];
+    expect(chosen.line).toBe(other.line);
+    expect(chosen.band).toBeGreaterThan(0);
+    expect(other.band).toBe(0);
+    await page.keyboard.press(`${MAIN}+x`);
+    await expect.poll(dataEdges).toEqual([place.over]);
+    expect(await undo(page)).toBe(true);
+    await expect.poll(dataEdges).toHaveLength(2);
+
+    // The menu of a node deletes the node, with its edges.
+    await page.click(title("lit"), { button: "right" });
+    await page.click(menuItem("delete"));
+    await expect.poll(async () => (await graph(page)).types["lit"]).toBeUndefined();
+    expect(await dataEdges()).toEqual([]);
+    expect(await refusals()).toEqual([]);
+    expect(started.errors).toEqual([]);
+  });
+
   test("the minimap is there, and the canvas shows the whole graph or the selection", async () => {
     const maps = () => countOf(page, '.vue-flow__minimap[data-test="minimap"]');
     expect(await maps()).toBe(1);

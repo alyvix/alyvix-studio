@@ -546,8 +546,8 @@ function middle(): { x: number; y: number } | undefined {
 
 /**
  * The menu that is open on the canvas: the search menu that adds a node (with the end of the
- * edge the user dropped, and the node types that can take it), or the context menu of a node or
- * of a group (`target`: its id on the canvas).
+ * edge the user dropped, and the node types that can take it), or the context menu of a node,
+ * of a group or of an edge (`target`: its id on the canvas).
  */
 type Menu =
   | (Point & {
@@ -556,7 +556,7 @@ type Menu =
       readonly fits?: ReadonlySet<string>;
     })
   | (Point & {
-      readonly kind: "node";
+      readonly kind: "node" | "edge";
       readonly target: string;
       readonly items: readonly (MenuItem & { readonly id: MenuAction })[];
     });
@@ -613,7 +613,7 @@ function paneMenu(event: MouseEvent): void {
 }
 
 type MenuAction =
-  CanvasAction | Arrangement | "tidy_up" | "record_from_here" | "record_replacing_rest";
+  CanvasAction | Arrangement | "tidy_up" | "record_from_here" | "record_replacing_rest" | "delete";
 
 const actionItems = computed((): Record<MenuAction, Omit<MenuItem, "id">> => ({
   turn: { label: t("canvas.turn"), key: props.shortcuts.turn },
@@ -641,6 +641,7 @@ const actionItems = computed((): Record<MenuAction, Omit<MenuItem, "id">> => ({
   tidy_up: { label: t("canvas.tidy_up"), key: props.shortcuts.tidy_up },
   record_from_here: { label: t("canvas.record_from_here") },
   record_replacing_rest: { label: t("canvas.record_replacing_rest") },
+  delete: { label: t("canvas.delete"), key: "Delete" },
 }));
 
 const ALIGNMENTS: readonly Arrangement[] = [
@@ -689,10 +690,12 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
     props.recordable && graph.node(target) !== undefined
       ? ["record_from_here", "record_replacing_rest"]
       : [];
+  const removal: MenuAction[] = boxes.length > 0 ? ["delete"] : [];
   const items = [
     ...actionsOf(graph, target, behind(graph, boxes)),
     ...recording,
     ...arrangements,
+    ...removal,
   ].map((id) => ({
     id,
     ...actionItems.value[id],
@@ -705,6 +708,22 @@ function nodeMenu({ event, node }: NodeMouseEvent<CanvasBox>): void {
   openActions(node.id, event);
 }
 
+/** The edges that are selected, with one more that the user points at. */
+function selectedEdges(pointed?: string): TestcaseCanvasEdge[] {
+  return edges.value.filter((edge) => edge.selected === true || edge.id === pointed);
+}
+
+/** A right click on an edge selects it, so the user sees which one the menu is about. */
+function edgeMenu({ event, edge }: EdgeMouseEvent<TestcaseCanvasEdge>): void {
+  event.preventDefault();
+  const at = pointOf(event);
+  const point = at === undefined ? undefined : pointAt(at.x, at.y);
+  if (point === undefined) return;
+  if (edge.selected !== true) flow.value?.addSelectedEdges([edge]);
+  const items = [{ id: "delete" as const, ...actionItems.value.delete }];
+  menu.value = { ...point, kind: "edge", target: edge.id, items };
+}
+
 function openFunction(graph: GraphView, node: string): void {
   const called = graph.node(node);
   const id = called === undefined ? undefined : calledFunction(called);
@@ -715,7 +734,7 @@ function openFunction(graph: GraphView, node: string): void {
 function act(chosen: string): void {
   const open = menu.value;
   const graph = view.value;
-  if (open?.kind !== "node" || graph === undefined) return;
+  if (open === undefined || open.kind === "search" || graph === undefined) return;
   const action = open.items.find((item) => item.id === chosen)?.id;
   closeMenu();
   if (action === undefined) return;
@@ -769,6 +788,17 @@ function act(chosen: string): void {
     case "record_from_here":
     case "record_replacing_rest":
       emit("recordFrom", open.target, action === "record_replacing_rest");
+      return;
+    case "delete":
+      run(
+        open.kind === "edge"
+          ? removeCommands(graph, [], selectedEdges(open.target))
+          : removeCommands(
+              graph,
+              boxes.map(({ id }) => id),
+              [],
+            ),
+      );
   }
 }
 
@@ -855,7 +885,9 @@ function droppedType(event: DragEvent): void {
     .map((element) => element.closest(".vue-flow__node, .vue-flow__edge"))
     .find((element) => element !== null);
   const edgeId =
-    hit?.classList.contains("vue-flow__edge") === true ? hit.getAttribute("data-id") : null;
+    hit?.classList.contains("vue-flow__edge") === true
+      ? (nearestEdge(event.clientX, event.clientY) ?? hit).getAttribute("data-id")
+      : null;
   const edge = edges.value.find(({ id }) => id === edgeId);
   run(dropCommands(props.editor.model, props.graph, node, point.at, edge));
 }
@@ -1064,11 +1096,15 @@ async function copy(): Promise<string[]> {
   }
 }
 
-/** Copies the selected nodes, then takes the copied ones away, as one step. */
+/**
+ * Copies the selected nodes, then takes the copied ones away, as one step. An edge is not copied
+ * without its nodes: when only edges are selected, a cut takes them away.
+ */
 async function cut(): Promise<void> {
-  const copied = await copy();
-  if (view.value === undefined || copied.length === 0) return;
-  run(removeCommands(view.value, copied, []));
+  const alone = selectedBoxes().length === 0 ? selectedEdges() : [];
+  const copied = alone.length > 0 ? [] : await copy();
+  if (view.value === undefined || (copied.length === 0 && alone.length === 0)) return;
+  run(removeCommands(view.value, copied, alone));
   // The focused node is gone: the canvas keeps the keyboard, for a paste right after.
   root.value?.focus();
 }
@@ -1110,6 +1146,68 @@ function zoomTo(selection: boolean): void {
   const ids = selectedBoxes().map(({ id }) => ({ id }));
   if (selection && ids.length === 0) return;
   void flow.value?.fitView({ maxZoom: 1, ...(selection ? { nodes: ids } : {}) });
+}
+
+/** How far apart the places are where a line is measured: all along it, then around the nearest. */
+const COARSE_STEP = 8;
+const FINE_STEP = 0.5;
+
+/** How far a point of the window is from the line of an edge, in pixels of the graph. */
+function distanceTo(line: SVGGeometryElement, x: number, y: number): number {
+  const matrix = line.getScreenCTM();
+  if (matrix === null) return Infinity;
+  const point = new DOMPoint(x, y).matrixTransform(matrix.inverse());
+  const length = line.getTotalLength();
+  let nearest = 0;
+  let least = Infinity;
+  const measure = (from: number, to: number, step: number): void => {
+    for (let at = from; at <= to; at += step) {
+      const on = line.getPointAtLength(at);
+      const distance = Math.hypot(on.x - point.x, on.y - point.y);
+      if (distance < least) [nearest, least] = [at, distance];
+    }
+  };
+  measure(0, length, COARSE_STEP);
+  measure(Math.max(0, nearest - COARSE_STEP), Math.min(length, nearest + COARSE_STEP), FINE_STEP);
+  return least;
+}
+
+/**
+ * The edge whose line is nearest to a point of the window, among the edges that take the mouse
+ * there. An edge takes the mouse in a band much wider than its line: where lines run close
+ * together the bands lie over each other, and the browser gives the edge that was drawn last.
+ */
+function nearestEdge(x: number, y: number): SVGElement | undefined {
+  const under = new Set(
+    document
+      .elementsFromPoint(x, y)
+      .map((element) => element.closest<SVGElement>(".vue-flow__edge")),
+  );
+  let nearest: SVGElement | undefined;
+  let least = Infinity;
+  for (const edge of under) {
+    const line = edge?.querySelector<SVGGeometryElement>(".vue-flow__edge-path");
+    if (edge === null || line === null || line === undefined) continue;
+    const distance = distanceTo(line, x, y);
+    if (distance < least) [nearest, least] = [edge, distance];
+  }
+  return nearest;
+}
+
+/**
+ * Gives what the mouse does on an edge to the edge whose line is nearest, when the browser gave
+ * it to another one: the click, the double click and the right click. The library then selects,
+ * opens and reports that edge as if the browser had chosen it.
+ */
+function toNearestEdge(event: MouseEvent): void {
+  // The event this function sent is already on its edge.
+  if (!event.isTrusted || !(event.target instanceof Element)) return;
+  const hit = event.target.closest(".vue-flow__edge");
+  const nearest = hit === null ? undefined : nearestEdge(event.clientX, event.clientY);
+  if (nearest === undefined || nearest === hit) return;
+  event.stopPropagation();
+  event.preventDefault();
+  nearest.dispatchEvent(new MouseEvent(event.type, event));
 }
 
 /** A double click on an edge puts a reroute point there. */
@@ -1252,6 +1350,9 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
       })
     "
     @keydown="keyPressed"
+    @click.capture="toNearestEdge"
+    @dblclick.capture="toNearestEdge"
+    @contextmenu.capture="toNearestEdge"
     @contextmenu.self.prevent="searchHere"
     @pointermove="pointer = { x: $event.clientX, y: $event.clientY }"
     @pointerleave="pointer = undefined"
@@ -1285,6 +1386,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
       @selection-drag-stop="dropped"
       @pane-context-menu="paneMenu"
       @node-context-menu="nodeMenu"
+      @edge-context-menu="edgeMenu"
       @node-double-click="nodeOpened"
       @edge-double-click="edgeOpened"
       @selection-change="
@@ -1355,7 +1457,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
       @close="closeMenu"
     />
     <NodeMenu
-      v-else-if="menu?.kind === 'node'"
+      v-else-if="menu !== undefined"
       :x="menu.x"
       :y="menu.y"
       :items="menu.items"

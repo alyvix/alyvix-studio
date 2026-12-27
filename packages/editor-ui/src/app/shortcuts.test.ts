@@ -79,4 +79,5 @@ test("macOS reads the names of its own keys", () => {
   expect(shownKey("Shift+Meta+Z", true)).toBe("Shift+Command+Z");
   expect(shownKey("Alt+F2", true)).toBe("Option+F2");
   expect(shownKey("Alt+Meta+F2", false)).toBe("Alt+Meta+F2");
+  expect(shownKey("Delete", false)).toBe("Del");
 });

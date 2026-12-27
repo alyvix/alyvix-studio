@@ -15,7 +15,11 @@ export function mainModifierHeld(event: KeyboardEvent | MouseEvent): boolean {
   return MAC ? event.metaKey : event.ctrlKey;
 }
 
-/** A key as the user reads it: on macOS the keys are named Command and Option. */
+/**
+ * A key as the user reads it: on macOS the keys are named Command and Option. The Delete key is
+ * written short, as on the key itself and next to a menu entry that is called Delete.
+ */
 export function shownKey(key: string, mac = MAC): string {
-  return mac ? key.replace("Meta", "Command").replace("Alt", "Option") : key;
+  const short = key.replace("Delete", "Del");
+  return mac ? short.replace("Meta", "Command").replace("Alt", "Option") : short;
 }

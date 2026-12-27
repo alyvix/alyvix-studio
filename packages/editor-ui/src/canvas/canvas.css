@@ -863,9 +863,23 @@
   --xy-edge-stroke-width: 1.5;
 }
 
-.graph-canvas .vue-flow__edge.selected {
-  --xy-edge-stroke: var(--canvas-focus);
-  --xy-edge-stroke-selected: var(--canvas-focus);
+/*
+ * A selected edge keeps the color of its type, so it is never taken for an edge of another type.
+ * What shows that it is selected is its line, twice as thick, and a pale band around it. The band
+ * is the path that takes the mouse; it is wide, so among lines that run close together the thick
+ * line says which one it is.
+ */
+.graph-canvas .vue-flow__edge {
+  --xy-edge-stroke-selected: var(--xy-edge-stroke);
+}
+
+.graph-canvas .vue-flow__edge.selected .vue-flow__edge-path {
+  stroke-width: calc(var(--xy-edge-stroke-width) * 2);
+}
+
+.graph-canvas .vue-flow__edge.selected .vue-flow__edge-interaction {
+  stroke: var(--canvas-focus);
+  stroke-opacity: 0.2;
 }
 
 .graph-canvas:focus-visible {

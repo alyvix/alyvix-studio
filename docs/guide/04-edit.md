@@ -26,8 +26,11 @@ the node types that can take that edge. The new node comes already connected.
 
 - Drag from an output pin of one node to an input pin of another. While you drag, the pins that
   can take the edge light up.
-- To take an edge away, drag a new edge onto the same input: the old edge goes. Or select the
-  nodes and delete them.
+- To take an edge away, click it and press Delete, or right-click it and choose **Delete**.
+  A new edge dragged onto the same input also takes the old one away, and so does deleting one
+  of its nodes.
+- A selected edge keeps its color and shows a pale band around its line. Where edges run close
+  together, the click takes the one whose line is nearest to the mouse.
 
 The arrows (execution edges) say which step comes next. The thin colored edges (data edges) carry
 a value from one node to another, for example the text that a node read from the page.
@@ -65,6 +68,7 @@ Right-click a node to see what you can do with it, or with all the selected node
 - **Create a function**: moves the selected nodes into a function, and puts one node that calls
   it in their place. Use a function for steps you need in several places.
 - **Record from here**: see [chapter 3](03-record.md#record-from-a-node).
+- **Delete**: takes away the node, or all the selected nodes, with their edges.
 
 To select several nodes, hold Control and click them (Command on macOS). **Tidy up**, at the top right of the canvas, lays out the selected
 nodes, or the whole graph.
