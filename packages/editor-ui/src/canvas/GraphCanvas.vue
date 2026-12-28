@@ -63,6 +63,8 @@ import {
   dragStart,
   dropCommands,
   GROUP_TYPE,
+  groupCommands,
+  groupingOf,
   groupNodeId,
   groupOf,
   handleId,
@@ -79,6 +81,7 @@ import {
   type TestcaseCanvasEdge,
 } from "./adapter.js";
 import { arranged, type Arrangement, type Box } from "./arrange.js";
+import { frameAround, shifts, type Rect } from "./group-box.js";
 import GroupFrames from "./GroupFrames.vue";
 import type { MenuItem } from "./menu.js";
 import NodeMenu from "./NodeMenu.vue";
@@ -362,6 +365,12 @@ let seen = false;
  */
 let waitingForSizes = false;
 
+/**
+ * A group that opened or closed, with the box it had before: the canvas knows the size of the new
+ * one only when the library has measured it.
+ */
+let resized: { readonly group: string; readonly before: Rect } | undefined;
+
 /** The nodes of a graph that its layout gives no place. */
 function unplacedIn(graph: GraphView): Set<string> {
   const places = graph.layout?.nodes ?? {};
@@ -388,6 +397,7 @@ function show(keep: boolean): void {
     zoom.value = remembered?.zoom ?? 1;
     placing.value = graph !== undefined && unplacedIn(graph).size > 0;
     waitingForSizes = false;
+    resized = undefined;
     stale.clear();
   }
   const shown = new Map((keep ? nodes.value : []).map((node) => [node.id, node.data]));
@@ -619,6 +629,8 @@ type MenuAction =
 const actionItems = computed((): Record<MenuAction, Omit<MenuItem, "id">> => ({
   turn: { label: t("canvas.turn"), key: props.shortcuts.turn },
   group: { label: t("canvas.group"), key: props.shortcuts.group },
+  join_group: { label: t("canvas.join_group"), key: props.shortcuts.group },
+  merge_groups: { label: t("canvas.merge_groups"), key: props.shortcuts.group },
   ungroup: { label: t("canvas.ungroup") },
   collapse: { label: t("canvas.collapse_group") },
   expand: { label: t("canvas.expand_group") },
@@ -654,15 +666,23 @@ const ALIGNMENTS: readonly Arrangement[] = [
   "align_middles",
 ];
 
+/** The nodes of an open group on the canvas; none for a collapsed group, which is one box. */
+function boxesOf(group: string): CanvasBox[] {
+  const members = new Set(view.value?.group(group)?.nodes);
+  return nodes.value.filter((node) => members.has(node.id));
+}
+
 /**
  * What a menu opened on a node acts on: the node, with the other selected nodes when it is one of
  * them. The clicked node comes first: turned together, the others take the direction it gets.
+ * From its frame, an open group stands for its nodes.
  */
 function affected(target: string): CanvasBox[] {
-  const clicked = nodes.value.find((node) => node.id === target);
-  if (clicked === undefined) return [];
-  const others = nodes.value.filter((node) => node.selected === true && node !== clicked);
-  return clicked.selected === true ? [clicked, ...others] : [clicked];
+  const clicked = nodes.value.filter((node) => node.id === target);
+  const pointed = clicked.length > 0 ? clicked : boxesOf(groupOf(target) ?? "");
+  if (pointed.length === 0) return [];
+  const others = nodes.value.filter((node) => node.selected === true && !pointed.includes(node));
+  return pointed.every((node) => node.selected === true) ? [...pointed, ...others] : pointed;
 }
 
 /** The nodes of the test case behind nodes of the canvas. */
@@ -692,9 +712,8 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
       ? ["record_from_here", "record_replacing_rest"]
       : [];
   const removal: MenuAction[] = boxes.length > 0 ? ["delete"] : [];
-  const actions = actionsOf(graph, target, behind(graph, boxes));
-  const items: (MenuItem & { readonly id: MenuAction })[] = [
-    ...actions,
+  const items = [
+    ...actionsOf(graph, target, behind(graph, boxes)),
     ...recording,
     ...arrangements,
     ...removal,
@@ -702,16 +721,13 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
     id,
     ...actionItems.value[id],
   }));
-  // Several nodes cannot be grouped when one of them is in a group already. The entry stays in
-  // its place, after Turn, and says why it cannot be chosen.
-  if (boxes.length > 1 && graph.node(target) !== undefined && !actions.includes("group")) {
-    items.splice(1, 0, {
-      id: "group",
-      label: t("canvas.group"),
-      unavailable: t("canvas.group_unavailable"),
-    });
-  }
   if (items.length > 0) menu.value = { ...point, kind: "node", target, items };
+}
+
+/** The menu of an open group, from its frame: the user sees its nodes selected. */
+function groupMenu(group: string, event: MouseEvent): void {
+  if (!boxesOf(group).every((node) => node.selected === true)) selectGroup(group, false);
+  openActions(groupNodeId(group), event);
 }
 
 function nodeMenu({ event, node }: NodeMouseEvent<CanvasBox>): void {
@@ -787,7 +803,9 @@ function act(chosen: string): void {
       return;
     }
     case "group":
-      addGroup(graph, behind(graph, boxes));
+    case "join_group":
+    case "merge_groups":
+      run(groupCommands(graph, behind(graph, boxes), t("canvas.new_group")));
       return;
     case "ungroup":
       run([{ type: "remove_group", graph: graph.ref, group }]);
@@ -829,14 +847,53 @@ function act(chosen: string): void {
   }
 }
 
-function addGroup(graph: GraphView, members: readonly string[]): void {
-  run([
-    { type: "add_group", graph: graph.ref, group: { name: t("canvas.new_group") }, nodes: members },
-  ]);
+/**
+ * The box of a group as it is drawn now: the node of a collapsed group, the frame of an open one.
+ * Undefined until the library has measured what is drawn.
+ */
+function boxOfGroup(group: string): Rect | undefined {
+  const collapsed = nodes.value.filter((node) => node.id === groupNodeId(group));
+  const boxes = measured(collapsed.length > 0 ? collapsed : boxesOf(group));
+  if (boxes.some(({ width, height }) => width === 0 || height === 0)) return undefined;
+  return collapsed.length > 0 ? boxes[0] : frameAround(boxes);
 }
 
 function collapse(group: string, collapsed: boolean): void {
+  const before = boxOfGroup(group);
   run([{ type: "collapse_group", graph: props.graph, group, collapsed }], true);
+  const done = view.value?.layout?.groups?.[group]?.collapsed === collapsed;
+  resized = done && before !== undefined ? { group, before } : undefined;
+}
+
+/**
+ * Moves the boxes around a group that opened or closed, so that it lies on none of them and
+ * leaves no hole (`shifts`). An open group moves as one box, its frame. The canvas does this by
+ * itself: one undo takes it back with the step that opened or closed the group.
+ */
+function makeRoom(): void {
+  const graph = view.value;
+  const after = resized === undefined ? undefined : boxOfGroup(resized.group);
+  if (graph === undefined || resized === undefined || after === undefined) return;
+  const { group, before } = resized;
+  resized = undefined;
+  const own = new Set([groupNodeId(group), ...(graph.group(group)?.nodes ?? [])]);
+  const frameOf = new Map<string, string>();
+  const around: Box[] = [];
+  for (const other of frames.value) {
+    const frame = other.id === group ? undefined : frameAround(measured(boxesOf(other.id)));
+    if (frame === undefined) continue;
+    around.push({ id: groupNodeId(other.id), ...frame });
+    for (const id of other.nodes) frameOf.set(id, groupNodeId(other.id));
+  }
+  around.push(...measured(nodes.value.filter(({ id }) => !own.has(id) && !frameOf.has(id))));
+  const by = shifts(before, after, around);
+  const moved = nodes.value.flatMap(({ id, position }) => {
+    const shift = by.get(frameOf.get(id) ?? id);
+    return shift === undefined
+      ? []
+      : [{ id, position: { x: position.x + shift.x, y: position.y + shift.y } }];
+  });
+  if (moved.length > 0) run([moveCommand(graph, moved)], true, true);
 }
 
 /** A double click opens: a collapsed group shows its nodes, a calling node its function. */
@@ -852,14 +909,75 @@ const frames = computed(() => {
   return view.value?.groups.filter((group) => places[group.id]?.collapsed !== true) ?? [];
 });
 
-/** Selects the nodes of a group, and nothing else. */
-function selectGroup(id: string): void {
-  const members = new Set(view.value?.group(id)?.nodes);
+/** Selects the boxes that `chosen` names, and no other. */
+function select(chosen: (node: CanvasBox) => boolean): void {
   nodes.value = nodes.value.map((node) =>
-    (node.selected === true) === members.has(node.id)
-      ? node
-      : { ...node, selected: members.has(node.id) },
+    (node.selected === true) === chosen(node) ? node : { ...node, selected: chosen(node) },
   );
+}
+
+/** Selects the nodes of a group; `add`: with what is selected already. */
+function selectGroup(id: string, add: boolean): void {
+  const members = new Set(view.value?.group(id)?.nodes);
+  select((node) => members.has(node.id) || (add && node.selected === true));
+}
+
+/** The places of the boxes that a drag of an open group carries along, as they were at its start. */
+let carried: ReadonlyMap<string, XYPosition> | undefined;
+
+/**
+ * The user drags an open group by its frame or its name, `by` pixels of the window so far: its
+ * nodes go along. When they are all selected, so does everything else that is selected, as with
+ * a drag of a selected node; else the group becomes the selection.
+ */
+function dragGroup(group: string, by: XYPosition): void {
+  if (carried === undefined) {
+    if (!boxesOf(group).every((node) => node.selected === true)) selectGroup(group, false);
+    carried = new Map(selectedBoxes().map(({ id, position }) => [id, position]));
+  }
+  const start = carried;
+  nodes.value = nodes.value.map((node) => {
+    const from = start.get(node.id);
+    return from === undefined
+      ? node
+      : {
+          ...node,
+          position: { x: from.x + by.x / zoom.value, y: from.y + by.y / zoom.value },
+        };
+  });
+}
+
+/** The user let the group go: the nodes stay where they were dragged, as one step. */
+function dropGroup(): void {
+  const start = carried;
+  carried = undefined;
+  if (start === undefined || view.value === undefined) return;
+  run([
+    moveCommand(
+      view.value,
+      nodes.value.filter(({ id }) => start.has(id)),
+    ),
+  ]);
+}
+
+/** Where the mouse was pressed last, in the window. */
+let pressedAt: { x: number; y: number } | undefined;
+/** A press and its release this close together, in pixels of the window, are a click. */
+const CLICK_DISTANCE = 4;
+
+/**
+ * A click on one of several selected nodes leaves only that node selected. The library keeps
+ * them all, because a press on one of them can drag them together; here nothing was dragged.
+ */
+function nodeClicked({ event, node }: NodeMouseEvent<CanvasBox>): void {
+  const at = pointOf(event);
+  if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (at === undefined || pressedAt === undefined) return;
+  if (Math.hypot(at.x - pressedAt.x, at.y - pressedAt.y) > CLICK_DISTANCE) return;
+  const selected = selectedBoxes();
+  if (selected.length < 2 || !selected.some(({ id }) => id === node.id)) return;
+  select(({ id }) => id === node.id);
+  flow.value?.removeSelectedEdges();
 }
 
 /** An edge dropped on the empty canvas opens the search menu for a node that takes it. */
@@ -961,7 +1079,7 @@ function selectedBoxes(): CanvasBox[] {
   return nodes.value.filter((node) => node.selected === true);
 }
 
-/** Boxes of the canvas with their sizes as the library measured them. */
+/** Boxes of the canvas with their sizes as the library measured them; 0 until it did. */
 function measured(boxes: readonly CanvasBox[]): Box[] {
   return boxes.map(({ id, position }) => {
     const { width = 0, height = 0 } = flow.value?.getInternalNode(id)?.measured ?? {};
@@ -1064,6 +1182,8 @@ function sizesKnown(): boolean {
 
 function sizesChanged(): void {
   if (waitingForSizes && sizesKnown()) void placeNew();
+  // The library tells about a new size before it has it.
+  if (resized !== undefined) void nextTick(makeRoom);
 }
 
 /**
@@ -1160,12 +1280,7 @@ async function paste(): Promise<void> {
     return;
   }
   const created = new Set(run(commands));
-  if (created.size === 0) return;
-  nodes.value = nodes.value.map((node) =>
-    (node.selected === true) === created.has(node.id)
-      ? node
-      : { ...node, selected: created.has(node.id) },
-  );
+  if (created.size > 0) select(({ id }) => created.has(id));
 }
 
 /**
@@ -1272,9 +1387,13 @@ function keyPressed(event: KeyboardEvent): void {
       if (command !== undefined) run([command]);
       break;
     }
-    case "group":
-      addGroup(graph, behind(graph, selectedBoxes()));
+    case "group": {
+      const members = behind(graph, selectedBoxes());
+      if (groupingOf(graph, members) !== undefined) {
+        run(groupCommands(graph, members, t("canvas.new_group")));
+      }
       break;
+    }
     case "copy":
       void copy();
       break;
@@ -1331,9 +1450,7 @@ function focusNode(id: string): void {
   focused = id;
   const node = library.getInternalNode(id);
   if (node === undefined) return;
-  nodes.value = nodes.value.map((item) =>
-    (item.selected === true) === (item.id === id) ? item : { ...item, selected: item.id === id },
-  );
+  select((item) => item.id === id);
   const { x, y } = node.internals.positionAbsolute;
   const { width = 0, height = 0 } = node.measured;
   void library.setCenter(x + width / 2, y + height / 2, { zoom: Math.max(zoom.value, 1) });
@@ -1388,6 +1505,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
     @dblclick.capture="toNearestEdge"
     @contextmenu.capture="toNearestEdge"
     @contextmenu.self.prevent="searchHere"
+    @pointerdown.capture="pressedAt = { x: $event.clientX, y: $event.clientY }"
     @pointermove="pointer = { x: $event.clientX, y: $event.clientY }"
     @pointerleave="pointer = undefined"
     @dragover="draggedOver"
@@ -1420,6 +1538,7 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
       @node-drag-stop="dropped"
       @selection-drag-stop="dropped"
       @pane-context-menu="paneMenu"
+      @node-click="nodeClicked"
       @node-context-menu="nodeMenu"
       @selection-context-menu="selectionMenu"
       @edge-context-menu="edgeMenu"
@@ -1478,7 +1597,9 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf });
         :groups="frames"
         @select="selectGroup"
         @collapse="collapse($event, true)"
-        @menu="(group, event) => openActions(groupNodeId(group), event)"
+        @menu="groupMenu"
+        @drag="dragGroup"
+        @drop="dropGroup"
       />
       <!-- What is drawn over the graph, for example a minimap. -->
       <slot />

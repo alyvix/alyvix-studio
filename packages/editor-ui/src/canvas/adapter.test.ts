@@ -20,6 +20,8 @@ import {
   connectCommands,
   dragStart,
   dropCommands,
+  groupCommands,
+  groupingOf,
   groupOf,
   handleId,
   moveCommand,
@@ -28,6 +30,7 @@ import {
   rerouteCommands,
   turnCommand,
 } from "./adapter.js";
+import { FRAME_CORNER } from "./group-box.js";
 
 const fixtures = join(
   import.meta.dirname,
@@ -566,8 +569,12 @@ test("a collapsed group is one node, with a pin where an edge crosses its border
   const nodes = canvasNodes(mainOf(editor));
   expect(nodes.map(({ id, type, position }) => ({ id, type, position }))).toEqual([
     { id: "n1", type: "testcase-node", position: { x: 0, y: 0 } },
-    // At the corner of its nodes.
-    { id: "group:g1", type: "testcase-group", position: { x: 0, y: 120 } },
+    // Where the frame around its nodes, the first at (0, 120), has its corner.
+    {
+      id: "group:g1",
+      type: "testcase-group",
+      position: { x: -FRAME_CORNER.x, y: 120 - FRAME_CORNER.y },
+    },
   ]);
   expect(nodes[1]?.data).toMatchObject({
     title: "Login",
@@ -624,13 +631,16 @@ test("a collapsed group moves and goes away with its nodes, and does not turn", 
   expect(turnCommand(graph, boxes)).toMatchObject({ nodes: ["n1"] });
   expect(turnCommand(graph, boxes.slice(1))).toBeUndefined();
 
-  // Each node goes as far as the group did.
-  const move = moveCommand(graph, [{ id: "group:g1", position: { x: 50, y: 150 } }]);
+  // Each node goes as far as the group did: 50 to the right and 30 down.
+  const from = boxes[1]?.position ?? { x: 0, y: 0 };
+  const move = moveCommand(graph, [
+    { id: "group:g1", position: { x: from.x + 50, y: from.y + 30 } },
+  ]);
   expect(move).toMatchObject({
     positions: { n2: { x: 50, y: 150 }, n3: { x: 50, y: 310 } },
   });
   expect(editor.execute(move).ok).toBe(true);
-  expect(canvasNodes(mainOf(editor))[1]?.position).toEqual({ x: 50, y: 150 });
+  expect(canvasNodes(mainOf(editor))[1]?.position).toEqual({ x: from.x + 50, y: from.y + 30 });
 
   expect(nodesBehind(graph, ["n1", "group:g1"])).toEqual(["n1", "n2", "n3"]);
   expect(removeCommands(mainOf(editor), ["group:g1"], canvasEdges(mainOf(editor)))).toEqual([
@@ -638,12 +648,62 @@ test("a collapsed group moves and goes away with its nodes, and does not turn", 
   ]);
 });
 
+test("Group makes a group, adds nodes to the one group among them, or makes their groups one", () => {
+  const editor = portalLogin();
+  const groups = () => mainOf(editor).groups.map(({ id, name, nodes }) => ({ id, name, nodes }));
+  add(editor, "n4", "web.click");
+  add(editor, "n5", "web.click");
+  expect(groupingOf(mainOf(editor), [])).toBeUndefined();
+  expect(groupingOf(mainOf(editor), ["n4", "n5"])).toBe("group");
+  expect(groupingOf(mainOf(editor), ["n2", "n3"])).toBeUndefined();
+  expect(groupingOf(mainOf(editor), ["n4", "n2"])).toBe("join_group");
+
+  // The group of n2 takes n4, and keeps its name.
+  expect(editor.execute(...groupCommands(mainOf(editor), ["n4", "n2"], "Group")).ok).toBe(true);
+  expect(groups()).toEqual([{ id: "g1", name: "Login", nodes: ["n2", "n3", "n4"] }]);
+
+  expect(editor.execute(...groupCommands(mainOf(editor), ["n5"], "Group")).ok).toBe(true);
+  expect(groups()[1]).toEqual({ id: "g2", name: "Group", nodes: ["n5"] });
+
+  // Two groups and a node in none: the group of the first node takes everything, and the name
+  // says what it was made of. It has no time budget of its own, so it takes the one of the other.
+  const budget: Command = {
+    type: "update_group",
+    graph: main,
+    group: "g1",
+    changes: { budget_ms: 9000 },
+  };
+  expect(editor.execute(budget).ok).toBe(true);
+  expect(groupingOf(mainOf(editor), ["n5", "n1", "n3"])).toBe("merge_groups");
+  expect(editor.execute(...groupCommands(mainOf(editor), ["n5", "n1", "n3"], "Group")).ok).toBe(
+    true,
+  );
+  expect(groups()).toEqual([
+    { id: "g2", name: "Group + Login", nodes: ["n5", "n2", "n3", "n4", "n1"] },
+  ]);
+  expect(mainOf(editor).group("g2")?.budget_ms).toBe(9000);
+  // One step: one undo brings the two groups back.
+  expect(editor.undo()).toBe(true);
+  expect(groups().map(({ id }) => id)).toEqual(["g1", "g2"]);
+});
+
 test("the context menu offers what can be done with a node or a group", () => {
   const editor = portalLogin();
   expect(actionsOf(mainOf(editor), "n1", ["n1"])).toEqual(["turn", "group", "create_function"]);
-  // n2 is in a group already, and groups are not nested.
-  expect(actionsOf(mainOf(editor), "n1", ["n1", "n2"])).toEqual(["turn", "create_function"]);
+  // n2 is in a group already, and groups are not nested: the group takes n1.
+  expect(actionsOf(mainOf(editor), "n1", ["n1", "n2"])).toEqual([
+    "turn",
+    "join_group",
+    "create_function",
+  ]);
+  // Nodes of one group have nothing to be grouped into.
+  expect(actionsOf(mainOf(editor), "n2", ["n2", "n3"])).toEqual(["turn", "create_function"]);
   expect(actionsOf(mainOf(editor), "group:g1", [])).toEqual(["collapse", "ungroup"]);
+  expect(actionsOf(mainOf(editor), "group:g1", ["n2", "n3", "n1"])).toEqual([
+    "collapse",
+    "ungroup",
+    "join_group",
+  ]);
   expect(actionsOf(mainOf(editor), "group:none", [])).toEqual([]);
   expect(actionsOf(mainOf(editor), "none", [])).toEqual([]);
   expect(actionsOf(mainOf(collapsedLogin()), "group:g1", [])).toEqual(["expand", "ungroup"]);

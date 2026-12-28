@@ -1191,15 +1191,16 @@ describe("groups and functions", () => {
       .toContain("Start");
     expect(await countOf(page, '[data-test="group-properties"]')).toBe(0);
 
-    // A node has one group at most: the model says so, and nothing changes.
+    // A node that is in a group has nothing to be grouped with: the key does nothing, and the
+    // menu has no entry for it.
     await page.click(title("n2"));
     await page.keyboard.press(`${MAIN}+g`);
-    await expect.poll(() => page.evaluate(() => window.canvasTest?.refusals.length)).toBe(1);
-    expect(await countOf(page, menuItem("group"))).toBe(0);
     await page.click(title("n2"), { button: "right" });
     await page.waitForSelector(menuItem("turn"));
-    expect(await countOf(page, menuItem("group"))).toBe(0);
+    expect(await countOf(page, `${menuItem("group")}, ${menuItem("join_group")}`)).toBe(0);
     await page.keyboard.press("Escape");
+    expect(Object.keys((await graph(page)).groups)).toEqual(["g1", "g2"]);
+    expect(await page.evaluate(() => window.canvasTest?.refusals.length)).toBe(0);
 
     await page.click(name("g2"), { button: "right" });
     await page.waitForSelector(menuItem("collapse"));
@@ -1214,17 +1215,28 @@ describe("groups and functions", () => {
     expect(started.errors).toEqual([]);
   });
 
-  test("a rectangle drawn with Shift selects every node it touches, and a right click on the selection groups them", async () => {
-    const selected = () =>
-      page
-        .locator(".vue-flow__node:has(.testcase-node--selected)")
-        .evaluateAll((nodes) => nodes.map((each) => each.getAttribute("data-id")).sort());
+  const selected = () =>
+    page
+      .locator(".vue-flow__node:has(.testcase-node--selected)")
+      .evaluateAll((nodes) => nodes.map((each) => each.getAttribute("data-id")).sort());
+  const membersOf = async (group: string) =>
+    [...((await graph(page)).groups[group]?.nodes ?? [])].sort();
+  const execute = (...commands: Command[]) =>
+    page.evaluate((list) => window.canvasTest?.execute(...list), commands);
+  /** A place of the frame of a group where no node is: near its bottom right corner. */
+  async function emptyPlaceOf(group: string): Promise<{ x: number; y: number }> {
+    const box = await page.locator(frame(group)).boundingBox();
+    if (box === null) throw new Error("the frame is not on the page");
+    return { x: box.x + box.width - 8, y: box.y + box.height - 8 };
+  }
+
+  test("a rectangle drawn with Shift selects every node it touches, and a right click on the selection adds them to the group of one of them", async () => {
     const start = await page.locator(node("n1")).boundingBox();
     const inGroup = await page.locator(node("n2")).boundingBox();
     if (start === null || inGroup === null) throw new Error("the nodes are not on the page");
 
-    // Go to (n2) is in the group of the fixture: with Start (n1) it cannot go into a new group,
-    // and the menu of the selection says so.
+    // The rectangle starts on the empty canvas, at the left, and takes only the lower left
+    // corner of Start (n1) and the upper left corner of Go to (n2): Fill is not touched.
     await page.keyboard.down("Shift");
     await page.mouse.move(start.x - 60, start.y + start.height - 10);
     await page.mouse.down();
@@ -1233,48 +1245,138 @@ describe("groups and functions", () => {
     await page.mouse.up();
     await page.keyboard.up("Shift");
     await expect.poll(selected).toEqual(["n1", "n2"]);
-    await page.click(".vue-flow__nodesselection-rect", { button: "right" });
-    expect(await page.getAttribute(menuItem("group"), "aria-disabled")).toBe("true");
-    expect(await page.textContent(`${menuItem("group")} .node-menu__reason`)).toContain(
-      "in a group already",
-    );
-    await page.keyboard.press("Escape");
-
-    // Without the group of the fixture, Go to (n2) and Fill (n3) can go into a new one.
-    await page.evaluate(() =>
-      window.canvasTest?.execute({
-        type: "remove_group",
-        graph: { kind: "event", id: "main" },
-        group: "g1",
-      }),
-    );
-    await expect.poll(async () => Object.keys((await graph(page)).groups)).toEqual([]);
-    const goTo = await page.locator(node("n2")).boundingBox();
-    const fill = await page.locator(node("n3")).boundingBox();
-    if (goTo === null || fill === null) throw new Error("the nodes are not on the page");
-
-    // The rectangle starts on the empty canvas, at the left, and takes only the lower left
-    // corner of Go to and the upper left corner of Fill: Start, above them, is not touched.
-    await page.keyboard.down("Shift");
-    await page.mouse.move(goTo.x - 60, goTo.y + goTo.height - 20);
-    await page.mouse.down();
-    await page.mouse.move(goTo.x - 20, fill.y, { steps: 3 });
-    await page.mouse.move(goTo.x + 25, fill.y + 20, { steps: 3 });
-    await page.mouse.up();
-    await page.keyboard.up("Shift");
-    await expect.poll(selected).toEqual(["n2", "n3"]);
 
     // The box that the library lays over the selection takes the mouse: its right click opens
-    // the menu of the selected nodes.
+    // the menu of the selected nodes. Go to is in a group, which takes Start.
     await page.click(".vue-flow__nodesselection-rect", { button: "right" });
-    expect(await page.getAttribute(menuItem("group"), "aria-disabled")).toBe("false");
-    await page.click(menuItem("group"));
-    // The node under the mouse is the first of the group: the order is not what is checked here.
-    await expect
-      .poll(async () =>
-        Object.values((await graph(page)).groups).map((group) => [...group.nodes].sort()),
-      )
-      .toEqual([["n2", "n3"]]);
+    await page.click(menuItem("join_group"));
+    await expect.poll(() => membersOf("g1")).toEqual(["n1", "n2", "n3"]);
+    expect(await page.textContent(name("g1"))).toContain("Login");
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a click on one of several selected nodes leaves only that one selected", async () => {
+    await page.click(title("n1"));
+    await page.click(title("n2"), { modifiers: [MAIN] });
+    await page.click(title("n3"), { modifiers: [MAIN] });
+    await expect.poll(selected).toEqual(["n1", "n2", "n3"]);
+    await page.click(title("n2"));
+    await expect.poll(selected).toEqual(["n2"]);
+
+    // A drag of one of them still moves them all, and leaves them selected.
+    await page.click(title("n1"), { modifiers: [MAIN] });
+    const from = await centerOf(page, title("n2"));
+    await dragTo(page, title("n2"), { x: from.x + 60, y: from.y });
+    await page.mouse.up();
+    await expect.poll(async () => (await graph(page)).nodes.n1?.x).toBeGreaterThan(40);
+    const { n1, n2 } = (await graph(page)).nodes;
+    expect(n1?.x).toBe(n2?.x);
+    expect(await selected()).toEqual(["n1", "n2"]);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("groups selected together become one group, named after both", async () => {
+    await page.click(title("n1"));
+    await page.keyboard.press(`${MAIN}+g`);
+    await page.waitForSelector(frame("g2"));
+    // The names select: the second with Control, so both groups are selected.
+    await page.click(name("g1"));
+    await page.click(name("g2"), { modifiers: [MAIN] });
+    await expect.poll(selected).toEqual(["n1", "n2", "n3"]);
+    await page.click(name("g1"), { button: "right" });
+    await page.click(menuItem("merge_groups"));
+    await expect.poll(async () => Object.keys((await graph(page)).groups)).toEqual(["g1"]);
+    expect(await membersOf("g1")).toEqual(["n1", "n2", "n3"]);
+    expect((await page.textContent(name("g1")))?.trim()).toBe("Login + Group");
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the empty area of an open group moves it, collapses it and opens its menu, as its name does", async () => {
+    // Under the mouse there, the frame: no node and no edge.
+    const empty = await emptyPlaceOf("g1");
+    await page.mouse.move(empty.x, empty.y);
+    await page.mouse.down();
+    await page.mouse.move(empty.x + 80, empty.y + 40, { steps: 4 });
+    // The mouse is still down: the test case has not changed, and the frame went along.
+    expect((await graph(page)).nodes.n2).toMatchObject({ x: 0, y: 120 });
+    expect(await outside("g1", node("n2"))).toBeLessThan(0);
+    await page.mouse.up();
+    await expect.poll(async () => (await graph(page)).nodes.n2).toMatchObject({ x: 80, y: 160 });
+    expect((await graph(page)).nodes.n3).toMatchObject({ x: 80, y: 320 });
+    expect((await graph(page)).nodes.n1).toMatchObject({ x: 0, y: 0 });
+    // The group is what was moved, so it is what is selected.
+    expect(await selected()).toEqual(["n2", "n3"]);
+
+    // The name moves it too.
+    const from = await centerOf(page, name("g1"));
+    await dragTo(page, name("g1"), { x: from.x - 80, y: from.y - 40 });
+    await page.mouse.up();
+    await expect.poll(async () => (await graph(page)).nodes.n2).toMatchObject({ x: 0, y: 120 });
+
+    const place = await emptyPlaceOf("g1");
+    await page.mouse.click(place.x, place.y, { button: "right" });
+    await page.waitForSelector(menuItem("collapse"));
+    await page.keyboard.press("Escape");
+    await page.mouse.dblclick(place.x, place.y);
+    await page.waitForSelector(node("group:g1"));
+    expect((await graph(page)).groups.g1?.collapsed).toBe(true);
+    // A double click on the empty canvas zooms in; this one did not.
+    expect((await page.evaluate(() => window.canvasTest?.viewport()))?.zoom).toBe(1);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a group that closes brings its neighbours closer, and opening it takes them back", async () => {
+    const main = { kind: "event", id: "main" } as const;
+    // The nodes below are added far from the others: all of them stay in the page.
+    await page.evaluate(() => window.canvasTest?.setRendering({ onlyVisibleNodes: false }));
+    // One node under the group and one at its right; Start is above it.
+    await execute(
+      {
+        type: "add_node",
+        graph: main,
+        node: { type: "web.click", id: "n4" },
+        position: { x: 0, y: 700 },
+      },
+      {
+        type: "add_node",
+        graph: main,
+        node: { type: "web.click", id: "n5" },
+        position: { x: 600, y: 200 },
+      },
+    );
+    await page.waitForSelector(node("n5"));
+    const places = async () => {
+      const { n1, n4, n5 } = (await graph(page)).nodes;
+      return [n1, n4, n5].map((place) => [place?.x, place?.y]);
+    };
+    /** The room between the box of the group and a node: at its right, and under it. */
+    const room = async (group: string) => {
+      const box = await page.locator(group).boundingBox();
+      const under = await page.locator(node("n4")).boundingBox();
+      const beside = await page.locator(node("n5")).boundingBox();
+      if (box === null || under === null || beside === null) throw new Error("not on the page");
+      return [beside.x - (box.x + box.width), under.y - (box.y + box.height)].map(Math.round);
+    };
+    const open = await room(frame("g1"));
+
+    await page.dblclick(name("g1"));
+    await page.waitForSelector(node("group:g1"));
+    // The two neighbours keep their distance from the group; Start, which is not in the way,
+    // stays where it is.
+    await expect.poll(() => room(node("group:g1"))).toEqual(open);
+    const closed = await places();
+    expect(closed[0]).toEqual([0, 0]);
+    expect(closed[1]?.[1]).toBeLessThan(700);
+    expect(closed[2]?.[0]).toBeLessThan(600);
+
+    await page.dblclick(title("group:g1"));
+    await page.waitForSelector(frame("g1"));
+    await expect.poll(places).toEqual([
+      [0, 0],
+      [0, 700],
+      [600, 200],
+    ]);
+    expect(await room(frame("g1"))).toEqual(open);
     expect(started.errors).toEqual([]);
   });
 

@@ -73,15 +73,9 @@ function focusLeft(event: FocusEvent): void {
         class="node-menu__item"
         :data-test="item.id"
         :aria-keyshortcuts="item.key"
-        :aria-disabled="item.unavailable !== undefined"
-        @click="item.unavailable === undefined && emit('choose', item.id)"
+        @click="emit('choose', item.id)"
       >
-        <span>
-          {{ item.label }}
-          <small v-if="item.unavailable !== undefined" class="node-menu__reason">
-            {{ item.unavailable }}
-          </small>
-        </span>
+        <span>{{ item.label }}</span>
         <kbd v-if="item.key !== undefined">{{ shownKey(item.key) }}</kbd>
       </button>
     </li>

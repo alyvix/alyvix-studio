@@ -230,7 +230,8 @@ packages/editor-ui/         the editor
                             page (conversation.ts), the host of the tools in the window (assistant-host.ts),
                             the review of the changes (ProposalReview) and their sentences (changes.ts)
   src/canvas/               the graph canvas: GraphCanvas, the node component, the adapter to the canvas library,
-                            the frames of groups, the search menu and the context menu of a node or a group,
+                            the frames of groups and the room around them (group-box.ts), the search menu and
+                            the context menu of a node or a group,
                             the states of a run on the nodes (run-status.ts), alignment and spreading (arrange.ts),
                             the automatic layout (tidy.ts), the marker of a replay on an edge (EdgeMarker)
   src/report/               the report of a run over the editor: the graph of the run with its replay

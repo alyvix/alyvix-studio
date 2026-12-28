@@ -37,6 +37,7 @@ import type {
 } from "@xyflow/vue";
 import { inlineLiteral, type InlineLiteral } from "../properties/editors.js";
 import { hiddenPins } from "../vision/components.js";
+import { FRAME_CORNER } from "./group-box.js";
 
 /** The node type that the canvas registers its node component under. */
 export const NODE_TYPE = "testcase-node";
@@ -69,10 +70,61 @@ export const REROUTE_TYPES: ReadonlySet<string> = new Set([REROUTE, REROUTE_EXEC
 /** The size of a comment box that the user has not resized yet. */
 const COMMENT_SIZE = { width: 240, height: 120 };
 
+/**
+ * What Group does with nodes. None of them is in a group: they get a new one. Some are in one
+ * group: it takes the others. They are in several groups: these become one.
+ */
+export type Grouping = "group" | "join_group" | "merge_groups";
+
+/** The groups that nodes are in, in the order of the nodes. */
+function groupsOf(graph: GraphView, nodes: readonly string[]): Group[] {
+  const found = nodes.flatMap((id) => graph.groups.find((group) => group.nodes.includes(id)) ?? []);
+  return [...new Set(found)];
+}
+
+/** What Group does with these nodes; undefined when there is nothing for it to do. */
+export function groupingOf(graph: GraphView, nodes: readonly string[]): Grouping | undefined {
+  const [first, ...others] = groupsOf(graph, nodes);
+  if (first === undefined) return nodes.length > 0 ? "group" : undefined;
+  if (others.length > 0) return "merge_groups";
+  return nodes.every((id) => first.nodes.includes(id)) ? undefined : "join_group";
+}
+
+/**
+ * The commands of Group for these nodes, to run as one step. Groups are not nested, so the nodes
+ * end up in one group: a new one called `name`, or the first group among them. When that group
+ * takes other groups in, its name is their names one after the other, which the user can change
+ * afterwards, and it has the measure and the time budget of the first of them that has one.
+ */
+export function groupCommands(graph: GraphView, nodes: readonly string[], name: string): Command[] {
+  const groups = groupsOf(graph, nodes);
+  const [first, ...others] = groups;
+  if (first === undefined) {
+    return [{ type: "add_group", graph: graph.ref, group: { name }, nodes }];
+  }
+  const members = [...new Set([...groups.flatMap((group) => group.nodes), ...nodes])];
+  const measure = groups.find((group) => group.measure !== undefined)?.measure;
+  const budget = groups.find((group) => group.budget_ms !== undefined)?.budget_ms;
+  return [
+    ...others.map(({ id }): Command => ({ type: "remove_group", graph: graph.ref, group: id })),
+    {
+      type: "update_group",
+      graph: graph.ref,
+      group: first.id,
+      changes: {
+        nodes: members,
+        ...(others.length > 0 ? { name: groups.map((group) => group.name).join(" + ") } : {}),
+        ...(measure === undefined ? {} : { measure }),
+        ...(budget === undefined ? {} : { budget_ms: budget }),
+      },
+    },
+  ];
+}
+
 /** What the context menu of a node or of a group can do. */
 export type CanvasAction =
   | "turn"
-  | "group"
+  | Grouping
   | "ungroup"
   | "collapse"
   | "expand"
@@ -90,17 +142,20 @@ export function actionsOf(
   target: string,
   nodes: readonly string[],
 ): CanvasAction[] {
+  const grouping = groupingOf(graph, nodes);
   const group = graph.group(groupOf(target) ?? "");
   if (group !== undefined) {
     const collapsed = graph.layout?.groups?.[group.id]?.collapsed === true;
-    return [collapsed ? "expand" : "collapse", "ungroup"];
+    return [
+      collapsed ? "expand" : "collapse",
+      "ungroup",
+      ...(grouping === undefined ? [] : [grouping]),
+    ];
   }
   const node = graph.node(target);
   if (node === undefined) return [];
-  // Groups are not nested: a node that is in one cannot go into another.
-  const grouped = new Set(graph.groups.flatMap((each) => each.nodes));
   const actions: CanvasAction[] = ["turn"];
-  if (!nodes.some((id) => grouped.has(id))) actions.push("group");
+  if (grouping !== undefined) actions.push(grouping);
   actions.push("create_function");
   if (calledFunction(node) !== undefined) actions.push("open_function", "expand_function");
   return actions;
@@ -308,12 +363,15 @@ const pinProperties = [
   "connected",
 ] as const satisfies readonly (keyof CanvasPin)[];
 
-/** A collapsed group as one node: at the corner of its nodes, with the pins its border gives it. */
+/**
+ * A collapsed group as one node, with the pins its border gives it. It is drawn where the frame of
+ * the open group has its corner, so the name of the group stays where it is when the group closes.
+ */
 function canvasGroup(graph: GraphView, { group, pins }: CollapsedGroup): GroupCanvasNode {
   return {
     id: groupNodeId(group.id),
     type: GROUP_TYPE,
-    position: cornerOf(graph, group),
+    position: placeOf(graph, group),
     ariaLabel: group.name,
     data: {
       group,
@@ -340,13 +398,13 @@ function canvasGroup(graph: GraphView, { group, pins }: CollapsedGroup): GroupCa
   };
 }
 
-/** The top left corner of the nodes of a group that have a place. */
-function cornerOf(graph: GraphView, group: Group): XYPosition {
+/** Where a collapsed group is drawn: the corner of the frame around its nodes that have a place. */
+function placeOf(graph: GraphView, group: Group): XYPosition {
   const places = group.nodes.flatMap((id) => graph.layout?.nodes[id] ?? []);
   if (places.length === 0) return { x: 0, y: 0 };
   return {
-    x: Math.min(...places.map((place) => place.x)),
-    y: Math.min(...places.map((place) => place.y)),
+    x: Math.min(...places.map((place) => place.x)) - FRAME_CORNER.x,
+    y: Math.min(...places.map((place) => place.y)) - FRAME_CORNER.y,
   };
 }
 
@@ -545,7 +603,7 @@ export function moveCommand(
       positions[id] = { x: position.x, y: position.y };
       continue;
     }
-    const corner = cornerOf(graph, group);
+    const corner = placeOf(graph, group);
     for (const member of group.nodes) {
       const place = graph.layout?.nodes[member] ?? { x: 0, y: 0 };
       positions[member] = {

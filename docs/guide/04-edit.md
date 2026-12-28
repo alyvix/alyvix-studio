@@ -64,9 +64,12 @@ Right-click a node to see what you can do with it, or with all the selected node
 ![The menu of the node Search](images/node-menu.png)
 
 - **Turn**: draws the node from left to right instead of from top to bottom (or back).
-- **Group**: puts a box with a name around the selected nodes. A node that is in a group cannot go
-  into another one: the entry is not shown for it, and with several nodes selected it is grey and
-  says that one of them is in a group already.
+- **Group**: puts a box with a name around the selected nodes. When some of the selected nodes
+  are in a group already, the entry is **Add to the group**: the other nodes go into that group.
+  When the selected nodes are in different groups, it is **Merge the groups**: the groups become
+  one, named after all of them (for example "Login + Search"), with the measure and the time
+  budget of the first of them that has one. You can type a better name afterwards. The entry is
+  not shown when there is nothing to group: for nodes that are all in the same group.
 - **Create a function**: moves the selected nodes into a function, and puts one node that calls
   it in their place. Use a function for steps you need in several places.
 - **Record from here**: see [chapter 3](03-record.md#record-from-a-node).
@@ -74,7 +77,8 @@ Right-click a node to see what you can do with it, or with all the selected node
 
 To select several nodes, hold Control and click them (Command on macOS). Or hold Shift and
 drag a rectangle on the canvas: every node that the rectangle touches is selected, also when
-only a corner of it is inside. A right click on the selection opens the same menu.
+only a corner of it is inside. A right click on the selection opens the same menu. A click
+without Control on one of the selected nodes leaves only that node selected.
 **Tidy up**, at the top right of the canvas, lays out the selected nodes, or the whole graph.
 
 ## Groups
@@ -86,8 +90,22 @@ A group is a box around nodes that belong together, such as the steps of a login
 3. Click the name of the group: its properties show **Name**, a measure for the whole group and a
    time budget. Type a better name.
 
-Double-click the name of a group to collapse it into one node; double-click again to open it.
-Right-click the name for **Ungroup**.
+The name of a group and the empty part of its box, where no node is, do the same things:
+
+- **Drag** moves the whole group. A node inside the box is dragged by itself, as any other node.
+- **Double-click** collapses the group into one node; a double click on that node opens it again.
+- **Right-click** opens the menu of the group, with **Collapse the group** and **Ungroup**.
+
+A collapsed group is smaller than an open one. So that an open group covers nothing and a
+collapsed one leaves no hole, the nodes and the groups under it and at its right follow its
+border: they come closer when you collapse the group, and go back to their places when you open
+it. What is above the group or at its left stays where it is. One undo takes back the group and
+its neighbours together.
+
+A group has no pins of its own. Collapsed, it shows the pins of its nodes that are connected to
+nodes outside the group. The dot at the left of its name is its breakpoint (see
+[chapter 5](05-run-and-debug.md)): it shows pale under the mouse, and red when the breakpoint is
+set.
 
 ## Parameters and variables
 
