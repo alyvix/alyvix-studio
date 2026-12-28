@@ -251,6 +251,11 @@ export type Command =
       readonly graph: GraphRef;
       readonly group: string;
       readonly collapsed: boolean;
+      /**
+       * Only the canvas gives it, with a group it collapses: how far the boxes on each side of
+       * the group stayed behind when it closed. Without it the group keeps none.
+       */
+      readonly held?: Parts["group_place"]["held"];
     }
   | {
       /** Adds a function: an entry node and a return node, connected. `created` is its id. */
@@ -484,7 +489,7 @@ function changeOf(
     case "update_group":
       return updateGroup(graph, command.group, command.changes);
     case "collapse_group":
-      return collapseGroup(graph, command.group, command.collapsed, options);
+      return collapseGroup(graph, command, options);
   }
 }
 
@@ -753,13 +758,17 @@ function updateGroup(graph: GraphView, id: string, changes: GroupChanges): Graph
 
 function collapseGroup(
   graph: GraphView,
-  id: string,
-  collapsed: boolean,
+  { group: id, collapsed, held }: Extract<Command, { type: "collapse_group" }>,
   options: CommandOptions,
 ): GraphChange {
   existingGroup(graph, id);
   const layout = layoutOf(graph, options);
-  const place = checked("group_place", { ...layout.groups?.[id], collapsed });
+  // What the group held belongs to the time it was collapsed: every change of that writes it anew.
+  const place = checked("group_place", {
+    ...without(layout.groups?.[id] ?? {}, (key) => key === "held"),
+    collapsed,
+    ...(collapsed && held !== undefined && Object.keys(held).length > 0 ? { held } : {}),
+  });
   return { layout: { ...layout, groups: { ...layout.groups, [id]: place } } };
 }
 

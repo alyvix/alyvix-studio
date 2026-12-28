@@ -69,7 +69,9 @@ Right-click a node to see what you can do with it, or with all the selected node
   When the selected nodes are in different groups, it is **Merge the groups**: the groups become
   one, named after all of them (for example "Login + Search"), with the measure and the time
   budget of the first of them that has one. You can type a better name afterwards. The entry is
-  not shown when there is nothing to group: for nodes that are all in the same group.
+  not shown when there is nothing to group: for nodes that are all in the same group. A
+  collapsed group that takes nodes in stays collapsed, at the same place: open it to see the new
+  nodes next to the others.
 - **Create a function**: moves the selected nodes into a function, and puts one node that calls
   it in their place. Use a function for steps you need in several places.
 - **Record from here**: see [chapter 3](03-record.md#record-from-a-node).
@@ -96,11 +98,11 @@ The name of a group and the empty part of its box, where no node is, do the same
 - **Double-click** collapses the group into one node; a double click on that node opens it again.
 - **Right-click** opens the menu of the group, with **Collapse the group** and **Ungroup**.
 
-A collapsed group is smaller than an open one. So that an open group covers nothing and a
-collapsed one leaves no hole, the nodes and the groups under it and at its right follow its
-border: they come closer when you collapse the group, and go back to their places when you open
-it. What is above the group or at its left stays where it is. One undo takes back the group and
-its neighbours together.
+A collapsed group is smaller than an open one, and it lies in the middle of the place that the
+open group takes. So that an open group covers nothing and a collapsed one leaves no hole, the
+nodes and the groups on every side of it follow its border: they come closer when you collapse
+the group, and go back to their places when you open it. One undo takes back the group and its
+neighbours together.
 
 A group has no pins of its own. Collapsed, it shows the pins of its nodes that are connected to
 nodes outside the group. The dot at the left of its name is its breakpoint (see

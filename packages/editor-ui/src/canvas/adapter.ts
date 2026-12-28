@@ -37,7 +37,6 @@ import type {
 } from "@xyflow/vue";
 import { inlineLiteral, type InlineLiteral } from "../properties/editors.js";
 import { hiddenPins } from "../vision/components.js";
-import { FRAME_CORNER } from "./group-box.js";
 
 /** The node type that the canvas registers its node component under. */
 export const NODE_TYPE = "testcase-node";
@@ -77,7 +76,7 @@ const COMMENT_SIZE = { width: 240, height: 120 };
 export type Grouping = "group" | "join_group" | "merge_groups";
 
 /** The groups that nodes are in, in the order of the nodes. */
-function groupsOf(graph: GraphView, nodes: readonly string[]): Group[] {
+export function groupsOf(graph: GraphView, nodes: readonly string[]): Group[] {
   const found = nodes.flatMap((id) => graph.groups.find((group) => group.nodes.includes(id)) ?? []);
   return [...new Set(found)];
 }
@@ -88,6 +87,11 @@ export function groupingOf(graph: GraphView, nodes: readonly string[]): Grouping
   if (first === undefined) return nodes.length > 0 ? "group" : undefined;
   if (others.length > 0) return "merge_groups";
   return nodes.every((id) => first.nodes.includes(id)) ? undefined : "join_group";
+}
+
+/** The nodes that Group puts into one group: these nodes, and the other nodes of their groups. */
+export function gathered(graph: GraphView, nodes: readonly string[]): string[] {
+  return [...new Set([...groupsOf(graph, nodes).flatMap((group) => group.nodes), ...nodes])];
 }
 
 /**
@@ -102,7 +106,7 @@ export function groupCommands(graph: GraphView, nodes: readonly string[], name: 
   if (first === undefined) {
     return [{ type: "add_group", graph: graph.ref, group: { name }, nodes }];
   }
-  const members = [...new Set([...groups.flatMap((group) => group.nodes), ...nodes])];
+  const members = gathered(graph, nodes);
   const measure = groups.find((group) => group.measure !== undefined)?.measure;
   const budget = groups.find((group) => group.budget_ms !== undefined)?.budget_ms;
   return [
@@ -364,8 +368,9 @@ const pinProperties = [
 ] as const satisfies readonly (keyof CanvasPin)[];
 
 /**
- * A collapsed group as one node, with the pins its border gives it. It is drawn where the frame of
- * the open group has its corner, so the name of the group stays where it is when the group closes.
+ * A collapsed group as one node, with the pins its border gives it. The test case has no place
+ * for it: it is drawn where its nodes have their top left corner, and the canvas moves them when
+ * the group closes or opens, so that the node lies in the middle of the frame of the open group.
  */
 function canvasGroup(graph: GraphView, { group, pins }: CollapsedGroup): GroupCanvasNode {
   return {
@@ -398,13 +403,13 @@ function canvasGroup(graph: GraphView, { group, pins }: CollapsedGroup): GroupCa
   };
 }
 
-/** Where a collapsed group is drawn: the corner of the frame around its nodes that have a place. */
+/** Where a collapsed group is drawn: the top left corner of its nodes that have a place. */
 function placeOf(graph: GraphView, group: Group): XYPosition {
   const places = group.nodes.flatMap((id) => graph.layout?.nodes[id] ?? []);
   if (places.length === 0) return { x: 0, y: 0 };
   return {
-    x: Math.min(...places.map((place) => place.x)) - FRAME_CORNER.x,
-    y: Math.min(...places.map((place) => place.y)) - FRAME_CORNER.y,
+    x: Math.min(...places.map((place) => place.x)),
+    y: Math.min(...places.map((place) => place.y)),
   };
 }
 

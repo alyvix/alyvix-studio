@@ -350,6 +350,15 @@ export interface GraphLayout {
     [k: string]: {
       collapsed: boolean;
       color?: string;
+      /**
+       * Only while the group is collapsed. When it closed, the boxes on a side of it came closer; where a box that did not move was in their way, they stayed behind by this many pixels. Opening the group pushes them that much less far, so they end where they were.
+       */
+      held?: {
+        left?: number;
+        top?: number;
+        right?: number;
+        bottom?: number;
+      };
     };
   };
 }

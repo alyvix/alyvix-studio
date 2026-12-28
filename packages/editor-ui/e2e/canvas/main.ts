@@ -67,8 +67,14 @@ export interface CanvasTest {
     edges: string[];
     /** The type of each node. */
     types: Record<string, string>;
-    /** The nodes of each group, and whether it is drawn as one node. */
-    groups: Record<string, { nodes: string[]; collapsed: boolean }>;
+    /**
+     * The nodes of each group, whether it is drawn as one node, and how far its neighbours
+     * stayed behind when it closed.
+     */
+    groups: Record<
+      string,
+      { nodes: string[]; collapsed: boolean; held?: Readonly<Record<string, number>> }
+    >;
   };
   /** The ids of the functions of the test case. */
   functions(): string[];
@@ -292,10 +298,17 @@ const Probe = defineComponent({
           ),
           types: Object.fromEntries((graph?.nodes ?? []).map(({ id, type }) => [id, type])),
           groups: Object.fromEntries(
-            (graph?.groups ?? []).map(({ id, nodes }) => [
-              id,
-              { nodes: [...nodes], collapsed: graph?.layout?.groups?.[id]?.collapsed === true },
-            ]),
+            (graph?.groups ?? []).map(({ id, nodes }) => {
+              const { collapsed, held } = graph?.layout?.groups?.[id] ?? {};
+              return [
+                id,
+                {
+                  nodes: [...nodes],
+                  collapsed: collapsed === true,
+                  ...(held === undefined ? {} : { held }),
+                },
+              ];
+            }),
           ),
         };
       },

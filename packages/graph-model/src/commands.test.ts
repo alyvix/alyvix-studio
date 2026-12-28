@@ -557,6 +557,17 @@ test("a group is put around nodes, renamed, collapsed and taken away again", () 
   });
   expect(graphOf(editor).layout?.groups?.["g2"]).toEqual({ collapsed: true });
 
+  // A collapsed group keeps how far its neighbours stayed behind, until its box changes again.
+  const collapse = { type: "collapse_group", graph: main, group: "g2" } as const;
+  editor.execute({ ...collapse, collapsed: true, held: { right: 40 } });
+  expect(graphOf(editor).layout?.groups?.["g2"]).toEqual({ collapsed: true, held: { right: 40 } });
+  expect(editor.execute({ ...collapse, collapsed: true, held: { right: 0 } }).ok).toBe(false);
+  editor.execute({ ...collapse, collapsed: true, held: {} });
+  expect(graphOf(editor).layout?.groups?.["g2"]).toEqual({ collapsed: true });
+  editor.execute({ ...collapse, collapsed: false, held: { right: 40 } });
+  expect(graphOf(editor).layout?.groups?.["g2"]).toEqual({ collapsed: false });
+  editor.execute({ ...collapse, collapsed: true });
+
   editor.execute({ type: "update_group", graph: main, group: "g2", changes: { budget_ms: null } });
   expect(graphOf(editor).group("g2")).toEqual({ id: "g2", name: "First", nodes: ["n1"] });
 

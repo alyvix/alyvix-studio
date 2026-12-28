@@ -1325,58 +1325,226 @@ describe("groups and functions", () => {
     expect(started.errors).toEqual([]);
   });
 
-  test("a group that closes brings its neighbours closer, and opening it takes them back", async () => {
-    const main = { kind: "event", id: "main" } as const;
+  const main = { kind: "event", id: "main" } as const;
+  const click = (id: string, x: number, y: number): Command => ({
+    type: "add_node",
+    graph: main,
+    node: { type: "web.click", id },
+    position: { x, y },
+  });
+  /** The frame of an open group, in the coordinates of the graph. */
+  const frameBox = (group: string) =>
+    page.locator(frame(group)).evaluate((element: HTMLElement) => ({
+      x: parseFloat(element.style.left),
+      y: parseFloat(element.style.top),
+      width: parseFloat(element.style.width),
+      height: parseFloat(element.style.height),
+    }));
+  /** Where a box of the canvas is drawn, in the coordinates of the graph. */
+  const cornerOf = (id: string) =>
+    page.locator(node(id)).evaluate((element: HTMLElement) => {
+      const place = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(element.style.transform);
+      return [Number(place?.[1]), Number(place?.[2])];
+    });
+  const boxOf = async (selector: string) => {
+    const box = await page.locator(selector).boundingBox();
+    if (box === null) throw new Error(`${selector} is not on the page`);
+    return box;
+  };
+  const placesOf = async (...ids: string[]) => {
+    const all = (await graph(page)).nodes;
+    return ids.map((id) => [all[id]?.x, all[id]?.y]);
+  };
+
+  test("a group closes and opens around its middle, and its neighbours on every side keep their distance", async () => {
     // The nodes below are added far from the others: all of them stay in the page.
     await page.evaluate(() => window.canvasTest?.setRendering({ onlyVisibleNodes: false }));
-    // One node under the group and one at its right; Start is above it.
+    // One node on each side of the group: Start at its left, the new ones above it, at its
+    // right and under it.
     await execute(
-      {
-        type: "add_node",
-        graph: main,
-        node: { type: "web.click", id: "n4" },
-        position: { x: 0, y: 700 },
-      },
-      {
-        type: "add_node",
-        graph: main,
-        node: { type: "web.click", id: "n5" },
-        position: { x: 600, y: 200 },
-      },
+      { type: "move_nodes", graph: main, positions: { n1: { x: -500, y: 200 } } },
+      click("n4", 0, 700),
+      click("n5", 600, 200),
+      click("n6", 0, -400),
     );
-    await page.waitForSelector(node("n5"));
-    const places = async () => {
-      const { n1, n4, n5 } = (await graph(page)).nodes;
-      return [n1, n4, n5].map((place) => [place?.x, place?.y]);
-    };
-    /** The room between the box of the group and a node: at its right, and under it. */
+    await page.waitForSelector(node("n6"));
+    const ids = ["n1", "n2", "n3", "n4", "n5", "n6"];
+    /** The room between the box of the group and the node of each side: left, top, right, bottom. */
     const room = async (group: string) => {
-      const box = await page.locator(group).boundingBox();
-      const under = await page.locator(node("n4")).boundingBox();
-      const beside = await page.locator(node("n5")).boundingBox();
-      if (box === null || under === null || beside === null) throw new Error("not on the page");
-      return [beside.x - (box.x + box.width), under.y - (box.y + box.height)].map(Math.round);
+      const box = await boxOf(group);
+      const [left, under, beside, above] = await Promise.all(
+        ["n1", "n4", "n5", "n6"].map((id) => boxOf(node(id))),
+      );
+      if (!left || !under || !beside || !above) throw new Error("not on the page");
+      return [
+        box.x - (left.x + left.width),
+        box.y - (above.y + above.height),
+        beside.x - (box.x + box.width),
+        under.y - (box.y + box.height),
+      ];
     };
-    const open = await room(frame("g1"));
+    const middle = async (group: string) => {
+      const box = await boxOf(group);
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    /** The largest difference between two lists of numbers. */
+    const apart = (one: readonly number[], other: readonly number[]) =>
+      Math.max(...one.map((value, index) => Math.abs(value - (other[index] ?? Infinity))));
+    const open = { places: await placesOf(...ids), room: await room(frame("g1")) };
+    const openMiddle = await middle(frame("g1"));
 
     await page.dblclick(name("g1"));
     await page.waitForSelector(node("group:g1"));
-    // The two neighbours keep their distance from the group; Start, which is not in the way,
-    // stays where it is.
-    await expect.poll(() => room(node("group:g1"))).toEqual(open);
-    const closed = await places();
-    expect(closed[0]).toEqual([0, 0]);
-    expect(closed[1]?.[1]).toBeLessThan(700);
-    expect(closed[2]?.[0]).toBeLessThan(600);
+    // Every neighbour came closer and is as far from the group as it was. A size is not
+    // always a whole number of pixels, a place is: hence the pixel of tolerance.
+    await expect.poll(async () => apart(await room(node("group:g1")), open.room)).toBeLessThan(1);
+    expect(apart(await middle(node("group:g1")), openMiddle)).toBeLessThanOrEqual(1);
+    const [left, , , under, beside, above] = await placesOf(...ids);
+    expect(left?.[0]).toBeGreaterThan(-500);
+    expect(above?.[1]).toBeGreaterThan(-400);
+    expect(beside?.[0]).toBeLessThan(600);
+    expect(under?.[1]).toBeLessThan(700);
+    // Nothing was in the way of a neighbour, so the group has nothing to remember.
+    expect((await graph(page)).groups.g1).toEqual({ nodes: ["n2", "n3"], collapsed: true });
+
+    // One undo takes back the whole step: the group and the boxes around it.
+    expect(await undo(page)).toBe(true);
+    await page.waitForSelector(frame("g1"));
+    await expect.poll(() => placesOf(...ids)).toEqual(open.places);
+    await page.dblclick(name("g1"));
+    await page.waitForSelector(node("group:g1"));
+    await expect.poll(async () => apart(await room(node("group:g1")), open.room)).toBeLessThan(1);
 
     await page.dblclick(title("group:g1"));
     await page.waitForSelector(frame("g1"));
-    await expect.poll(places).toEqual([
-      [0, 0],
-      [0, 700],
-      [600, 200],
-    ]);
-    expect(await room(frame("g1"))).toEqual(open);
+    await expect.poll(() => placesOf(...ids)).toEqual(open.places);
+    expect(apart(await room(frame("g1")), open.room)).toBeLessThan(1);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("neighbours that cannot come closer stay behind, and the group that opens takes them back all the same", async () => {
+    await page.evaluate(() => window.canvasTest?.setRendering({ onlyVisibleNodes: false }));
+    await execute(click("n4", 900, 900), click("n5", 1200, 900));
+    await page.waitForSelector(node("n5"));
+    const box = await frameBox("g1");
+    const right = box.x + box.width;
+    const bottom = box.y + box.height;
+    const width = (await boxOf(node("n4"))).width;
+    // n5 is at the right of the group, with only its top next to it. n4 lies lower than the
+    // group, so it does not move, and it is 20 pixels before n5: in its way.
+    await execute({
+      type: "move_nodes",
+      graph: main,
+      positions: {
+        n4: { x: right + 200, y: bottom + 20 },
+        n5: { x: right + 220 + Math.ceil(width), y: bottom - 20 },
+      },
+    });
+    const ids = ["n1", "n2", "n3", "n4", "n5"];
+    const open = await placesOf(...ids);
+
+    await page.dblclick(name("g1"));
+    await page.waitForSelector(node("group:g1"));
+    await expect.poll(async () => (await graph(page)).groups.g1?.held?.right).toBeGreaterThan(0);
+    expect(Object.keys((await graph(page)).groups.g1?.held ?? {})).toEqual(["right"]);
+    const [, , , still, moved] = await placesOf(...ids);
+    expect(still).toEqual(open[3]);
+    // It came closer, as far as the node in its way lets it.
+    expect(moved?.[0]).toBeLessThanOrEqual(open[4]?.[0] ?? 0);
+    expect(moved?.[0]).toBeGreaterThan((open[4]?.[0] ?? 0) - 20);
+
+    await page.dblclick(title("group:g1"));
+    await page.waitForSelector(frame("g1"));
+    await expect.poll(() => placesOf(...ids)).toEqual(open);
+    expect((await graph(page)).groups.g1).toEqual({ nodes: ["n2", "n3"], collapsed: false });
+
+    // A closed group that the user moves is at a new place: it forgets its old neighbours.
+    await page.dblclick(name("g1"));
+    await page.waitForSelector(node("group:g1"));
+    await expect.poll(async () => (await graph(page)).groups.g1?.held?.right).toBeGreaterThan(0);
+    const from = await centerOf(page, title("group:g1"));
+    await dragTo(page, title("group:g1"), { x: from.x - 60, y: from.y });
+    await page.mouse.up();
+    await expect.poll(async () => (await graph(page)).groups.g1?.held).toBeUndefined();
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a closed group takes a node in and stays where it is, and opened it has no node on another", async () => {
+    await page.evaluate(() => window.canvasTest?.setRendering({ onlyVisibleNodes: false }));
+    const box = await frameBox("g1");
+    // n4 is under the group, as the next step of its last node; n5 is at its right.
+    await execute(click("n4", 0, box.y + box.height + 40), click("n5", 600, 200), {
+      type: "connect",
+      graph: main,
+      from: ["n3", "then"],
+      to: ["n4", "in"],
+    });
+    await page.waitForSelector(node("n5"));
+    await page.dblclick(name("g1"));
+    await page.waitForSelector(node("group:g1"));
+    // The whole of the closed group and of the node under it is in the page, also in a small window.
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 0, zoom: 0.6 }));
+    const closed = {
+      group: await cornerOf("group:g1"),
+      places: await placesOf("n1", "n4", "n5"),
+    };
+
+    await page.click(title("n4"));
+    await page.click(title("group:g1"), { modifiers: [MAIN] });
+    await page.click(title("group:g1"), { button: "right" });
+    await page.click(menuItem("join_group"));
+    await expect.poll(() => membersOf("g1")).toEqual(["n2", "n3", "n4"]);
+    await expect.poll(() => countOf(page, node("n4"))).toBe(0);
+    // The group is closed, where it was; no box around it moved.
+    expect((await graph(page)).groups.g1?.collapsed).toBe(true);
+    expect(await countOf(page, frame("g1"))).toBe(0);
+    expect(await cornerOf("group:g1")).toEqual(closed.group);
+    expect(await placesOf("n1", "n5")).toEqual([closed.places[0], closed.places[2]]);
+
+    await page.dblclick(title("group:g1"));
+    await page.waitForSelector(frame("g1"));
+    await page.waitForSelector(node("n4"));
+    const inside = await Promise.all(["n2", "n3", "n4"].map((id) => boxOf(node(id))));
+    inside.forEach((one, index) => {
+      for (const other of inside.slice(index + 1)) {
+        const lieOnEachOther =
+          one.x < other.x + other.width &&
+          other.x < one.x + one.width &&
+          one.y < other.y + other.height &&
+          other.y < one.y + one.height;
+        expect(lieOnEachOther).toBe(false);
+      }
+    });
+    expect(await outside("g1", node("n4"))).toBeLessThan(0);
+
+    // Two steps back: the group closes, then the node is out of it, where it was.
+    expect(await undo(page)).toBe(true);
+    await page.waitForSelector(node("group:g1"));
+    expect(await undo(page)).toBe(true);
+    await expect.poll(() => membersOf("g1")).toEqual(["n2", "n3"]);
+    expect((await graph(page)).groups.g1?.collapsed).toBe(true);
+    expect(await cornerOf("group:g1")).toEqual(closed.group);
+    expect(await placesOf("n1", "n4", "n5")).toEqual(closed.places);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a closed group that goes into another group opens first", async () => {
+    await page.click(title("n1"));
+    await page.keyboard.press(`${MAIN}+g`);
+    await page.waitForSelector(frame("g2"));
+    await page.dblclick(name("g2"));
+    await page.waitForSelector(node("group:g2"));
+
+    // The first group selected is the one that takes the other in.
+    await page.click(name("g1"));
+    await page.click(title("group:g2"), { modifiers: [MAIN] });
+    await page.click(name("g1"), { button: "right" });
+    await page.click(menuItem("merge_groups"));
+    await expect.poll(async () => Object.keys((await graph(page)).groups)).toEqual(["g1"]);
+    expect((await graph(page)).groups.g1).toEqual({ nodes: ["n2", "n3", "n1"], collapsed: false });
+    await page.waitForSelector(node("n1"));
+    expect(await countOf(page, node("group:g2"))).toBe(0);
+    expect(await outside("g1", node("n1"))).toBeLessThan(0);
     expect(started.errors).toEqual([]);
   });
 

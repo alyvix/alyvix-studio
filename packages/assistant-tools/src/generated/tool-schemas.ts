@@ -1101,6 +1101,18 @@ export const generatedTools: readonly GeneratedTool[] = [
         },
         group: { type: "string" },
         collapsed: { type: "boolean" },
+        held: {
+          type: "object",
+          properties: {
+            left: { type: "number" },
+            top: { type: "number" },
+            right: { type: "number" },
+            bottom: { type: "number" },
+          },
+          additionalProperties: false,
+          description:
+            "Only the canvas gives it, with a group it collapses: how far the boxes on each side of the group stayed behind when it closed. Without it the group keeps none.",
+        },
       },
       required: ["graph", "group", "collapsed"],
       additionalProperties: false,

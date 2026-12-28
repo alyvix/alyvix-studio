@@ -62,11 +62,13 @@ import {
   connectCommands,
   dragStart,
   dropCommands,
+  gathered,
   GROUP_TYPE,
   groupCommands,
   groupingOf,
   groupNodeId,
   groupOf,
+  groupsOf,
   handleId,
   moveCommand,
   NODE_TYPE,
@@ -81,7 +83,7 @@ import {
   type TestcaseCanvasEdge,
 } from "./adapter.js";
 import { arranged, type Arrangement, type Box } from "./arrange.js";
-import { frameAround, shifts, type Rect } from "./group-box.js";
+import { centred, frameAround, shifts, type Rect } from "./group-box.js";
 import GroupFrames from "./GroupFrames.vue";
 import type { MenuItem } from "./menu.js";
 import NodeMenu from "./NodeMenu.vue";
@@ -366,10 +368,11 @@ let seen = false;
 let waitingForSizes = false;
 
 /**
- * A group that opened or closed, with the box it had before: the canvas knows the size of the new
- * one only when the library has measured it.
+ * What waits for the box of a group that was just drawn in another way, closed or open: the
+ * canvas knows the size of the new box only when the library has measured it.
  */
-let resized: { readonly group: string; readonly before: Rect } | undefined;
+let awaited:
+  { readonly group: string; readonly resolve: (box: Rect | undefined) => void } | undefined;
 
 /** The nodes of a graph that its layout gives no place. */
 function unplacedIn(graph: GraphView): Set<string> {
@@ -397,7 +400,7 @@ function show(keep: boolean): void {
     zoom.value = remembered?.zoom ?? 1;
     placing.value = graph !== undefined && unplacedIn(graph).size > 0;
     waitingForSizes = false;
-    resized = undefined;
+    awaited = undefined;
     stale.clear();
   }
   const shown = new Map((keep ? nodes.value : []).map((node) => [node.id, node.data]));
@@ -503,7 +506,16 @@ function connected(connection: Connection): void {
 }
 
 function dropped({ nodes: moved }: NodeDragEvent<CanvasBox>): void {
-  if (view.value !== undefined) run([moveCommand(view.value, moved)]);
+  const graph = view.value;
+  if (graph === undefined) return;
+  // A closed group that the user moves has other neighbours: it keeps nothing of the old ones.
+  const forgotten = moved.flatMap(({ id }): Command[] => {
+    const group = groupOf(id);
+    return group === undefined || graph.layout?.groups?.[group]?.held === undefined
+      ? []
+      : [{ type: "collapse_group", graph: graph.ref, group, collapsed: true }];
+  });
+  run([moveCommand(graph, moved), ...forgotten]);
 }
 
 // The model decides what goes away, so the library removes nothing by itself.
@@ -805,7 +817,7 @@ function act(chosen: string): void {
     case "group":
     case "join_group":
     case "merge_groups":
-      run(groupCommands(graph, behind(graph, boxes), t("canvas.new_group")));
+      void groupNodes(behind(graph, boxes));
       return;
     case "ungroup":
       run([{ type: "remove_group", graph: graph.ref, group }]);
@@ -858,42 +870,175 @@ function boxOfGroup(group: string): Rect | undefined {
   return collapsed.length > 0 ? boxes[0] : frameAround(boxes);
 }
 
-function collapse(group: string, collapsed: boolean): void {
-  const before = boxOfGroup(group);
-  run([{ type: "collapse_group", graph: props.graph, group, collapsed }], true);
-  const done = view.value?.layout?.groups?.[group]?.collapsed === collapsed;
-  resized = done && before !== undefined ? { group, before } : undefined;
+function isCollapsed(group: string): boolean {
+  return view.value?.layout?.groups?.[group]?.collapsed === true;
 }
 
 /**
- * Moves the boxes around a group that opened or closed, so that it lies on none of them and
- * leaves no hole (`shifts`). An open group moves as one box, its frame. The canvas does this by
- * itself: one undo takes it back with the step that opened or closed the group.
+ * The box of a group that was just drawn in another way, once the library has measured it.
+ * Undefined when the canvas waits for another box in the meantime.
  */
-function makeRoom(): void {
-  const graph = view.value;
-  const after = resized === undefined ? undefined : boxOfGroup(resized.group);
-  if (graph === undefined || resized === undefined || after === undefined) return;
-  const { group, before } = resized;
-  resized = undefined;
-  const own = new Set([groupNodeId(group), ...(graph.group(group)?.nodes ?? [])]);
-  const frameOf = new Map<string, string>();
-  const around: Box[] = [];
+function measuredBox(group: string): Promise<Rect | undefined> {
+  awaited?.resolve(undefined);
+  return new Promise((resolve) => {
+    awaited = { group, resolve };
+  });
+}
+
+/** Gives the box that is waited for, when the library has measured it. */
+function settle(): void {
+  const box = awaited === undefined ? undefined : boxOfGroup(awaited.group);
+  if (awaited === undefined || box === undefined) return;
+  const { resolve } = awaited;
+  awaited = undefined;
+  resolve(box);
+}
+
+/**
+ * The boxes around a group, for `shifts`: every other box of the canvas, and every other open
+ * group as one box, its frame. `unitOf` names the box that a node of such a group moves with.
+ */
+function around(group: string): { boxes: Box[]; unitOf: Map<string, string> } {
+  const own = new Set([groupNodeId(group), ...(view.value?.group(group)?.nodes ?? [])]);
+  const unitOf = new Map<string, string>();
+  const boxes: Box[] = [];
   for (const other of frames.value) {
     const frame = other.id === group ? undefined : frameAround(measured(boxesOf(other.id)));
     if (frame === undefined) continue;
-    around.push({ id: groupNodeId(other.id), ...frame });
-    for (const id of other.nodes) frameOf.set(id, groupNodeId(other.id));
+    boxes.push({ id: groupNodeId(other.id), ...frame });
+    for (const id of other.nodes) unitOf.set(id, groupNodeId(other.id));
   }
-  around.push(...measured(nodes.value.filter(({ id }) => !own.has(id) && !frameOf.has(id))));
-  const by = shifts(before, after, around);
+  boxes.push(...measured(nodes.value.filter(({ id }) => !own.has(id) && !unitOf.has(id))));
+  return { boxes, unitOf };
+}
+
+/** How far a box is drawn from where it has to be, in whole pixels. */
+function offset(drawn: Rect, wanted: Rect): XYPosition {
+  return { x: Math.round(wanted.x - drawn.x), y: Math.round(wanted.y - drawn.y) };
+}
+
+/**
+ * Closes or opens a group around its middle: the node of the closed group lies in the middle of
+ * the frame of the open one. The boxes around it come closer or make room (`shifts`), so that it
+ * leaves no hole and lies on none of them. The canvas does this by itself: one undo takes it
+ * back with the step that closed or opened the group. `byItself`: the change is a part of the
+ * step before it. Tells whether the group changed.
+ */
+async function toggle(group: string, collapsed: boolean, byItself = false): Promise<boolean> {
+  if (isCollapsed(group) === collapsed) return false;
+  const before = boxOfGroup(group);
+  const held = view.value?.layout?.groups?.[group]?.held;
+  run([{ type: "collapse_group", graph: props.graph, group, collapsed }], true, byItself);
+  if (isCollapsed(group) !== collapsed) return false;
+  const drawn = before === undefined ? undefined : await measuredBox(group);
+  const graph = view.value;
+  if (graph === undefined || before === undefined || drawn === undefined) return true;
+  const after = centred(before, drawn);
+  const { boxes, unitOf } = around(group);
+  const room = shifts(before, after, boxes, held);
+  const own = offset(drawn, after);
+  const mine = new Set([groupNodeId(group), ...(graph.group(group)?.nodes ?? [])]);
   const moved = nodes.value.flatMap(({ id, position }) => {
-    const shift = by.get(frameOf.get(id) ?? id);
-    return shift === undefined
+    const by = mine.has(id) ? own : room.by.get(unitOf.get(id) ?? id);
+    return by === undefined
       ? []
-      : [{ id, position: { x: position.x + shift.x, y: position.y + shift.y } }];
+      : [{ id, position: { x: position.x + by.x, y: position.y + by.y } }];
   });
-  if (moved.length > 0) run([moveCommand(graph, moved)], true, true);
+  const commands: Command[] = [moveCommand(graph, moved)];
+  // How far its neighbours stayed behind, the closed group keeps for the time it opens.
+  if (collapsed && Object.keys(room.held).length > 0) {
+    commands.push({ type: "collapse_group", graph: graph.ref, group, collapsed, held: room.held });
+  }
+  run(commands, true, true);
+  return true;
+}
+
+function collapse(group: string, collapsed: boolean): void {
+  void toggle(group, collapsed);
+}
+
+/**
+ * Group for nodes of the test case (`groupCommands`), as one step. The nodes of a closed group
+ * have the places that they take when it is open, so a closed group among them is not handled
+ * as it is drawn: one that goes into another group opens first, and the one that takes the
+ * others in does so with `takeIn`.
+ */
+async function groupNodes(members: readonly string[]): Promise<void> {
+  const graph = view.value;
+  if (graph === undefined || groupingOf(graph, members) === undefined) return;
+  const name = t("canvas.new_group");
+  const [first, ...others] = groupsOf(graph, members);
+  const closed = others.filter(({ id }) => isCollapsed(id));
+  // While a test case runs it does not change: the refusal says so, and no group opens for it.
+  if (props.running || (closed.length === 0 && (first === undefined || !isCollapsed(first.id)))) {
+    run(groupCommands(graph, members, name));
+    return;
+  }
+  let byItself = false;
+  for (const other of closed) {
+    // One after the other: each group that opens moves the boxes around it.
+    if (!(await toggle(other.id, false, byItself))) return;
+    byItself = true;
+  }
+  if (first !== undefined && isCollapsed(first.id)) {
+    await takeIn(first.id, members, name, byItself);
+  } else if (view.value !== undefined) {
+    run(groupCommands(view.value, members, name), false, true);
+  }
+}
+
+/**
+ * A closed group takes nodes in and stays closed where it is; no box around it moves. The
+ * canvas opens the group for a moment, to measure it: the new nodes get the places that they
+ * would have next to the open group, so they lie on none of its nodes when the user opens it.
+ */
+async function takeIn(
+  group: string,
+  members: readonly string[],
+  name: string,
+  byItself: boolean,
+): Promise<void> {
+  const closed = boxOfGroup(group);
+  const held = view.value?.layout?.groups?.[group]?.held;
+  run([{ type: "collapse_group", graph: props.graph, group, collapsed: false }], false, byItself);
+  if (isCollapsed(group)) return;
+  const drawn = closed === undefined ? undefined : await measuredBox(group);
+  const graph = view.value;
+  if (graph === undefined) return;
+  const join = groupCommands(graph, members, name);
+  if (closed === undefined || drawn === undefined) {
+    // Nothing to measure with: the group stays open, and the nodes stay where they are.
+    run(join, false, true);
+    return;
+  }
+  const open = centred(closed, drawn);
+  const { boxes, unitOf } = around(group);
+  const { by } = shifts(closed, open, boxes, held);
+  const own = offset(drawn, open);
+  const inside = new Set(graph.group(group)?.nodes);
+  const taken = new Set(gathered(graph, members));
+  const places = nodes.value.flatMap(({ id, position }) => {
+    if (!taken.has(id)) return [];
+    const shift = inside.has(id) ? own : (by.get(unitOf.get(id) ?? id) ?? { x: 0, y: 0 });
+    return [{ id, x: position.x + shift.x, y: position.y + shift.y }];
+  });
+  // The node of a closed group is drawn at the corner of its nodes, and that corner stays.
+  const corner = {
+    x: Math.min(...places.map((place) => place.x)),
+    y: Math.min(...places.map((place) => place.y)),
+  };
+  const positions = Object.fromEntries(
+    places.map(({ id, x, y }) => [id, { x: x + closed.x - corner.x, y: y + closed.y - corner.y }]),
+  );
+  run(
+    [
+      { type: "move_nodes", graph: graph.ref, positions },
+      ...join,
+      { type: "collapse_group", graph: graph.ref, group, collapsed: true, held },
+    ],
+    false,
+    true,
+  );
 }
 
 /** A double click opens: a collapsed group shows its nodes, a calling node its function. */
@@ -1183,7 +1328,7 @@ function sizesKnown(): boolean {
 function sizesChanged(): void {
   if (waitingForSizes && sizesKnown()) void placeNew();
   // The library tells about a new size before it has it.
-  if (resized !== undefined) void nextTick(makeRoom);
+  if (awaited !== undefined) void nextTick(settle);
 }
 
 /**
@@ -1387,13 +1532,9 @@ function keyPressed(event: KeyboardEvent): void {
       if (command !== undefined) run([command]);
       break;
     }
-    case "group": {
-      const members = behind(graph, selectedBoxes());
-      if (groupingOf(graph, members) !== undefined) {
-        run(groupCommands(graph, members, t("canvas.new_group")));
-      }
+    case "group":
+      void groupNodes(behind(graph, selectedBoxes()));
       break;
-    }
     case "copy":
       void copy();
       break;

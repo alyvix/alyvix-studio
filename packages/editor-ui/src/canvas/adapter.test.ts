@@ -30,7 +30,6 @@ import {
   rerouteCommands,
   turnCommand,
 } from "./adapter.js";
-import { FRAME_CORNER } from "./group-box.js";
 
 const fixtures = join(
   import.meta.dirname,
@@ -569,12 +568,8 @@ test("a collapsed group is one node, with a pin where an edge crosses its border
   const nodes = canvasNodes(mainOf(editor));
   expect(nodes.map(({ id, type, position }) => ({ id, type, position }))).toEqual([
     { id: "n1", type: "testcase-node", position: { x: 0, y: 0 } },
-    // Where the frame around its nodes, the first at (0, 120), has its corner.
-    {
-      id: "group:g1",
-      type: "testcase-group",
-      position: { x: -FRAME_CORNER.x, y: 120 - FRAME_CORNER.y },
-    },
+    // Where its nodes have their corner: the first of them is at (0, 120).
+    { id: "group:g1", type: "testcase-group", position: { x: 0, y: 120 } },
   ]);
   expect(nodes[1]?.data).toMatchObject({
     title: "Login",

@@ -3,7 +3,7 @@
 
 import { expect, test } from "vitest";
 import type { Box } from "./arrange.js";
-import { FRAME_PADDING, FRAME_TITLE, frameAround, shifts } from "./group-box.js";
+import { centred, FRAME_PADDING, FRAME_TITLE, frameAround, shifts } from "./group-box.js";
 
 const box = (id: string, x: number, y: number, width = 100, height = 50): Box => ({
   id,
@@ -13,7 +13,7 @@ const box = (id: string, x: number, y: number, width = 100, height = 50): Box =>
   height,
 });
 
-const moved = (...args: Parameters<typeof shifts>) => Object.fromEntries(shifts(...args));
+const moved = (...args: Parameters<typeof shifts>) => Object.fromEntries(shifts(...args).by);
 
 test("the frame of a group has the same room on every side, and its name above", () => {
   expect(frameAround([])).toBeUndefined();
@@ -25,54 +25,86 @@ test("the frame of a group has the same room on every side, and its name above",
   });
 });
 
-// A collapsed group of 100 by 50 at the origin, which opens to 300 by 400.
-const closed = { x: 0, y: 0, width: 100, height: 50 };
+// A closed group of 100 by 50, which opens to 300 by 400 around its middle.
+const closed = { x: 100, y: 175, width: 100, height: 50 };
 const open = { x: 0, y: 0, width: 300, height: 400 };
 
+test("a group closes and opens around its middle, and comes back to the same box", () => {
+  expect(centred(closed, open)).toEqual(open);
+  expect(centred(open, closed)).toEqual(closed);
+  // Sizes that leave half a pixel, as the library measures them, and a place that is not whole.
+  const frame = { x: 10.25, y: -3.5, width: 301.4, height: 255 };
+  const node = { width: 146.5, height: 60 };
+  const shut = centred(frame, node);
+  expect([shut.x - frame.x, shut.y - frame.y]).toEqual([78, 98]);
+  const again = centred({ ...shut, ...node }, frame);
+  expect([again.x, again.y]).toEqual([frame.x, frame.y]);
+});
+
 const around = [
-  box("left", -200, 0),
-  box("above", 0, -100),
-  // Above the open group, over its right half: never in the way.
-  box("above right", 150, -100),
-  box("right", 120, 0),
-  box("behind right", 400, 20),
-  box("below", 0, 70),
-  box("corner", 120, 70),
+  box("left", -50, 175),
+  box("above", 100, 100),
+  box("far above", 100, -200),
+  // Not next to the closed group, but where the open one will be.
+  box("above right", 220, 100),
+  box("right", 220, 175),
+  box("behind right", 400, 180),
+  box("below", 100, 245),
+  box("corner", 220, 245),
   box("far", 1000, 2000),
 ];
 
-const after = (boxes: readonly Box[], by: ReturnType<typeof shifts>): Box[] =>
+const after = (boxes: readonly Box[], by: ReturnType<typeof shifts>["by"]): Box[] =>
   boxes.map((each) => {
     const shift = by.get(each.id) ?? { x: 0, y: 0 };
     return { ...each, x: each.x + shift.x, y: each.y + shift.y };
   });
 
-test("an opening group pushes what is next to it and under it, and what is behind those", () => {
-  // It grows more downwards: first what is under it goes down, then what is at its right, all
-  // along its new height, goes right.
+test("an opening group pushes away what is next to it on every side, and what is behind those", () => {
+  // It grows more in height: first what is above it and under it goes away, then what is at its
+  // sides, all along its new height.
   expect(moved(closed, open, around)).toEqual({
-    right: { x: 200, y: 0 },
-    "behind right": { x: 200, y: 0 },
-    below: { x: 0, y: 350 },
-    corner: { x: 200, y: 0 },
+    left: { x: -100, y: 0 },
+    above: { x: 0, y: -175 },
+    "far above": { x: 0, y: -175 },
+    "above right": { x: 100, y: 0 },
+    right: { x: 100, y: 0 },
+    "behind right": { x: 100, y: 0 },
+    below: { x: 0, y: 175 },
+    corner: { x: 100, y: 0 },
   });
 });
 
 test("closing takes the boxes back to where they were before the group opened", () => {
-  const opened = after(around, shifts(closed, open, around));
-  expect(after(opened, shifts(open, closed, opened))).toEqual(around);
+  const opened = after(around, shifts(closed, open, around).by);
+  const closing = shifts(open, closed, opened);
+  expect(after(opened, closing.by)).toEqual(around);
+  expect(closing.held).toEqual({});
 });
 
-test("a group that keeps its size moves nothing", () => {
+test("a group that keeps its box moves nothing", () => {
   expect(moved(open, open, around)).toEqual({});
 });
 
-test("boxes that come closer stop before a box that does not move", () => {
+test("boxes that come closer stop before a box that does not move, and opening takes that back", () => {
   // `next` is at the right of the open group, and `behind` is behind it. `wide` lies under the
-  // group, before `next` by 40: the two come back by 40 and not by the 200 the group shrinks.
-  const row = [box("wide", 250, 410, 150), box("next", 440, 390), box("behind", 600, 400)];
-  expect(moved(open, { width: 100, height: 400 }, row)).toEqual({
-    next: { x: -40, y: 0 },
-    behind: { x: -40, y: 0 },
+  // group, 40 before `next`: the two come 24 closer, which leaves them 16 from it, and not the
+  // 100 that the right edge of the group comes back.
+  const row = [box("wide", 150, 410, 150), box("next", 340, 380), box("behind", 500, 390)];
+  const closing = shifts(open, closed, row);
+  expect(Object.fromEntries(closing.by)).toEqual({
+    wide: { x: 0, y: -175 },
+    next: { x: -24, y: 0 },
+    behind: { x: -24, y: 0 },
   });
+  expect(closing.held).toEqual({ right: 76 });
+
+  const shut = after(row, closing.by);
+  // The group remembers how far they stayed behind: opening puts them where they were.
+  expect(after(shut, shifts(closed, open, shut, closing.held).by)).toEqual(row);
+  // Without that they would keep their new distance from the group.
+  expect(moved(closed, open, shut)).toMatchObject({ next: { x: 100, y: 0 } });
+  // A box that the user moved nearer than that is pushed as far as the edge goes.
+  const nearer = [box("next", 250, 380)];
+  expect(moved(closed, open, nearer, closing.held)).toEqual({ next: { x: 100, y: 0 } });
 });
