@@ -1923,7 +1923,7 @@ onBeforeUnmount(() => {
         />
       </template>
       <template #measures>
-        <MeasuresPanel :run="runState" @choose="showProblem" />
+        <MeasuresPanel :run="runState" :model="editor.model" @choose="showProblem" />
       </template>
       <template #inspector>
         <InspectorPanel

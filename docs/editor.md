@@ -286,7 +286,12 @@ when the canvas asks for it._
 opens and closes around its middle: the node of the collapsed group lies in the middle of the
 frame of the open one (`centred` in `group-box.ts`). So that an open group covers nothing and a
 collapsed one leaves no hole, the canvas moves the boxes on every side of it (`toggle`, with the
-rule of `shifts`).
+rule of `shifts`). The test case has the new places at once; the canvas then draws the boxes on
+their way there for 300 ms (`fold`, `glide`), and the nodes of a group that opens come out of the
+middle of its closed box. A box that comes to the canvas is not seen while the library measures
+it, then it fades in. A key or a press of the mouse on the canvas, or another change of the test
+case, puts every box down at once (`land`): what the user does next starts from the places of
+the test case.
 
 ```mermaid
 sequenceDiagram
@@ -296,6 +301,7 @@ sequenceDiagram
     participant L as VueFlow
     participant B as group-box.ts
     F->>G: collapse: a double click or the menu of a group
+    G->>G: fold: land(), then the places of the boxes as they are drawn now
     G->>G: boxOfGroup: the box of the group before the change
     G->>E: execute: collapse_group, one undo step
     E->>G: onChange: the model with the group collapsed or open
@@ -306,6 +312,8 @@ sequenceDiagram
     G->>B: shifts(box before, box after, the boxes around, held)
     B->>G: how far each box around moves, and how far a side stayed behind
     G->>E: adjust: move_nodes and the new held, inside the same undo step
+    G->>G: glide: each frame draws the boxes nearer to their new places, for 300 ms
+    G->>G: land() after the last frame: drawn as the test case has it
 ```
 
 _What happens when a group opens or closes. The canvas knows the size of the new box only when

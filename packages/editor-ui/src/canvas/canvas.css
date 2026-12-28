@@ -62,7 +62,8 @@
  */
 .graph-canvas,
 .report-view,
-.run-panel {
+.run-panel,
+.measures {
   color-scheme: light dark;
   --canvas-status-text: light-dark(#ffffff, #161616);
   --canvas-status-next: light-dark(#8a3ffc, #be95ff);
@@ -82,13 +83,15 @@
 /* The theme of the application puts one of these classes on an element around the canvas. */
 .light .graph-canvas,
 .light .report-view,
-.light .run-panel {
+.light .run-panel,
+.light .measures {
   color-scheme: light;
 }
 
 .dark .graph-canvas,
 .dark .report-view,
-.dark .run-panel {
+.dark .run-panel,
+.dark .measures {
   color-scheme: dark;
 }
 
@@ -382,9 +385,13 @@
 }
 
 /*
- * A box that a replay brings to the canvas, when it opens or closes a group, fades in for as
- * long as the boxes around it take to make room.
+ * A box that comes to the canvas when a group closes or opens is not seen while the canvas
+ * measures it, then fades in for as long as the boxes around it take to make room.
  */
+.graph-canvas .vue-flow__node.canvas-box--arriving {
+  opacity: 0;
+}
+
 .graph-canvas .vue-flow__node.canvas-box--appearing {
   animation: canvas-box-appearing var(--canvas-glide, 200ms) ease-in-out;
 }

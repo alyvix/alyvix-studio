@@ -167,10 +167,10 @@ the video and the network log stay in the report file, and the runtime gives the
   when the replay reaches one of its nodes and closes again when the replay leaves it (`unfold`
   in `ReportView.vue`). The view remembers which groups the replay opened, by graph, and closes
   only those: a group that the user opened stays open. The canvas does the change as one
-  movement (`unfold`, `glide` in `GraphCanvas.vue`): the group opens or closes around its middle
-  as in the editor, then the boxes around it are drawn on their way to their new places, the
-  nodes of a group that opens come out of the middle of its closed box, and a box that was not
-  there fades in. The movement takes as long as the marker travels (`TRAVEL_MS` by the speed, at
+  movement (`unfold`, with `fold` and `glide` of `GraphCanvas.vue`): the group opens or closes
+  around its middle as in the editor, then the boxes around it are drawn on their way to their
+  new places, the nodes of a group that opens come out of the middle of its closed box, and a
+  box that was not there fades in. The movement takes as long as the marker travels (`TRAVEL_MS` by the speed, at
   most 600 ms), so the group is open when the marker arrives. Only the drawing moves: the copy
   of the test case has the last places at once, and a new change first puts every box down
   (`land`). The view takes one step at a time and, of those asked while a group moves, only the
@@ -243,7 +243,7 @@ sequenceDiagram
     RV->>RV: follow(step): one step at a time, the last one asked
     RV->>RV: unfold(step): the group of the node, the groups opened before
     RV->>GC: unfold(left, entered, TRAVEL_MS / speed)
-    GC->>GC: land(): boxes still on their way are put down
+    GC->>GC: fold(changes) starts with land(): boxes still on their way are put down
     loop each group to close, then the one to open
         GC->>ED: adjust(collapse_group, move_nodes) by toggle
         ED-->>GC: the graph with the last places

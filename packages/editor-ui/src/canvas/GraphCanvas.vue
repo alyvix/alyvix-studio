@@ -376,13 +376,20 @@ let awaited:
   { readonly group: string; readonly resolve: (box: Rect | undefined) => void } | undefined;
 
 /**
- * Boxes that are drawn on their way to their places, after a replay opened or closed a group
- * (`unfold`): where each one ends, and until when they move. Only the drawing moves: the test
- * case has the last places already.
+ * Boxes that are drawn on their way to their places, after a group closed or opened (`fold`):
+ * where each one ends, and until when they move. Only the drawing moves: the test case has the
+ * last places already.
  */
 let gliding:
   | { frame: number; readonly ends: ReadonlyMap<string, XYPosition>; readonly until: number }
   | undefined;
+
+/**
+ * While a group closes or opens (`fold`): the boxes that were on the canvas before. One that
+ * comes now is drawn unseen until the movement starts, so no frame shows it at a place that it
+ * only has until the canvas has measured it.
+ */
+let present: ReadonlySet<string> | undefined;
 
 /** The nodes of a graph that its layout gives no place. */
 function unplacedIn(graph: GraphView): Set<string> {
@@ -414,9 +421,17 @@ function show(keep: boolean): void {
     stale.clear();
     if (gliding !== undefined) cancelAnimationFrame(gliding.frame);
     gliding = undefined;
+    present = undefined;
   }
   const shown = new Map((keep ? nodes.value : []).map((node) => [node.id, node.data]));
-  nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
+  const known = present;
+  const drawn = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
+  nodes.value =
+    known === undefined
+      ? drawn
+      : drawn.map((node) =>
+          known.has(node.id) || node.class !== undefined ? node : { ...node, class: ARRIVING },
+        );
   contentChanged(
     nodes.value.flatMap(({ id, data }) => (shown.has(id) && shown.get(id) !== data ? [id] : [])),
   );
@@ -440,7 +455,9 @@ watch(
   [() => props.editor, () => props.graph.kind, () => props.graph.id] as const,
   ([editor], _before, onCleanup) => {
     show(false);
-    onCleanup(editor.onChange(() => show(true)));
+    // A change that comes while boxes are on their way is not the one that moved them: they are
+    // put down, and the canvas shows the test case as it is.
+    onCleanup(editor.onChange(() => (gliding === undefined ? show(true) : land())));
   },
   { immediate: true },
 );
@@ -968,31 +985,40 @@ async function toggle(group: string, collapsed: boolean, byItself = false): Prom
 }
 
 function collapse(group: string, collapsed: boolean): void {
-  void toggle(group, collapsed);
+  void fold([{ group, collapsed }], FOLD_MS, false);
 }
 
 /** The class of a box that was not on the canvas before a movement: it fades in. */
 const APPEARING = "canvas-box--appearing";
+/** The class of such a box before the movement starts: it is there to be measured, unseen. */
+const ARRIVING = "canvas-box--arriving";
 /**
  * shortcut: every moving box is drawn again at each frame, so over this many they go to their
  * places at once. Move them as one layer when a group with more neighbours must glide.
  */
 const MAX_GLIDING = 300;
-/** How long `unfold` waits for a canvas that was just drawn to measure a group, in milliseconds. */
+/** How long `fold` waits for a canvas that was just drawn to measure a group, in milliseconds. */
 const MEASURE_WAIT_MS = 2000;
+/** How long the boxes move when the user closes or opens a group, in milliseconds. */
+const FOLD_MS = 300;
+
+/** Draws every box plainly where the test case has it: none fades in or waits to be seen. */
+function putDown(): void {
+  nodes.value = nodes.value.map((node) => {
+    if (node.class !== APPEARING && node.class !== ARRIVING) return node;
+    const plain = { ...node };
+    delete plain.class;
+    return plain;
+  });
+  show(true);
+}
 
 /** Ends a movement at once: every box is drawn where the test case has it. */
 function land(): void {
   if (gliding === undefined) return;
   cancelAnimationFrame(gliding.frame);
   gliding = undefined;
-  nodes.value = nodes.value.map((node) => {
-    if (node.class !== APPEARING) return node;
-    const plain = { ...node };
-    delete plain.class;
-    return plain;
-  });
-  show(true);
+  putDown();
 }
 
 /**
@@ -1011,7 +1037,11 @@ function glide(
       ends.set(id, position);
     }
   }
-  if (ms <= 0 || ends.size > MAX_GLIDING || (ends.size === 0 && fresh.size === 0)) return;
+  if (ms <= 0 || ends.size > MAX_GLIDING || (ends.size === 0 && fresh.size === 0)) {
+    // No movement: the boxes that waited for it are seen at once.
+    if (fresh.size > 0) putDown();
+    return;
+  }
   root.value?.style.setProperty("--canvas-glide", `${ms}ms`);
   const began = performance.now();
   const draw = (now: number): void => {
@@ -1040,34 +1070,35 @@ function glide(
 }
 
 /**
- * For a replay: closes the groups `left` and opens the group `entered`, as one movement of `ms`
- * milliseconds. The boxes around them glide to their new places, the nodes of a group that
- * opens come out of the middle of its closed box, and a box that was not there fades in. The
- * canvas does this by itself, as a part of the replay: it is no step to undo.
+ * Closes or opens groups as one movement of `ms` milliseconds. The boxes around them glide to
+ * their new places, the nodes of a group that opens come out of the middle of its closed box,
+ * and a box that was not there fades in. `byItself`: the canvas does it without the user (a
+ * replay), so it is no step to undo.
  */
-async function unfold(
-  left: readonly string[],
-  entered: string | undefined,
+async function fold(
+  changes: readonly { group: string; collapsed: boolean }[],
   ms: number,
+  byItself: boolean,
 ): Promise<void> {
   land();
-  const changes = [
-    ...left.map((group) => ({ group, collapsed: true })),
-    ...(entered === undefined ? [] : [{ group: entered, collapsed: false }]),
-  ];
   const from = new Map(nodes.value.map(({ id, position }) => [id, position]));
   const known = new Set(from.keys());
+  present = known;
   for (const { group, collapsed } of changes) {
     if (view.value?.group(group) === undefined || isCollapsed(group) === collapsed) continue;
     // A canvas that was just drawn has not measured its boxes yet; one that never does (it is
-    // behind another tab) leaves the group as it is.
+    // behind another tab) leaves the group as it is in a replay. The user's own change is done
+    // at once, with or without a measure.
     const drawn =
       boxOfGroup(group) ??
-      (await Promise.race([
-        measuredBox(group),
-        new Promise<undefined>((resolve) => setTimeout(resolve, MEASURE_WAIT_MS)),
-      ]));
-    if (drawn === undefined || !(await toggle(group, collapsed, true)) || collapsed) continue;
+      (byItself
+        ? await Promise.race([
+            measuredBox(group),
+            new Promise<undefined>((resolve) => setTimeout(resolve, MEASURE_WAIT_MS)),
+          ])
+        : undefined);
+    if (byItself && drawn === undefined) continue;
+    if (!(await toggle(group, collapsed, byItself)) || drawn === undefined || collapsed) continue;
     const start = from.get(groupNodeId(group)) ?? drawn;
     for (const box of measured(boxesOf(group))) {
       from.set(box.id, {
@@ -1076,7 +1107,23 @@ async function unfold(
       });
     }
   }
+  present = undefined;
   glide(from, new Set(nodes.value.flatMap(({ id }) => (known.has(id) ? [] : [id]))), ms);
+}
+
+/**
+ * For a replay: closes the groups `left` and opens the group `entered`, as one movement of `ms`
+ * milliseconds (`fold`), as a part of the replay.
+ */
+function unfold(left: readonly string[], entered: string | undefined, ms: number): Promise<void> {
+  return fold(
+    [
+      ...left.map((group) => ({ group, collapsed: true })),
+      ...(entered === undefined ? [] : [{ group: entered, collapsed: false }]),
+    ],
+    ms,
+    true,
+  );
 }
 
 /**
@@ -1231,6 +1278,15 @@ function dropGroup(): void {
 let pressedAt: { x: number; y: number } | undefined;
 /** A press and its release this close together, in pixels of the window, are a click. */
 const CLICK_DISTANCE = 4;
+
+/**
+ * The mouse is pressed on the canvas. What the user does next starts from the places of the test
+ * case, so boxes on their way are put down first; a key does the same.
+ */
+function pressed(event: PointerEvent): void {
+  land();
+  pressedAt = { x: event.clientX, y: event.clientY };
+}
 
 /**
  * A click on one of several selected nodes leaves only that node selected. The library keeps
@@ -1779,7 +1835,8 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf, unfold });
     @dblclick.capture="toNearestEdge"
     @contextmenu.capture="toNearestEdge"
     @contextmenu.self.prevent="searchHere"
-    @pointerdown.capture="pressedAt = { x: $event.clientX, y: $event.clientY }"
+    @keydown.capture="land"
+    @pointerdown.capture="pressed"
     @pointermove="pointer = { x: $event.clientX, y: $event.clientY }"
     @pointerleave="pointer = undefined"
     @dragover="draggedOver"

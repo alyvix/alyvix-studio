@@ -3,23 +3,32 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
+import type { TestcaseModel } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { statusLabel } from "../canvas/run-status.js";
-import { spanName } from "./names.js";
+import { groupNamesOf, spanName } from "./names.js";
 import { displayStatus, type RunSpan, type RunState } from "./run-record.js";
 
 // The measures the run reported, while it goes on and after it: every span that ended, but the
 // span of the whole run, with its value, its limits and its state. A measure of a node leads to
-// the node.
+// the node. A measure made inside a group has a line at its left and the name of the group.
 
-const props = defineProps<{ run: RunState | undefined }>();
+const props = defineProps<{
+  run: RunState | undefined;
+  /** The test case as it is now: it gives the groups of the nodes. */
+  model: TestcaseModel;
+}>();
 const emit = defineEmits<{ choose: [span: RunSpan] }>();
 const { t } = useTranslation();
 
-const measures = computed(
-  () => props.run?.spans.filter((span) => span.kind !== "run" && span.status !== "running") ?? [],
-);
+const measures = computed(() => {
+  const spans = props.run?.spans ?? [];
+  const groups = groupNamesOf(props.model, spans);
+  return spans.flatMap((span, index) =>
+    span.kind !== "run" && span.status !== "running" ? [{ span, group: groups[index] }] : [],
+  );
+});
 
 const milliseconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const format = (value: number | undefined): string =>
@@ -41,12 +50,12 @@ const format = (value: number | undefined): string =>
       </thead>
       <tbody>
         <tr
-          v-for="span in measures"
+          v-for="{ span, group } in measures"
           :key="span.id"
           data-test="measure"
           :data-status="displayStatus(span.status)"
         >
-          <td>
+          <td :data-grouped="group !== undefined || span.kind === 'group'">
             <button
               type="button"
               class="measures__name"
@@ -56,6 +65,14 @@ const format = (value: number | undefined): string =>
             >
               {{ spanName(span, t) }}
             </button>
+            <span
+              v-if="group !== undefined"
+              class="measures__group"
+              data-test="measure-group"
+              :title="t('run.panel.in_group', { group })"
+            >
+              {{ group }}
+            </span>
           </td>
           <td class="measures__number" data-test="measure-value">{{ format(span.durationMs) }}</td>
           <td class="measures__number">{{ format(span.warningMs) }}</td>
@@ -117,6 +134,17 @@ const format = (value: number | undefined): string =>
 
 .measures__name:focus-visible {
   outline: 2px solid var(--cds-focus);
+}
+
+/* The measures of a group: one line down their left side, and the name of the group after theirs. */
+.measures__table td[data-grouped="true"] {
+  box-shadow: inset 3px 0 0 var(--canvas-group-line);
+}
+
+.measures__group {
+  margin-left: var(--cds-spacing-03);
+  color: var(--cds-text-02);
+  font-size: 0.75rem;
 }
 
 [data-status="failed"] .measures__state {

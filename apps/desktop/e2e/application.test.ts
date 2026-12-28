@@ -4463,6 +4463,10 @@ describe.skipIf(realPython === "")("a run from Studio, with a runtime", () => {
     await measure.waitFor();
     // The limits of the node, in the number format of the computer.
     expect(await measure.textContent()).toMatch(/2\D?000.*4\D?000/);
+    // The node is in the group Login: the measure says so.
+    expect((await measure.locator('[data-test="measure-group"]').textContent())?.trim()).toBe(
+      "Login",
+    );
     expect(await measure.locator('[data-test="measure-value"]').textContent()).toMatch(/^\d/);
 
     const userData = await started.application.evaluate(({ app }) => app.getPath("userData"));

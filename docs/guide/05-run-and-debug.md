@@ -33,7 +33,9 @@ When the run ends, the tab **Run** of the bottom panel shows:
 
 ![A run that passed: the states on the nodes and the steps in the tab Run](images/run-passed.png)
 
-The tab **Measures** shows each measured step with its value, its limits and its state.
+The tab **Measures** shows each measured step with its value, its limits and its state. A
+measure made inside a group has the same line at its left and the name of the group after its
+own.
 
 ![The tab Measures after the run](images/run-measures.png)
 

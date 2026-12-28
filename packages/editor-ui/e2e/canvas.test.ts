@@ -1355,6 +1355,12 @@ describe("groups and functions", () => {
     const all = (await graph(page)).nodes;
     return ids.map((id) => [all[id]?.x, all[id]?.y]);
   };
+  /**
+   * A group that closes or opens has the new places at once, and the canvas draws the boxes on
+   * their way there: this waits until every box is drawn at its place.
+   */
+  const landed = () =>
+    expect.poll(() => countOf(page, ".canvas-box--arriving, .canvas-box--appearing")).toBe(0);
 
   test("a group closes and opens around its middle, and its neighbours on every side keep their distance", async () => {
     // The nodes below are added far from the others: all of them stay in the page.
@@ -1418,6 +1424,7 @@ describe("groups and functions", () => {
     await page.dblclick(title("group:g1"));
     await page.waitForSelector(frame("g1"));
     await expect.poll(() => placesOf(...ids)).toEqual(open.places);
+    await landed();
     expect(apart(await room(frame("g1")), open.room)).toBeLessThan(1);
     expect(started.errors).toEqual([]);
   });
@@ -1482,6 +1489,7 @@ describe("groups and functions", () => {
     await page.waitForSelector(node("n5"));
     await page.dblclick(name("g1"));
     await page.waitForSelector(node("group:g1"));
+    await landed();
     // The whole of the closed group and of the node under it is in the page, also in a small window.
     await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 0, zoom: 0.6 }));
     const closed = {
@@ -1504,6 +1512,7 @@ describe("groups and functions", () => {
     await page.dblclick(title("group:g1"));
     await page.waitForSelector(frame("g1"));
     await page.waitForSelector(node("n4"));
+    await landed();
     const inside = await Promise.all(["n2", "n3", "n4"].map((id) => boxOf(node(id))));
     inside.forEach((one, index) => {
       for (const other of inside.slice(index + 1)) {
