@@ -11,6 +11,7 @@ import type { RuntimeSession } from "../host/index.js";
 import NetworkTable from "./NetworkTable.vue";
 import { useReportPictures } from "./report-media.js";
 import StepDetails from "./StepDetails.vue";
+import type { GroupPlace } from "./group-runs.js";
 import TransactionList from "./TransactionList.vue";
 import VideoPanel from "./VideoPanel.vue";
 import type { PictureUse, RunPictureRole } from "./vision-report.js";
@@ -32,6 +33,8 @@ const props = defineProps<{
   definition: (step: NodeRef) => string | undefined;
   /** A node of the test case that ran. */
   nodeOf: (step: NodeRef) => Node | undefined;
+  /** The group of a node of the run, or the group that a measure of a group is of. */
+  group: (place: { graph?: string; node?: string; group?: string }) => GroupPlace | undefined;
   /** The runtime that loaded the report; undefined while it does not run. */
   session: RuntimeSession | undefined;
   /** The tab in front when the panels open. */
@@ -201,7 +204,12 @@ watch(
       <NetworkTable v-if="opened.has('network')" :artifacts="report.artifacts" :session="session" />
     </div>
     <div v-show="tab === 'transactions'" class="report-panels__part" role="tabpanel">
-      <TransactionList :report="report" :replay="replay" />
+      <TransactionList
+        :report="report"
+        :replay="replay"
+        :group="group"
+        :shown="tab === 'transactions'"
+      />
     </div>
     <div v-show="tab === 'vision'" class="report-panels__part" role="tabpanel">
       <VisionList :report="report" :replay="replay" :name="name" :node-of="nodeOf" />

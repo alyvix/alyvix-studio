@@ -2540,6 +2540,31 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await page.dblclick(`${inReport} ${canvasNode("group:g1")} .testcase-node__title`);
     await expect.poll(() => reportStatus(page, "n2")).toBe("failed");
 
+    // A closed group opens when the replay reaches one of its nodes, and closes again when the
+    // replay leaves it: here, back before the first step.
+    const closedGroup = `${inReport} ${canvasNode("group:g1")}`;
+    await page.dblclick(`${inReport} .group-frame[data-group="g1"] .group-frame__title`);
+    await page.waitForSelector(closedGroup);
+    await page.click('[data-test="player-start"]');
+    await page.click('[data-test="player-forward"]');
+    await page.waitForSelector(`${inReport} ${canvasNode("n2")}`);
+    await expect.poll(() => reportStatus(page, "n2")).toBe("running");
+    expect(await page.locator(closedGroup).count()).toBe(0);
+    await page.click('[data-test="player-start"]');
+    await page.waitForSelector(closedGroup);
+    // Without the option the group stays closed and shows the state of its nodes; with it again,
+    // the group opens where the replay is.
+    await page.click('[data-test="player-open-groups"]');
+    await page.click('[data-test="player-forward"]');
+    await expect.poll(() => reportStatus(page, "group:g1")).toBe("running");
+    await page.click('[data-test="player-open-groups"]');
+    await page.waitForSelector(`${inReport} ${canvasNode("n2")}`);
+    // A group that the user opens stays open, also when the replay leaves it.
+    await page.click('[data-test="player-start"]');
+    await page.waitForSelector(closedGroup);
+    await page.dblclick(`${closedGroup} .testcase-node__title`);
+    await page.waitForSelector(`${inReport} ${canvasNode("n2")}`);
+
     // From the start nothing ran yet; one step forward and the first node runs.
     await page.click('[data-test="player-start"]');
     await expect.poll(() => reportStatus(page, "n2")).toBeNull();
@@ -2548,10 +2573,18 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     expect(await page.locator('[data-test="report-log-line"]').count()).toBe(0);
     await page.click('[data-test="player-forward"]');
     await expect.poll(() => reportStatus(page, "n2")).toBe("running");
+    // The steps of the group stand under one bracket on the line of the steps.
+    expect(await page.locator('[data-test="player-group"]').getAttribute("title")).toBe(
+      "Group Login",
+    );
+
     // A measure of the list takes the replay to it; the measure of n3 never ran.
     await page.click('[data-test="player-start"]');
     await page.click('[data-test="report-tab-transactions"]');
     const measures = page.locator('[data-test="report-transaction"]');
+    // The measures of the group stand on one bracket, with the name of the group.
+    const bracket = page.locator('[data-test="report-transaction-group"]');
+    expect((await bracket.allTextContents()).map((text) => text.trim())).toEqual(["Login"]);
     expect(await measures.nth(2).isDisabled()).toBe(true);
     await measures.nth(1).click();
     await expect.poll(() => reportStatus(page, "n2")).toBe("running");

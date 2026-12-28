@@ -11,7 +11,13 @@ import {
   type Node,
   type TestcaseModel,
 } from "@alyvix/graph-model";
-import { useReplay, wasStopped, type NodeRef, type ReplayStep } from "@alyvix/report-player";
+import {
+  TRAVEL_MS,
+  useReplay,
+  wasStopped,
+  type NodeRef,
+  type ReplayStep,
+} from "@alyvix/report-player";
 import { useTranslation } from "i18next-vue";
 import {
   computed,
@@ -29,6 +35,7 @@ import EdgeMarker from "../canvas/EdgeMarker.vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import { statusLabel, withGroups, type NodeRunStatus } from "../canvas/run-status.js";
 import { RUN_NOTES, RUN_STATUSES, type CanvasRendering } from "../canvas/view.js";
+import { groupsByNode, placeKey } from "../app/names.js";
 import { DEFAULT_PANEL_SIZES } from "../app/panel-size.js";
 import PanelBorder from "../app/PanelBorder.vue";
 import { HostError, type ClipboardAccess, type RuntimeSession } from "../host/index.js";
@@ -40,6 +47,7 @@ import {
   type ReportPicture,
 } from "../vision/vision-session.js";
 import CaptureQuestion from "./CaptureQuestion.vue";
+import type { GroupPlace } from "./group-runs.js";
 import PlayerBar from "./PlayerBar.vue";
 import type { OpenedReport } from "./report.js";
 import ReportPanels from "./ReportPanels.vue";
@@ -54,6 +62,7 @@ import {
 // and the replay of the run on it. A marker travels along the edge into the next node, a node is
 // marked while it runs and then keeps the state it ended with. The view opens at the end of the
 // run, so the result is there at once: the node that failed with its reason, in the middle.
+// A closed group opens while the replay is inside it, and closes again when the replay leaves.
 // A picture of a step of a vision object can become the screenshot of that node in the test case
 // open in the editor under the report.
 
@@ -83,7 +92,7 @@ const run = props.report.content.run;
 const exit = wasStopped(run) ? "stopped" : run.exit;
 const editor = new TestcaseEditor(model);
 const replay = useReplay(props.report.content);
-const { timeline, moment, current, travel, statuses, groups, failure } = replay;
+const { timeline, moment, current, travel, statuses, groups, failure, speed } = replay;
 
 function refOf(graph: string): GraphRef | undefined {
   const event = EVENT_GRAPHS.find((id) => id === graph);
@@ -113,7 +122,8 @@ onBeforeUnmount(editor.onChange(() => (drawn.value += 1)));
 /** The collapsed groups of the graph on the canvas: each is one box for its nodes. */
 const collapsed = computed(() => {
   void drawn.value;
-  const view = model.graph(graph.value);
+  // How a graph is drawn is in the model that the editor has now, not in the one it began with.
+  const view = editor.model.graph(graph.value);
   return (view?.groups ?? []).filter(
     (group) => view?.layout?.groups?.[group.id]?.collapsed === true,
   );
@@ -154,6 +164,23 @@ function nameOf(step: NodeRef): string {
   const view = target === undefined ? undefined : model.graph(target);
   const node = view?.node(step.node);
   return view === undefined || node === undefined ? step.node : nodeName(view, node);
+}
+
+// A report changes how its groups are drawn, never what is in them.
+const groupByNode = groupsByNode(model);
+
+/** The group of a node of the run, or the group that a measure of a group is of. */
+function groupOf(place: { graph?: string; node?: string; group?: string }): GroupPlace | undefined {
+  const { graph: id, node, group } = place;
+  if (id === undefined) return undefined;
+  const target = refOf(id);
+  const found =
+    node !== undefined
+      ? groupByNode.get(placeKey(id, node))
+      : target === undefined || group === undefined
+        ? undefined
+        : model.graph(target)?.group(group);
+  return found === undefined ? undefined : { key: placeKey(id, found.id), name: found.name };
 }
 
 function nodeOf(step: NodeRef): Node | undefined {
@@ -275,15 +302,77 @@ function boxOf(node: string): string {
   return group === undefined ? node : groupNodeId(group.id);
 }
 
-/** Shows the graph of a step, with its node in view. `centered`: selected, in the middle. */
-async function show(step: ReplayStep, centered: boolean): Promise<void> {
-  const place = refOf(step.graph);
-  if (place === undefined) return;
-  if (place.kind !== graph.value.kind || place.id !== graph.value.id) graph.value = place;
+/** A closed group opens while the replay is inside it; the user can turn that off. */
+const openGroups = ref(true);
+/** The groups that the replay opened, by graph: it closes them again when it leaves them. */
+const unfolded = new Map<string, Set<string>>();
+/** The longest time a group takes to open or close, in milliseconds, also in a slow replay. */
+const LONGEST_UNFOLD_MS = 600;
+
+/**
+ * On the graph of the canvas: opens the closed group of the node of a step, and closes the
+ * groups that the replay opened and is no longer in. A group that the user opened stays open.
+ */
+async function unfold(step: ReplayStep | undefined): Promise<void> {
+  const id = graph.value.id;
+  const opened = unfolded.get(id) ?? new Set<string>();
+  unfolded.set(id, opened);
+  const inside =
+    openGroups.value && step?.graph === id
+      ? groupByNode.get(placeKey(id, step.node))?.id
+      : undefined;
+  const left = [...opened].filter((group) => group !== inside);
+  for (const group of left) opened.delete(group);
+  const entered =
+    inside !== undefined && collapsed.value.some((group) => group.id === inside)
+      ? inside
+      : undefined;
+  if (entered !== undefined) opened.add(entered);
+  if (left.length === 0 && entered === undefined) return;
+  // As long as the marker travels to the next node: the group is open when the marker arrives.
+  const ms = Math.min(TRAVEL_MS / speed.value, LONGEST_UNFOLD_MS);
+  await canvas.value?.unfold(left, entered, ms);
+}
+
+/**
+ * Shows the graph of a step, with its node in view. `centered`: selected, in the middle. Without
+ * a step (the replay is before the first one) the groups that the replay opened close.
+ */
+async function show(step: ReplayStep | undefined, centered: boolean): Promise<void> {
+  const place = step === undefined ? undefined : refOf(step.graph);
+  if (step !== undefined && place === undefined) return;
+  if (place !== undefined && (place.kind !== graph.value.kind || place.id !== graph.value.id)) {
+    graph.value = place;
+  }
   // The canvas takes the graph first.
   await nextTick();
+  await unfold(step);
+  if (step === undefined) return;
   if (centered) canvas.value?.focusNode(boxOf(step.node));
   else canvas.value?.revealNode(boxOf(step.node));
+}
+
+/** What the view was last asked to show, while it still shows something else. */
+let wanted: { step: ReplayStep | undefined; centered: boolean } | undefined;
+let showing = false;
+
+/**
+ * Follows the replay to a step. A group takes a moment to open, and the replay may be further
+ * by then: the view shows one step at a time and, of those asked meanwhile, only the last.
+ */
+async function follow(step: ReplayStep | undefined, centered: boolean): Promise<void> {
+  wanted = { step, centered };
+  if (showing) return;
+  showing = true;
+  try {
+    while (wanted !== undefined) {
+      const { step: next, centered: inMiddle } = wanted;
+      wanted = undefined;
+      await show(next, inMiddle);
+    }
+  } finally {
+    showing = false;
+  }
 }
 
 /** What the canvas refused last, for example a node that the user tried to delete. */
@@ -323,14 +412,16 @@ watch(
   () => travel.value?.to ?? current.value,
   (step) => {
     refusal.value = undefined;
-    if (step !== undefined) void show(step, step.status === "failed" && travel.value === undefined);
+    void follow(step, step?.status === "failed" && travel.value === undefined);
   },
 );
+// The groups follow the choice of the user at once, where the replay is.
+watch(openGroups, () => void follow(travel.value?.to ?? current.value, false));
 
 /** Goes to the moment the run failed, and shows the node. */
 function showFailure(): void {
   replay.toFailure();
-  if (failure.value !== undefined) void show(failure.value, true);
+  if (failure.value !== undefined) void follow(failure.value, true);
 }
 
 // A report of a run that failed opens where it failed, as "Show where it failed" does, with the
@@ -475,12 +566,13 @@ const started = computed(() =>
       :name="nameOf"
       :definition="definitionOf"
       :node-of="nodeOf"
+      :group="groupOf"
       :session="session"
       :first="report.panel"
       :picture-use="pictureUse"
       @use-picture="usePicture"
     />
-    <PlayerBar :replay="replay" :name="nameOf" />
+    <PlayerBar v-model:open-groups="openGroups" :replay="replay" :name="nameOf" :group="groupOf" />
     <CaptureQuestion
       v-if="asking !== undefined"
       :picture="asking.picture"

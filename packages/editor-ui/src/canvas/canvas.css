@@ -58,9 +58,11 @@
  * The state of a node in a run. Each color has a contrast of at least 4.5:1 with the text of
  * the badge, and of at least 3:1 with the background of the canvas, in both themes. The view of
  * a report uses the same colors around its canvas: for the result and for the line of the steps.
+ * The list of the spans of a run marks the nodes of a group with the line of the groups.
  */
 .graph-canvas,
-.report-view {
+.report-view,
+.run-panel {
   color-scheme: light dark;
   --canvas-status-text: light-dark(#ffffff, #161616);
   --canvas-status-next: light-dark(#8a3ffc, #be95ff);
@@ -72,16 +74,21 @@
   --canvas-status-failed: light-dark(#da1e28, #ff8389);
   --canvas-status-stopped: light-dark(#525252, #c6c6c6);
   --canvas-status-skipped: light-dark(#6f6f6f, #a8a8a8);
+
+  /* A thin line that stands for a group outside the canvas, in a list of a run. */
+  --canvas-group-line: light-dark(#007d79, #3ddbd9);
 }
 
 /* The theme of the application puts one of these classes on an element around the canvas. */
 .light .graph-canvas,
-.light .report-view {
+.light .report-view,
+.light .run-panel {
   color-scheme: light;
 }
 
 .dark .graph-canvas,
-.dark .report-view {
+.dark .report-view,
+.dark .run-panel {
   color-scheme: dark;
 }
 
@@ -372,6 +379,20 @@
 .testcase-node.testcase-node--far[data-difference] .testcase-node__title {
   background: var(--canvas-status);
   color: var(--canvas-status-text);
+}
+
+/*
+ * A box that a replay brings to the canvas, when it opens or closes a group, fades in for as
+ * long as the boxes around it take to make room.
+ */
+.graph-canvas .vue-flow__node.canvas-box--appearing {
+  animation: canvas-box-appearing var(--canvas-glide, 200ms) ease-in-out;
+}
+
+@keyframes canvas-box-appearing {
+  from {
+    opacity: 0;
+  }
 }
 
 /* The execution edge into a running node moves, in the color of a running node. */

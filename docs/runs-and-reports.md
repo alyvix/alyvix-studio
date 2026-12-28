@@ -163,6 +163,19 @@ the video and the network log stay in the report file, and the runtime gives the
   says why (`replay` of `GraphCanvas`). Only how the graph is drawn can change, on the copy that
   the report holds: a double click closes and opens a group, and a closed group shows the state
   of its nodes.
+- **Groups that open by themselves.** With "Open groups" (on at first) a closed group opens
+  when the replay reaches one of its nodes and closes again when the replay leaves it (`unfold`
+  in `ReportView.vue`). The view remembers which groups the replay opened, by graph, and closes
+  only those: a group that the user opened stays open. The canvas does the change as one
+  movement (`unfold`, `glide` in `GraphCanvas.vue`): the group opens or closes around its middle
+  as in the editor, then the boxes around it are drawn on their way to their new places, the
+  nodes of a group that opens come out of the middle of its closed box, and a box that was not
+  there fades in. The movement takes as long as the marker travels (`TRAVEL_MS` by the speed, at
+  most 600 ms), so the group is open when the marker arrives. Only the drawing moves: the copy
+  of the test case has the last places at once, and a new change first puts every box down
+  (`land`). The view takes one step at a time and, of those asked while a group moves, only the
+  last (`follow`). Over 300 moving boxes they go to their places at once. The sequence is in the
+  diagram below.
 - **The replay.** The steps are the nodes the flow reached, in the order they began
   (`flow.jsonl` of the report). For each step a marker travels along the edge into the node
   (`TRAVEL_MS`, the time of the run stands still), then the node shows Running and then the state
@@ -176,7 +189,10 @@ the video and the network log stay in the report file, and the runtime gives the
   itself, one thing after the other (the calls of a script or of a code node, the watched
   requests: `busyUntil` of a step), is always played as long as it took, so that the video of a
   script is not rushed through. Without "Go into functions" the steps
-  inside a function are left out and its call is one step.
+  inside a function are left out and its call is one step. The steps inside a group have a
+  bracket over their blocks, with the name of the group as tooltip (`groupRuns` in
+  `report/group-runs.ts`); a step inside a function belongs to the group of the node that
+  called the function.
 - **An older report** has no `flow.jsonl`. The replay then goes through its measured nodes only,
   and the view says so.
 - Over 3000 steps the line shows no blocks, only the slider.
@@ -193,7 +209,11 @@ the video and the network log stay in the report file, and the runtime gives the
   above the list: at the default height of the bottom panel the names and the boxes fit, and only
   a long list scrolls, from left to right; a name longer than its line ends with an
   ellipsis and its button keeps the whole name, as tooltip and for a screen reader; a click takes
-  the replay to one. **Vision** (`VisionList`,
+  the replay to one. The measure of the moment has its whole name and its box marked, and the
+  list keeps it in view: it comes to the middle when it is at a border of the list or outside
+  it. The measures made inside a group (of a node of the group, of the group itself, or of
+  what a node of the group calls) stand on a bracket with the name of the group, in the room
+  under the boxes, so the list is no higher. **Vision** (`VisionList`,
   `report/vision-report.ts`): each vision node that looks for something and that the run
   reached, in its order, found or not by how its span ended and by its attribute `found` (a
   search of a given picture ends well also with nothing found; never by the score, which the
@@ -210,6 +230,33 @@ the video and the network log stay in the report file, and the runtime gives the
   open test case, and checks them. When the open test case is another one, or has no such node
   any more, the step says so and what to do instead of a button. The flow is in
   [desktop.md](desktop.md), "A picture of a run as the screenshot of a node".
+
+### A closed group in a replay
+
+```mermaid
+sequenceDiagram
+    participant RP as useReplay (report-player)
+    participant RV as ReportView.vue
+    participant GC as GraphCanvas.vue
+    participant ED as TestcaseEditor (copy of the report)
+    RP->>RV: the marker starts for the next step (travel.to)
+    RV->>RV: follow(step): one step at a time, the last one asked
+    RV->>RV: unfold(step): the group of the node, the groups opened before
+    RV->>GC: unfold(left, entered, TRAVEL_MS / speed)
+    GC->>GC: land(): boxes still on their way are put down
+    loop each group to close, then the one to open
+        GC->>ED: adjust(collapse_group, move_nodes) by toggle
+        ED-->>GC: the graph with the last places
+    end
+    GC->>GC: glide(from): each frame draws the boxes nearer to their places
+    RV->>GC: revealNode(node): to where the node ends, in the time it still moves
+    GC->>GC: land() after the last frame: drawn as the copy has it
+```
+
+The replay asks for a step when the marker starts towards it. The view closes the groups that
+the replay opened and has left, and opens the closed group of the node, in one call of the
+canvas. The canvas changes the copy of the test case at once and then only draws the movement,
+so a step that comes during the movement finds the last places.
 
 ## Debugging a test case
 

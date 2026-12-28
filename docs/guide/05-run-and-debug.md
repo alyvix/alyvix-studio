@@ -25,7 +25,8 @@ When the run ends, the tab **Run** of the bottom panel shows:
 
 - the result, for example **Passed** and "Exit state 0, 1.2 s" (a stopped run shows only how
   long it lasted);
-- each step with its state and its duration (click a step to see its node);
+- each step with its state and its duration (click a step to see its node); a step made inside
+  a group has a line at its left and the name of the group after its own;
 - the log of the run on the right;
 - **Replay on the graph**, which opens the report of the run (see
   [chapter 6](06-reports.md)).

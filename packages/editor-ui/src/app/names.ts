@@ -5,7 +5,7 @@
 // the name of its tab, and a node the name of its block on the canvas.
 
 import type { TFunction } from "i18next";
-import { nodeName, type GraphRef, type TestcaseModel } from "@alyvix/graph-model";
+import { nodeName, type GraphRef, type Group, type TestcaseModel } from "@alyvix/graph-model";
 import type { RunSpan } from "./run-record.js";
 import { graphOfProblem } from "./testcase-file.js";
 
@@ -37,5 +37,44 @@ export function placeName(
   return t("place.node", {
     graph: name,
     node: node === undefined ? t("place.node_gone") : nodeName(graph, node),
+  });
+}
+
+/** A node or a group of a run, as the runtime names it: by the id of its graph and its own id. */
+export function placeKey(graph: string, id: string): string {
+  return `${graph}\u0000${id}`;
+}
+
+/** The group of every node of a test case that is in one, by the place of the node (`placeKey`). */
+export function groupsByNode(model: TestcaseModel): Map<string, Group> {
+  const found = new Map<string, Group>();
+  for (const graph of model.graphs) {
+    for (const group of graph.groups) {
+      for (const node of group.nodes) found.set(placeKey(graph.ref.id, node), group);
+    }
+  }
+  return found;
+}
+
+/**
+ * For each span of a run, in the order they began, the name of the group it was made in: the
+ * group of its node, or of what it is inside (a measured group, a call of a function from a node
+ * of a group). Undefined outside a group, and for the span of a group itself, which has that name.
+ */
+export function groupNamesOf(
+  model: TestcaseModel,
+  spans: readonly Pick<RunSpan, "depth" | "kind" | "name" | "graph" | "node">[],
+): (string | undefined)[] {
+  const byNode = groupsByNode(model);
+  // The spans above one are the last of each depth before it.
+  const above: (string | undefined)[] = [];
+  return spans.map(({ depth, kind, name, graph, node }) => {
+    const around = depth > 0 ? above[depth - 1] : undefined;
+    const own =
+      graph === undefined || node === undefined
+        ? undefined
+        : byNode.get(placeKey(graph, node))?.name;
+    above[depth] = around ?? own ?? (kind === "group" ? name : undefined);
+    return around ?? own;
   });
 }

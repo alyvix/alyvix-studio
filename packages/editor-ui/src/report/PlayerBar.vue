@@ -3,20 +3,25 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { SPEEDS, type Replay, type ReplayStep } from "@alyvix/report-player";
+import { SPEEDS, type NodeRef, type Replay, type ReplayStep } from "@alyvix/report-player";
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { statusLabel } from "../canvas/run-status.js";
+import { groupRuns, type GroupPlace } from "./group-runs.js";
 
 // The controls of a replay: play and pause, one step forward or back, the speed, and the steps of
 // the run as blocks on a line. A block leads to its step; the slider under the blocks moves
-// through the whole replay.
+// through the whole replay. The steps inside a group have a bracket over their blocks.
 
 const props = defineProps<{
   replay: Replay;
   /** The name of the node of a step, as the graph shows it. */
   name: (step: ReplayStep) => string;
+  /** The group that a node of the run is in. */
+  group: (place: NodeRef) => GroupPlace | undefined;
 }>();
+/** A closed group opens while the replay is inside it. */
+const openGroups = defineModel<boolean>("openGroups", { required: true });
 const { t } = useTranslation();
 
 // The replay of a view never changes, so its parts can be named once.
@@ -43,6 +48,36 @@ const blocks = computed(() => {
         style: {
           left: `${(place.from / length) * 100}%`,
           width: `${((place.to - place.from) / length) * 100}%`,
+        },
+      },
+    ];
+  });
+});
+
+/**
+ * The steps of each group as one piece of the line. A step inside a function belongs to the group
+ * of the node that called the function.
+ */
+const groups = computed(() => {
+  const { steps, blocks: places, length } = timeline.value;
+  if (steps.length > MAX_BLOCKS || length <= 0) return [];
+  const runs = groupRuns(steps, (step) => {
+    for (const place of [...step.callStack, step]) {
+      const found = props.group(place);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  });
+  return runs.flatMap(({ name, from, count }) => {
+    const [first, last] = [places[from], places[from + count - 1]];
+    if (first === undefined || last === undefined) return [];
+    return [
+      {
+        from,
+        title: t("report.player.group", { name }),
+        style: {
+          left: `${(first.from / length) * 100}%`,
+          width: `${((last.to - first.from) / length) * 100}%`,
         },
       },
     ];
@@ -134,6 +169,10 @@ function dragged(event: Event): void {
         <input v-model="follow" type="checkbox" data-test="player-follow" />
         {{ t("report.player.follow") }}
       </label>
+      <label class="player-bar__option" :title="t('report.player.open_groups_help')">
+        <input v-model="openGroups" type="checkbox" data-test="player-open-groups" />
+        {{ t("report.player.open_groups") }}
+      </label>
       <span class="player-bar__time" data-test="player-time">{{ time }}</span>
     </div>
     <div class="player-bar__line">
@@ -151,6 +190,14 @@ function dragged(event: Event): void {
           :title="block.title"
           :style="block.style"
           @click="replay.toStep(block.index)"
+        />
+        <span
+          v-for="each in groups"
+          :key="each.from"
+          class="player-bar__group"
+          data-test="player-group"
+          :title="each.title"
+          :style="each.style"
         />
         <span class="player-bar__head" :style="{ left: head }" />
       </div>
@@ -272,6 +319,18 @@ function dragged(event: Event): void {
 
 .player-bar__block[data-current="true"] {
   box-shadow: inset 0 0 0 2px var(--cds-text-01);
+}
+
+/* A bracket over the blocks of a group, in the room between the controls and the line. */
+.player-bar__group {
+  position: absolute;
+  bottom: 100%;
+  box-sizing: border-box;
+  height: 5px;
+  min-width: 2px;
+  margin-bottom: 1px;
+  border: 2px solid var(--canvas-group-line);
+  border-bottom: 0;
 }
 
 .player-bar__head {

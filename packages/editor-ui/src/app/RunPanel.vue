@@ -7,7 +7,7 @@ import type { TestcaseModel } from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed } from "vue";
 import { statusLabel } from "../canvas/run-status.js";
-import { placeName, spanName } from "./names.js";
+import { groupNamesOf, placeName, spanName } from "./names.js";
 import { failedBySettings } from "./pytest-settings.js";
 import {
   displayStatus,
@@ -19,7 +19,8 @@ import {
 
 // The run that is going on, or the last one: its state, its spans with their durations, and its
 // log. A span of a node leads to the node. While the run waits inside a function, the calls that
-// lead there lead to their nodes too.
+// lead there lead to their nodes too. A span made inside a group has a line at its left and the
+// name of the group.
 
 const props = defineProps<{
   run: RunState | undefined;
@@ -124,6 +125,9 @@ const pageHint = computed(() => {
   }
 });
 
+/** For each span of the list, the name of the group it was made in. */
+const groups = computed(() => groupNamesOf(props.model, props.run?.spans ?? []));
+
 const milliseconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 </script>
@@ -182,18 +186,27 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
     </div>
     <div v-if="run !== undefined" class="run-panel__columns">
       <ol class="run-panel__spans" :aria-label="t('run.panel.steps')">
-        <li v-for="span in run.spans" :key="span.id">
+        <li v-for="(span, index) in run.spans" :key="span.id">
           <button
             type="button"
             class="run-panel__span"
             data-test="run-span"
             :data-status="displayStatus(span.status)"
+            :data-grouped="groups[index] !== undefined || span.kind === 'group'"
             :disabled="span.node === undefined"
             :style="{ paddingLeft: `${0.5 + span.depth}rem` }"
             @click="emit('choose', span)"
           >
             <span class="run-panel__status">{{ statusLabel(displayStatus(span.status), t) }}</span>
             <span class="run-panel__name">{{ spanName(span, t) }}</span>
+            <span
+              v-if="groups[index] !== undefined"
+              class="run-panel__group"
+              data-test="run-span-group"
+              :title="t('run.panel.in_group', { group: groups[index] })"
+            >
+              {{ groups[index] }}
+            </span>
             <span v-if="span.durationMs !== undefined" class="run-panel__duration">
               {{ t("run.panel.milliseconds", { value: milliseconds.format(span.durationMs) }) }}
             </span>
@@ -346,6 +359,17 @@ const seconds = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 .run-panel__span[data-status="failed"] .run-panel__status {
   color: var(--cds-text-error);
+}
+
+/* The spans of a group: one line down their left side, and the name of the group after theirs. */
+.run-panel__span[data-grouped="true"] {
+  box-shadow: inset 3px 0 0 var(--canvas-group-line);
+}
+
+.run-panel__group {
+  align-self: center;
+  color: var(--cds-text-02);
+  font-size: 0.75rem;
 }
 
 .run-panel__duration {

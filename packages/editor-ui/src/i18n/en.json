@@ -165,6 +165,9 @@
       "skip_waits_help": "On: the time in which a step only waited is played in a moment; the calls of a script or of a code node are still played as long as they took. Off: every step takes the time it took in the run.",
       "follow": "Go into functions",
       "follow_help": "On: the replay shows the nodes inside each called function. Off: a call is one step.",
+      "open_groups": "Open groups",
+      "open_groups_help": "On: a closed group opens when the replay reaches one of its nodes, and closes again when the replay leaves it. Off: a closed group stays closed, and shows the state of its nodes.",
+      "group": "Group {{name}}",
       "time": "{{now}} of {{total}} s",
       "position": "Position in the run",
       "step": "{{name}}: {{status}}"
@@ -292,6 +295,7 @@
         "none": "The run has no measure of a node, a group or a function call.",
         "title": "Measures of the run",
         "item": "{{name}}: {{status}}, {{value}}",
+        "item_in_group": "{{name}}: {{status}}, {{value}}, in the group {{group}}",
         "not_executed": "not executed"
       },
       "vision": {
@@ -917,6 +921,7 @@
     },
     "panel": {
       "title": "Run",
+      "in_group": "In the group {{group}}",
       "replay": "Replay on the graph",
       "see_page": "To see what the page showed at this step, choose Replay on the graph: the report opens at this step, and its Step tab has the picture of the page.",
       "no_picture_testcase": "The run took no picture of the page at this step. To have one, click an empty spot of the canvas: the Properties panel on the right shows the settings of the test case (if the panel is hidden, double-click its border at the right of the canvas). In Screenshots, turn on Screenshot when a node fails, then run again.",

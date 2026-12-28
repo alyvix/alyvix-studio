@@ -336,6 +336,7 @@ watch(
 onBeforeUnmount(() => {
   cancelAnimationFrame(revealing);
   cancelAnimationFrame(measuring);
+  if (gliding !== undefined) cancelAnimationFrame(gliding.frame);
 });
 
 /**
@@ -374,6 +375,15 @@ let waitingForSizes = false;
 let awaited:
   { readonly group: string; readonly resolve: (box: Rect | undefined) => void } | undefined;
 
+/**
+ * Boxes that are drawn on their way to their places, after a replay opened or closed a group
+ * (`unfold`): where each one ends, and until when they move. Only the drawing moves: the test
+ * case has the last places already.
+ */
+let gliding:
+  | { frame: number; readonly ends: ReadonlyMap<string, XYPosition>; readonly until: number }
+  | undefined;
+
 /** The nodes of a graph that its layout gives no place. */
 function unplacedIn(graph: GraphView): Set<string> {
   const places = graph.layout?.nodes ?? {};
@@ -402,6 +412,8 @@ function show(keep: boolean): void {
     waitingForSizes = false;
     awaited = undefined;
     stale.clear();
+    if (gliding !== undefined) cancelAnimationFrame(gliding.frame);
+    gliding = undefined;
   }
   const shown = new Map((keep ? nodes.value : []).map((node) => [node.id, node.data]));
   nodes.value = graph === undefined ? [] : canvasNodes(graph, keep ? nodes.value : []);
@@ -925,6 +937,8 @@ function offset(drawn: Rect, wanted: Rect): XYPosition {
  * step before it. Tells whether the group changed.
  */
 async function toggle(group: string, collapsed: boolean, byItself = false): Promise<boolean> {
+  // The places are read from the drawing: boxes on their way are put down first.
+  land();
   if (isCollapsed(group) === collapsed) return false;
   const before = boxOfGroup(group);
   const held = view.value?.layout?.groups?.[group]?.held;
@@ -955,6 +969,114 @@ async function toggle(group: string, collapsed: boolean, byItself = false): Prom
 
 function collapse(group: string, collapsed: boolean): void {
   void toggle(group, collapsed);
+}
+
+/** The class of a box that was not on the canvas before a movement: it fades in. */
+const APPEARING = "canvas-box--appearing";
+/**
+ * shortcut: every moving box is drawn again at each frame, so over this many they go to their
+ * places at once. Move them as one layer when a group with more neighbours must glide.
+ */
+const MAX_GLIDING = 300;
+/** How long `unfold` waits for a canvas that was just drawn to measure a group, in milliseconds. */
+const MEASURE_WAIT_MS = 2000;
+
+/** Ends a movement at once: every box is drawn where the test case has it. */
+function land(): void {
+  if (gliding === undefined) return;
+  cancelAnimationFrame(gliding.frame);
+  gliding = undefined;
+  nodes.value = nodes.value.map((node) => {
+    if (node.class !== APPEARING) return node;
+    const plain = { ...node };
+    delete plain.class;
+    return plain;
+  });
+  show(true);
+}
+
+/**
+ * Draws the boxes that have another place than in `from` on their way there, for `ms`
+ * milliseconds: they start and stop gently. The boxes named in `fresh` fade in meanwhile.
+ */
+function glide(
+  from: ReadonlyMap<string, XYPosition>,
+  fresh: ReadonlySet<string>,
+  ms: number,
+): void {
+  const ends = new Map<string, XYPosition>();
+  for (const { id, position } of nodes.value) {
+    const start = from.get(id);
+    if (start !== undefined && (start.x !== position.x || start.y !== position.y)) {
+      ends.set(id, position);
+    }
+  }
+  if (ms <= 0 || ends.size > MAX_GLIDING || (ends.size === 0 && fresh.size === 0)) return;
+  root.value?.style.setProperty("--canvas-glide", `${ms}ms`);
+  const began = performance.now();
+  const draw = (now: number): void => {
+    const part = (now - began) / ms;
+    if (part >= 1) {
+      land();
+      return;
+    }
+    const eased = part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2;
+    nodes.value = nodes.value.map((node) => {
+      const [start, end] = [from.get(node.id), ends.get(node.id)];
+      const appears = fresh.has(node.id) && node.class !== APPEARING;
+      if (start === undefined || end === undefined) {
+        return appears ? { ...node, class: APPEARING } : node;
+      }
+      const position = {
+        x: start.x + (end.x - start.x) * eased,
+        y: start.y + (end.y - start.y) * eased,
+      };
+      return { ...node, position, ...(fresh.has(node.id) ? { class: APPEARING } : {}) };
+    });
+    gliding = { frame: requestAnimationFrame(draw), ends, until: began + ms };
+  };
+  // The first picture is drawn now: no frame shows the boxes at their last places before.
+  draw(began);
+}
+
+/**
+ * For a replay: closes the groups `left` and opens the group `entered`, as one movement of `ms`
+ * milliseconds. The boxes around them glide to their new places, the nodes of a group that
+ * opens come out of the middle of its closed box, and a box that was not there fades in. The
+ * canvas does this by itself, as a part of the replay: it is no step to undo.
+ */
+async function unfold(
+  left: readonly string[],
+  entered: string | undefined,
+  ms: number,
+): Promise<void> {
+  land();
+  const changes = [
+    ...left.map((group) => ({ group, collapsed: true })),
+    ...(entered === undefined ? [] : [{ group: entered, collapsed: false }]),
+  ];
+  const from = new Map(nodes.value.map(({ id, position }) => [id, position]));
+  const known = new Set(from.keys());
+  for (const { group, collapsed } of changes) {
+    if (view.value?.group(group) === undefined || isCollapsed(group) === collapsed) continue;
+    // A canvas that was just drawn has not measured its boxes yet; one that never does (it is
+    // behind another tab) leaves the group as it is.
+    const drawn =
+      boxOfGroup(group) ??
+      (await Promise.race([
+        measuredBox(group),
+        new Promise<undefined>((resolve) => setTimeout(resolve, MEASURE_WAIT_MS)),
+      ]));
+    if (drawn === undefined || !(await toggle(group, collapsed, true)) || collapsed) continue;
+    const start = from.get(groupNodeId(group)) ?? drawn;
+    for (const box of measured(boxesOf(group))) {
+      from.set(box.id, {
+        x: start.x + (drawn.width - box.width) / 2,
+        y: start.y + (drawn.height - box.height) / 2,
+      });
+    }
+  }
+  glide(from, new Set(nodes.value.flatMap(({ id }) => (known.has(id) ? [] : [id]))), ms);
 }
 
 /**
@@ -1592,9 +1714,20 @@ function focusNode(id: string): void {
   const node = library.getInternalNode(id);
   if (node === undefined) return;
   select((item) => item.id === id);
-  const { x, y } = node.internals.positionAbsolute;
+  const { x, y, duration } = goalOf(id, node.internals.positionAbsolute);
   const { width = 0, height = 0 } = node.measured;
-  void library.setCenter(x + width / 2, y + height / 2, { zoom: Math.max(zoom.value, 1) });
+  const options = { zoom: Math.max(zoom.value, 1), duration };
+  void library.setCenter(x + width / 2, y + height / 2, options);
+}
+
+/**
+ * Where the canvas looks for a box: at its place, or where it ends while it glides there. Then
+ * the canvas goes there in the time the box still takes, so the two arrive together.
+ */
+function goalOf(id: string, place: XYPosition): XYPosition & { duration: number } {
+  const end = gliding?.ends.get(id);
+  if (gliding === undefined || end === undefined) return { ...place, duration: 0 };
+  return { ...end, duration: Math.max(0, gliding.until - performance.now()) };
 }
 
 /** Brings a node to the middle when part of it is outside the canvas; else nothing moves. */
@@ -1603,12 +1736,12 @@ function revealNode(id: string): void {
   const node = library?.getInternalNode(id);
   const box = root.value?.getBoundingClientRect();
   if (library === undefined || node === undefined || box === undefined) return;
-  const { x, y } = node.internals.positionAbsolute;
+  const { x, y, duration } = goalOf(id, node.internals.positionAbsolute);
   const { width = 0, height = 0 } = node.measured;
   const from = library.flowToScreenPosition({ x, y });
   const to = library.flowToScreenPosition({ x: x + width, y: y + height });
   if (from.x >= box.left && from.y >= box.top && to.x <= box.right && to.y <= box.bottom) return;
-  void library.setCenter(x + width / 2, y + height / 2, { zoom: zoom.value });
+  void library.setCenter(x + width / 2, y + height / 2, { zoom: zoom.value, duration });
 }
 
 /** The size of a node as the library measured it; undefined until then. */
@@ -1617,7 +1750,7 @@ function sizeOf(id: string): { width: number; height: number } | undefined {
   return width === undefined || height === undefined ? undefined : { width, height };
 }
 
-defineExpose({ addNode, focusNode, revealNode, sizeOf });
+defineExpose({ addNode, focusNode, revealNode, sizeOf, unfold });
 </script>
 
 <template>
