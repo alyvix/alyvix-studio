@@ -293,6 +293,17 @@ it, then it fades in. A key or a press of the mouse on the canvas, or another ch
 case, puts every box down at once (`land`): what the user does next starts from the places of
 the test case.
 
+The boxes around a group that closes come closer to its middle, and that middle can be outside
+the canvas when the user looked at one end of a large group. Then the canvas goes to the closed
+group in the time of the movement (`showClosed`, with `revealNode`), so the user still sees the
+group they closed. A closed group that is wholly in the canvas leaves the view as it is.
+
+An undo or a redo that closes or opens a group is drawn with the same movement. The canvas made
+no change there, so it has nothing to measure and move: when a change that is not its own
+(`ours`) has a group closed that is drawn open, or the other way (`foldedElsewhere`), the canvas
+keeps the boxes where they are drawn until the library has measured the new ones, then draws
+them on their way to the places of the test case (`follow`).
+
 ```mermaid
 sequenceDiagram
     participant F as GroupFrames.vue, TestcaseNode.vue
@@ -313,6 +324,7 @@ sequenceDiagram
     B->>G: how far each box around moves, and how far a side stayed behind
     G->>E: adjust: move_nodes and the new held, inside the same undo step
     G->>G: glide: each frame draws the boxes nearer to their new places, for 300 ms
+    G->>L: showClosed: setCenter on a closed group that is not wholly in the canvas, in the same time
     G->>G: land() after the last frame: drawn as the test case has it
 ```
 
@@ -320,6 +332,26 @@ _What happens when a group opens or closes. The canvas knows the size of the new
 the library has measured it, so it keeps the old box until then. The move of the group and of
 its neighbours replaces the model of the step that opened or closed the group: one undo takes
 both back._
+
+```mermaid
+sequenceDiagram
+    participant A as EditorApp.vue
+    participant E as TestcaseEditor
+    participant G as GraphCanvas.vue
+    participant L as VueFlow
+    A->>E: undo() or redo()
+    E->>G: onChange: the model of the other step, with its places
+    G->>G: changed: not a change of the canvas, and foldedElsewhere names a group
+    G->>G: follow: the places of the boxes as they are drawn now
+    G->>L: the nodes to draw: the new ones unseen, the others where they were
+    L->>G: nodes-change: the sizes of the new nodes (measuredInTime)
+    G->>G: glide: from the drawn places to the places of the test case, for 300 ms
+    G->>L: showClosed: setCenter on a closed group that is not wholly in the canvas
+    G->>G: land() after the last frame: drawn as the test case has it
+```
+
+_An undo or a redo of a group that closed or opened. The test case has the places of that step
+at once; the canvas only draws the way there, as it does for its own change._
 
 The test case has no place for a collapsed group: its node is drawn at the top left corner of
 the places of its nodes (`placeOf` in `adapter.ts`). So the canvas moves the nodes of the group

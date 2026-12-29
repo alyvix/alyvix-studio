@@ -1417,6 +1417,9 @@ describe("groups and functions", () => {
     expect(await undo(page)).toBe(true);
     await page.waitForSelector(frame("g1"));
     await expect.poll(() => placesOf(...ids)).toEqual(open.places);
+    // The canvas draws the undo as a movement too, and the boxes end where they were.
+    await landed();
+    expect(apart(await room(frame("g1")), open.room)).toBeLessThan(1);
     await page.dblclick(name("g1"));
     await page.waitForSelector(node("group:g1"));
     await expect.poll(async () => apart(await room(node("group:g1")), open.room)).toBeLessThan(1);
@@ -1532,8 +1535,47 @@ describe("groups and functions", () => {
     expect(await undo(page)).toBe(true);
     await expect.poll(() => membersOf("g1")).toEqual(["n2", "n3"]);
     expect((await graph(page)).groups.g1?.collapsed).toBe(true);
+    await landed();
     expect(await cornerOf("group:g1")).toEqual(closed.group);
     expect(await placesOf("n1", "n4", "n5")).toEqual(closed.places);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a group that closes stays in view when its middle is outside the canvas, also with a redo", async () => {
+    const canvas = await boxOf(".graph-canvas");
+    /** Shows only the top of the frame of the group: its middle is under the canvas. */
+    const lookAtTop = async () => {
+      const box = await frameBox("g1");
+      await page.evaluate((viewport) => window.canvasTest?.setViewport(viewport), {
+        x: 300 - box.x * 2,
+        y: canvas.height - 60 - box.y * 2,
+        zoom: 2,
+      });
+    };
+    /** How far the closed group goes out of the canvas, in pixels: 0 or less is inside. */
+    const out = async () => {
+      const box = await boxOf(node("group:g1"));
+      return Math.max(
+        canvas.x - box.x,
+        canvas.y - box.y,
+        box.x + box.width - (canvas.x + canvas.width),
+        box.y + box.height - (canvas.y + canvas.height),
+      );
+    };
+    await lookAtTop();
+    await page.dblclick(name("g1"));
+    await page.waitForSelector(node("group:g1"));
+    await landed();
+    await expect.poll(out).toBeLessThanOrEqual(0);
+
+    expect(await undo(page)).toBe(true);
+    await page.waitForSelector(frame("g1"));
+    await landed();
+    await lookAtTop();
+    expect(await page.evaluate(() => window.canvasTest?.redo())).toBe(true);
+    await page.waitForSelector(node("group:g1"));
+    await landed();
+    await expect.poll(out).toBeLessThanOrEqual(0);
     expect(started.errors).toEqual([]);
   });
 

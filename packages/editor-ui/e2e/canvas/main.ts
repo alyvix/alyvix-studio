@@ -93,6 +93,7 @@ export interface CanvasTest {
   /** The clipboard of the page, which stands for the one of the system. */
   readonly clipboard: { text: string };
   undo(): boolean;
+  redo(): boolean;
   /** Runs commands as one step, as the parts of the editor do; false when they are refused. */
   execute(...commands: Command[]): boolean;
   setRendering(changes: Partial<CanvasRendering>): void;
@@ -321,6 +322,7 @@ const Probe = defineComponent({
       blocked,
       clipboard: clipboardText,
       undo: () => editor.undo(),
+      redo: () => editor.redo(),
       execute: (...commands) => editor.execute(...commands).ok,
       setRendering: (changes) => (rendering.value = { ...rendering.value, ...changes }),
       viewport: () => flow.getViewport(),

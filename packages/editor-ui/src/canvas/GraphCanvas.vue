@@ -391,6 +391,9 @@ let gliding:
  */
 let present: ReadonlySet<string> | undefined;
 
+/** The canvas itself changes the test case now (`run`), and it draws that change in its own way. */
+let ours = false;
+
 /** The nodes of a graph that its layout gives no place. */
 function unplacedIn(graph: GraphView): Set<string> {
   const places = graph.layout?.nodes ?? {};
@@ -455,12 +458,33 @@ watch(
   [() => props.editor, () => props.graph.kind, () => props.graph.id] as const,
   ([editor], _before, onCleanup) => {
     show(false);
-    // A change that comes while boxes are on their way is not the one that moved them: they are
-    // put down, and the canvas shows the test case as it is.
-    onCleanup(editor.onChange(() => (gliding === undefined ? show(true) : land())));
+    onCleanup(editor.onChange(changed));
   },
   { immediate: true },
 );
+
+/** The groups that the test case has closed while they are drawn open, or the other way. */
+function foldedElsewhere(): { group: string; collapsed: boolean }[] {
+  const next = props.editor.model.graph(props.graph);
+  return (view.value?.groups ?? []).flatMap(({ id }) => {
+    const collapsed = next?.layout?.groups?.[id]?.collapsed === true;
+    return next?.group(id) === undefined || collapsed === isCollapsed(id)
+      ? []
+      : [{ group: id, collapsed }];
+  });
+}
+
+/**
+ * The test case changed. A change that the canvas did not make and that closed or opened a group
+ * (an undo, a redo) is drawn as a movement (`follow`). Any other is drawn at once; when it comes
+ * while boxes are on their way, it is not the one that moved them, so they are put down.
+ */
+function changed(): void {
+  const folds = ours || present !== undefined || flow.value === undefined ? [] : foldedElsewhere();
+  if (folds.length > 0) void follow(folds);
+  else if (gliding === undefined) show(true);
+  else land();
+}
 
 // The nodes read their state in a run themselves; only the edges into them go through the library.
 watch(statuses, (states) => (edges.value = withAnimation(edges.value, states)));
@@ -477,19 +501,26 @@ function run(
   byItself = false,
 ): readonly string[] {
   if (commands.length === 0) return [];
-  // The user does not change the test case while it runs.
-  const result = byItself
-    ? props.editor.adjust(...commands)
-    : props.running && !(layoutOnly && props.replay)
-      ? {
-          ok: false as const,
-          message: props.replay ? t("report.no_changes") : t("run.no_changes"),
-        }
-      : props.editor.execute(...commands);
-  if (result.ok) return result.created;
+  let message: string;
+  ours = true;
+  try {
+    // The user does not change the test case while it runs.
+    const result = byItself
+      ? props.editor.adjust(...commands)
+      : props.running && !(layoutOnly && props.replay)
+        ? {
+            ok: false as const,
+            message: props.replay ? t("report.no_changes") : t("run.no_changes"),
+          }
+        : props.editor.execute(...commands);
+    if (result.ok) return result.created;
+    message = result.message;
+  } finally {
+    ours = false;
+  }
   // The canvas shows the test case as it is again: a dragged node goes back to its place.
   show(true);
-  emit("refused", result.message);
+  emit("refused", message);
   return [];
 }
 
@@ -914,6 +945,14 @@ function measuredBox(group: string): Promise<Rect | undefined> {
   });
 }
 
+/** `measuredBox`, or undefined when the canvas does not measure the group in time. */
+function measuredInTime(group: string): Promise<Rect | undefined> {
+  return Promise.race([
+    measuredBox(group),
+    new Promise<undefined>((resolve) => setTimeout(resolve, MEASURE_WAIT_MS)),
+  ]);
+}
+
 /** Gives the box that is waited for, when the library has measured it. */
 function settle(): void {
   const box = awaited === undefined ? undefined : boxOfGroup(awaited.group);
@@ -985,7 +1024,21 @@ async function toggle(group: string, collapsed: boolean, byItself = false): Prom
 }
 
 function collapse(group: string, collapsed: boolean): void {
-  void fold([{ group, collapsed }], FOLD_MS, false);
+  const change = [{ group, collapsed }];
+  void fold(change, FOLD_MS, false).then(() => showClosed(change));
+}
+
+/**
+ * The boxes around a group that closes come closer to its middle, which can be outside the
+ * canvas: then the canvas goes there with them, so that the user still sees the group. Called
+ * when the movement has begun.
+ */
+async function showClosed(
+  changes: readonly { group: string; collapsed: boolean }[],
+): Promise<void> {
+  // The library takes the new places first.
+  await nextTick();
+  for (const { group, collapsed } of changes) if (collapsed) revealNode(groupNodeId(group));
 }
 
 /** The class of a box that was not on the canvas before a movement: it fades in. */
@@ -997,7 +1050,7 @@ const ARRIVING = "canvas-box--arriving";
  * places at once. Move them as one layer when a group with more neighbours must glide.
  */
 const MAX_GLIDING = 300;
-/** How long `fold` waits for a canvas that was just drawn to measure a group, in milliseconds. */
+/** How long a movement waits for the canvas to measure a group that it drew, in milliseconds. */
 const MEASURE_WAIT_MS = 2000;
 /** How long the boxes move when the user closes or opens a group, in milliseconds. */
 const FOLD_MS = 300;
@@ -1089,26 +1142,57 @@ async function fold(
     // A canvas that was just drawn has not measured its boxes yet; one that never does (it is
     // behind another tab) leaves the group as it is in a replay. The user's own change is done
     // at once, with or without a measure.
-    const drawn =
-      boxOfGroup(group) ??
-      (byItself
-        ? await Promise.race([
-            measuredBox(group),
-            new Promise<undefined>((resolve) => setTimeout(resolve, MEASURE_WAIT_MS)),
-          ])
-        : undefined);
+    const drawn = boxOfGroup(group) ?? (byItself ? await measuredInTime(group) : undefined);
     if (byItself && drawn === undefined) continue;
     if (!(await toggle(group, collapsed, byItself)) || drawn === undefined || collapsed) continue;
-    const start = from.get(groupNodeId(group)) ?? drawn;
-    for (const box of measured(boxesOf(group))) {
-      from.set(box.id, {
-        x: start.x + (drawn.width - box.width) / 2,
-        y: start.y + (drawn.height - box.height) / 2,
-      });
-    }
+    fromMiddle(from, group, { ...drawn, ...from.get(groupNodeId(group)) });
   }
   present = undefined;
   glide(from, new Set(nodes.value.flatMap(({ id }) => (known.has(id) ? [] : [id]))), ms);
+}
+
+/** For `glide`: the nodes of a group that opens start in the middle of `box`, its closed box. */
+function fromMiddle(from: Map<string, XYPosition>, group: string, box: Rect): void {
+  for (const node of measured(boxesOf(group))) {
+    from.set(node.id, {
+      x: box.x + (box.width - node.width) / 2,
+      y: box.y + (box.height - node.height) / 2,
+    });
+  }
+}
+
+/**
+ * Draws a change that closed or opened groups and that the canvas did not make (an undo, a redo)
+ * as the movement of its own change (`fold`). The test case has the new places already: the
+ * canvas only draws the way there.
+ */
+async function follow(changes: readonly { group: string; collapsed: boolean }[]): Promise<void> {
+  // Boxes on their way start again from where they are drawn now.
+  if (gliding !== undefined) cancelAnimationFrame(gliding.frame);
+  gliding = undefined;
+  const from = new Map(nodes.value.map(({ id, position }) => [id, position]));
+  const closed = changes.flatMap(({ group, collapsed }) => {
+    const box = collapsed ? undefined : boxOfGroup(group);
+    return box === undefined ? [] : [{ group, box }];
+  });
+  const known = new Set(from.keys());
+  present = known;
+  show(true);
+  // Until the canvas has measured the boxes that came, the others stay where they were drawn.
+  nodes.value = nodes.value.map((node) => {
+    const position = from.get(node.id);
+    return position === undefined || position === node.position ? node : { ...node, position };
+  });
+  for (const { group } of changes) {
+    if (boxOfGroup(group) === undefined) await measuredInTime(group);
+  }
+  // Another movement, or another graph, came in the meantime: that one draws the canvas.
+  if (present !== known) return;
+  for (const { group, box } of closed) fromMiddle(from, group, box);
+  present = undefined;
+  show(true);
+  glide(from, new Set(nodes.value.flatMap(({ id }) => (known.has(id) ? [] : [id]))), FOLD_MS);
+  await showClosed(changes);
 }
 
 /**
@@ -1777,13 +1861,14 @@ function focusNode(id: string): void {
 }
 
 /**
- * Where the canvas looks for a box: at its place, or where it ends while it glides there. Then
- * the canvas goes there in the time the box still takes, so the two arrive together.
+ * Where the canvas looks for a box: at its place, or where it ends while it glides there. While
+ * boxes are on their way, the canvas goes there in the time they still take, so that all arrive
+ * together.
  */
 function goalOf(id: string, place: XYPosition): XYPosition & { duration: number } {
-  const end = gliding?.ends.get(id);
-  if (gliding === undefined || end === undefined) return { ...place, duration: 0 };
-  return { ...end, duration: Math.max(0, gliding.until - performance.now()) };
+  if (gliding === undefined) return { ...place, duration: 0 };
+  const duration = Math.max(0, gliding.until - performance.now());
+  return { ...(gliding.ends.get(id) ?? place), duration };
 }
 
 /** Brings a node to the middle when part of it is outside the canvas; else nothing moves. */

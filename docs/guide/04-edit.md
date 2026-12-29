@@ -102,7 +102,8 @@ A collapsed group is smaller than an open one, and it lies in the middle of the 
 open group takes. So that an open group covers nothing and a collapsed one leaves no hole, the
 nodes and the groups on every side of it follow its border: they come closer when you collapse
 the group, and go back to their places when you open it. One undo takes back the group and its
-neighbours together.
+neighbours together. When you collapse a large group while you look at one end of it, the canvas
+follows the collapsed group, so that it stays in view.
 
 A group has no pins of its own. Collapsed, it shows the pins of its nodes that are connected to
 nodes outside the group. The dot at the left of its name is its breakpoint (see
