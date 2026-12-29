@@ -34,16 +34,16 @@ The report covers the editor:
 
 ## Replay the run
 
-| Control                          | What it does                                                                                                                                                                     |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Play**, **Pause**              | Plays the run on the graph, or stops the replay                                                                                                                                  |
-| **Step back**, **Step forward**  | Goes one step back or forward                                                                                                                                                    |
-| **To the start**, **To the end** | Goes to the first or the last step                                                                                                                                               |
-| **Speed**                        | Plays faster or slower                                                                                                                                                           |
-| **Skip waits**                   | On: the time in which a step only waited passes in a moment                                                                                                                      |
-| **Go into functions**            | On: the replay shows the nodes inside each called function                                                                                                                       |
-| **Open groups**                  | On: a closed group opens when the replay reaches one of its nodes, and closes again when the replay leaves it                                                                    |
-| The colored line                 | One block for each step, in the color of its state. Click one to go to it. A bracket over some blocks: those steps are inside a group; point at it to read the name of the group |
+| Control                          | What it does                                                                                                                                                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Play**, **Pause**              | Plays the run on the graph, or stops the replay                                                                                                                                                                                             |
+| **Step back**, **Step forward**  | Goes one step back or forward                                                                                                                                                                                                               |
+| **To the start**, **To the end** | Goes to the first or the last step                                                                                                                                                                                                          |
+| **Speed**                        | Plays faster or slower                                                                                                                                                                                                                      |
+| **Skip waits**                   | On: the time in which a step only waited passes in a moment                                                                                                                                                                                 |
+| **Go into functions**            | On: the replay shows the nodes inside each called function                                                                                                                                                                                  |
+| **Open groups**                  | On: a closed group opens when the replay reaches one of its nodes, and closes again when the replay leaves it; so do the closed groups around that node                                                                                     |
+| The colored line                 | One block for each step, in the color of its state. Click one to go to it. A bracket over some blocks: those steps are inside a group; point at it to read the name of the group. Of groups in groups the line shows only the outermost one |
 
 A group that was closed in the test case stays closed in the report until the replay reaches
 it. Then it opens, the nodes around it make room, and you see each of its nodes run; when the
@@ -76,7 +76,8 @@ The other tabs:
   its step. A name of more than about 25 characters ends with "…": point at it to read the whole
   name. A long list scrolls from left to right, and follows the replay: the measure of the
   moment is marked, name and box, and stays in view. The measures made inside a group stand on
-  a bracket with the name of the group.
+  a bracket with the name of the group. A group in a group is named with the groups around it,
+  from the outermost one: "Shop › Login".
 
 ![The tab Transactions](images/report-transactions.png)
 

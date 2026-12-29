@@ -98,6 +98,10 @@ describe("invalid documents", () => {
       withMain((main) => main.nodes.push(document)),
       layout,
     ],
+    "testcase.schema.json#/$defs/group": (document) => [
+      withMain((main) => Object.assign(main, { groups: [document] })),
+      layout,
+    ],
     "testcase.schema.json#/$defs/edge": (document) => [
       withMain((main) => main.edges.push(document)),
       layout,

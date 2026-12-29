@@ -9,6 +9,7 @@ import { useTranslation } from "i18next-vue";
 import { computed, useTemplateRef, watch } from "vue";
 import { displayStatus } from "../app/run-record.js";
 import { statusLabel, type NodeRunStatus } from "../canvas/run-status.js";
+import { chainName } from "../app/names.js";
 import { groupRuns, type GroupPlace } from "./group-runs.js";
 
 // The measures of the run side by side, as the classic list of a report shows them: the name,
@@ -30,18 +31,29 @@ const transactions = computed(() => transactionsOf(props.report));
 const spans = computed(() => new Map(props.report.spans.map((span) => [span.span_id, span])));
 
 /**
- * The group a measure was made in: the one of its node, or of what it was made inside (a
- * measured group, a call of a function from a node of a group). The outermost one counts.
+ * The group a measure was made in: the one of its node, after the group of what it was made
+ * inside (a call of a function from a node of a group).
  */
 function groupOf(span: ReportSpan): GroupPlace | undefined {
-  let found: GroupPlace | undefined;
+  const found: GroupPlace[] = [];
+  let graph: string | undefined;
   let each: ReportSpan | undefined = span;
   // No span is deeper than the report has spans: a report that says so is not followed forever.
   for (let left = spans.value.size; each !== undefined && left > 0; left -= 1) {
-    found = props.group(each.ref) ?? found;
+    // The first span of a graph names every group of that graph around the measure.
+    const place = each.ref.graph === graph ? undefined : props.group(each.ref);
+    if (place !== undefined) {
+      found.unshift(place);
+      graph = each.ref.graph;
+    }
     each = each.parent_span_id === null ? undefined : spans.value.get(each.parent_span_id);
   }
-  return found;
+  return found.length === 0
+    ? undefined
+    : {
+        key: found.map(({ key }) => key).join("\u0000"),
+        name: chainName(found.map(({ name }) => name)),
+      };
 }
 
 /** For each measure, its place on the bracket of its group; undefined outside a group. */

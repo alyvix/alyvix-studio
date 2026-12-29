@@ -101,9 +101,9 @@ commands, and what the canvas draws is always made from the model again._
 | `disconnect`          | Takes an edge away                                                                                              |
 | `set_input`           | Says where a data input takes its value from (a value, a parameter, a variable, an expression), or nothing      |
 | `update_node`         | Changes the title, the configuration, the measure, the time limit and the other settings of a node              |
-| `add_group`           | Puts a box with a name around nodes of one graph that are in no group yet                                       |
-| `remove_group`        | Takes the box away; its nodes stay                                                                              |
-| `update_group`        | Changes the name, the nodes, the measure or the time budget of a group                                          |
+| `add_group`           | Puts a box with a name around nodes and groups of one graph that lie in no group, or all in the same group      |
+| `remove_group`        | Takes the box away; its nodes and the groups in it stay, in the group around it                                 |
+| `update_group`        | Changes the name, the nodes, the group it lies in (`parent`), the measure or the time budget of a group         |
 | `collapse_group`      | Draws a group as one node, or as its nodes again (only `layout.json` changes)                                   |
 | `add_function`        | Adds a function with an entry node and a return node, connected                                                 |
 | `remove_function`     | Takes a function away; refused while a `Call function` node calls it                                            |
@@ -150,9 +150,19 @@ commands, and what the canvas draws is always made from the model again._
   after the pins of the moved nodes; the execution must enter at one pin and leave towards one
   pin, or the command is refused. Expanding is refused when the copy would not do what the call
   does: the failure output of the call is connected, another node uses the measure of the call,
-  the function has several Return nodes whose outputs are used, or a group would have to hold
-  another group. A measure or a time
-  limit of the call lives on as a group around the copies.
+  or the function has several Return nodes whose outputs are used. A measure or a time limit of
+  the call lives on as a group around the copies, and the groups of the function lie in it. A
+  new function takes a group along when everything inside the group moves, and its call lies in
+  the innermost group that held all the moved nodes.
+- **Groups in groups** (`model.ts`, `commands.ts`, `groups.ts`). A group names the group it lies
+  in (`parent`), and `nodes` are only the nodes that lie in the group itself. `GraphView` answers
+  the questions about the tree: `groupOfNode`, `groupsIn`, `groupsAround`, `groupsInside` and
+  `nodesIn`. A group takes nodes and groups that lie in no group, in the group it lies in, or in
+  a group around that; a node that leaves a group goes to the group around it; and no command
+  leaves a group in itself (`group_in_itself`) or empty. `closedGroups` gives the groups that
+  are drawn as one node, each with every node inside it, and `openGroups` the ones drawn as a
+  frame, the outer before the inner. A file with a group in itself, or in a group that is not
+  there, is not opened (`misplacedGroups`).
 - **Copy and paste** (`clipboard.ts`). `copyNodes` writes the selected nodes as JSON text: the
   nodes, their places, the edges between them and the groups whose nodes are all copied. Start and
   Function entry are never copied, so a cut never takes them away. `pasteCommands` reads such a
@@ -203,6 +213,20 @@ has a pin for each pin inside that an edge from outside ends at. An edge drawn t
 an edge to the node inside. A group has no pin of its own. A function has a graph of its own,
 which the window shows in a tab.
 
+A group can lie in a group. The frame of the outer one is around the frames of the open groups
+in it and around the nodes of the closed ones (`framesOf` with `frameContents`), and it is drawn
+first, so an inner frame takes the mouse where the two overlap. What the user can do with a
+selection is decided in one place, `groupings` of `grouping.ts`: it reads the selection as
+items (a group with every node inside it selected is one item) and gives the plans that fit, each
+with its commands: `group`, `join_group`, `merge_groups`, and for a group in a group `subgroup`,
+`nest_group` and `wrap_groups`. The menu shows the plans, and `planOfKey` says which one a key
+does, so the menu and the keys never disagree. A new frame makes room for itself: the boxes
+under its border move away (`makeRoom`, with `uncovered` of `group-box.ts`).
+
+The wheel moves the canvas and Control (Command on macOS) with the wheel zooms, as a pinch does;
+the middle button drags the canvas from anywhere. A frame stops only the left button, which
+moves the group, so the canvas can always be moved, also when a large open group fills it.
+
 ```mermaid
 flowchart TB
     APP["EditorApp.vue (packages/editor-ui/src/app)"]
@@ -222,6 +246,7 @@ flowchart TB
         MENU["NodeMenu.vue"]
         FRAMES["GroupFrames.vue"]
         BOX["group-box.ts"]
+        GROUPING["grouping.ts"]
     end
     LIBRARY["VueFlow (@xyflow/vue)"]
     APP -->|"editor, graph of the chosen tab"| LEFT
@@ -240,8 +265,9 @@ flowchart TB
     MENU -->|"choose: one of the actions"| GRAPH
     GRAPH -->|"the groups that are not collapsed"| FRAMES
     FRAMES -->|"select, collapse, menu, drag, drop: what the user did with the name of a group or the empty area of its frame"| GRAPH
-    FRAMES -->|"frameAround: the frame around the nodes of a group"| BOX
-    GRAPH -->|"shifts: how far the neighbours of a group move when it opens or closes"| BOX
+    FRAMES -->|"framesOf: the frame around the nodes of a group and the frames inside it"| BOX
+    GRAPH -->|"groupings, planOfKey: the ways to group the selection, and the one a key does"| GROUPING
+    GRAPH -->|"shiftsThrough: how far the neighbours of a group move when it opens or closes, in each group around it"| BOX
     GRAPH -->|"openFunction: the function of the node that calls it"| APP
     GRAPH -->|"viewport: place and zoom, after every change"| APP
     APP -->|"viewportOf: where the user left the graph"| GRAPH
@@ -297,6 +323,13 @@ The boxes around a group that closes come closer to its middle, and that middle 
 the canvas when the user looked at one end of a large group. Then the canvas goes to the closed
 group in the time of the movement (`showClosed`, with `revealNode`), so the user still sees the
 group they closed. A closed group that is wholly in the canvas leaves the view as it is.
+
+A group in a group moves the boxes of every level (`shiftsThrough`): first the other boxes of
+the group it lies in, then, as that group is now larger or smaller, the boxes next to that one,
+and so on up to the graph. A closed group keeps what its neighbours could not come closer for
+each level (`held`, `held_around` of the layout). With Alt, a group closes with every group
+inside it, from the innermost one outwards, and opens from the outermost one inwards, as one
+step to undo (`collapse` with `deep`).
 
 An undo or a redo that closes or opens a group is drawn with the same movement. The canvas made
 no change there, so it has nothing to measure and move: when a change that is not its own

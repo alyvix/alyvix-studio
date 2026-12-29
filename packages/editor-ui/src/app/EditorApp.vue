@@ -4,7 +4,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
 import type { CodeFiles, Proposal } from "@alyvix/assistant-tools";
-import { nodeName, type EventGraphId, type GraphRef } from "@alyvix/graph-model";
+import { closedGroups, nodeName, type EventGraphId, type GraphRef } from "@alyvix/graph-model";
 import { applyTheme } from "@alyvix/theme";
 import { useTranslation } from "i18next-vue";
 import {
@@ -600,9 +600,9 @@ provide(
   RUN_STATUSES,
   computed(() => {
     const view = editor.value.model.graph(graph.value);
-    const collapsed = (view?.groups ?? [])
-      .filter((group) => view?.layout?.groups?.[group.id]?.collapsed === true)
-      .map((group) => [groupNodeId(group.id), group.nodes] as const);
+    const collapsed = (view === undefined ? [] : closedGroups(view)).map(
+      ({ group, nodes }) => [groupNodeId(group.id), nodes] as const,
+    );
     return withGroups(statusesOf(runState.value, graph.value.id), new Map(collapsed));
   }),
 );
@@ -657,10 +657,8 @@ watch(
     const target = graphOfProblem(at, editor.value.model);
     const view = target === undefined ? undefined : editor.value.model.graph(target);
     if (target === undefined || view === undefined) return;
-    const group = view.groups.find(
-      (each) => each.nodes.includes(at.node) && view.layout?.groups?.[each.id]?.collapsed === true,
-    );
-    void showNode(target, group === undefined ? at.node : groupNodeId(group.id));
+    const closed = closedGroups(view).find(({ nodes }) => nodes.includes(at.node));
+    void showNode(target, closed === undefined ? at.node : groupNodeId(closed.group.id));
   },
 );
 

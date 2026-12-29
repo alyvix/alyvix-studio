@@ -124,7 +124,10 @@ function sentence(command: Command, names: Names, t: Translate): string {
     case "add_group":
       return t("assistant.change.add_group", {
         group: q(command.group.name),
-        nodes: names.nodes(command.graph, command.nodes),
+        nodes: [
+          ...(command.groups ?? []).map((id) => q(names.group(command.graph, id))),
+          ...(command.nodes.length > 0 ? [names.nodes(command.graph, command.nodes)] : []),
+        ].join(", "),
       });
     case "remove_group":
     case "update_group":

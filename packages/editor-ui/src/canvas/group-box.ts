@@ -33,6 +33,37 @@ export function frameAround(boxes: readonly Rect[]): Rect | undefined {
 }
 
 /**
+ * What the frame of an open group is drawn around: the boxes that lie in the group itself, and
+ * the groups in it that are open too, each with a frame of its own.
+ */
+export interface FrameContent {
+  readonly id: string;
+  readonly boxes: readonly Rect[];
+  readonly groups: readonly string[];
+}
+
+/**
+ * The frame of each open group: around its own boxes and around the frames of the open groups
+ * in it. A group with nothing drawn in it has no frame.
+ */
+export function framesOf(contents: readonly FrameContent[]): Map<string, Rect> {
+  const byId = new Map(contents.map((content) => [content.id, content]));
+  const frames = new Map<string, Rect>();
+  const frameOf = (id: string): Rect | undefined => {
+    const content = byId.get(id);
+    if (content === undefined) return undefined;
+    const known = frames.get(id);
+    if (known !== undefined) return known;
+    const inner = content.groups.flatMap((group) => frameOf(group) ?? []);
+    const frame = frameAround([...content.boxes, ...inner]);
+    if (frame !== undefined) frames.set(id, frame);
+    return frame;
+  };
+  for (const { id } of contents) frameOf(id);
+  return frames;
+}
+
+/**
  * A whole number of pixels, rounded the same way for a number and for its opposite: what one
  * change adds, the opposite change takes away exactly.
  */
@@ -198,6 +229,100 @@ export function shifts(
     if (from !== undefined && (box.x !== from.x || box.y !== from.y)) {
       by.set(box.id, { x: box.x - from.x, y: box.y - from.y });
     }
+  });
+  return { by, held: kept };
+}
+
+/** How far a frame reaches beyond the nodes of its group, on each side. */
+const BORDER: Record<Side, number> = {
+  left: FRAME_PADDING,
+  top: FRAME_PADDING + FRAME_TITLE,
+  right: FRAME_PADDING,
+  bottom: FRAME_PADDING,
+};
+
+/**
+ * A frame without the parts of its border that lie on other boxes. Each box under the border is
+ * on the side where it reaches least far into the frame, and that side is cut back to where the
+ * box begins. A frame that grows from there to its whole size (`shifts`) moves those boxes away,
+ * with the ones behind them, and no other box. `borders`: how many frames lie one in the other
+ * between the edge and the nodes. A box that reaches further in, under the nodes, stays: the
+ * user put it there.
+ */
+function uncovered(frame: Rect, others: readonly Rect[], borders: number): Rect {
+  const cut: Record<Side, number> = { left: 0, top: 0, right: 0, bottom: 0 };
+  for (const box of others) {
+    if (!overlap(frame, box, HORIZONTAL) || !overlap(frame, box, VERTICAL)) continue;
+    const depth: Record<Side, number> = {
+      left: box.x + box.width - frame.x,
+      top: box.y + box.height - frame.y,
+      right: frame.x + frame.width - box.x,
+      bottom: frame.y + frame.height - box.y,
+    };
+    const side = WAYS.map((way) => way.side).reduce((least, each) =>
+      depth[each] < depth[least] ? each : least,
+    );
+    if (depth[side] <= BORDER[side] * borders) cut[side] = Math.max(cut[side], depth[side]);
+  }
+  return {
+    x: frame.x + cut.left,
+    y: frame.y + cut.top,
+    width: frame.width - cut.left - cut.right,
+    height: frame.height - cut.top - cut.bottom,
+  };
+}
+
+/**
+ * How far the boxes move that are under the border of a frame that was just drawn, so that the
+ * frame lies on none of them. `levels` are the boxes around the group, as for `shiftsThrough`:
+ * the group around it is then as large as its boxes need, and makes room for its own frame in
+ * the same way, up to the graph. A box that has room already does not move.
+ */
+export function roomFor(frame: Rect, levels: readonly (readonly Box[])[]): Map<string, XYPosition> {
+  const by = new Map<string, XYPosition>();
+  let to = frame;
+  levels.forEach((others, level) => {
+    const room = shifts(uncovered(to, others, level + 1), to, others);
+    const moved = others.map((box) => {
+      const step = room.by.get(box.id);
+      if (step === undefined) return box;
+      by.set(box.id, step);
+      return { ...box, x: box.x + step.x, y: box.y + step.y };
+    });
+    to = frameAround([to, ...moved]) ?? to;
+  });
+  return by;
+}
+
+/**
+ * `shifts` for a group that lies in groups. `levels` are the boxes around it, from the inside
+ * out: first the other boxes of the group that it lies in, then the other boxes of the group
+ * that this one lies in, and so on up to the graph. The boxes of a level move as `shifts` says
+ * for the group; the group around them is then as large as they need, and that change moves the
+ * boxes of the next level in the same way. `held` has one entry for each level, and so has the
+ * answer.
+ */
+export function shiftsThrough(
+  before: Rect,
+  after: Rect,
+  levels: readonly (readonly Box[])[],
+  held: readonly Held[] = [],
+): { by: Map<string, XYPosition>; held: Held[] } {
+  const by = new Map<string, XYPosition>();
+  const kept: Held[] = [];
+  let from = before;
+  let to = after;
+  levels.forEach((others, level) => {
+    const room = shifts(from, to, others, held[level]);
+    kept.push(room.held);
+    const moved = others.map((box) => {
+      const step = room.by.get(box.id);
+      if (step === undefined) return box;
+      by.set(box.id, step);
+      return { ...box, x: box.x + step.x, y: box.y + step.y };
+    });
+    from = frameAround([from, ...others]) ?? from;
+    to = frameAround([to, ...moved]) ?? to;
   });
   return { by, held: kept };
 }

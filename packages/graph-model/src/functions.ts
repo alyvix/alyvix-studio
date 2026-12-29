@@ -18,6 +18,7 @@ import {
   Refused,
   withGraph,
   without,
+  withoutEmpty,
   type GraphContent,
 } from "./command-support.js";
 import type { CommandOptions } from "./commands.js";
@@ -26,7 +27,6 @@ import { isTypeVariable, parseDataType } from "./data-types.js";
 import type {
   Edge,
   GraphLayout,
-  Group,
   InputSource,
   Node,
   PinDefinition,
@@ -240,7 +240,27 @@ export function functionFromNodes(
     nodes: [],
     edges: [],
   });
-  const movedGroups = graph.groups.filter((group) => group.nodes.every((id) => moved.has(id)));
+  // A group goes along when everything inside it does. It leaves a group around it that stays.
+  const going = new Set(
+    graph.groups.flatMap(({ id }) =>
+      graph.nodesIn(id).every((node) => moved.has(node)) ? [id] : [],
+    ),
+  );
+  const movedGroups = graph.groups
+    .filter(({ id }) => going.has(id))
+    .map((group) => {
+      if (group.parent === undefined || going.has(group.parent)) return group;
+      const top = { ...group };
+      delete top.parent;
+      return top;
+    });
+  // The call lies where the nodes lay: in the innermost group that all of them were in.
+  const home = graph.groups
+    .filter(
+      ({ id }) => !going.has(id) && [...moved].every((node) => graph.nodesIn(id).includes(node)),
+    )
+    .sort((one, other) => graph.groupsAround(other.id).length - graph.groupsAround(one.id).length)
+    .at(0);
   const added: TestcaseFunction = {
     ...definition,
     nodes: [
@@ -284,8 +304,14 @@ export function functionFromNodes(
       ? {}
       : {
           groups: graph.groups
-            .filter((group) => !movedGroups.includes(group))
-            .map((group) => ({ ...group, nodes: group.nodes.filter((id) => !moved.has(id)) })),
+            .filter(({ id }) => !going.has(id))
+            .map((group) => ({
+              ...group,
+              nodes: [
+                ...group.nodes.filter((id) => !moved.has(id)),
+                ...(group === home ? [callId] : []),
+              ],
+            })),
         }),
   };
 
@@ -296,7 +322,7 @@ export function functionFromNodes(
   const box = boxOf(Object.values(movedPlaces));
   const vertical = orientation === "vertical";
   const groupPlaces = graph.layout?.groups ?? {};
-  const isMovedGroup = (id: string): boolean => movedGroups.some((group) => group.id === id);
+  const isMovedGroup = (id: string): boolean => going.has(id);
   const movedGroupPlaces = without(groupPlaces, (id) => !isMovedGroup(id));
   const drawing: GraphLayout = {
     orientation,
@@ -379,16 +405,8 @@ export function expandFunction(
     );
   }
   // A measure and a time budget of the whole call can live on only as those of a group.
-  const callGroup = graph.groups.find((group) => group.nodes.includes(callId));
+  const callGroup = graph.groupOfNode(callId);
   const budgeted = call.measure !== undefined || call.timeout_ms !== undefined;
-  if (budgeted && callGroup !== undefined) {
-    throw cannot(
-      "The call has a measure or a time limit and is in a group, and a group cannot hold a group.",
-    );
-  }
-  if ((budgeted || callGroup !== undefined) && source.groups.length > 0) {
-    throw cannot("The function has groups, and a group cannot hold a group.");
-  }
 
   const copied = source.nodes.filter(
     (node) => node.type !== FUNCTION_ENTRY && node.type !== FUNCTION_RETURN,
@@ -471,32 +489,45 @@ export function expandFunction(
   );
   const created = copies.map((node) => node.id);
 
-  let groups: Group[] = graph.groups.map((group) =>
-    group === callGroup
-      ? { ...group, nodes: group.nodes.flatMap((id) => (id === callId ? created : [id])) }
-      : group,
+  // The copies lie where the call lay. The ones in a group of the function lie in a copy of it.
+  const takenGroups = new Set(graph.groups.map((group) => group.id));
+  const freeGroupId = (): string => {
+    const id = freeId("g", takenGroups.size, (other) => takenGroups.has(other));
+    takenGroups.add(id);
+    return id;
+  };
+  const whole =
+    budgeted && created.length > 0
+      ? checked("group", {
+          id: freeGroupId(),
+          name: source.definition.name,
+          ...(callGroup === undefined ? {} : { parent: callGroup.id }),
+          nodes: [],
+          ...(call.measure === undefined ? {} : { measure: call.measure }),
+          ...(call.timeout_ms === undefined ? {} : { budget_ms: call.timeout_ms }),
+        })
+      : undefined;
+  const around = whole ?? callGroup;
+  const loose = copied.flatMap((node) =>
+    source.groupOfNode(node.id) === undefined ? (ids.get(node.id) ?? []) : [],
   );
-  const groupIds = new Map<string, string>();
-  if (callGroup === undefined && budgeted && created.length > 0) {
-    groups.push(
-      checked("group", {
-        id: freeId("g", groups.length, (id) => graph.group(id) !== undefined),
-        name: source.definition.name,
-        nodes: created,
-        ...(call.measure === undefined ? {} : { measure: call.measure }),
-        ...(call.timeout_ms === undefined ? {} : { budget_ms: call.timeout_ms }),
-      }),
-    );
-  } else if (callGroup === undefined) {
-    const takenGroups = new Set(groups.map((group) => group.id));
-    for (const group of source.groups) {
-      const id = freeId("g", takenGroups.size, (other) => takenGroups.has(other));
-      takenGroups.add(id);
-      groupIds.set(group.id, id);
-      groups.push({ ...group, id, nodes: group.nodes.flatMap((node) => ids.get(node) ?? []) });
-    }
-  }
-  groups = groups.filter((group) => group.nodes.length > 0);
+  const groupIds = new Map(source.groups.map((group) => [group.id, freeGroupId()]));
+  const groups = withoutEmpty([
+    ...graph.groups.map((group) => {
+      const nodes = group.nodes.filter((id) => id !== callId);
+      return { ...group, nodes: group === around ? [...nodes, ...loose] : nodes };
+    }),
+    ...(whole === undefined ? [] : [{ ...whole, nodes: loose }]),
+    ...source.groups.map((group) => {
+      const parent = groupIds.get(group.parent ?? "") ?? around?.id;
+      return checked("group", {
+        ...group,
+        id: groupIds.get(group.id),
+        nodes: group.nodes.flatMap((node) => ids.get(node) ?? []),
+        ...(parent === undefined ? {} : { parent }),
+      });
+    }),
+  ]);
 
   const content: GraphContent = {
     ...graph.content,

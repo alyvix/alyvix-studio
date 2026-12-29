@@ -866,7 +866,8 @@ export const generatedTools: readonly GeneratedTool[] = [
   {
     name: "add_group",
     kind: "command",
-    description: "Puts a box with a name around nodes that are in no group yet.",
+    description:
+      "Puts a box with a name around nodes and groups. With `group.parent` the box lies in that group. It takes what lies in no group, in that group or in a group around it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -895,6 +896,10 @@ export const generatedTools: readonly GeneratedTool[] = [
           additionalProperties: false,
           properties: {
             id: {
+              type: "string",
+              description: "Id of a node, pin, group, function, variable, parameter or screenshot.",
+            },
+            parent: {
               type: "string",
               description: "Id of a node, pin, group, function, variable, parameter or screenshot.",
             },
@@ -938,7 +943,7 @@ export const generatedTools: readonly GeneratedTool[] = [
             budget_ms: {
               type: "number",
               description:
-                "Time budget of the whole group; each node inside gets what is left of it.",
+                "Time budget of the whole group; each node inside, also in a group inside it, gets what is left of it.",
             },
             name: { type: "string" },
           },
@@ -946,6 +951,11 @@ export const generatedTools: readonly GeneratedTool[] = [
           description: "Without an id the group gets the first free one of its graph.",
         },
         nodes: { type: "array", items: { type: "string" } },
+        groups: {
+          type: "array",
+          items: { type: "string" },
+          description: "The groups that lie in the new group.",
+        },
       },
       required: ["graph", "group", "nodes"],
       additionalProperties: false,
@@ -954,7 +964,8 @@ export const generatedTools: readonly GeneratedTool[] = [
   {
     name: "remove_group",
     kind: "command",
-    description: "Takes the box away; its nodes stay.",
+    description:
+      "Takes the box away; its nodes and its groups stay, in the group that was around it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -987,7 +998,7 @@ export const generatedTools: readonly GeneratedTool[] = [
   {
     name: "update_group",
     kind: "command",
-    description: "Changes the name, the nodes or the measure of a group.",
+    description: "Changes the name, the place, the nodes or the measure of a group.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1016,10 +1027,15 @@ export const generatedTools: readonly GeneratedTool[] = [
           type: "object",
           properties: {
             name: { type: "string" },
+            parent: {
+              type: ["string", "null"],
+              description: "The group that this group lies in from now on; null: in no group.",
+            },
             nodes: {
               type: "array",
               items: { type: "string" },
-              description: "The nodes of the group from now on.",
+              description:
+                "The nodes of the group itself from now on. A node it gets comes from no group or from a group around this one; a node it loses goes to the group around this one.",
             },
             measure: {
               anyOf: [
@@ -1112,6 +1128,21 @@ export const generatedTools: readonly GeneratedTool[] = [
           additionalProperties: false,
           description:
             "Only the canvas gives it, with a group it collapses: how far the boxes on each side of the group stayed behind when it closed. Without it the group keeps none.",
+        },
+        heldAround: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              left: { type: "number" },
+              top: { type: "number" },
+              right: { type: "number" },
+              bottom: { type: "number" },
+            },
+            additionalProperties: false,
+            description: "Pixels for each side of a group. A side without a number has none.",
+          },
+          description: "The same for each group around it, from the nearest one outwards.",
         },
       },
       required: ["graph", "group", "collapsed"],

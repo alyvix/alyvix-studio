@@ -26,8 +26,8 @@ export type { ConnectionCheck, ConnectionOptions, ConnectionRefusal } from "./co
 export { parameterReadType, parseDataType, typeFits } from "./data-types.js";
 export type { DataType, TypeFit } from "./data-types.js";
 export { DocumentError } from "./documents.js";
-export { collapsedGroups } from "./groups.js";
-export type { CollapsedGroup, GroupPin } from "./groups.js";
+export { closedGroups, collapsedGroups, isCollapsed, isHidden, openGroups } from "./groups.js";
+export type { ClosedGroup, CollapsedGroup, GroupPin } from "./groups.js";
 export { TestcaseEditor } from "./editor.js";
 export type { EditResult } from "./editor.js";
 export type { DocumentIssue, DocumentName } from "./documents.js";

@@ -116,6 +116,8 @@ export class GraphView {
   readonly groups: readonly Group[];
   private readonly nodesById = new Map<string, Node>();
   private readonly groupsById = new Map<string, Group>();
+  private readonly groupsByNode = new Map<string, Group>();
+  private readonly groupsByParent = new Map<string, Group[]>();
   private readonly edgesByNode = new Map<string, Edge[]>();
   // A view never changes, so the pins of a node are worked out once.
   private readonly pinsByNode = new Map<string, NodePins>();
@@ -133,7 +135,14 @@ export class GraphView {
     this.edges = content.edges;
     this.groups = content.groups ?? [];
     for (const node of this.nodes) this.nodesById.set(node.id, node);
-    for (const group of this.groups) this.groupsById.set(group.id, group);
+    for (const group of this.groups) {
+      this.groupsById.set(group.id, group);
+      for (const node of group.nodes) this.groupsByNode.set(node, group);
+      if (group.parent === undefined) continue;
+      const inside = this.groupsByParent.get(group.parent);
+      if (inside === undefined) this.groupsByParent.set(group.parent, [group]);
+      else inside.push(group);
+    }
     for (const edge of this.edges) {
       const ends = edge.from[0] === edge.to[0] ? [edge.from[0]] : [edge.from[0], edge.to[0]];
       for (const nodeId of ends) {
@@ -159,6 +168,40 @@ export class GraphView {
 
   group(id: string): Group | undefined {
     return this.groupsById.get(id);
+  }
+
+  /** The group that a node lies in itself: the innermost of the groups around it. */
+  groupOfNode(node: string): Group | undefined {
+    return this.groupsByNode.get(node);
+  }
+
+  /** The groups that lie in a group itself, not the ones inside those. */
+  groupsIn(group: string): readonly Group[] {
+    return this.groupsByParent.get(group) ?? [];
+  }
+
+  /** The groups around a group, from the nearest one outwards. */
+  groupsAround(group: string): Group[] {
+    const around: Group[] = [];
+    let next = this.group(group)?.parent;
+    while (next !== undefined) {
+      const found = this.group(next);
+      if (found === undefined) break;
+      around.push(found);
+      next = found.parent;
+    }
+    return around;
+  }
+
+  /** Every group inside a group, at any depth: a group comes before the groups inside it. */
+  groupsInside(group: string): Group[] {
+    return this.groupsIn(group).flatMap((inside) => [inside, ...this.groupsInside(inside.id)]);
+  }
+
+  /** Every node inside a group: its own nodes, and those of the groups inside it. */
+  nodesIn(group: string): string[] {
+    const own = this.group(group)?.nodes ?? [];
+    return [...own, ...this.groupsInside(group).flatMap((inside) => inside.nodes)];
   }
 
   /** Every edge that touches a node, on any of its pins. */
@@ -390,6 +433,7 @@ export class TestcaseModel {
       ...documentIssues("layout.json", layout),
     ];
     if (issues.length === 0) issues.push(...duplicateIds(testcase as Testcase));
+    if (issues.length === 0) issues.push(...misplacedGroups(testcase as Testcase));
     if (issues.length > 0) throw new DocumentError(issues);
     return new TestcaseModel(testcase as Testcase, layout as Layout, catalog, []);
   }
@@ -425,17 +469,54 @@ export class TestcaseModel {
   }
 }
 
-/** Node ids and group ids must be unique in their graph, or the lookups would be ambiguous. */
-function duplicateIds(testcase: Testcase): DocumentIssue[] {
-  const graphs: [string, Graph | TestcaseFunction][] = [
+/** The graphs of a test case, each with its place in the document. */
+function graphsOf(testcase: Testcase): [string, Graph | TestcaseFunction][] {
+  return [
     ...eventGraphIds.map((id): [string, Graph] => [`/graphs/${id}`, testcase.graphs[id]]),
     ...Object.entries(testcase.functions).map(([id, definition]): [string, TestcaseFunction] => [
       `/functions/${id}`,
       definition,
     ]),
   ];
+}
+
+/**
+ * A group lies in a group of its graph, and never in itself or in a group inside it: the
+ * lookups follow `parent` outwards and must come to an end.
+ */
+function misplacedGroups(testcase: Testcase): DocumentIssue[] {
   const issues: DocumentIssue[] = [];
-  for (const [path, graph] of graphs) {
+  for (const [path, graph] of graphsOf(testcase)) {
+    const groups = new Map((graph.groups ?? []).map((group) => [group.id, group]));
+    (graph.groups ?? []).forEach((group, index) => {
+      const seen = new Set([group.id]);
+      for (let next = group.parent; next !== undefined; next = groups.get(next)?.parent) {
+        const known = groups.has(next);
+        if (known && !seen.has(next)) {
+          seen.add(next);
+          continue;
+        }
+        // A group around a circle is not in it: the groups of the circle say so themselves.
+        if (!known || next === group.id) {
+          issues.push({
+            document: "testcase.json",
+            path: `${path}/groups/${index}/parent`,
+            message: known
+              ? `The group "${group.name}" lies in itself.`
+              : `The group "${group.name}" lies in a group that this graph does not have.`,
+          });
+        }
+        break;
+      }
+    });
+  }
+  return issues;
+}
+
+/** Node ids and group ids must be unique in their graph, or the lookups would be ambiguous. */
+function duplicateIds(testcase: Testcase): DocumentIssue[] {
+  const issues: DocumentIssue[] = [];
+  for (const [path, graph] of graphsOf(testcase)) {
     for (const [list, items] of [
       ["nodes", graph.nodes],
       ["groups", graph.groups ?? []],

@@ -6,8 +6,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 import {
   nodeName,
   TestcaseEditor,
+  closedGroups,
+  isCollapsed,
   type EventGraphId,
   type GraphRef,
+  type Group,
   type Node,
   type TestcaseModel,
 } from "@alyvix/graph-model";
@@ -35,7 +38,7 @@ import EdgeMarker from "../canvas/EdgeMarker.vue";
 import GraphCanvas from "../canvas/GraphCanvas.vue";
 import { statusLabel, withGroups, type NodeRunStatus } from "../canvas/run-status.js";
 import { RUN_NOTES, RUN_STATUSES, type CanvasRendering } from "../canvas/view.js";
-import { groupsByNode, placeKey } from "../app/names.js";
+import { chainName, groupChain, placeKey } from "../app/names.js";
 import { DEFAULT_PANEL_SIZES } from "../app/panel-size.js";
 import PanelBorder from "../app/PanelBorder.vue";
 import { HostError, type ClipboardAccess, type RuntimeSession } from "../host/index.js";
@@ -119,14 +122,12 @@ const functionTabs = computed(() => {
 const drawn = ref(0);
 onBeforeUnmount(editor.onChange(() => (drawn.value += 1)));
 
-/** The collapsed groups of the graph on the canvas: each is one box for its nodes. */
+/** The closed groups of the graph on the canvas: each is one box for every node inside it. */
 const collapsed = computed(() => {
   void drawn.value;
   // How a graph is drawn is in the model that the editor has now, not in the one it began with.
   const view = editor.model.graph(graph.value);
-  return (view?.groups ?? []).filter(
-    (group) => view?.layout?.groups?.[group.id]?.collapsed === true,
-  );
+  return view === undefined ? [] : closedGroups(view);
 });
 
 const NO_STATUSES: ReadonlyMap<string, NodeRunStatus> = new Map();
@@ -134,7 +135,9 @@ const NO_STATUSES: ReadonlyMap<string, NodeRunStatus> = new Map();
 provide(
   RUN_STATUSES,
   computed(() => {
-    const boxes = new Map(collapsed.value.map((group) => [groupNodeId(group.id), group.nodes]));
+    const boxes = new Map(
+      collapsed.value.map(({ group, nodes }) => [groupNodeId(group.id), nodes]),
+    );
     const shown = withGroups(statuses.value.get(graph.value.id) ?? NO_STATUSES, boxes);
     const measured = groups.value.get(graph.value.id);
     if (measured === undefined) return shown;
@@ -166,21 +169,38 @@ function nameOf(step: NodeRef): string {
   return view === undefined || node === undefined ? step.node : nodeName(view, node);
 }
 
-// A report changes how its groups are drawn, never what is in them.
-const groupByNode = groupsByNode(model);
+interface RunPlace {
+  graph?: string;
+  node?: string;
+  group?: string;
+}
 
-/** The group of a node of the run, or the group that a measure of a group is of. */
-function groupOf(place: { graph?: string; node?: string; group?: string }): GroupPlace | undefined {
-  const { graph: id, node, group } = place;
-  if (id === undefined) return undefined;
-  const target = refOf(id);
-  const found =
-    node !== undefined
-      ? groupByNode.get(placeKey(id, node))
-      : target === undefined || group === undefined
-        ? undefined
-        : model.graph(target)?.group(group);
-  return found === undefined ? undefined : { key: placeKey(id, found.id), name: found.name };
+/**
+ * The groups around a node of the run, or a measured group with the groups around it, from the
+ * outermost one. A report changes how its groups are drawn, never what is in them.
+ */
+function groupsOf({ graph: id, node, group }: RunPlace): Group[] {
+  const target = id === undefined ? undefined : refOf(id);
+  const view = target === undefined ? undefined : model.graph(target);
+  const home = node === undefined ? view?.group(group ?? "") : view?.groupOfNode(node);
+  return view === undefined || home === undefined ? [] : groupChain(view, home);
+}
+
+/** The group of a node or of a measure of the run, named with the groups around it. */
+function groupOf(place: RunPlace): GroupPlace | undefined {
+  const groups = groupsOf(place);
+  const home = groups.at(-1);
+  return home === undefined || place.graph === undefined
+    ? undefined
+    : { key: placeKey(place.graph, home.id), name: chainName(groups.map(({ name }) => name)) };
+}
+
+/** The outermost group around a node of the run: the line of the player shows no group in a group. */
+function outermostOf(place: NodeRef): GroupPlace | undefined {
+  const [outer] = groupsOf(place);
+  return outer === undefined
+    ? undefined
+    : { key: placeKey(place.graph, outer.id), name: outer.name };
 }
 
 function nodeOf(step: NodeRef): Node | undefined {
@@ -298,8 +318,8 @@ const way = computed(() => {
 
 /** The box of a node on the canvas: its collapsed group, when it is inside one. */
 function boxOf(node: string): string {
-  const group = collapsed.value.find((each) => each.nodes.includes(node));
-  return group === undefined ? node : groupNodeId(group.id);
+  const closed = collapsed.value.find((each) => each.nodes.includes(node));
+  return closed === undefined ? node : groupNodeId(closed.group.id);
 }
 
 /** A closed group opens while the replay is inside it; the user can turn that off. */
@@ -310,25 +330,25 @@ const unfolded = new Map<string, Set<string>>();
 const LONGEST_UNFOLD_MS = 600;
 
 /**
- * On the graph of the canvas: opens the closed group of the node of a step, and closes the
+ * On the graph of the canvas: opens the closed groups around the node of a step, and closes the
  * groups that the replay opened and is no longer in. A group that the user opened stays open.
  */
 async function unfold(step: ReplayStep | undefined): Promise<void> {
   const id = graph.value.id;
   const opened = unfolded.get(id) ?? new Set<string>();
   unfolded.set(id, opened);
-  const inside =
-    openGroups.value && step?.graph === id
-      ? groupByNode.get(placeKey(id, step.node))?.id
-      : undefined;
-  const left = [...opened].filter((group) => group !== inside);
+  const view = editor.model.graph(graph.value);
+  if (view === undefined) return;
+  const home = openGroups.value && step?.graph === id ? view.groupOfNode(step.node) : undefined;
+  const inside = home === undefined ? [] : groupChain(view, home).map((group) => group.id);
+  // A group closes before the group around it.
+  const left = [...opened]
+    .filter((group) => !inside.includes(group))
+    .sort((one, other) => view.groupsAround(other).length - view.groupsAround(one).length);
   for (const group of left) opened.delete(group);
-  const entered =
-    inside !== undefined && collapsed.value.some((group) => group.id === inside)
-      ? inside
-      : undefined;
-  if (entered !== undefined) opened.add(entered);
-  if (left.length === 0 && entered === undefined) return;
+  const entered = inside.filter((group) => isCollapsed(view, group));
+  for (const group of entered) opened.add(group);
+  if (left.length === 0 && entered.length === 0) return;
   // As long as the marker travels to the next node: the group is open when the marker arrives.
   const ms = Math.min(TRAVEL_MS / speed.value, LONGEST_UNFOLD_MS);
   await canvas.value?.unfold(left, entered, ms);
@@ -572,7 +592,12 @@ const started = computed(() =>
       :picture-use="pictureUse"
       @use-picture="usePicture"
     />
-    <PlayerBar v-model:open-groups="openGroups" :replay="replay" :name="nameOf" :group="groupOf" />
+    <PlayerBar
+      v-model:open-groups="openGroups"
+      :replay="replay"
+      :name="nameOf"
+      :group="outermostOf"
+    />
     <CaptureQuestion
       v-if="asking !== undefined"
       :picture="asking.picture"

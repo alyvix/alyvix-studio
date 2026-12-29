@@ -83,7 +83,7 @@ export function breakpointNodes(model: TestcaseModel, breakpoints: Breakpoints):
     if (view === undefined) continue;
     for (const box of boxes) {
       const group = groupOf(box);
-      const nodes = group === undefined ? [box] : entered(view, view.group(group)?.nodes ?? []);
+      const nodes = group === undefined ? [box] : entered(view, view.nodesIn(group));
       for (const node of nodes) {
         if (view.node(node) !== undefined) found.set(`${graph} ${node}`, { graph, node });
       }

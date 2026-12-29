@@ -19,6 +19,7 @@ import {
   newFunctionId,
   FUNCTION_RETURN,
   Refused,
+  withoutEmpty,
   withGraph,
   without,
   type GraphChange,
@@ -84,12 +85,17 @@ export type NodeChanges = {
   readonly [Property in EditableNodeProperty]?: Exclude<Node[Property], undefined> | null;
 };
 
-const editableGroupProperties = ["name", "nodes", "measure", "budget_ms"] as const;
+const editableGroupProperties = ["name", "parent", "nodes", "measure", "budget_ms"] as const;
 
 /** A new value for each property to change; null takes an optional property away. */
 export type GroupChanges = {
   readonly name?: string;
-  /** The nodes of the group from now on. */
+  /** The group that this group lies in from now on; null: in no group. */
+  readonly parent?: string | null;
+  /**
+   * The nodes of the group itself from now on. A node it gets comes from no group or from a
+   * group around this one; a node it loses goes to the group around this one.
+   */
   readonly nodes?: readonly string[];
   readonly measure?: NonNullable<Group["measure"]> | null;
   readonly budget_ms?: number | null;
@@ -225,21 +231,26 @@ export type Command =
       readonly changes: NodeChanges;
     }
   | {
-      /** Puts a box with a name around nodes that are in no group yet. */
+      /**
+       * Puts a box with a name around nodes and groups. With `group.parent` the box lies in
+       * that group. It takes what lies in no group, in that group or in a group around it.
+       */
       readonly type: "add_group";
       readonly graph: GraphRef;
       /** Without an id the group gets the first free one of its graph. */
       readonly group: Pick<Group, "name"> & Partial<Omit<Group, "name" | "nodes">>;
       readonly nodes: readonly string[];
+      /** The groups that lie in the new group. */
+      readonly groups?: readonly string[];
     }
   | {
-      /** Takes the box away; its nodes stay. */
+      /** Takes the box away; its nodes and its groups stay, in the group that was around it. */
       readonly type: "remove_group";
       readonly graph: GraphRef;
       readonly group: string;
     }
   | {
-      /** Changes the name, the nodes or the measure of a group. */
+      /** Changes the name, the place, the nodes or the measure of a group. */
       readonly type: "update_group";
       readonly graph: GraphRef;
       readonly group: string;
@@ -256,6 +267,8 @@ export type Command =
        * the group stayed behind when it closed. Without it the group keeps none.
        */
       readonly held?: Parts["group_place"]["held"];
+      /** The same for each group around it, from the nearest one outwards. */
+      readonly heldAround?: Parts["group_place"]["held_around"];
     }
   | {
       /** Adds a function: an entry node and a return node, connected. `created` is its id. */
@@ -381,6 +394,7 @@ export type CommandRefusal =
   | "name_conflict"
   | "no_nodes"
   | "node_in_group"
+  | "group_in_itself"
   | "function_in_use"
   | "fixed_node"
   | "uses_function_variable"
@@ -576,10 +590,13 @@ function removeNodes(graph: GraphView, ids: readonly string[]): GraphChange {
       throw new Refused("fixed_node", `A graph cannot be without its ${title} node.`);
     }
   }
-  // A group is a box around its nodes: without nodes there is nothing to draw it around.
-  const groups = graph.groups
-    .map((group) => ({ ...group, nodes: group.nodes.filter((id) => !removed.has(id)) }))
-    .filter((group) => group.nodes.length > 0);
+  // A group is a box around what lies in it: with nothing in it there is no box to draw.
+  const groups = withoutEmpty(
+    graph.groups.map((group) => ({
+      ...group,
+      nodes: group.nodes.filter((id) => !removed.has(id)),
+    })),
+  );
   const content: GraphContent = {
     ...graph.content,
     nodes: graph.nodes.filter((node) => !removed.has(node.id)),
@@ -722,71 +739,154 @@ function updateNode(graph: GraphView, nodeId: string, changes: NodeChanges): Gra
 
 function addGroup(
   graph: GraphView,
-  { group, nodes }: Extract<Command, { type: "add_group" }>,
+  { group, nodes, groups = [] }: Extract<Command, { type: "add_group" }>,
 ): GraphChange {
   const id =
     group.id ?? freeId("g", graph.groups.length, (taken) => graph.group(taken) !== undefined);
   if (graph.group(id) !== undefined) {
     throw new Refused("id_in_use", `This graph already has a group with the id ${id}.`);
   }
-  const added = checked("group", { ...group, id, nodes: members(graph, nodes) });
-  return { content: { ...graph.content, groups: [...graph.groups, added] }, created: [id] };
+  const parent = group.parent === undefined ? undefined : existingGroup(graph, group.parent);
+  const taken = members(graph, nodes, parent);
+  const inside = new Set(groups);
+  for (const other of inside) movable(graph, existingGroup(graph, other), parent);
+  const added = checked("group", { ...group, id, nodes: taken });
+  const moved = new Set(taken);
+  const others = graph.groups.map((other) => ({
+    ...other,
+    ...(inside.has(other.id) ? { parent: id } : {}),
+    nodes: other.nodes.filter((node) => !moved.has(node)),
+  }));
+  return {
+    content: { ...graph.content, groups: filled(graph, [...others, added]) },
+    created: [id],
+  };
 }
 
 function removeGroup(graph: GraphView, id: string): GraphChange {
-  existingGroup(graph, id);
-  const content = { ...graph.content, groups: graph.groups.filter((group) => group.id !== id) };
+  const { parent, nodes } = existingGroup(graph, id);
+  // What lay in the group lies in the group that was around it, or in no group.
+  const groups = graph.groups.flatMap((group): Group[] => {
+    if (group.id === id) return [];
+    if (group.id === parent) return [{ ...group, nodes: [...group.nodes, ...nodes] }];
+    if (group.parent !== id) return [group];
+    return [checked("group", withChanges(group, ["parent"], { parent: parent ?? null }))];
+  });
+  const content = { ...graph.content, groups };
   if (graph.layout?.groups === undefined) return { content };
-  const groups = without(graph.layout.groups, (group) => group === id);
-  return { content, layout: { ...graph.layout, groups } };
+  const places = without(graph.layout.groups, (group) => group === id);
+  return { content, layout: { ...graph.layout, groups: places } };
 }
 
 function updateGroup(graph: GraphView, id: string, changes: GroupChanges): GraphChange {
   const group = existingGroup(graph, id);
-  const nodes = changes.nodes === undefined ? group.nodes : members(graph, changes.nodes, id);
-  const updated = checked("group", {
-    ...withChanges(group, editableGroupProperties, changes),
-    nodes,
+  const updated = checked("group", withChanges(group, editableGroupProperties, changes));
+  const parent = updated.parent === undefined ? undefined : existingGroup(graph, updated.parent);
+  if (updated.parent !== group.parent) movable(graph, group, parent, true);
+  // A node it gets leaves the group it was in; a node it loses goes to the group around.
+  const nodes =
+    changes.nodes === undefined ? group.nodes : members(graph, changes.nodes, parent, id);
+  const got = new Set(nodes.filter((node) => !group.nodes.includes(node)));
+  const lost = group.nodes.filter((node) => !nodes.includes(node));
+  const groups = graph.groups.map((other) => {
+    if (other.id === id) return { ...updated, nodes };
+    const kept = other.nodes.filter((node) => !got.has(node));
+    return { ...other, nodes: other.id === updated.parent ? [...kept, ...lost] : kept };
   });
-  return {
-    content: {
-      ...graph.content,
-      groups: graph.groups.map((other) => (other.id === id ? updated : other)),
-    },
-  };
+  return { content: { ...graph.content, groups: filled(graph, groups) } };
 }
 
 function collapseGroup(
   graph: GraphView,
-  { group: id, collapsed, held }: Extract<Command, { type: "collapse_group" }>,
+  { group: id, collapsed, held, heldAround }: Extract<Command, { type: "collapse_group" }>,
   options: CommandOptions,
 ): GraphChange {
   existingGroup(graph, id);
   const layout = layoutOf(graph, options);
   // What the group held belongs to the time it was collapsed: every change of that writes it anew.
+  const around = heldAround ?? [];
   const place = checked("group_place", {
-    ...without(layout.groups?.[id] ?? {}, (key) => key === "held"),
+    ...without(layout.groups?.[id] ?? {}, (key) => key === "held" || key === "held_around"),
     collapsed,
     ...(collapsed && held !== undefined && Object.keys(held).length > 0 ? { held } : {}),
+    ...(collapsed && around.some((each) => Object.keys(each).length > 0)
+      ? { held_around: around }
+      : {}),
   });
   return { layout: { ...layout, groups: { ...layout.groups, [id]: place } } };
 }
 
-/** The nodes a group may hold: at least one, all of its graph, none of another group. */
-function members(graph: GraphView, ids: readonly string[], groupId?: string): string[] {
+const EMPTY_GROUP = "A group needs at least one node or one group.";
+
+/** The groups after a change, which may leave no group that had something with nothing in it. */
+function filled(graph: GraphView, groups: Group[]): Group[] {
+  const full = new Set(withoutEmpty(groups).map((group) => group.id));
+  const emptied = groups.find(
+    (group) =>
+      !full.has(group.id) &&
+      (graph.group(group.id) === undefined || graph.nodesIn(group.id).length > 0),
+  );
+  if (emptied !== undefined) throw new Refused("no_nodes", EMPTY_GROUP);
+  return groups;
+}
+
+/** Whether what lies in `home` lies in `group` itself, in a group around it, or in no group. */
+function within(graph: GraphView, home: string | undefined, group: Group | undefined): boolean {
+  if (home === undefined) return true;
+  if (group === undefined) return false;
+  return home === group.id || graph.groupsAround(group.id).some((around) => around.id === home);
+}
+
+/**
+ * The nodes a group may get: all of its graph, each in no group, in the group that the group
+ * lies in (`parent`) or in a group around that one. `own`: the group itself, which has some of
+ * them already.
+ */
+function members(
+  graph: GraphView,
+  ids: readonly string[],
+  parent: Group | undefined,
+  own?: string,
+): string[] {
   const nodes = [...new Set(ids)];
-  if (nodes.length === 0) throw new Refused("no_nodes", "A group needs at least one node.");
   for (const id of nodes) {
     const node = existingNode(graph, id);
-    const other = graph.groups.find((group) => group.id !== groupId && group.nodes.includes(id));
-    if (other !== undefined) {
-      throw new Refused(
-        "node_in_group",
-        `The node “${nodeName(graph, node)}” is already in the group ${other.name}.`,
-      );
-    }
+    const home = graph.groupOfNode(id);
+    if (home === undefined || home.id === own || within(graph, home.id, parent)) continue;
+    throw new Refused(
+      "node_in_group",
+      `The node “${nodeName(graph, node)}” is already in the group ${home.name}.`,
+    );
   }
   return nodes;
+}
+
+/**
+ * Refuses a group that cannot go into the group `parent`: one that lies somewhere else than in
+ * no group, in `parent` or around it, and one that `parent` is or lies in. `anywhere`: the
+ * group may come from any place, as when the user moves it.
+ */
+function movable(
+  graph: GraphView,
+  group: Group,
+  parent: Group | undefined,
+  anywhere = false,
+): void {
+  const inItself =
+    parent !== undefined &&
+    (parent.id === group.id || graph.groupsAround(parent.id).some(({ id }) => id === group.id));
+  if (inItself) {
+    throw new Refused(
+      "group_in_itself",
+      `The group ${group.name} cannot lie in itself or in a group inside it.`,
+    );
+  }
+  if (anywhere || within(graph, group.parent, parent)) return;
+  const home = graph.group(group.parent ?? "");
+  throw new Refused(
+    "node_in_group",
+    `The group ${group.name} is already in the group ${home?.name ?? group.parent}.`,
+  );
 }
 
 function addFunction(

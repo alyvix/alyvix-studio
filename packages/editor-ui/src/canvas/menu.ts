@@ -9,6 +9,8 @@ export interface MenuItem {
   readonly label: string;
   /** The key that does the same. */
   readonly key?: string;
+  /** What the mouse does to do the same, written as a key: `Alt+Double-click`. */
+  readonly hint?: string;
 }
 
 /**

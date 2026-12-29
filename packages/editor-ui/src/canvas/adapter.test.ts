@@ -20,8 +20,6 @@ import {
   connectCommands,
   dragStart,
   dropCommands,
-  groupCommands,
-  groupingOf,
   groupOf,
   handleId,
   moveCommand,
@@ -643,62 +641,51 @@ test("a collapsed group moves and goes away with its nodes, and does not turn", 
   ]);
 });
 
-test("Group makes a group, adds nodes to the one group among them, or makes their groups one", () => {
-  const editor = portalLogin();
-  const groups = () => mainOf(editor).groups.map(({ id, name, nodes }) => ({ id, name, nodes }));
-  add(editor, "n4", "web.click");
-  add(editor, "n5", "web.click");
-  expect(groupingOf(mainOf(editor), [])).toBeUndefined();
-  expect(groupingOf(mainOf(editor), ["n4", "n5"])).toBe("group");
-  expect(groupingOf(mainOf(editor), ["n2", "n3"])).toBeUndefined();
-  expect(groupingOf(mainOf(editor), ["n4", "n2"])).toBe("join_group");
-
-  // The group of n2 takes n4, and keeps its name.
-  expect(editor.execute(...groupCommands(mainOf(editor), ["n4", "n2"], "Group")).ok).toBe(true);
-  expect(groups()).toEqual([{ id: "g1", name: "Login", nodes: ["n2", "n3", "n4"] }]);
-
-  expect(editor.execute(...groupCommands(mainOf(editor), ["n5"], "Group")).ok).toBe(true);
-  expect(groups()[1]).toEqual({ id: "g2", name: "Group", nodes: ["n5"] });
-
-  // Two groups and a node in none: the group of the first node takes everything, and the name
-  // says what it was made of. It has no time budget of its own, so it takes the one of the other.
-  const budget: Command = {
-    type: "update_group",
-    graph: main,
-    group: "g1",
-    changes: { budget_ms: 9000 },
-  };
-  expect(editor.execute(budget).ok).toBe(true);
-  expect(groupingOf(mainOf(editor), ["n5", "n1", "n3"])).toBe("merge_groups");
-  expect(editor.execute(...groupCommands(mainOf(editor), ["n5", "n1", "n3"], "Group")).ok).toBe(
-    true,
-  );
-  expect(groups()).toEqual([
-    { id: "g2", name: "Group + Login", nodes: ["n5", "n2", "n3", "n4", "n1"] },
-  ]);
-  expect(mainOf(editor).group("g2")?.budget_ms).toBe(9000);
-  // One step: one undo brings the two groups back.
-  expect(editor.undo()).toBe(true);
-  expect(groups().map(({ id }) => id)).toEqual(["g1", "g2"]);
-});
-
 test("the context menu offers what can be done with a node or a group", () => {
   const editor = portalLogin();
   expect(actionsOf(mainOf(editor), "n1", ["n1"])).toEqual(["turn", "group", "create_function"]);
-  // n2 is in a group already, and groups are not nested: the group takes n1.
+  // n2 is in a group already: the group takes n1, or gets a group inside it for n1.
   expect(actionsOf(mainOf(editor), "n1", ["n1", "n2"])).toEqual([
     "turn",
     "join_group",
+    "subgroup",
     "create_function",
   ]);
-  // Nodes of one group have nothing to be grouped into.
-  expect(actionsOf(mainOf(editor), "n2", ["n2", "n3"])).toEqual(["turn", "create_function"]);
+  // One node of a group can be a group inside it; all its nodes are the group itself.
+  expect(actionsOf(mainOf(editor), "n2", ["n2"])).toEqual([
+    "turn",
+    "nest_group",
+    "create_function",
+  ]);
+  expect(actionsOf(mainOf(editor), "n2", ["n2", "n3"])).toEqual([
+    "turn",
+    "wrap_groups",
+    "create_function",
+  ]);
   expect(actionsOf(mainOf(editor), "group:g1", [])).toEqual(["collapse", "ungroup"]);
   expect(actionsOf(mainOf(editor), "group:g1", ["n2", "n3", "n1"])).toEqual([
     "collapse",
     "ungroup",
     "join_group",
+    "subgroup",
+    "wrap_groups",
   ]);
+  // A group with a group inside it closes alone, or with that group.
+  const inner: Command = {
+    type: "add_group",
+    graph: main,
+    group: { id: "inner", name: "Inner", parent: "g1" },
+    nodes: ["n3"],
+  };
+  const nested = portalLogin();
+  expect(nested.execute(inner).ok).toBe(true);
+  expect(actionsOf(mainOf(nested), "group:g1", [])).toEqual([
+    "collapse",
+    "collapse_all",
+    "ungroup",
+  ]);
+  nested.execute({ type: "collapse_group", graph: main, group: "g1", collapsed: true });
+  expect(actionsOf(mainOf(nested), "group:g1", [])).toEqual(["expand", "expand_all", "ungroup"]);
   expect(actionsOf(mainOf(editor), "group:none", [])).toEqual([]);
   expect(actionsOf(mainOf(editor), "none", [])).toEqual([]);
   expect(actionsOf(mainOf(collapsedLogin()), "group:g1", [])).toEqual(["expand", "ungroup"]);

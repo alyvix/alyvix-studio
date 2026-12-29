@@ -24,6 +24,7 @@ export function defaultShortcuts(mac: boolean) {
     add_node: "Tab",
     turn: "O",
     group: `${main}+G`,
+    group_inside: mac ? "Shift+Meta+G" : "Control+Shift+G",
     zoom_to_fit: "Home",
     zoom_to_selection: "F",
     align_left: "Shift+A",

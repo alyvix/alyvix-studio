@@ -3,7 +3,12 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import { TestcaseEditor, type GraphRef, type TestcaseModel } from "@alyvix/graph-model";
+import {
+  closedGroups,
+  TestcaseEditor,
+  type GraphRef,
+  type TestcaseModel,
+} from "@alyvix/graph-model";
 import { useTranslation } from "i18next-vue";
 import { computed, provide, ref, useId } from "vue";
 import { groupNodeId } from "../canvas/adapter.js";
@@ -51,9 +56,8 @@ provide(
   computed(() => {
     const view = props.model.graph(props.graph);
     const marks = new Map(props.differences);
-    for (const group of view?.groups ?? []) {
-      const collapsed = view?.layout?.groups?.[group.id]?.collapsed === true;
-      if (collapsed && group.nodes.some((node) => props.differences.has(node))) {
+    for (const { group, nodes } of view === undefined ? [] : closedGroups(view)) {
+      if (nodes.some((node) => props.differences.has(node))) {
         marks.set(groupNodeId(group.id), "changed");
       }
     }

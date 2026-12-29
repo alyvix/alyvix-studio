@@ -183,9 +183,9 @@ Studio sends, without its sentence about the review, because here changes go in 
 | `disconnect`           | Takes an edge away                                                                              |
 | `set_input`            | Says where a data input takes its value from                                                    |
 | `update_node`          | Changes the title, the config, the measure of a node                                            |
-| `add_group`            | Puts a named box around nodes                                                                   |
-| `remove_group`         | Takes the box away; its nodes stay                                                              |
-| `update_group`         | Changes the name, the nodes or the measure of a group                                           |
+| `add_group`            | Puts a named box around nodes, or around groups (`groups`): a group in a group                  |
+| `remove_group`         | Takes the box away; its nodes and the groups in it stay                                         |
+| `update_group`         | Changes the name, the nodes, the group it lies in (`parent`) or the measure of a group          |
 | `collapse_group`       | Draws a group as one node, or as its nodes again                                                |
 | `add_function`         | Adds a function with its entry and return nodes                                                 |
 | `remove_function`      | Takes a function away                                                                           |

@@ -4,7 +4,7 @@
 import { TestcaseEditor, TestcaseModel } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
 import { createTranslator } from "../i18n/index.js";
-import { groupNamesOf, groupsByNode, placeKey, placeName, spanName } from "./names.js";
+import { groupNamesOf, placeName, spanName } from "./names.js";
 
 const { t } = createTranslator();
 
@@ -63,38 +63,42 @@ test("every node of a group names its group, in an event graph and in a function
     },
     { type: "add_group", graph: fn1, group: { id: "g1", name: "Form" }, nodes: ["n7"] },
     { type: "add_group", graph: main, group: { id: "g1", name: "Menu" }, nodes: ["n8"] },
+    {
+      type: "add_group",
+      graph: main,
+      group: { id: "g2", name: "Page" },
+      nodes: [],
+      groups: ["g1"],
+    },
   );
   expect(made.ok).toBe(true);
-  const groups = groupsByNode(editor.model);
-  expect(groups.get(placeKey("fn1", "n7"))?.name).toBe("Form");
-  expect(groups.get(placeKey("main", "n8"))?.name).toBe("Menu");
-  expect(groups.get(placeKey("main", "n7"))).toBeUndefined();
 
-  // The spans of a run, as its list has them: what a node of a group calls is in the group too,
-  // and the span of a measured group names the group by itself.
-  const span = (depth: number, kind: "graph" | "node" | "group", graph: string, node?: string) => ({
+  // The spans of a run, as its list has them: a span has the groups around its node from the
+  // outermost one, what a node of a group calls is in those groups too, and the span of a
+  // measured group has the groups around that group.
+  const span = (depth: number, graph: string, place: { node?: string; group?: string } = {}) => ({
     depth,
-    kind,
     graph,
-    node,
-    name: kind === "group" ? "Measured" : "",
+    ...place,
   });
   const spans = [
-    span(0, "graph", "main"),
-    span(1, "node", "main", "n7"),
-    span(1, "node", "main", "n8"),
-    span(2, "node", "fn1", "n9"),
-    span(1, "group", "main"),
-    span(2, "node", "main", "n7"),
-    span(1, "node", "main", "n7"),
+    span(0, "main"),
+    span(1, "main", { node: "n3" }),
+    span(1, "main", { group: "g2" }),
+    span(2, "main", { group: "g1" }),
+    span(3, "main", { node: "n8" }),
+    span(4, "fn1", { node: "n9" }),
+    span(4, "fn1", { node: "n7" }),
+    span(1, "main", { node: "n8" }),
   ];
   expect(groupNamesOf(editor.model, spans)).toEqual([
     undefined,
     undefined,
-    "Menu",
-    "Menu",
     undefined,
-    "Measured",
-    undefined,
+    "Page",
+    "Page › Menu",
+    "Page › Menu",
+    "Page › Menu › Form",
+    "Page › Menu",
   ]);
 });

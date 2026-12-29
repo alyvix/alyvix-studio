@@ -76,10 +76,13 @@ const group = computed(() => {
     return props.nodes.length === 1 ? view.value?.group(collapsed) : undefined;
   }
   if (props.nodes.length === 1) return undefined;
+  // Every node of a group, also in the groups inside it: of two such groups, the outer one.
   const selected = new Set(props.nodes);
-  return view.value?.groups.find(
-    (one) => one.nodes.length === selected.size && one.nodes.every((id) => selected.has(id)),
-  );
+  const whole = (view.value?.groups ?? []).filter((one) => {
+    const inside = view.value?.nodesIn(one.id) ?? [];
+    return inside.length === selected.size && inside.every((id) => selected.has(id));
+  });
+  return whole.find((one) => !whole.some((other) => other.id === one.parent));
 });
 /** The function whose graph is on the canvas, shown while nothing is selected. */
 const definition = computed(() =>

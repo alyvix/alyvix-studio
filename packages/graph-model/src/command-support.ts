@@ -170,6 +170,14 @@ export function freeNodeId(
   return freeId("n", graph.nodes.length, (id) => taken(id) || !free(id));
 }
 
+/** The groups without the ones that have nothing in them, and so on for the groups around. */
+export function withoutEmpty(groups: readonly Group[]): Group[] {
+  const kept = groups.filter(
+    (group) => group.nodes.length > 0 || groups.some((other) => other.parent === group.id),
+  );
+  return kept.length === groups.length ? kept : withoutEmpty(kept);
+}
+
 export function without<Value>(
   record: Readonly<Record<string, Value>>,
   leftOut: (key: string) => boolean,

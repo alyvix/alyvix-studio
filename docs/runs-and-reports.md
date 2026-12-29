@@ -165,7 +165,9 @@ the video and the network log stay in the report file, and the runtime gives the
   of its nodes.
 - **Groups that open by themselves.** With "Open groups" (on at first) a closed group opens
   when the replay reaches one of its nodes and closes again when the replay leaves it (`unfold`
-  in `ReportView.vue`). The view remembers which groups the replay opened, by graph, and closes
+  in `ReportView.vue`). For a node in groups in groups, every closed group around it opens, from
+  the outermost one inwards, and the ones that the replay leaves close from the innermost one
+  outwards. The view remembers which groups the replay opened, by graph, and closes
   only those: a group that the user opened stays open. The canvas does the change as one
   movement (`unfold`, with `fold` and `glide` of `GraphCanvas.vue`): the group opens or closes
   around its middle as in the editor, then the boxes around it are drawn on their way to their
@@ -192,7 +194,8 @@ the video and the network log stay in the report file, and the runtime gives the
   inside a function are left out and its call is one step. The steps inside a group have a
   bracket over their blocks, with the name of the group as tooltip (`groupRuns` in
   `report/group-runs.ts`); a step inside a function belongs to the group of the node that
-  called the function.
+  called the function. Of groups in groups the line shows the outermost one only (`outermostOf`
+  in `ReportView.vue`): brackets in brackets would not be read on so small a line.
 - **An older report** has no `flow.jsonl`. The replay then goes through its measured nodes only,
   and the view says so.
 - Over 3000 steps the line shows no blocks, only the slider.
@@ -213,7 +216,10 @@ the video and the network log stay in the report file, and the runtime gives the
   list keeps it in view: it comes to the middle when it is at a border of the list or outside
   it. The measures made inside a group (of a node of the group, of the group itself, or of
   what a node of the group calls) stand on a bracket with the name of the group, in the room
-  under the boxes, so the list is no higher. **Vision** (`VisionList`,
+  under the boxes, so the list is no higher. A group in a group has a bracket of its own, named
+  with the groups around it from the outermost one, as "Shop › Login" (`groupChain` and
+  `chainName` in `app/names.ts`); the lists of the tabs Run and Measures name the groups of a
+  span in the same way (`groupNamesOf`). **Vision** (`VisionList`,
   `report/vision-report.ts`): each vision node that looks for something and that the run
   reached, in its order, found or not by how its span ended and by its attribute `found` (a
   search of a given picture ends well also with nothing found; never by the score, which the
@@ -241,10 +247,10 @@ sequenceDiagram
     participant ED as TestcaseEditor (copy of the report)
     RP->>RV: the marker starts for the next step (travel.to)
     RV->>RV: follow(step): one step at a time, the last one asked
-    RV->>RV: unfold(step): the group of the node, the groups opened before
+    RV->>RV: unfold(step): the groups around the node, the groups opened before
     RV->>GC: unfold(left, entered, TRAVEL_MS / speed)
     GC->>GC: fold(changes) starts with land(): boxes still on their way are put down
-    loop each group to close, then the one to open
+    loop each group to close, then each one to open
         GC->>ED: adjust(collapse_group, move_nodes) by toggle
         ED-->>GC: the graph with the last places
     end
@@ -254,8 +260,8 @@ sequenceDiagram
 ```
 
 The replay asks for a step when the marker starts towards it. The view closes the groups that
-the replay opened and has left, and opens the closed group of the node, in one call of the
-canvas. The canvas changes the copy of the test case at once and then only draws the movement,
+the replay opened and has left, and opens the closed groups around the node, in one call of
+the canvas. The canvas changes the copy of the test case at once and then only draws the movement,
 so a step that comes during the movement finds the last places.
 
 ## Debugging a test case

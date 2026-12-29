@@ -1191,13 +1191,18 @@ describe("groups and functions", () => {
       .toContain("Start");
     expect(await countOf(page, '[data-test="group-properties"]')).toBe(0);
 
-    // A node that is in a group has nothing to be grouped with: the key does nothing, and the
-    // menu has no entry for it.
-    await page.click(title("n2"));
+    // Every node of a group has nothing to be grouped with: the key does nothing, and the menu
+    // offers only a new group around the group.
+    await page.click(name("g1"));
     await page.keyboard.press(`${MAIN}+g`);
     await page.click(title("n2"), { button: "right" });
-    await page.waitForSelector(menuItem("turn"));
-    expect(await countOf(page, `${menuItem("group")}, ${menuItem("join_group")}`)).toBe(0);
+    await page.waitForSelector(menuItem("wrap_groups"));
+    expect(
+      await countOf(
+        page,
+        ["group", "join_group", "nest_group", "subgroup"].map(menuItem).join(", "),
+      ),
+    ).toBe(0);
     await page.keyboard.press("Escape");
     expect(Object.keys((await graph(page)).groups)).toEqual(["g1", "g2"]);
     expect(await page.evaluate(() => window.canvasTest?.refusals.length)).toBe(0);
@@ -1212,6 +1217,139 @@ describe("groups and functions", () => {
     await page.click(title("n1"), { button: "right" });
     await page.click(menuItem("group"));
     await page.waitForSelector(frame("g2"));
+    expect(started.errors).toEqual([]);
+  });
+
+  /** Whether the boxes of two elements share a part of the page. */
+  async function overlapping(one: string, other: string): Promise<boolean> {
+    const [a, b] = [await page.locator(one).boundingBox(), await page.locator(other).boundingBox()];
+    if (a === null || b === null) throw new Error("an element is not on the page");
+    return (
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    );
+  }
+
+  test("a node of a group becomes a group inside it, and Alt with a double click closes and opens both", async () => {
+    // Fill (n3) is one of the two nodes of Login (g1): the menu names that group.
+    await page.click(title("n3"));
+    await page.click(title("n3"), { button: "right" });
+    await page.waitForSelector(menuItem("nest_group"));
+    expect(await page.textContent(menuItem("nest_group"))).toContain("Group inside Login");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press(`${MAIN}+Shift+g`);
+    await page.waitForSelector(frame("g2"));
+    expect((await graph(page)).groups).toEqual({
+      g1: { nodes: ["n2"], collapsed: false },
+      g2: { nodes: ["n3"], parent: "g1", collapsed: false },
+    });
+    // The frame of Login is around the new frame, which made room: it lies on no other node.
+    await expect.poll(() => outside("g1", frame("g2"))).toBeLessThanOrEqual(0);
+    await expect.poll(() => overlapping(frame("g2"), node("n2"))).toBe(false);
+
+    // With Alt, the group closes with the group inside it.
+    await page.dblclick(name("g1"), { modifiers: ["Alt"] });
+    await page.waitForSelector(node("group:g1"));
+    expect((await graph(page)).groups).toMatchObject({
+      g1: { collapsed: true },
+      g2: { collapsed: true },
+    });
+    // Without Alt only the outer group opens: the one inside is still one node.
+    await page.dblclick(title("group:g1"));
+    await page.waitForSelector(node("group:g2"));
+    expect(await countOf(page, frame("g1"))).toBe(1);
+    expect(await countOf(page, node("n3"))).toBe(0);
+
+    await page.dblclick(name("g1"));
+    await page.waitForSelector(node("group:g1"));
+    await page.dblclick(title("group:g1"), { modifiers: ["Alt"] });
+    await page.waitForSelector(node("n3"));
+    expect((await graph(page)).groups).toMatchObject({
+      g1: { collapsed: false },
+      g2: { collapsed: false },
+    });
+    // One undo takes back the whole step: both groups are closed again.
+    await page.evaluate(() => window.canvasTest?.undo());
+    await expect
+      .poll(async () => Object.values((await graph(page)).groups).map((each) => each.collapsed))
+      .toEqual([true, true]);
+    // The menu of a group with groups inside has both ways to open it.
+    await page.click(title("group:g1"), { button: "right" });
+    await page.waitForSelector(menuItem("expand_all"));
+    expect(await countOf(page, menuItem("expand"))).toBe(1);
+    await page.click(menuItem("expand_all"));
+    await page.waitForSelector(node("n3"));
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a whole group and a node become a group around both, or the node a group inside it", async () => {
+    await page.click(name("g1"));
+    await page.click(title("n1"), { modifiers: [MAIN] });
+    await page.click(title("n1"), { button: "right" });
+    await page.waitForSelector(menuItem("wrap_groups"));
+    // Each key is shown next to the one entry that it does.
+    expect(await page.textContent(menuItem("join_group"))).toContain("Add to the group Login");
+    expect(await countOf(page, `${menuItem("subgroup")} kbd`)).toBe(1);
+    expect(await countOf(page, `${menuItem("wrap_groups")} kbd`)).toBe(0);
+    await page.click(menuItem("wrap_groups"));
+    await page.waitForSelector(frame("g2"));
+    expect((await graph(page)).groups).toEqual({
+      g1: { nodes: ["n2", "n3"], parent: "g2", collapsed: false },
+      g2: { nodes: ["n1"], collapsed: false },
+    });
+    await expect.poll(() => outside("g2", frame("g1"))).toBeLessThanOrEqual(0);
+
+    // Ungrouped, the outer group gives what it holds back to the graph.
+    await page.click(name("g2"), { button: "right" });
+    await page.click(menuItem("ungroup"));
+    await expect
+      .poll(async () => (await graph(page)).groups)
+      .toEqual({ g1: { nodes: ["n2", "n3"], collapsed: false } });
+
+    // The key of a group in a group makes a group of the node inside the group.
+    await page.click(name("g1"));
+    await page.click(title("n1"), { modifiers: [MAIN] });
+    await page.keyboard.press(`${MAIN}+Shift+g`);
+    await page.waitForSelector(frame("g2"));
+    expect((await graph(page)).groups).toEqual({
+      g1: { nodes: ["n2", "n3"], collapsed: false },
+      g2: { nodes: ["n1"], parent: "g1", collapsed: false },
+    });
+    expect(started.errors).toEqual([]);
+  });
+
+  test("the wheel moves the canvas, with Control it zooms, and the middle button moves it from a group", async () => {
+    const view = async () => {
+      const at = await page.evaluate(() => window.canvasTest?.viewport());
+      if (at === undefined) throw new Error("no canvas");
+      return at;
+    };
+    const place = await emptyPlaceOf("g1");
+    await page.mouse.move(place.x, place.y);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(view).toEqual({ x: 300, y: 0, zoom: 1 });
+    // On macOS the system itself turns Shift and the wheel into a move to the side.
+    if (process.platform !== "darwin") {
+      await page.keyboard.down("Shift");
+      await page.mouse.wheel(0, 100);
+      await page.keyboard.up("Shift");
+      await expect.poll(view).toEqual({ x: 200, y: 0, zoom: 1 });
+    }
+    await page.keyboard.down(MAIN);
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up(MAIN);
+    await expect.poll(async () => (await view()).zoom).toBeGreaterThan(1);
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
+
+    // The middle button moves the canvas also from the empty area of a group; the left one
+    // moves the group.
+    const before = (await graph(page)).nodes;
+    const from = await emptyPlaceOf("g1");
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(from.x + 50, from.y + 30, { steps: 4 });
+    await page.mouse.up({ button: "middle" });
+    await expect.poll(view).toEqual({ x: 350, y: 130, zoom: 1 });
+    expect((await graph(page)).nodes).toEqual(before);
     expect(started.errors).toEqual([]);
   });
 

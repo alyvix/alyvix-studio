@@ -786,12 +786,19 @@ export const specSchemas: readonly Schema[] = [
       },
       group: {
         description:
-          "A named box around nodes of one graph. It does not change the execution. Groups are not nested in format 1.",
+          "A named box around nodes and other groups of one graph. It does not change the execution.",
         type: "object",
         properties: {
           id: { $ref: "common.schema.json#/$defs/identifier" },
           name: { type: "string", minLength: 1, maxLength: 200 },
+          parent: {
+            description:
+              "The group of the same graph that this group lies in. Missing: the group lies in no other group.",
+            $ref: "common.schema.json#/$defs/identifier",
+          },
           nodes: {
+            description:
+              "The nodes that lie in the group itself, not those of the groups inside it. It may be empty.",
             type: "array",
             items: { $ref: "common.schema.json#/$defs/identifier" },
             uniqueItems: true,
@@ -799,7 +806,7 @@ export const specSchemas: readonly Schema[] = [
           measure: { $ref: "common.schema.json#/$defs/measureSettings" },
           budget_ms: {
             description:
-              "Time budget of the whole group; each node inside gets what is left of it.",
+              "Time budget of the whole group; each node inside, also in a group inside it, gets what is left of it.",
             type: "integer",
             minimum: 0,
           },
@@ -875,6 +882,17 @@ export const specSchemas: readonly Schema[] = [
         description: "Direction of the execution flow: top to bottom, or left to right.",
         enum: ["vertical", "horizontal"],
       },
+      held: {
+        description: "Pixels for each side of a group. A side without a number has none.",
+        type: "object",
+        properties: {
+          left: { type: "number", exclusiveMinimum: 0 },
+          top: { type: "number", exclusiveMinimum: 0 },
+          right: { type: "number", exclusiveMinimum: 0 },
+          bottom: { type: "number", exclusiveMinimum: 0 },
+        },
+        additionalProperties: false,
+      },
       graphLayout: {
         type: "object",
         properties: {
@@ -924,14 +942,13 @@ export const specSchemas: readonly Schema[] = [
                 held: {
                   description:
                     "Only while the group is collapsed. When it closed, the boxes on a side of it came closer; where a box that did not move was in their way, they stayed behind by this many pixels. Opening the group pushes them that much less far, so they end where they were.",
-                  type: "object",
-                  properties: {
-                    left: { type: "number", exclusiveMinimum: 0 },
-                    top: { type: "number", exclusiveMinimum: 0 },
-                    right: { type: "number", exclusiveMinimum: 0 },
-                    bottom: { type: "number", exclusiveMinimum: 0 },
-                  },
-                  additionalProperties: false,
+                  $ref: "#/$defs/held",
+                },
+                held_around: {
+                  description:
+                    "Only while the group is collapsed. What held is for the group itself, each item is for one group around it, from the nearest one outwards: how far the boxes on each side of that group stayed behind when this group closed.",
+                  type: "array",
+                  items: { $ref: "#/$defs/held" },
                 },
               },
               required: ["collapsed"],

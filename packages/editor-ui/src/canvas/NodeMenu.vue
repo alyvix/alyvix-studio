@@ -76,7 +76,9 @@ function focusLeft(event: FocusEvent): void {
         @click="emit('choose', item.id)"
       >
         <span>{{ item.label }}</span>
-        <kbd v-if="item.key !== undefined">{{ shownKey(item.key) }}</kbd>
+        <kbd v-if="(item.key ?? item.hint) !== undefined">
+          {{ shownKey(item.key ?? item.hint ?? "") }}
+        </kbd>
       </button>
     </li>
   </ul>

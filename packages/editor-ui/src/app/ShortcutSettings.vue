@@ -34,6 +34,7 @@ const labels: Record<ShortcutAction, string> = {
   add_node: t("shortcuts.add_node"),
   turn: t("shortcuts.turn"),
   group: t("shortcuts.group"),
+  group_inside: t("shortcuts.group_inside"),
   zoom_to_fit: t("shortcuts.zoom_to_fit"),
   zoom_to_selection: t("shortcuts.zoom_to_selection"),
   align_left: t("shortcuts.align_left"),

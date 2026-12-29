@@ -5,7 +5,13 @@
 // the name of its tab, and a node the name of its block on the canvas.
 
 import type { TFunction } from "i18next";
-import { nodeName, type GraphRef, type Group, type TestcaseModel } from "@alyvix/graph-model";
+import {
+  nodeName,
+  type GraphRef,
+  type GraphView,
+  type Group,
+  type TestcaseModel,
+} from "@alyvix/graph-model";
 import type { RunSpan } from "./run-record.js";
 import { graphOfProblem } from "./testcase-file.js";
 
@@ -45,36 +51,42 @@ export function placeKey(graph: string, id: string): string {
   return `${graph}\u0000${id}`;
 }
 
-/** The group of every node of a test case that is in one, by the place of the node (`placeKey`). */
-export function groupsByNode(model: TestcaseModel): Map<string, Group> {
-  const found = new Map<string, Group>();
-  for (const graph of model.graphs) {
-    for (const group of graph.groups) {
-      for (const node of group.nodes) found.set(placeKey(graph.ref.id, node), group);
-    }
-  }
-  return found;
+/** A group with the groups around it, from the outermost one: the group itself is the last. */
+export function groupChain(view: GraphView, group: Group): Group[] {
+  return [...view.groupsAround(group.id).reverse(), group];
+}
+
+/** The name of a group in a list, with the names of the groups around it: `Page › Login`. */
+export function chainName(names: readonly string[]): string {
+  return names.join(" › ");
 }
 
 /**
- * For each span of a run, in the order they began, the name of the group it was made in: the
- * group of its node, or of what it is inside (a measured group, a call of a function from a node
- * of a group). Undefined outside a group, and for the span of a group itself, which has that name.
+ * For each span of a run, in the order they began, the groups it was made in, as one name from
+ * the outermost group: the groups of its node, after those of what it is inside (a call of a
+ * function from a node of a group). The span of a group has the groups around that group.
+ * Undefined outside every group.
  */
 export function groupNamesOf(
   model: TestcaseModel,
-  spans: readonly Pick<RunSpan, "depth" | "kind" | "name" | "graph" | "node">[],
+  spans: readonly Pick<RunSpan, "depth" | "graph" | "node" | "group">[],
 ): (string | undefined)[] {
-  const byNode = groupsByNode(model);
-  // The spans above one are the last of each depth before it.
-  const above: (string | undefined)[] = [];
-  return spans.map(({ depth, kind, name, graph, node }) => {
-    const around = depth > 0 ? above[depth - 1] : undefined;
+  // The spans above one are the last of each depth before it. Each has the names for the spans
+  // of its own graph (`base`) and for what it calls in another graph (`inside`).
+  const above: { graph: string | undefined; base: string[]; inside: string[] }[] = [];
+  return spans.map(({ depth, graph, node, group }) => {
+    const parent = depth > 0 ? above[depth - 1] : undefined;
+    const base = parent === undefined ? [] : parent.graph === graph ? parent.base : parent.inside;
+    const ref = graph === undefined ? undefined : graphOfProblem({ graph }, model);
+    const view = ref === undefined ? undefined : model.graph(ref);
+    const home = node === undefined ? view?.group(group ?? "") : view?.groupOfNode(node);
     const own =
-      graph === undefined || node === undefined
-        ? undefined
-        : byNode.get(placeKey(graph, node))?.name;
-    above[depth] = around ?? own ?? (kind === "group" ? name : undefined);
-    return around ?? own;
+      view === undefined || home === undefined
+        ? []
+        : groupChain(view, home).map((each) => each.name);
+    const inside = [...base, ...own];
+    above[depth] = { graph, base, inside };
+    const shown = node === undefined && home !== undefined ? inside.slice(0, -1) : inside;
+    return shown.length === 0 ? undefined : chainName(shown);
   });
 }

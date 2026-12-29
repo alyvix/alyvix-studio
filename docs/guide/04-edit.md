@@ -68,10 +68,11 @@ Right-click a node to see what you can do with it, or with all the selected node
   are in a group already, the entry is **Add to the group**: the other nodes go into that group.
   When the selected nodes are in different groups, it is **Merge the groups**: the groups become
   one, named after all of them (for example "Login + Search"), with the measure and the time
-  budget of the first of them that has one. You can type a better name afterwards. The entry is
-  not shown when there is nothing to group: for nodes that are all in the same group. A
+  budget of the first of them that has one. You can type a better name afterwards. A
   collapsed group that takes nodes in stays collapsed, at the same place: open it to see the new
   nodes next to the others.
+- **Group inside …**, **Add as a group inside …**, **New group around the selection**: make a
+  group in a group. See [Groups in groups](#groups-in-groups).
 - **Create a function**: moves the selected nodes into a function, and puts one node that calls
   it in their place. Use a function for steps you need in several places.
 - **Record from here**: see [chapter 3](03-record.md#record-from-a-node).
@@ -98,12 +99,40 @@ The name of a group and the empty part of its box, where no node is, do the same
 - **Double-click** collapses the group into one node; a double click on that node opens it again.
 - **Right-click** opens the menu of the group, with **Collapse the group** and **Ungroup**.
 
+A new group makes room for its frame: the nodes right next to it move a little away, so that the
+frame covers none of them.
+
 A collapsed group is smaller than an open one, and it lies in the middle of the place that the
 open group takes. So that an open group covers nothing and a collapsed one leaves no hole, the
 nodes and the groups on every side of it follow its border: they come closer when you collapse
 the group, and go back to their places when you open it. One undo takes back the group and its
 neighbours together. When you collapse a large group while you look at one end of it, the canvas
 follows the collapsed group, so that it stays in view.
+
+### Groups in groups
+
+A group can lie in another group. For example, the nodes of a web page are a group, and the
+nodes of the login form of that page are a group inside it.
+
+| You select                                         | Control+G, or the first entry      | Control+Shift+G, or the second entry                                    |
+| -------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------- |
+| Some nodes of one group                            | The same as Control+Shift+G        | **Group inside …**: the nodes become a group inside their group         |
+| A group and nodes outside it                       | **Add to the group**: as before    | **Add as a group inside …**: the nodes become a group inside that group |
+| A whole group (click its name) and nodes or groups | **Add to the group**, when it fits | **New group around the selection**: a new group around all of them      |
+
+When the menu shows two ways to make a group in a group, Control+Shift+G does the first of them,
+and the menu shows the key only next to that one.
+
+A group in a group closes and opens as any other group, and the groups around it grow and shrink
+with it:
+
+- **Double-click** closes or opens one group. The groups inside it stay as they are: a closed
+  one is still closed when you open the group around it.
+- **Alt+double-click** (Option on macOS) closes a group with every group inside it, or opens a
+  closed group with every group inside it. The menu of the group has the same as **Collapse with
+  the groups inside** and **Expand with the groups inside**.
+- **Ungroup** takes away one group only: its nodes and the groups inside it now lie in the group
+  around it.
 
 A group has no pins of its own. Collapsed, it shows the pins of its nodes that are connected to
 nodes outside the group. The dot at the left of its name is its breakpoint (see

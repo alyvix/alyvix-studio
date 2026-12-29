@@ -16,22 +16,34 @@ key in **Settings**, section **Keyboard shortcuts** (see [chapter 10](10-setting
 
 ## The canvas
 
-| Key                  | What it does                                                                           |
-| -------------------- | -------------------------------------------------------------------------------------- |
-| Tab                  | Add a node: opens the search menu                                                      |
-| Delete, Backspace    | Delete the selected nodes                                                              |
-| Control+C, Control+X | Copy or cut the selected nodes                                                         |
-| Control+V            | Paste nodes                                                                            |
-| O                    | Turn the selected nodes                                                                |
-| Control+G            | Group the selected nodes, add them to the group of some of them, or merge their groups |
-| Home                 | Show the whole graph                                                                   |
-| F                    | Show the selected nodes                                                                |
-| Shift+T              | Tidy up: lay out the selected nodes, or the whole graph                                |
-| Shift+A, Shift+D     | Align left, align right                                                                |
-| Shift+W, Shift+S     | Align top, align bottom                                                                |
-| Shift+C, Shift+M     | Align centers on a vertical line, middles on a horizontal line                         |
-| Shift+H, Shift+V     | Spread horizontally, spread vertically                                                 |
-| Shift+F10            | Open the menu of the selected node                                                     |
+| Key                  | What it does                                                                                         |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| Tab                  | Add a node: opens the search menu                                                                    |
+| Delete, Backspace    | Delete the selected nodes                                                                            |
+| Control+C, Control+X | Copy or cut the selected nodes                                                                       |
+| Control+V            | Paste nodes                                                                                          |
+| O                    | Turn the selected nodes                                                                              |
+| Control+G            | Group the selected nodes, add them to the group of some of them, or merge their groups               |
+| Control+Shift+G      | Make a group in a group: from nodes of one group, from nodes next to a group, or around whole groups |
+| Home                 | Show the whole graph                                                                                 |
+| F                    | Show the selected nodes                                                                              |
+| Shift+T              | Tidy up: lay out the selected nodes, or the whole graph                                              |
+| Shift+A, Shift+D     | Align left, align right                                                                              |
+| Shift+W, Shift+S     | Align top, align bottom                                                                              |
+| Shift+C, Shift+M     | Align centers on a vertical line, middles on a horizontal line                                       |
+| Shift+H, Shift+V     | Spread horizontally, spread vertically                                                               |
+| Shift+F10            | Open the menu of the selected node                                                                   |
+
+## The mouse on the canvas
+
+| Mouse                               | What it does                                          |
+| ----------------------------------- | ----------------------------------------------------- |
+| Wheel, or two fingers on a trackpad | Move the canvas up and down                           |
+| Shift+wheel                         | Move the canvas left and right                        |
+| Control+wheel, or a pinch           | Zoom in and out                                       |
+| Drag with the middle button         | Move the canvas, also from a node or a group          |
+| Double-click a group                | Collapse or open the group                            |
+| Alt+double-click a group            | Collapse or open the group with every group inside it |
 
 ## A debug run
 

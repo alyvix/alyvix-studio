@@ -243,7 +243,7 @@ export interface Edge {
   to: PinReference;
 }
 /**
- * A named box around nodes of one graph. It does not change the execution. Groups are not nested in format 1.
+ * A named box around nodes and other groups of one graph. It does not change the execution.
  */
 export interface Group {
   /**
@@ -252,12 +252,18 @@ export interface Group {
   id: string;
   name: string;
   /**
+   * Id of a node, pin, group, function, variable, parameter or screenshot.
+   */
+  parent?: string;
+  /**
+   * The nodes that lie in the group itself, not those of the groups inside it. It may be empty.
+   *
    * Items: Id of a node, pin, group, function, variable, parameter or screenshot.
    */
   nodes: string[];
   measure?: MeasureSettings;
   /**
-   * Time budget of the whole group; each node inside gets what is left of it.
+   * Time budget of the whole group; each node inside, also in a group inside it, gets what is left of it.
    */
   budget_ms?: number;
 }
@@ -350,17 +356,31 @@ export interface GraphLayout {
     [k: string]: {
       collapsed: boolean;
       color?: string;
+      held?: Held;
       /**
-       * Only while the group is collapsed. When it closed, the boxes on a side of it came closer; where a box that did not move was in their way, they stayed behind by this many pixels. Opening the group pushes them that much less far, so they end where they were.
+       * Only while the group is collapsed. What held is for the group itself, each item is for one group around it, from the nearest one outwards: how far the boxes on each side of that group stayed behind when this group closed.
        */
-      held?: {
-        left?: number;
-        top?: number;
-        right?: number;
-        bottom?: number;
-      };
+      held_around?: Held1[];
     };
   };
+}
+/**
+ * Only while the group is collapsed. When it closed, the boxes on a side of it came closer; where a box that did not move was in their way, they stayed behind by this many pixels. Opening the group pushes them that much less far, so they end where they were.
+ */
+export interface Held {
+  left?: number;
+  top?: number;
+  right?: number;
+  bottom?: number;
+}
+/**
+ * Pixels for each side of a group. A side without a number has none.
+ */
+export interface Held1 {
+  left?: number;
+  top?: number;
+  right?: number;
+  bottom?: number;
 }
 
 /**

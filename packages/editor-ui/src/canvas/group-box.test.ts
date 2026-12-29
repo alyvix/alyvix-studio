@@ -3,7 +3,7 @@
 
 import { expect, test } from "vitest";
 import type { Box } from "./arrange.js";
-import { centred, FRAME_PADDING, FRAME_TITLE, frameAround, shifts } from "./group-box.js";
+import { centred, FRAME_PADDING, FRAME_TITLE, frameAround, roomFor, shifts } from "./group-box.js";
 
 const box = (id: string, x: number, y: number, width = 100, height = 50): Box => ({
   id,
@@ -107,4 +107,26 @@ test("boxes that come closer stop before a box that does not move, and opening t
   // A box that the user moved nearer than that is pushed as far as the edge goes.
   const nearer = [box("next", 250, 380)];
   expect(moved(closed, open, nearer, closing.held)).toEqual({ next: { x: 100, y: 0 } });
+});
+
+test("a new frame makes room only where its border lies on a box", () => {
+  // Three boxes in a column that touch each other; the frame is around the middle one.
+  const column = [box("above", 0, 0, 100, 100), box("below", 0, 200, 100, 100)];
+  const frame = frameAround([{ x: 0, y: 100, width: 100, height: 100 }]);
+  if (frame === undefined) throw new Error("no frame");
+  expect(Object.fromEntries(roomFor(frame, [column]))).toEqual({
+    above: { x: 0, y: -(FRAME_PADDING + FRAME_TITLE) },
+    below: { x: 0, y: FRAME_PADDING },
+  });
+  // A box with room for the frame stays, and so does one that reaches under the nodes.
+  expect(roomFor(frame, [[box("far", 0, 300), box("under", 50, 150)]]).size).toBe(0);
+
+  // In a group: the box next to the new group in it moves, and the group around is larger by
+  // that and by the new frame, so the box above that group moves away from its border too.
+  // `above` ends where the new frame begins.
+  const levels = [[box("below", 0, 200, 100, 100)], [box("above", 0, frame.y - 100, 100, 100)]];
+  expect(Object.fromEntries(roomFor(frame, levels))).toEqual({
+    below: { x: 0, y: FRAME_PADDING },
+    above: { x: 0, y: -(FRAME_PADDING + FRAME_TITLE) },
+  });
 });

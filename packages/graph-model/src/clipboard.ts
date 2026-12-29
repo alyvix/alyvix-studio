@@ -6,7 +6,7 @@
 // another window or from another program, so every part of it is checked against its part of the
 // schema before it becomes a command.
 
-import { canBeAdded, freeNodeId, isGraphEntry } from "./command-support.js";
+import { canBeAdded, freeId, freeNodeId, isGraphEntry } from "./command-support.js";
 import type { Command, CommandOptions, Position } from "./commands.js";
 import { partIssues, type DocumentPart } from "./documents.js";
 import type { Edge, GraphLayout, Group, Node } from "./generated/spec-types.js";
@@ -55,7 +55,7 @@ export function copyNodes(
       [...copied].flatMap((id) => (Object.hasOwn(places, id) ? [[id, places[id]]] : [])),
     ),
     edges: graph.edges.filter((edge) => copied.has(edge.from[0]) && copied.has(edge.to[0])),
-    groups: graph.groups.filter((group) => group.nodes.every((id) => copied.has(id))),
+    groups: copiedGroups(graph, copied),
     code: Object.fromEntries(
       [...copied].flatMap((id) => {
         const text = codeOf?.(id);
@@ -163,14 +163,52 @@ export function pasteCommands(
     if (source === undefined || target === undefined) continue;
     commands.push({ type: "connect", graph: ref, from: [source, from[1]], to: [target, to[1]] });
   }
-  for (const group of clip.groups) {
+  // A group gets a new id, and its nodes are the pasted ones. A group is made after the groups
+  // inside it, which it takes in.
+  const takenGroups = new Set(graph.groups.map((group) => group.id));
+  const groupIds = new Map<string, string>();
+  for (const group of innermostFirst(clip.groups)) {
     const pasted = group.nodes.flatMap((member) => ids.get(member) ?? []);
-    if (pasted.length === 0) continue;
-    const copy: Partial<Group> & Pick<Group, "name"> = { ...group };
-    // The group gets a new id, and its nodes are the pasted ones.
-    delete copy.id;
+    const inside = clip.groups.flatMap((other) =>
+      other.parent === group.id ? (groupIds.get(other.id) ?? []) : [],
+    );
+    if (pasted.length + inside.length === 0) continue;
+    const id = freeId("g", takenGroups.size, (other) => takenGroups.has(other));
+    takenGroups.add(id);
+    groupIds.set(group.id, id);
+    const copy: Partial<Group> & Pick<Group, "name"> = { ...group, id };
     delete copy.nodes;
-    commands.push({ type: "add_group", graph: ref, group: copy, nodes: pasted });
+    delete copy.parent;
+    commands.push({ type: "add_group", graph: ref, group: copy, nodes: pasted, groups: inside });
   }
   return commands;
+}
+
+/** The groups that come along with copied nodes: the ones with everything inside them copied. */
+function copiedGroups(graph: GraphView, copied: ReadonlySet<string>): Group[] {
+  const whole = graph.groups.filter(({ id }) =>
+    graph.nodesIn(id).every((node) => copied.has(node)),
+  );
+  return whole.map((group) => {
+    if (group.parent === undefined || whole.some(({ id }) => id === group.parent)) return group;
+    // The group around it stays behind.
+    const top = { ...group };
+    delete top.parent;
+    return top;
+  });
+}
+
+/** Groups in an order where each one comes after the groups inside it. */
+function innermostFirst(groups: readonly Group[]): Group[] {
+  const depthOf = (group: Group): number => {
+    const seen = new Set<string>();
+    // A text from somewhere else can name groups in a circle: the count stops there.
+    for (let at: Group | undefined = group; at !== undefined && !seen.has(at.id);) {
+      seen.add(at.id);
+      const parent: string | undefined = at.parent;
+      at = groups.find(({ id }) => id === parent);
+    }
+    return seen.size;
+  };
+  return [...groups].sort((one, other) => depthOf(other) - depthOf(one));
 }

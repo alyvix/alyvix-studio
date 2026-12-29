@@ -10,8 +10,10 @@ import {
   calledFunction,
   checkConnection,
   collapsedGroups,
+  isCollapsed,
   isGraphEntry,
   nodeName,
+  openGroups,
   parseDataType,
   type BuiltinNodeType,
   type CollapsedGroup,
@@ -37,6 +39,8 @@ import type {
 } from "@xyflow/vue";
 import { inlineLiteral, type InlineLiteral } from "../properties/editors.js";
 import { hiddenPins } from "../vision/components.js";
+import type { FrameContent, Rect } from "./group-box.js";
+import { groupings, type Grouping } from "./grouping.js";
 
 /** The node type that the canvas registers its node component under. */
 export const NODE_TYPE = "testcase-node";
@@ -56,9 +60,56 @@ export function groupOf(canvasNode: string): string | undefined {
   return canvasNode.startsWith(GROUP_PREFIX) ? canvasNode.slice(GROUP_PREFIX.length) : undefined;
 }
 
-/** The nodes of the test case behind nodes of the canvas: a collapsed group stands for its own. */
+/**
+ * The nodes of the test case behind nodes of the canvas: a collapsed group stands for every node
+ * inside it.
+ */
 export function nodesBehind(graph: GraphView, boxes: readonly string[]): string[] {
-  return boxes.flatMap((id) => graph.group(groupOf(id) ?? "")?.nodes ?? [id]);
+  return boxes.flatMap((id) => {
+    const group = graph.group(groupOf(id) ?? "");
+    return group === undefined ? [id] : graph.nodesIn(group.id);
+  });
+}
+
+/**
+ * The nodes of the canvas that an open group can have inside it: its nodes at any depth, and
+ * each group inside it as the one node that it is drawn as while it is collapsed.
+ */
+export function boxesInside(graph: GraphView, group: string): Set<string> {
+  return new Set([
+    ...graph.nodesIn(group),
+    ...graph.groupsInside(group).map(({ id }) => groupNodeId(id)),
+  ]);
+}
+
+/**
+ * The open group that a node of the canvas lies in itself; undefined for one that lies in no
+ * group.
+ */
+export function homeOf(graph: GraphView, canvasNode: string): string | undefined {
+  const group = groupOf(canvasNode);
+  return group === undefined ? graph.groupOfNode(canvasNode)?.id : graph.group(group)?.parent;
+}
+
+/**
+ * What the frame of each open group is drawn around (`framesOf`). `boxOf` gives the box of a
+ * node of the canvas; a node without one is left out.
+ */
+export function frameContents(
+  graph: GraphView,
+  boxOf: (canvasNode: string) => Rect | undefined,
+): FrameContent[] {
+  return openGroups(graph).map((group) => {
+    const inside = graph.groupsIn(group.id);
+    const closed = inside.filter(({ id }) => isCollapsed(graph, id));
+    return {
+      id: group.id,
+      boxes: [...group.nodes, ...closed.map(({ id }) => groupNodeId(id))].flatMap(
+        (id) => boxOf(id) ?? [],
+      ),
+      groups: inside.filter((each) => !closed.includes(each)).map(({ id }) => id),
+    };
+  });
 }
 
 export const COMMENT_TYPE: BuiltinNodeType = "flow.comment";
@@ -69,69 +120,15 @@ export const REROUTE_TYPES: ReadonlySet<string> = new Set([REROUTE, REROUTE_EXEC
 /** The size of a comment box that the user has not resized yet. */
 const COMMENT_SIZE = { width: 240, height: 120 };
 
-/**
- * What Group does with nodes. None of them is in a group: they get a new one. Some are in one
- * group: it takes the others. They are in several groups: these become one.
- */
-export type Grouping = "group" | "join_group" | "merge_groups";
-
-/** The groups that nodes are in, in the order of the nodes. */
-export function groupsOf(graph: GraphView, nodes: readonly string[]): Group[] {
-  const found = nodes.flatMap((id) => graph.groups.find((group) => group.nodes.includes(id)) ?? []);
-  return [...new Set(found)];
-}
-
-/** What Group does with these nodes; undefined when there is nothing for it to do. */
-export function groupingOf(graph: GraphView, nodes: readonly string[]): Grouping | undefined {
-  const [first, ...others] = groupsOf(graph, nodes);
-  if (first === undefined) return nodes.length > 0 ? "group" : undefined;
-  if (others.length > 0) return "merge_groups";
-  return nodes.every((id) => first.nodes.includes(id)) ? undefined : "join_group";
-}
-
-/** The nodes that Group puts into one group: these nodes, and the other nodes of their groups. */
-export function gathered(graph: GraphView, nodes: readonly string[]): string[] {
-  return [...new Set([...groupsOf(graph, nodes).flatMap((group) => group.nodes), ...nodes])];
-}
-
-/**
- * The commands of Group for these nodes, to run as one step. Groups are not nested, so the nodes
- * end up in one group: a new one called `name`, or the first group among them. When that group
- * takes other groups in, its name is their names one after the other, which the user can change
- * afterwards, and it has the measure and the time budget of the first of them that has one.
- */
-export function groupCommands(graph: GraphView, nodes: readonly string[], name: string): Command[] {
-  const groups = groupsOf(graph, nodes);
-  const [first, ...others] = groups;
-  if (first === undefined) {
-    return [{ type: "add_group", graph: graph.ref, group: { name }, nodes }];
-  }
-  const members = gathered(graph, nodes);
-  const measure = groups.find((group) => group.measure !== undefined)?.measure;
-  const budget = groups.find((group) => group.budget_ms !== undefined)?.budget_ms;
-  return [
-    ...others.map(({ id }): Command => ({ type: "remove_group", graph: graph.ref, group: id })),
-    {
-      type: "update_group",
-      graph: graph.ref,
-      group: first.id,
-      changes: {
-        nodes: members,
-        ...(others.length > 0 ? { name: groups.map((group) => group.name).join(" + ") } : {}),
-        ...(measure === undefined ? {} : { measure }),
-        ...(budget === undefined ? {} : { budget_ms: budget }),
-      },
-    },
-  ];
-}
-
 /** What the context menu of a node or of a group can do. */
 export type CanvasAction =
   | "turn"
   | Grouping
   | "ungroup"
   | "collapse"
+  | "collapse_all"
   | "expand"
+  | "expand_all"
   | "create_function"
   | "open_function"
   | "expand_function";
@@ -146,20 +143,22 @@ export function actionsOf(
   target: string,
   nodes: readonly string[],
 ): CanvasAction[] {
-  const grouping = groupingOf(graph, nodes);
+  const grouping = groupings(graph, nodes).map(({ action }) => action);
   const group = graph.group(groupOf(target) ?? "");
   if (group !== undefined) {
-    const collapsed = graph.layout?.groups?.[group.id]?.collapsed === true;
+    const collapsed = isCollapsed(graph, group.id);
+    // With groups inside it, a group closes or opens alone, or with all of them.
+    const deep = graph.groupsIn(group.id).length > 0;
     return [
       collapsed ? "expand" : "collapse",
+      ...(deep ? [collapsed ? ("expand_all" as const) : ("collapse_all" as const)] : []),
       "ungroup",
-      ...(grouping === undefined ? [] : [grouping]),
+      ...grouping,
     ];
   }
   const node = graph.node(target);
   if (node === undefined) return [];
-  const actions: CanvasAction[] = ["turn"];
-  if (grouping !== undefined) actions.push(grouping);
+  const actions: CanvasAction[] = ["turn", ...grouping];
   actions.push("create_function");
   if (calledFunction(node) !== undefined) actions.push("open_function", "expand_function");
   return actions;
@@ -372,11 +371,11 @@ const pinProperties = [
  * for it: it is drawn where its nodes have their top left corner, and the canvas moves them when
  * the group closes or opens, so that the node lies in the middle of the frame of the open group.
  */
-function canvasGroup(graph: GraphView, { group, pins }: CollapsedGroup): GroupCanvasNode {
+function canvasGroup(graph: GraphView, { group, nodes, pins }: CollapsedGroup): GroupCanvasNode {
   return {
     id: groupNodeId(group.id),
     type: GROUP_TYPE,
-    position: placeOf(graph, group),
+    position: cornerOf(graph, nodes),
     ariaLabel: group.name,
     data: {
       group,
@@ -403,9 +402,9 @@ function canvasGroup(graph: GraphView, { group, pins }: CollapsedGroup): GroupCa
   };
 }
 
-/** Where a collapsed group is drawn: the top left corner of its nodes that have a place. */
-function placeOf(graph: GraphView, group: Group): XYPosition {
-  const places = group.nodes.flatMap((id) => graph.layout?.nodes[id] ?? []);
+/** Where a collapsed group is drawn: the top left corner of the nodes inside it that have a place. */
+function cornerOf(graph: GraphView, nodes: readonly string[]): XYPosition {
+  const places = nodes.flatMap((id) => graph.layout?.nodes[id] ?? []);
   if (places.length === 0) return { x: 0, y: 0 };
   return {
     x: Math.min(...places.map((place) => place.x)),
@@ -453,7 +452,7 @@ export function canvasNodes(graph: GraphView, previous: readonly CanvasBox[] = [
   const before = new Map(previous.map((node) => [node.id, node]));
   const fallback = graph.layout?.orientation ?? "vertical";
   const collapsed = collapsedGroups(graph);
-  const hidden = new Set(collapsed.flatMap(({ group }) => group.nodes));
+  const hidden = new Set(collapsed.flatMap(({ nodes }) => nodes));
   const fresh: CanvasBox[] = [
     ...graph.nodes
       .filter((node) => !hidden.has(node.id))
@@ -479,7 +478,7 @@ export function canvasEdges(
 ): TestcaseCanvasEdge[] {
   const before = new Map(previous.map((edge) => [edge.id, edge]));
   const groupOfNode = new Map(
-    collapsedGroups(graph).flatMap(({ group }) => group.nodes.map((id) => [id, group.id])),
+    collapsedGroups(graph).flatMap(({ group, nodes }) => nodes.map((id) => [id, group.id])),
   );
   /** Where an end of an edge is drawn: at its node, or at the collapsed group of its node. */
   const shown = ([node, pin]: PinRef, side: PinSide): { node: string; handle: string } => {
@@ -608,8 +607,9 @@ export function moveCommand(
       positions[id] = { x: position.x, y: position.y };
       continue;
     }
-    const corner = placeOf(graph, group);
-    for (const member of group.nodes) {
+    const inside = graph.nodesIn(group.id);
+    const corner = cornerOf(graph, inside);
+    for (const member of inside) {
       const place = graph.layout?.nodes[member] ?? { x: 0, y: 0 };
       positions[member] = {
         x: place.x + position.x - corner.x,

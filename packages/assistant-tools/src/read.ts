@@ -39,7 +39,12 @@ export function outline(model: TestcaseModel): JsonObject {
         position: positionOf(graph.layout?.nodes[node.id]),
       })),
       edges: graph.edges,
-      groups: graph.groups.map(({ id, name, nodes }) => ({ id, name, nodes })),
+      groups: graph.groups.map(({ id, name, nodes, parent }) => ({
+        id,
+        name,
+        nodes,
+        ...(parent === undefined ? {} : { parent }),
+      })),
     })),
   };
 }

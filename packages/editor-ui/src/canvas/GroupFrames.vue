@@ -3,28 +3,30 @@ SPDX-FileCopyrightText: 2026 Alan Pipitone
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script setup lang="ts">
-import type { Group } from "@alyvix/graph-model";
+import { openGroups, type GraphView } from "@alyvix/graph-model";
 import { EdgeLabelRenderer, useVueFlow, type XYPosition } from "@xyflow/vue";
 import { useTranslation } from "i18next-vue";
 import { computed, inject } from "vue";
-import { groupNodeId } from "./adapter.js";
-import { frameAround } from "./group-box.js";
+import { frameContents, groupNodeId } from "./adapter.js";
+import { framesOf } from "./group-box.js";
 import { CANVAS_BREAKPOINTS } from "./view.js";
 
-// The frame around the nodes of each group that is not collapsed, with the name of the group. It
-// is drawn in the coordinates of the graph, from the places and sizes the library has for the
-// nodes now: a frame follows a node while it is dragged. Its area lies under the edges and the
-// nodes, so it takes the mouse only where the group is empty; its name lies over the edges. The
-// area and the name do the same: a click selects the group, a drag moves it, a double click
-// collapses it and a right click opens its menu. The left edge of the name sets the breakpoint of
-// the group, as on a collapsed group.
+// The frame around what lies in each group that is drawn open, with the name of the group. It is
+// drawn in the coordinates of the graph, from the places and sizes the library has for the nodes
+// now: a frame follows a node while it is dragged. A group in a group has its frame inside the
+// frame of that group, and over it. The area of a frame lies under the edges and the nodes, so it
+// takes the mouse only where the group is empty; its name lies over the edges. The area and the
+// name do the same: a click selects the group, a drag moves it, a double click collapses it and
+// a right click opens its menu. The left edge of the name sets the breakpoint of the group, as
+// on a collapsed group.
 
-const props = defineProps<{ groups: readonly Group[] }>();
+const props = defineProps<{ graph: GraphView | undefined }>();
 
 const emit = defineEmits<{
-  /** Select the nodes of the group; `add`: with what is selected already. */
+  /** Select what lies in the group; `add`: with what is selected already. */
   select: [group: string, add: boolean];
-  collapse: [group: string];
+  /** Collapse the group; `deep`: with every group inside it. */
+  collapse: [group: string, deep: boolean];
   menu: [group: string, event: MouseEvent];
   /** The user drags the group: how far the mouse is from its press, in pixels of the window. */
   drag: [group: string, by: XYPosition];
@@ -36,16 +38,21 @@ const { getInternalNode } = useVueFlow();
 const { t } = useTranslation();
 const breakpoints = inject(CANVAS_BREAKPOINTS, undefined);
 
-const frames = computed(() =>
-  props.groups.flatMap((group) => {
-    const boxes = group.nodes.flatMap((id) => {
+const frames = computed(() => {
+  const graph = props.graph;
+  if (graph === undefined) return [];
+  const boxes = framesOf(
+    frameContents(graph, (id) => {
       const node = getInternalNode(id);
-      if (node === undefined) return [];
+      if (node === undefined) return undefined;
       // A node that is not in the page has no size yet.
       const { width = 0, height = 0 } = node.measured;
-      return [{ ...node.internals.positionAbsolute, width, height }];
-    });
-    const frame = frameAround(boxes);
+      return { ...node.internals.positionAbsolute, width, height };
+    }),
+  );
+  // A group comes before the groups inside it, so their frames are drawn over its own.
+  return openGroups(graph).flatMap((group) => {
+    const frame = boxes.get(group.id);
     if (frame === undefined) return [];
     return [
       {
@@ -58,8 +65,8 @@ const frames = computed(() =>
         },
       },
     ];
-  }),
-);
+  });
+});
 
 /** A press becomes a drag once the mouse is this far from it, in pixels of the window. */
 const DRAG_DISTANCE = 4;
@@ -97,13 +104,23 @@ function released(): void {
 function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
   return {
     pointerdown: (event) => pressed(group, event),
+    // The left button moves the group, so the canvas must not move with it. The middle button
+    // and the wheel are left to the canvas, which they move from here as from anywhere.
+    mousedown: (event) => {
+      if (event.button === 0) event.stopPropagation();
+    },
+    touchstart: (event) => event.stopPropagation(),
     pointermove: moved,
     pointerup: released,
     pointercancel: released,
     click: (event) => {
       if (!dragged) emit("select", group, event.ctrlKey || event.metaKey);
     },
-    dblclick: () => emit("collapse", group),
+    dblclick: (event) => {
+      // On the canvas itself a double click zooms in.
+      event.stopPropagation();
+      emit("collapse", group, event.altKey);
+    },
     contextmenu: (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -122,7 +139,7 @@ function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
       :data-group="frame.group.id"
       :style="frame.place"
     >
-      <div class="group-frame__area nopan" data-test="group-area" v-on="mouseOn(frame.group.id)" />
+      <div class="group-frame__area" data-test="group-area" v-on="mouseOn(frame.group.id)" />
       <button
         v-if="breakpoints !== undefined"
         type="button"
@@ -133,7 +150,7 @@ function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
         :title="t('debug.breakpoint', { name: frame.group.name })"
         @click="breakpoints.toggle(groupNodeId(frame.group.id))"
       />
-      <button type="button" class="group-frame__title nodrag nopan" v-on="mouseOn(frame.group.id)">
+      <button type="button" class="group-frame__title nodrag" v-on="mouseOn(frame.group.id)">
         {{ frame.group.name }}
       </button>
     </div>

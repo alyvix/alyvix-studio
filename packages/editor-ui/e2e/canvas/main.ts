@@ -34,6 +34,7 @@ import LeftPanel from "../../src/app/LeftPanel.vue";
 import { CARBON_COMPONENTS } from "../../src/app/mount.js";
 import type { NewNode } from "../../src/canvas/adapter.js";
 import GraphCanvas from "../../src/canvas/GraphCanvas.vue";
+import type { Held } from "../../src/canvas/group-box.js";
 import type { NodeRunStatus } from "../../src/canvas/run-status.js";
 import {
   CAPTURE_WARNINGS,
@@ -68,12 +69,12 @@ export interface CanvasTest {
     /** The type of each node. */
     types: Record<string, string>;
     /**
-     * The nodes of each group, whether it is drawn as one node, and how far its neighbours
-     * stayed behind when it closed.
+     * The nodes of each group, the group it lies in, whether it is drawn as one node, and how
+     * far its neighbours stayed behind when it closed.
      */
     groups: Record<
       string,
-      { nodes: string[]; collapsed: boolean; held?: Readonly<Record<string, number>> }
+      { nodes: string[]; parent?: string; collapsed: boolean; held?: Held; heldAround?: Held[] }
     >;
   };
   /** The ids of the functions of the test case. */
@@ -299,14 +300,16 @@ const Probe = defineComponent({
           ),
           types: Object.fromEntries((graph?.nodes ?? []).map(({ id, type }) => [id, type])),
           groups: Object.fromEntries(
-            (graph?.groups ?? []).map(({ id, nodes }) => {
-              const { collapsed, held } = graph?.layout?.groups?.[id] ?? {};
+            (graph?.groups ?? []).map(({ id, nodes, parent }) => {
+              const place = graph?.layout?.groups?.[id];
               return [
                 id,
                 {
                   nodes: [...nodes],
-                  collapsed: collapsed === true,
-                  ...(held === undefined ? {} : { held }),
+                  ...(parent === undefined ? {} : { parent }),
+                  collapsed: place?.collapsed === true,
+                  ...(place?.held === undefined ? {} : { held: place.held }),
+                  ...(place?.held_around === undefined ? {} : { heldAround: place.held_around }),
                 },
               ];
             }),
