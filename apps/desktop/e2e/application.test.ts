@@ -828,10 +828,7 @@ describe("the theme and the settings", () => {
     const canvas = await page.locator(".graph-canvas").boundingBox();
     if (canvas === null) throw new Error("the canvas is not on the page");
     await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
-    // The wheel alone moves the canvas; with this key it zooms.
-    await page.keyboard.down("ControlOrMeta");
     await page.mouse.wheel(0, 200);
-    await page.keyboard.up("ControlOrMeta");
     await page.waitForSelector(".graph-canvas--far");
 
     await openSettings(page);
@@ -5787,14 +5784,12 @@ describe.skipIf(realPython === "")("the video of a report, with a runtime", () =
     const canvas = await page.locator(".graph-canvas").boundingBox();
     if (canvas === null) throw new Error("the canvas is not on the page");
     await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
-    await page.keyboard.down("ControlOrMeta");
     await expect
       .poll(async () => {
         await page.mouse.wheel(0, 200);
         return page.locator(".graph-canvas--far").count();
       })
       .toBe(1);
-    await page.keyboard.up("ControlOrMeta");
     // The Exit graph was never on screen: it gets its layout now, from far away.
     await page.click('[data-test="graph-exit"]');
     await page.waitForSelector(canvasNode("e1"));

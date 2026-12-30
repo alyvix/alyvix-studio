@@ -2076,9 +2076,6 @@ defineExpose({ addNode, focusNode, revealNode, sizeOf, unfold });
       :edges-reconnectable="false"
       :elevate-edges-on-select="false"
       :selection-mode="SelectionMode.Partial"
-      pan-on-scroll
-      :pan-on-scroll-speed="1"
-      :zoom-on-scroll="false"
       :default-marker-color="null"
       :min-zoom="0.02"
       :max-zoom="2"

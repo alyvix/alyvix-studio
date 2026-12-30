@@ -223,10 +223,6 @@ with its commands: `group`, `join_group`, `merge_groups`, and for a group in a g
 does, so the menu and the keys never disagree. A new frame makes room for itself: the boxes
 under its border move away (`makeRoom`, with `uncovered` of `group-box.ts`).
 
-The wheel moves the canvas and Control (Command on macOS) with the wheel zooms, as a pinch does;
-the middle button drags the canvas from anywhere. A frame stops only the left button, which
-moves the group, so the canvas can always be moved, also when a large open group fills it.
-
 ```mermaid
 flowchart TB
     APP["EditorApp.vue (packages/editor-ui/src/app)"]

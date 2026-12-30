@@ -104,23 +104,13 @@ function released(): void {
 function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
   return {
     pointerdown: (event) => pressed(group, event),
-    // The left button moves the group, so the canvas must not move with it. The middle button
-    // and the wheel are left to the canvas, which they move from here as from anywhere.
-    mousedown: (event) => {
-      if (event.button === 0) event.stopPropagation();
-    },
-    touchstart: (event) => event.stopPropagation(),
     pointermove: moved,
     pointerup: released,
     pointercancel: released,
     click: (event) => {
       if (!dragged) emit("select", group, event.ctrlKey || event.metaKey);
     },
-    dblclick: (event) => {
-      // On the canvas itself a double click zooms in.
-      event.stopPropagation();
-      emit("collapse", group, event.altKey);
-    },
+    dblclick: (event) => emit("collapse", group, event.altKey),
     contextmenu: (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -139,7 +129,7 @@ function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
       :data-group="frame.group.id"
       :style="frame.place"
     >
-      <div class="group-frame__area" data-test="group-area" v-on="mouseOn(frame.group.id)" />
+      <div class="group-frame__area nopan" data-test="group-area" v-on="mouseOn(frame.group.id)" />
       <button
         v-if="breakpoints !== undefined"
         type="button"
@@ -150,7 +140,7 @@ function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
         :title="t('debug.breakpoint', { name: frame.group.name })"
         @click="breakpoints.toggle(groupNodeId(frame.group.id))"
       />
-      <button type="button" class="group-frame__title nodrag" v-on="mouseOn(frame.group.id)">
+      <button type="button" class="group-frame__title nodrag nopan" v-on="mouseOn(frame.group.id)">
         {{ frame.group.name }}
       </button>
     </div>

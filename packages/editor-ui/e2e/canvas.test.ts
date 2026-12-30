@@ -1317,42 +1317,6 @@ describe("groups and functions", () => {
     expect(started.errors).toEqual([]);
   });
 
-  test("the wheel moves the canvas, with Control it zooms, and the middle button moves it from a group", async () => {
-    const view = async () => {
-      const at = await page.evaluate(() => window.canvasTest?.viewport());
-      if (at === undefined) throw new Error("no canvas");
-      return at;
-    };
-    const place = await emptyPlaceOf("g1");
-    await page.mouse.move(place.x, place.y);
-    await page.mouse.wheel(0, 100);
-    await expect.poll(view).toEqual({ x: 300, y: 0, zoom: 1 });
-    // On macOS the system itself turns Shift and the wheel into a move to the side.
-    if (process.platform !== "darwin") {
-      await page.keyboard.down("Shift");
-      await page.mouse.wheel(0, 100);
-      await page.keyboard.up("Shift");
-      await expect.poll(view).toEqual({ x: 200, y: 0, zoom: 1 });
-    }
-    await page.keyboard.down(MAIN);
-    await page.mouse.wheel(0, -100);
-    await page.keyboard.up(MAIN);
-    await expect.poll(async () => (await view()).zoom).toBeGreaterThan(1);
-    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
-
-    // The middle button moves the canvas also from the empty area of a group; the left one
-    // moves the group.
-    const before = (await graph(page)).nodes;
-    const from = await emptyPlaceOf("g1");
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down({ button: "middle" });
-    await page.mouse.move(from.x + 50, from.y + 30, { steps: 4 });
-    await page.mouse.up({ button: "middle" });
-    await expect.poll(view).toEqual({ x: 350, y: 130, zoom: 1 });
-    expect((await graph(page)).nodes).toEqual(before);
-    expect(started.errors).toEqual([]);
-  });
-
   const selected = () =>
     page
       .locator(".vue-flow__node:has(.testcase-node--selected)")

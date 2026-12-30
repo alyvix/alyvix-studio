@@ -41,13 +41,8 @@ it and fill in **Title** in the panel **Properties**. The tabs **Problems**, **R
 
 ### Move around on the canvas
 
-- Turn the mouse wheel to move the canvas up and down, and hold Shift to move it left and right.
-  On a trackpad, or on a mouse with a touch surface, slide two fingers (one finger on such a
-  mouse) in any direction.
-- Hold Control (Command on macOS) and turn the wheel to zoom in and out, around the place of the
-  mouse. On a trackpad, pinch with two fingers.
-- Drag the empty canvas to move it. With the middle button of the mouse you can drag from
-  anywhere, also from a node or from a group.
+- Turn the mouse wheel to zoom in and out.
+- Drag the empty canvas to move it.
 - **Whole graph** (top right of the canvas, or the key Home) shows the whole graph.
 - **Selection** (or the key F) shows the selected nodes. A selected edge is shown with the two
   nodes that it joins.
