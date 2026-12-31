@@ -104,13 +104,23 @@ function released(): void {
 function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
   return {
     pointerdown: (event) => pressed(group, event),
+    // The left button moves the group, so the canvas must not move with it. The middle button
+    // and the wheel are left to the canvas, which they move from here as from anywhere.
+    mousedown: (event) => {
+      if (event.button === 0) event.stopPropagation();
+    },
+    touchstart: (event) => event.stopPropagation(),
     pointermove: moved,
     pointerup: released,
     pointercancel: released,
     click: (event) => {
       if (!dragged) emit("select", group, event.ctrlKey || event.metaKey);
     },
-    dblclick: (event) => emit("collapse", group, event.altKey),
+    dblclick: (event) => {
+      // On the canvas itself a double click zooms in.
+      event.stopPropagation();
+      emit("collapse", group, event.altKey);
+    },
     contextmenu: (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -142,7 +152,7 @@ function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
       />
       <button
         type="button"
-        class="group-frame__title nodrag nopan"
+        class="group-frame__title nodrag"
         :title="t('canvas.group_handle')"
         v-on="mouseOn(frame.group.id)"
       >

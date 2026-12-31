@@ -39,8 +39,11 @@ key in **Settings**, section **Keyboard shortcuts** (see [chapter 10](10-setting
 
 | Mouse                                                  | What it does                                          |
 | ------------------------------------------------------ | ----------------------------------------------------- |
+| Wheel, or two fingers on a trackpad                    | Move the canvas up and down                           |
+| Shift+wheel                                            | Move the canvas left and right                        |
+| Control+wheel, or a pinch                              | Zoom in and out                                       |
 | Drag the empty canvas, also inside a group             | Move the canvas                                       |
-| Wheel                                                  | Zoom in and out                                       |
+| Drag with the middle button                            | Move the canvas, also from a node or a group          |
 | Drag the name of a group                               | Move the group                                        |
 | Double-click the name of a group, or a collapsed group | Collapse or open the group                            |
 | Alt+double-click the same                              | Collapse or open the group with every group inside it |

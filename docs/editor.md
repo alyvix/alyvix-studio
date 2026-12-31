@@ -224,6 +224,10 @@ with its commands: `group`, `join_group`, `merge_groups`, and for a group in a g
 does, so the menu and the keys never disagree. A new frame makes room for itself: the boxes
 under its border move away (`makeRoom`, with `uncovered` of `group-box.ts`).
 
+The wheel moves the canvas and Control (Command on macOS) with the wheel zooms, as a pinch does;
+the middle button drags the canvas from anywhere (`pan-on-scroll` of the canvas library). The
+name of a group stops only the left button, which moves the group.
+
 Nodes and whole groups that lie in one group can leave it (`leaving` of `grouping.ts`, the entry
 **Remove from the group** and its key): the nodes go to the group around with `update_group` of
 the group they leave, a group gets the `parent` of that group. The canvas then moves what left

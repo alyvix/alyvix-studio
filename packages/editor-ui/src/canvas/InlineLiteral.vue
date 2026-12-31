@@ -45,7 +45,7 @@ function checked(event: Event): void {
 <template>
   <select
     v-if="literal.kind === 'enum'"
-    class="node-literal nodrag nopan nowheel nokey"
+    class="node-literal nodrag nopan nokey"
     :aria-label="label"
     :value="typeof literal.value === 'string' ? literal.value : ''"
     @change="chosen"
