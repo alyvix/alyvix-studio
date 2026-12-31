@@ -14,11 +14,11 @@ import { CANVAS_BREAKPOINTS } from "./view.js";
 // The frame around what lies in each group that is drawn open, with the name of the group. It is
 // drawn in the coordinates of the graph, from the places and sizes the library has for the nodes
 // now: a frame follows a node while it is dragged. A group in a group has its frame inside the
-// frame of that group, and over it. The area of a frame lies under the edges and the nodes, so it
-// takes the mouse only where the group is empty; its name lies over the edges. The area and the
-// name do the same: a click selects the group, a drag moves it, a double click collapses it and
-// a right click opens its menu. The left edge of the name sets the breakpoint of the group, as
-// on a collapsed group.
+// frame of that group, and over it. The area of a frame is only drawn: it takes no mouse, so the
+// empty part of a group is the canvas, which a drag moves also when a large group fills the
+// window. The name is the handle of the group: a click selects the group, a drag moves it, a
+// double click collapses it and a right click opens its menu. The left edge of the name sets the
+// breakpoint of the group, as on a collapsed group.
 
 const props = defineProps<{ graph: GraphView | undefined }>();
 
@@ -100,7 +100,7 @@ function released(): void {
   press = undefined;
 }
 
-/** What the area and the name of a group do with the mouse. */
+/** What the name of a group does with the mouse. */
 function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
   return {
     pointerdown: (event) => pressed(group, event),
@@ -129,7 +129,7 @@ function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
       :data-group="frame.group.id"
       :style="frame.place"
     >
-      <div class="group-frame__area nopan" data-test="group-area" v-on="mouseOn(frame.group.id)" />
+      <div class="group-frame__area" />
       <button
         v-if="breakpoints !== undefined"
         type="button"
@@ -140,7 +140,12 @@ function mouseOn(group: string): Record<string, (event: PointerEvent) => void> {
         :title="t('debug.breakpoint', { name: frame.group.name })"
         @click="breakpoints.toggle(groupNodeId(frame.group.id))"
       />
-      <button type="button" class="group-frame__title nodrag nopan" v-on="mouseOn(frame.group.id)">
+      <button
+        type="button"
+        class="group-frame__title nodrag nopan"
+        :title="t('canvas.group_handle')"
+        v-on="mouseOn(frame.group.id)"
+      >
         {{ frame.group.name }}
       </button>
     </div>

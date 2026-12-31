@@ -17,18 +17,25 @@ export const FRAME_TITLE = 28;
 /** How far the top left corner of a frame is from the top left corner of its nodes. */
 export const FRAME_CORNER: XYPosition = { x: FRAME_PADDING, y: FRAME_PADDING + FRAME_TITLE };
 
-/** The frame of an open group around the boxes of its nodes. Undefined without boxes. */
-export function frameAround(boxes: readonly Rect[]): Rect | undefined {
+/** The smallest box around boxes. Undefined without boxes. */
+export function boxAround(boxes: readonly Rect[]): Rect | undefined {
   if (boxes.length === 0) return undefined;
   const left = Math.min(...boxes.map((box) => box.x));
   const top = Math.min(...boxes.map((box) => box.y));
   const right = Math.max(...boxes.map((box) => box.x + box.width));
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** The frame of an open group around the boxes of its nodes. Undefined without boxes. */
+export function frameAround(boxes: readonly Rect[]): Rect | undefined {
+  const inside = boxAround(boxes);
+  if (inside === undefined) return undefined;
   return {
-    x: left - FRAME_CORNER.x,
-    y: top - FRAME_CORNER.y,
-    width: right - left + 2 * FRAME_PADDING,
-    height: bottom - top + 2 * FRAME_PADDING + FRAME_TITLE,
+    x: inside.x - FRAME_CORNER.x,
+    y: inside.y - FRAME_CORNER.y,
+    width: inside.width + 2 * FRAME_PADDING,
+    height: inside.height + 2 * FRAME_PADDING + FRAME_TITLE,
   };
 }
 
@@ -292,6 +299,40 @@ export function roomFor(frame: Rect, levels: readonly (readonly Box[])[]): Map<s
     to = frameAround([to, ...moved]) ?? to;
   });
   return by;
+}
+
+/** Whether two boxes lie on each other, or nearer than the room that stays between boxes. */
+function tooNear(one: Rect, other: Rect): boolean {
+  return [HORIZONTAL, VERTICAL].every(
+    ({ at, size }) =>
+      one[at] < other[at] + other[size] + CLEARANCE && other[at] < one[at] + one[size] + CLEARANCE,
+  );
+}
+
+/**
+ * How far boxes that left a group move, as one block, so that the user sees them outside its
+ * frame. `block` is the box around them, `frame` the frame that the group has without them, and
+ * `others` are the other boxes that lie where the block lies now. The block goes to the nearest
+ * free place on one side of the frame, past the boxes in its way. A block that is outside the
+ * frame already stays.
+ */
+export function wayOut(block: Rect, frame: Rect, others: readonly Rect[]): XYPosition {
+  if (!tooNear(block, frame)) return { x: 0, y: 0 };
+  const inTheWay = [frame, ...others];
+  const steps = WAYS.map((way) => {
+    const { at } = way.axis;
+    let moved = block;
+    // Each round takes the block past one box for good, so this ends.
+    for (let round = 0; round < inTheWay.length; round += 1) {
+      const hit = inTheWay.find((box) => tooNear(moved, box));
+      if (hit === undefined) break;
+      const step = span(hit, way).to + CLEARANCE - span(moved, way).from;
+      moved = { ...moved, [at]: moved[at] + (way.far ? step : -step) };
+    }
+    return { x: moved.x - block.x, y: moved.y - block.y };
+  });
+  const length = (step: XYPosition): number => Math.abs(step.x) + Math.abs(step.y);
+  return steps.reduce((least, step) => (length(step) < length(least) ? step : least));
 }
 
 /**

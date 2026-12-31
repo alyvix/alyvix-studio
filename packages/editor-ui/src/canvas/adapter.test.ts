@@ -651,10 +651,12 @@ test("the context menu offers what can be done with a node or a group", () => {
     "subgroup",
     "create_function",
   ]);
-  // One node of a group can be a group inside it; all its nodes are the group itself.
+  // One node of a group can be a group inside it, or leave the group; all its nodes are the
+  // group itself, which lies in no group that it could leave.
   expect(actionsOf(mainOf(editor), "n2", ["n2"])).toEqual([
     "turn",
     "nest_group",
+    "leave_group",
     "create_function",
   ]);
   expect(actionsOf(mainOf(editor), "n2", ["n2", "n3"])).toEqual([
@@ -683,6 +685,13 @@ test("the context menu offers what can be done with a node or a group", () => {
     "collapse",
     "collapse_all",
     "ungroup",
+  ]);
+  // The group inside can leave the group around it.
+  expect(actionsOf(mainOf(nested), "group:inner", ["n3"])).toEqual([
+    "collapse",
+    "ungroup",
+    "nest_group",
+    "leave_group",
   ]);
   nested.execute({ type: "collapse_group", graph: main, group: "g1", collapsed: true });
   expect(actionsOf(mainOf(nested), "group:g1", [])).toEqual(["expand", "expand_all", "ungroup"]);

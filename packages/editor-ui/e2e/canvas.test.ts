@@ -1393,12 +1393,34 @@ describe("groups and functions", () => {
     expect(started.errors).toEqual([]);
   });
 
-  test("the empty area of an open group moves it, collapses it and opens its menu, as its name does", async () => {
-    // Under the mouse there, the frame: no node and no edge.
+  test("the empty part of an open group is the canvas, and the name of the group moves it, collapses it and opens its menu", async () => {
+    const view = async () => {
+      const at = await page.evaluate(() => window.canvasTest?.viewport());
+      if (at === undefined) throw new Error("no canvas");
+      return at;
+    };
+    // Under the mouse there, the frame: no node and no edge. A drag moves the canvas and no node.
+    const before = (await graph(page)).nodes;
     const empty = await emptyPlaceOf("g1");
     await page.mouse.move(empty.x, empty.y);
     await page.mouse.down();
     await page.mouse.move(empty.x + 80, empty.y + 40, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(view).toEqual({ x: 380, y: 140, zoom: 1 });
+    expect((await graph(page)).nodes).toEqual(before);
+    expect(await selected()).toEqual([]);
+    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
+
+    // A right click there is a right click on the canvas: the menu that adds a node.
+    const place = await emptyPlaceOf("g1");
+    await page.mouse.click(place.x, place.y, { button: "right" });
+    await page.waitForSelector('[data-test="node-search"]');
+    await page.keyboard.press("Escape");
+    expect(await countOf(page, '[data-test="node-menu"]')).toBe(0);
+
+    // The name moves the group.
+    const from = await centerOf(page, name("g1"));
+    await dragTo(page, name("g1"), { x: from.x + 80, y: from.y + 40 });
     // The mouse is still down: the test case has not changed, and the frame went along.
     expect((await graph(page)).nodes.n2).toMatchObject({ x: 0, y: 120 });
     expect(await outside("g1", node("n2"))).toBeLessThan(0);
@@ -1409,21 +1431,88 @@ describe("groups and functions", () => {
     // The group is what was moved, so it is what is selected.
     expect(await selected()).toEqual(["n2", "n3"]);
 
-    // The name moves it too.
-    const from = await centerOf(page, name("g1"));
-    await dragTo(page, name("g1"), { x: from.x - 80, y: from.y - 40 });
-    await page.mouse.up();
-    await expect.poll(async () => (await graph(page)).nodes.n2).toMatchObject({ x: 0, y: 120 });
-
-    const place = await emptyPlaceOf("g1");
-    await page.mouse.click(place.x, place.y, { button: "right" });
+    await page.click(name("g1"), { button: "right" });
     await page.waitForSelector(menuItem("collapse"));
     await page.keyboard.press("Escape");
-    await page.mouse.dblclick(place.x, place.y);
+    await page.dblclick(name("g1"));
     await page.waitForSelector(node("group:g1"));
     expect((await graph(page)).groups.g1?.collapsed).toBe(true);
     // A double click on the empty canvas zooms in; this one did not.
-    expect((await page.evaluate(() => window.canvasTest?.viewport()))?.zoom).toBe(1);
+    expect((await view()).zoom).toBe(1);
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a node leaves its group from the menu, and moves out of the frame", async () => {
+    // Login (g1) gets a third node under Fill (n3), which is then between two nodes of it.
+    await execute(
+      {
+        type: "add_node",
+        graph: main,
+        node: { type: "web.click", id: "n4" },
+        position: { x: 0, y: 440 },
+      },
+      { type: "update_group", graph: main, group: "g1", changes: { nodes: ["n2", "n3", "n4"] } },
+    );
+    await page.waitForSelector(node("n4"));
+    await expect.poll(() => outside("g1", node("n3"))).toBeLessThan(0);
+
+    await page.click(title("n3"), { button: "right" });
+    await page.waitForSelector(menuItem("leave_group"));
+    expect(await page.textContent(menuItem("leave_group"))).toContain(
+      "Remove from the group Login",
+    );
+    await page.click(menuItem("leave_group"));
+    await expect.poll(() => membersOf("g1")).toEqual(["n2", "n4"]);
+    // The frame is still around the place where Fill was: Fill went out of it by the nearest
+    // side, the left or the right, and lies on nothing.
+    await expect.poll(() => overlapping(frame("g1"), node("n3"))).toBe(false);
+    const moved = (await graph(page)).nodes.n3;
+    expect(moved?.y).toBe(280);
+    expect(moved?.x).not.toBe(0);
+    expect(await overlapping(node("n3"), node("n1"))).toBe(false);
+
+    // One undo takes back the whole step: Fill is in the group, at its place.
+    expect(await undo(page)).toBe(true);
+    await expect.poll(() => membersOf("g1")).toEqual(["n2", "n3", "n4"]);
+    expect((await graph(page)).nodes.n3).toMatchObject({ x: 0, y: 280 });
+    expect(started.errors).toEqual([]);
+  });
+
+  test("a group leaves the group around it with the key, and a node of no group has nothing to leave", async () => {
+    // Fill (n3) becomes a group inside Login (g1).
+    await page.click(title("n3"));
+    await page.keyboard.press(`${MAIN}+Shift+g`);
+    await page.waitForSelector(frame("g2"));
+    await expect.poll(async () => (await graph(page)).groups.g2?.parent).toBe("g1");
+
+    // The name selects the whole group, and the key takes it out of Login.
+    await page.click(name("g2"));
+    await page.click(name("g2"), { button: "right" });
+    await page.waitForSelector(menuItem("leave_group"));
+    expect(await page.textContent(menuItem("leave_group"))).toContain(
+      "Remove from the group Login",
+    );
+    await page.keyboard.press("Escape");
+    await page.keyboard.press(`${MAIN}+Shift+u`);
+    await expect
+      .poll(async () => (await graph(page)).groups)
+      .toEqual({
+        g1: { nodes: ["n2"], collapsed: false },
+        g2: { nodes: ["n3"], collapsed: false },
+      });
+    // The two frames lie next to each other now.
+    await expect.poll(() => overlapping(frame("g1"), frame("g2"))).toBe(false);
+
+    // A group that lies in no group, and a node of no group: the menu has no such entry, and
+    // the key does nothing.
+    await page.click(name("g2"), { button: "right" });
+    await page.waitForSelector(menuItem("collapse"));
+    expect(await countOf(page, menuItem("leave_group"))).toBe(0);
+    await page.keyboard.press("Escape");
+    const groups = (await graph(page)).groups;
+    await page.click(title("n1"));
+    await page.keyboard.press(`${MAIN}+Shift+u`);
+    expect((await graph(page)).groups).toEqual(groups);
     expect(started.errors).toEqual([]);
   });
 

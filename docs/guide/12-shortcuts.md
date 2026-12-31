@@ -25,6 +25,7 @@ key in **Settings**, section **Keyboard shortcuts** (see [chapter 10](10-setting
 | O                    | Turn the selected nodes                                                                              |
 | Control+G            | Group the selected nodes, add them to the group of some of them, or merge their groups               |
 | Control+Shift+G      | Make a group in a group: from nodes of one group, from nodes next to a group, or around whole groups |
+| Control+Shift+U      | Remove the selected nodes, or a whole group, from the group that they are in                         |
 | Home                 | Show the whole graph                                                                                 |
 | F                    | Show the selected nodes                                                                              |
 | Shift+T              | Tidy up: lay out the selected nodes, or the whole graph                                              |
@@ -36,10 +37,13 @@ key in **Settings**, section **Keyboard shortcuts** (see [chapter 10](10-setting
 
 ## The mouse on the canvas
 
-| Mouse                    | What it does                                          |
-| ------------------------ | ----------------------------------------------------- |
-| Double-click a group     | Collapse or open the group                            |
-| Alt+double-click a group | Collapse or open the group with every group inside it |
+| Mouse                                                  | What it does                                          |
+| ------------------------------------------------------ | ----------------------------------------------------- |
+| Drag the empty canvas, also inside a group             | Move the canvas                                       |
+| Wheel                                                  | Zoom in and out                                       |
+| Drag the name of a group                               | Move the group                                        |
+| Double-click the name of a group, or a collapsed group | Collapse or open the group                            |
+| Alt+double-click the same                              | Collapse or open the group with every group inside it |
 
 ## A debug run
 

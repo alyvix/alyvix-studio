@@ -3,7 +3,16 @@
 
 import { expect, test } from "vitest";
 import type { Box } from "./arrange.js";
-import { centred, FRAME_PADDING, FRAME_TITLE, frameAround, roomFor, shifts } from "./group-box.js";
+import {
+  boxAround,
+  centred,
+  FRAME_PADDING,
+  FRAME_TITLE,
+  frameAround,
+  roomFor,
+  shifts,
+  wayOut,
+} from "./group-box.js";
 
 const box = (id: string, x: number, y: number, width = 100, height = 50): Box => ({
   id,
@@ -129,4 +138,31 @@ test("a new frame makes room only where its border lies on a box", () => {
     below: { x: 0, y: FRAME_PADDING },
     above: { x: 0, y: -(FRAME_PADDING + FRAME_TITLE) },
   });
+});
+
+test("what leaves a group goes to the nearest free place outside its frame", () => {
+  const frame = { x: 0, y: 0, width: 400, height: 200 };
+  expect(boxAround([])).toBeUndefined();
+  expect(boxAround([box("a", 10, 20), box("b", 150, 100)])).toEqual({
+    x: 10,
+    y: 20,
+    width: 240,
+    height: 130,
+  });
+
+  // Outside the frame with room between them already: it stays.
+  expect(wayOut(box("far", 416, 0), frame, [])).toEqual({ x: 0, y: 0 });
+  // Too near the frame: it goes as far as the room between boxes.
+  expect(wayOut(box("near", 410, 0), frame, [])).toEqual({ x: 6, y: 0 });
+  // In the frame: out by the side that is nearest. Here the bottom, 16 under the frame.
+  expect(wayOut(box("low", 150, 120), frame, [])).toEqual({ x: 0, y: 96 });
+  expect(wayOut(box("left", 20, 75), frame, [])).toEqual({ x: -136, y: 0 });
+
+  // A box in the way under the frame: past it is further than out by the top.
+  const under = box("under", 150, 220, 100, 100);
+  expect(wayOut(box("low", 150, 120), frame, [under])).toEqual({ x: 0, y: -186 });
+  // Boxes in the way on every side: it goes past the one that leaves the shortest way.
+  const above = box("above", 150, -80, 100, 60);
+  const sides = [box("west", -200, 120, 180), box("east", 420, 120, 180)];
+  expect(wayOut(box("low", 150, 120), frame, [under, above, ...sides])).toEqual({ x: 0, y: 216 });
 });

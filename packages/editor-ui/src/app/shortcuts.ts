@@ -25,6 +25,7 @@ export function defaultShortcuts(mac: boolean) {
     turn: "O",
     group: `${main}+G`,
     group_inside: mac ? "Shift+Meta+G" : "Control+Shift+G",
+    leave_group: mac ? "Shift+Meta+U" : "Control+Shift+U",
     zoom_to_fit: "Home",
     zoom_to_selection: "F",
     align_left: "Shift+A",

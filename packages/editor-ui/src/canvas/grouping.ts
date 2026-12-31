@@ -214,6 +214,58 @@ export function groupings(graph: GraphView, nodes: readonly string[]): GroupingP
   return plans;
 }
 
+/** Nodes and whole groups that can leave the group they lie in. */
+export interface LeavePlan {
+  /** The group that they leave. */
+  readonly from: Group;
+  /** The nodes that leave it, and the groups that do, each with everything inside it. */
+  readonly nodes: readonly string[];
+  readonly groups: readonly string[];
+  /** The commands, to run as one step: what leaves lies in the group around, or in none. */
+  readonly commands: Command[];
+}
+
+/**
+ * How these nodes leave their group: all of them lie in one group, as nodes of it or as whole
+ * groups in it. Everything of a group is that group, which then leaves the group around it.
+ * Undefined when they lie in no group, or in different ones.
+ */
+export function leaving(graph: GraphView, nodes: readonly string[]): LeavePlan | undefined {
+  const items = itemsOf(graph, nodes);
+  const homes = new Set([
+    ...items.nodes.map((node) => graph.groupOfNode(node)?.id),
+    ...items.groups.map((group) => group.parent),
+  ]);
+  const [home] = homes;
+  const from = graph.group(home ?? "");
+  if (homes.size !== 1 || from === undefined) return undefined;
+  const left = new Set(items.nodes);
+  return {
+    from,
+    nodes: items.nodes,
+    groups: items.groups.map(({ id }) => id),
+    commands: [
+      // The nodes that a group loses go to the group around it.
+      ...(left.size === 0
+        ? []
+        : [
+            {
+              type: "update_group" as const,
+              graph: graph.ref,
+              group: from.id,
+              changes: { nodes: from.nodes.filter((node) => !left.has(node)) },
+            },
+          ]),
+      ...items.groups.map(({ id }): Command => ({
+        type: "update_group",
+        graph: graph.ref,
+        group: id,
+        changes: { parent: from.parent ?? null },
+      })),
+    ],
+  };
+}
+
 /**
  * What a key does among the plans. The key of Group takes the plain grouping; when there is
  * none, selected nodes of one group become a group inside it. `inside`: the key that makes a

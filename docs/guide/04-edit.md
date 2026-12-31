@@ -73,6 +73,8 @@ Right-click a node to see what you can do with it, or with all the selected node
   nodes next to the others.
 - **Group inside …**, **Add as a group inside …**, **New group around the selection**: make a
   group in a group. See [Groups in groups](#groups-in-groups).
+- **Remove from the group …**: takes the selected nodes out of their group. See
+  [Take nodes out of a group](#take-nodes-out-of-a-group).
 - **Create a function**: moves the selected nodes into a function, and puts one node that calls
   it in their place. Use a function for steps you need in several places.
 - **Record from here**: see [chapter 3](03-record.md#record-from-a-node).
@@ -93,14 +95,30 @@ A group is a box around nodes that belong together, such as the steps of a login
 3. Click the name of the group: its properties show **Name**, a measure for the whole group and a
    time budget. Type a better name.
 
-The name of a group and the empty part of its box, where no node is, do the same things:
+The name of a group is its handle:
 
+- **Click** selects the whole group; with Control (Command on macOS) it adds the group to what
+  is selected.
 - **Drag** moves the whole group. A node inside the box is dragged by itself, as any other node.
 - **Double-click** collapses the group into one node; a double click on that node opens it again.
 - **Right-click** opens the menu of the group, with **Collapse the group** and **Ungroup**.
 
+The empty part of the box, where no node is, is the canvas: a drag there moves the canvas, Shift
+with a drag draws a rectangle that selects, and a right click adds a node. So you can always move
+the canvas, also when a large group fills the window.
+
 A new group makes room for its frame: the nodes right next to it move a little away, so that the
 frame covers none of them.
+
+### Take nodes out of a group
+
+1. Select the nodes that must leave the group. They are all in the same group.
+2. Press Control+Shift+U, or right-click and choose **Remove from the group …**: the entry shows
+   the name of the group.
+
+The nodes are in no group any more, and they move out of the frame, to the nearest free place
+next to it, so that you see that they left. Their edges stay. One undo puts them back, at their
+places. To take away the group itself and keep all its nodes where they are, use **Ungroup**.
 
 A collapsed group is smaller than an open one, and it lies in the middle of the place that the
 open group takes. So that an open group covers nothing and a collapsed one leaves no hole, the
@@ -133,6 +151,10 @@ with it:
   the groups inside** and **Expand with the groups inside**.
 - **Ungroup** takes away one group only: its nodes and the groups inside it now lie in the group
   around it.
+- **Remove from the group …** (Control+Shift+U) goes one group outwards: a node of a group in a
+  group then lies in the group around it, and once more takes it out of that one too. A whole
+  group leaves the group around it in the same way: click its name to select it, then use the
+  entry or the key. It moves out of the frame with everything inside it.
 
 A group has no pins of its own. Collapsed, it shows the pins of its nodes that are connected to
 nodes outside the group. The dot at the left of its name is its breakpoint (see

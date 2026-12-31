@@ -85,15 +85,24 @@ import {
 } from "./adapter.js";
 import { arranged, type Arrangement, type Box } from "./arrange.js";
 import {
+  boxAround,
   centred,
   framesOf,
   roomFor,
   shifts,
   shiftsThrough,
+  wayOut,
   type Held,
   type Rect,
 } from "./group-box.js";
-import { groupings, planOfKey, type Grouping, type GroupingPlan } from "./grouping.js";
+import {
+  groupings,
+  leaving,
+  planOfKey,
+  type Grouping,
+  type GroupingPlan,
+  type LeavePlan,
+} from "./grouping.js";
 import GroupFrames from "./GroupFrames.vue";
 import type { MenuItem } from "./menu.js";
 import NodeMenu from "./NodeMenu.vue";
@@ -727,6 +736,7 @@ const actionItems = computed((): Record<MenuAction, Omit<MenuItem, "id">> => ({
   subgroup: { label: t("canvas.subgroup") },
   nest_group: { label: t("canvas.nest_group") },
   wrap_groups: { label: t("canvas.wrap_groups") },
+  leave_group: { label: t("canvas.leave_group"), key: props.shortcuts.leave_group },
   ungroup: { label: t("canvas.ungroup") },
   collapse: { label: t("canvas.collapse_group"), hint: "Double-click" },
   collapse_all: { label: t("canvas.collapse_all"), hint: WITH_INSIDE },
@@ -778,6 +788,11 @@ function boxesOf(group: string): CanvasBox[] {
 /** The name of a group in an entry of a menu: a long one is cut. */
 const MENU_NAME = 28;
 
+function menuName(group: { readonly name: string } | undefined): string {
+  const name = group?.name ?? "";
+  return name.length > MENU_NAME ? `${name.slice(0, MENU_NAME)}…` : name;
+}
+
 /** What the entry of each way to group says, with the name of the group it is about. */
 const groupingLabels: Record<Grouping, (name: string) => string> = {
   group: () => t("canvas.group"),
@@ -793,8 +808,6 @@ const groupingLabels: Record<Grouping, (name: string) => string> = {
  * only when that key does this one: two entries never show the same key.
  */
 function groupingItem(plan: GroupingPlan, plans: readonly GroupingPlan[]): ActionItem {
-  const name = plan.named?.name ?? "";
-  const short = name.length > MENU_NAME ? `${name.slice(0, MENU_NAME)}…` : name;
   const key =
     planOfKey(plans, false) === plan
       ? props.shortcuts.group
@@ -803,7 +816,7 @@ function groupingItem(plan: GroupingPlan, plans: readonly GroupingPlan[]): Actio
         : undefined;
   return {
     id: plan.action,
-    label: groupingLabels[plan.action](short),
+    label: groupingLabels[plan.action](menuName(plan.named)),
     ...(key === undefined ? {} : { key }),
   };
 }
@@ -811,7 +824,7 @@ function groupingItem(plan: GroupingPlan, plans: readonly GroupingPlan[]): Actio
 /**
  * What a menu opened on a node acts on: the node, with the other selected nodes when it is one of
  * them. The clicked node comes first: turned together, the others take the direction it gets.
- * From its frame, an open group stands for its nodes.
+ * From its name, an open group stands for its nodes.
  */
 function affected(target: string): CanvasBox[] {
   const clicked = nodes.value.filter((node) => node.id === target);
@@ -829,7 +842,7 @@ function behind(graph: GraphView, boxes: readonly CanvasBox[]): string[] {
   );
 }
 
-/** Opens the context menu of a node of the canvas, or of a group from its frame. */
+/** Opens the context menu of a node of the canvas, or of a group from its name. */
 function openActions(target: string, event: MouseEvent | TouchEvent): void {
   const graph = view.value;
   const at = pointOf(event);
@@ -851,6 +864,7 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
   const members = behind(graph, boxes);
   const ways = groupings(graph, members);
   const plans = new Map(ways.map((plan) => [plan.action as string, plan]));
+  const left = leaving(graph, members)?.from;
   const items = [
     ...actionsOf(graph, target, members),
     ...recording,
@@ -858,12 +872,16 @@ function openActions(target: string, event: MouseEvent | TouchEvent): void {
     ...removal,
   ].map((id): ActionItem => {
     const plan = plans.get(id);
-    return plan === undefined ? { id, ...actionItems.value[id] } : groupingItem(plan, ways);
+    if (plan !== undefined) return groupingItem(plan, ways);
+    const item = { id, ...actionItems.value[id] };
+    return id === "leave_group"
+      ? { ...item, label: t("canvas.leave_group", { name: menuName(left) }) }
+      : item;
   });
   if (items.length > 0) menu.value = { ...point, kind: "node", target, items };
 }
 
-/** The menu of an open group, from its frame: the user sees its nodes selected. */
+/** The menu of an open group, from its name: the user sees its nodes selected. */
 function groupMenu(group: string, event: MouseEvent): void {
   if (!boxesOf(group).every((node) => node.selected === true)) selectGroup(group, false);
   openActions(groupNodeId(group), event);
@@ -948,6 +966,9 @@ function act(chosen: string): void {
     case "nest_group":
     case "wrap_groups":
       void grouped(groupings(graph, behind(graph, boxes)).find((plan) => plan.action === action));
+      return;
+    case "leave_group":
+      leave(leaving(graph, behind(graph, boxes)));
       return;
     case "ungroup":
       run([{ type: "remove_group", graph: graph.ref, group }]);
@@ -1369,16 +1390,93 @@ function makeRoom(group: string | undefined): void {
   const frame = group === undefined ? undefined : frames().get(group);
   if (graph === undefined || group === undefined || frame === undefined) return;
   const { levels, unitOf } = around(group);
-  const by = roomFor(frame, levels);
-  const from = new Map(nodes.value.map(({ id, position }) => [id, position]));
+  const from = places();
+  shift(roomFor(frame, levels), unitOf);
+  glide(from, new Set(), FOLD_MS);
+}
+
+/** Where each box of the canvas is now. */
+function places(): Map<string, XYPosition> {
+  return new Map(nodes.value.map(({ id, position }) => [id, position]));
+}
+
+/**
+ * Moves boxes as a part of the step before: each one as far as `by` says for it, or for the
+ * open group that it moves with (`unitOf`).
+ */
+function shift(
+  by: ReadonlyMap<string, XYPosition>,
+  unitOf: ReadonlyMap<string, string> = new Map(),
+): void {
+  const graph = view.value;
   const moved = nodes.value.flatMap(({ id, position }) => {
     const step = by.get(unitOf.get(id) ?? id);
     return step === undefined
       ? []
       : [{ id, position: { x: position.x + step.x, y: position.y + step.y } }];
   });
-  if (moved.length === 0) return;
-  run([moveCommand(graph, moved)], false, true);
+  if (graph !== undefined && moved.length > 0) run([moveCommand(graph, moved)], false, true);
+}
+
+/**
+ * Takes nodes and whole groups out of the group that they lie in, as one step. They move out of
+ * its frame as one block, to the nearest free place next to it, so the user sees that they left.
+ * The groups around are larger then, and their neighbours make room as when a group opens.
+ */
+function leave(plan: LeavePlan | undefined): void {
+  if (plan === undefined) return;
+  const home = plan.from.parent;
+  const outer = home === undefined ? undefined : frames().get(home);
+  // A closed group that leaves forgets what it held back at the place where it was closed.
+  const closed = plan.groups.filter(folded);
+  run([
+    ...plan.commands,
+    ...closed.map((group): Command => ({
+      type: "collapse_group",
+      graph: props.graph,
+      group,
+      collapsed: true,
+    })),
+  ]);
+  const graph = view.value;
+  if (graph === undefined) return;
+  const [node] = plan.nodes;
+  const stayed =
+    node === undefined
+      ? plan.groups.some((group) => graph.group(group)?.parent === plan.from.id)
+      : graph.groupOfNode(node)?.id === plan.from.id;
+  // Refused, as while the test case runs: everything is where it was.
+  if (stayed) return;
+  const open = frames();
+  const frame = open.get(plan.from.id);
+  const inside = new Set([
+    ...plan.nodes,
+    ...plan.groups.flatMap((group) => [groupNodeId(group), ...boxesInside(graph, group)]),
+  ]);
+  const moving = nodes.value.filter(({ id }) => inside.has(id));
+  const block = boxAround([
+    ...measured(moving),
+    ...plan.groups.flatMap((group) => open.get(group) ?? []),
+  ]);
+  if (frame === undefined || block === undefined) return;
+  // What lies where the block lies now: the boxes and the open groups of the group around.
+  const level = [
+    ...measured(nodes.value.filter(({ id }) => !inside.has(id) && homeOf(graph, id) === home)),
+    ...graph.groups.flatMap(({ id, parent }) =>
+      parent === home && id !== plan.from.id && !plan.groups.includes(id)
+        ? (open.get(id) ?? [])
+        : [],
+    ),
+  ];
+  const by = wayOut(block, frame, level);
+  if (by.x === 0 && by.y === 0) return;
+  const from = places();
+  shift(new Map(moving.map(({ id }) => [id, by])));
+  const grown = home === undefined ? undefined : frames().get(home);
+  if (home !== undefined && outer !== undefined && grown !== undefined) {
+    const { levels, unitOf } = around(home);
+    shift(shiftsThrough(outer, grown, levels).by, unitOf);
+  }
   glide(from, new Set(), FOLD_MS);
 }
 
@@ -1457,7 +1555,7 @@ function selectGroup(id: string, add: boolean): void {
 let carried: ReadonlyMap<string, XYPosition> | undefined;
 
 /**
- * The user drags an open group by its frame or its name, `by` pixels of the window so far: its
+ * The user drags an open group by its name, `by` pixels of the window so far: its
  * nodes go along. When they are all selected, so does everything else that is selected, as with
  * a drag of a selected node; else the group becomes the selection.
  */
@@ -1932,6 +2030,9 @@ function keyPressed(event: KeyboardEvent): void {
       void grouped(
         planOfKey(groupings(graph, behind(graph, selectedBoxes())), action === "group_inside"),
       );
+      break;
+    case "leave_group":
+      leave(leaving(graph, behind(graph, selectedBoxes())));
       break;
     case "copy":
       void copy();

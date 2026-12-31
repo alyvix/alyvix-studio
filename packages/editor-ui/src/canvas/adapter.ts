@@ -40,7 +40,7 @@ import type {
 import { inlineLiteral, type InlineLiteral } from "../properties/editors.js";
 import { hiddenPins } from "../vision/components.js";
 import type { FrameContent, Rect } from "./group-box.js";
-import { groupings, type Grouping } from "./grouping.js";
+import { groupings, leaving, type Grouping } from "./grouping.js";
 
 /** The node type that the canvas registers its node component under. */
 export const NODE_TYPE = "testcase-node";
@@ -124,6 +124,7 @@ const COMMENT_SIZE = { width: 240, height: 120 };
 export type CanvasAction =
   | "turn"
   | Grouping
+  | "leave_group"
   | "ungroup"
   | "collapse"
   | "collapse_all"
@@ -135,7 +136,7 @@ export type CanvasAction =
 
 /**
  * What the context menu offers, in its order. `target` is the node of the canvas the menu was
- * opened on, or `groupNodeId` of a group opened from its frame; `nodes` are the nodes of the test
+ * opened on, or `groupNodeId` of a group opened from its name; `nodes` are the nodes of the test
  * case the menu acts on.
  */
 export function actionsOf(
@@ -143,7 +144,8 @@ export function actionsOf(
   target: string,
   nodes: readonly string[],
 ): CanvasAction[] {
-  const grouping = groupings(graph, nodes).map(({ action }) => action);
+  const grouping: CanvasAction[] = groupings(graph, nodes).map(({ action }) => action);
+  if (leaving(graph, nodes) !== undefined) grouping.push("leave_group");
   const group = graph.group(groupOf(target) ?? "");
   if (group !== undefined) {
     const collapsed = isCollapsed(graph, group.id);

@@ -3,7 +3,7 @@
 
 import { TestcaseEditor, TestcaseModel, type Command, type GraphRef } from "@alyvix/graph-model";
 import { expect, test } from "vitest";
-import { groupings, planOfKey, type Grouping } from "./grouping.js";
+import { groupings, leaving, planOfKey, type Grouping } from "./grouping.js";
 
 const main: GraphRef = { kind: "event", id: "main" };
 
@@ -197,4 +197,43 @@ test("groups that lie next to each other merge, with what they hold", () => {
 
   // Groups that lie in different groups have no group to become.
   expect(offered(page(), ["user", "submit"])).toEqual([]);
+});
+
+/** What can leave its group among these nodes: `nodes and groups < the group they leave`. */
+function leaves(editor: TestcaseEditor, nodes: string[]): string | undefined {
+  const plan = leaving(mainOf(editor), nodes);
+  return plan && `${[...plan.nodes, ...plan.groups].join(" ")} < ${plan.from.id}`;
+}
+
+test("nodes and whole groups leave the group they lie in, one group at a time", () => {
+  const editor = page();
+  // Nothing to leave: no group, or nodes of different groups.
+  expect(leaves(editor, ["free"])).toBeUndefined();
+  expect(leaves(editor, ["open", "user"])).toBeUndefined();
+  expect(leaves(editor, ["open", "submit"])).toBeUndefined();
+  // Everything of a group at the top is that group, which lies in no group.
+  expect(leaves(editor, ["submit"])).toBeUndefined();
+
+  // A node of a group in a group goes to the group around.
+  expect(leaves(editor, ["user"])).toBe("user < login");
+  expect(editor.execute(...(leaving(mainOf(editor), ["user"])?.commands ?? []))).toMatchObject({
+    ok: true,
+  });
+  expect(tree(editor)).toMatchObject({
+    page: ["open", "read", "user"],
+    "login < page": ["password"],
+  });
+  // From there it leaves that group too, and is in none. One undo for each step.
+  expect(leaves(editor, ["user"])).toBe("user < page");
+  editor.execute(...(leaving(mainOf(editor), ["user"])?.commands ?? []));
+  expect(tree(editor)).toMatchObject({ page: ["open", "read"], "login < page": ["password"] });
+  expect(mainOf(editor).groupOfNode("user")).toBeUndefined();
+  expect(editor.undo()).toBe(true);
+  expect(mainOf(editor).groupOfNode("user")?.id).toBe("page");
+
+  // A whole group leaves the group around it, with a node next to it; the group around stays.
+  const whole = page();
+  expect(leaves(whole, ["user", "password", "read"])).toBe("read login < page");
+  whole.execute(...(leaving(mainOf(whole), ["user", "password", "read"])?.commands ?? []));
+  expect(tree(whole)).toEqual({ page: ["open"], login: ["user", "password"], other: ["submit"] });
 });
