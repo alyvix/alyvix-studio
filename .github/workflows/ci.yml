@@ -51,8 +51,6 @@ jobs:
         run: npm run generate:check
       - name: Test
         run: npm test
-      - name: Advisories
-        run: npm audit
       # The sandbox of the window needs user namespaces, which the Linux image gives only to
       # programs with a profile of their own. Electron refuses to start without its sandbox, even
       # to print its version.
@@ -107,3 +105,8 @@ jobs:
           else
             npm run test:e2e
           fi
+      # Last, and also when a step before it failed: an advisory that came out since the last
+      # push still fails the job, but it does not hide the result of the tests.
+      - name: Advisories
+        if: ${{ !cancelled() }}
+        run: npm audit

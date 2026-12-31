@@ -131,6 +131,12 @@ display). The frame limits of the end-to-end tests are three times larger there
 machine without a graphics processor. The submodule is checked out at the
 commit this repository pins; the runtime repository is public, so the workflow needs no secret.
 
+The check of the advisories (`npm audit`) is the last step, and it runs also when a step before
+it failed. An advisory for a dependency can come out on any day, without a change here: it
+still fails the job, but the results of the tests are there to read. The fix is a newer version
+of that dependency, most times with an entry in `overrides` of `package.json`; after it, check
+the lockfile with `npm ci --dry-run`.
+
 The workflow of the installers (`.github/workflows/installers.yml`) runs on demand, for a tag `v*`
 and for a push to a branch `ci/installer…`. It builds both installers on each system, installs
 them on clean machines (Windows, Debian, Ubuntu, AlmaLinux, the AppImage, macOS on Apple silicon
