@@ -452,8 +452,8 @@
 }
 
 /*
- * What is drawn of the frame, under the edges and the nodes. It takes no mouse: the empty part of
- * a group is the canvas. The group is moved by its name.
+ * What is drawn of the frame. It lies under the edges and the nodes, which take the mouse first:
+ * it gets the mouse only where the group is empty, and there the group is moved by it.
  */
 .group-frame__area {
   position: absolute;
@@ -462,6 +462,8 @@
   box-sizing: border-box;
   border: 1px dashed var(--canvas-category-group);
   background: var(--canvas-group-background);
+  cursor: grab;
+  pointer-events: all;
 }
 
 .group-frame__title {

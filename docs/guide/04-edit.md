@@ -95,7 +95,7 @@ A group is a box around nodes that belong together, such as the steps of a login
 3. Click the name of the group: its properties show **Name**, a measure for the whole group and a
    time budget. Type a better name.
 
-The name of a group is its handle:
+The name of a group and the empty part of its box, where no node is, do the same things:
 
 - **Click** selects the whole group; with Control (Command on macOS) it adds the group to what
   is selected.
@@ -103,9 +103,9 @@ The name of a group is its handle:
 - **Double-click** collapses the group into one node; a double click on that node opens it again.
 - **Right-click** opens the menu of the group, with **Collapse the group** and **Ungroup**.
 
-The empty part of the box, where no node is, is the canvas: a drag there moves the canvas, Shift
-with a drag draws a rectangle that selects, and a right click adds a node. So you can always move
-the canvas, also when a large group fills the window.
+The wheel moves the canvas from inside a group as from anywhere, and so does a drag with the
+middle button. So you can always move the canvas, also when a large group fills the window.
+Shift with a drag draws the rectangle that selects from there too.
 
 A new group makes room for its frame: the nodes right next to it move a little away, so that the
 frame covers none of them.

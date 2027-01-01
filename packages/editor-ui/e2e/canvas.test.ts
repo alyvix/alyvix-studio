@@ -1317,7 +1317,7 @@ describe("groups and functions", () => {
     expect(started.errors).toEqual([]);
   });
 
-  test("the wheel moves the canvas, with Control it zooms, and the middle button moves it from the name of a group", async () => {
+  test("the wheel moves the canvas, with Control it zooms, and the middle button moves it from a group", async () => {
     const view = async () => {
       const at = await page.evaluate(() => window.canvasTest?.viewport());
       if (at === undefined) throw new Error("no canvas");
@@ -1340,10 +1340,10 @@ describe("groups and functions", () => {
     await expect.poll(async () => (await view()).zoom).toBeGreaterThan(1);
     await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
 
-    // The middle button moves the canvas also from the name of a group; the left one moves the
-    // group.
+    // The middle button moves the canvas also from the empty area of a group; the left one
+    // moves the group.
     const before = (await graph(page)).nodes;
-    const from = await centerOf(page, name("g1"));
+    const from = await emptyPlaceOf("g1");
     await page.mouse.move(from.x, from.y);
     await page.mouse.down({ button: "middle" });
     await page.mouse.move(from.x + 50, from.y + 30, { steps: 4 });
@@ -1429,34 +1429,17 @@ describe("groups and functions", () => {
     expect(started.errors).toEqual([]);
   });
 
-  test("the empty part of an open group is the canvas, and the name of the group moves it, collapses it and opens its menu", async () => {
+  test("the empty area of an open group moves it, collapses it and opens its menu, as its name does", async () => {
     const view = async () => {
       const at = await page.evaluate(() => window.canvasTest?.viewport());
       if (at === undefined) throw new Error("no canvas");
       return at;
     };
-    // Under the mouse there, the frame: no node and no edge. A drag moves the canvas and no node.
-    const before = (await graph(page)).nodes;
+    // Under the mouse there, the frame: no node and no edge.
     const empty = await emptyPlaceOf("g1");
     await page.mouse.move(empty.x, empty.y);
     await page.mouse.down();
     await page.mouse.move(empty.x + 80, empty.y + 40, { steps: 4 });
-    await page.mouse.up();
-    await expect.poll(view).toEqual({ x: 380, y: 140, zoom: 1 });
-    expect((await graph(page)).nodes).toEqual(before);
-    expect(await selected()).toEqual([]);
-    await page.evaluate(() => window.canvasTest?.setViewport({ x: 300, y: 100, zoom: 1 }));
-
-    // A right click there is a right click on the canvas: the menu that adds a node.
-    const place = await emptyPlaceOf("g1");
-    await page.mouse.click(place.x, place.y, { button: "right" });
-    await page.waitForSelector('[data-test="node-search"]');
-    await page.keyboard.press("Escape");
-    expect(await countOf(page, '[data-test="node-menu"]')).toBe(0);
-
-    // The name moves the group.
-    const from = await centerOf(page, name("g1"));
-    await dragTo(page, name("g1"), { x: from.x + 80, y: from.y + 40 });
     // The mouse is still down: the test case has not changed, and the frame went along.
     expect((await graph(page)).nodes.n2).toMatchObject({ x: 0, y: 120 });
     expect(await outside("g1", node("n2"))).toBeLessThan(0);
@@ -1464,13 +1447,21 @@ describe("groups and functions", () => {
     await expect.poll(async () => (await graph(page)).nodes.n2).toMatchObject({ x: 80, y: 160 });
     expect((await graph(page)).nodes.n3).toMatchObject({ x: 80, y: 320 });
     expect((await graph(page)).nodes.n1).toMatchObject({ x: 0, y: 0 });
-    // The group is what was moved, so it is what is selected.
+    // The group is what was moved, so it is what is selected; the canvas stayed where it was.
     expect(await selected()).toEqual(["n2", "n3"]);
+    expect(await view()).toEqual({ x: 300, y: 100, zoom: 1 });
 
-    await page.click(name("g1"), { button: "right" });
+    // The name moves it too.
+    const from = await centerOf(page, name("g1"));
+    await dragTo(page, name("g1"), { x: from.x - 80, y: from.y - 40 });
+    await page.mouse.up();
+    await expect.poll(async () => (await graph(page)).nodes.n2).toMatchObject({ x: 0, y: 120 });
+
+    const place = await emptyPlaceOf("g1");
+    await page.mouse.click(place.x, place.y, { button: "right" });
     await page.waitForSelector(menuItem("collapse"));
     await page.keyboard.press("Escape");
-    await page.dblclick(name("g1"));
+    await page.mouse.dblclick(place.x, place.y);
     await page.waitForSelector(node("group:g1"));
     expect((await graph(page)).groups.g1?.collapsed).toBe(true);
     // A double click on the empty canvas zooms in; this one did not.
