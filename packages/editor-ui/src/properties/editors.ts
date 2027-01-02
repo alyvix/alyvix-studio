@@ -80,6 +80,8 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 export interface ConfigEditor {
   readonly kind: EditorKind;
   readonly values?: readonly string[];
+  /** What a choice of an enum is called, when that is not the value itself: a function by its id. */
+  readonly labels?: Readonly<Record<string, string>>;
   readonly minimum?: number;
   readonly maximum?: number;
 }

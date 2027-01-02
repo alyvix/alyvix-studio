@@ -313,7 +313,7 @@ when the canvas asks for it._
 | Open group       | A dashed frame around its nodes, with the same margin on every side and its name on top; it lies under the edges and the nodes                       |
 | Collapsed group  | One node with the name of the group and a pin for each edge across its border, in the middle of the frame of the open group                          |
 | Breakpoint       | A red dot at the left edge of the name of a node or of a group; an empty place shows it pale under the mouse, never as a ring, which is an empty pin |
-| Calling node     | Its type line names its function: "Call function: Log in"                                                                                            |
+| Calling node     | Its type line names its function: "Call function: Log in"; while it has none, a list of the functions it can call, by name (`callableFunctions`)     |
 | Comment          | A box with its text and no pins, in the size the user gave it                                                                                        |
 | Reroute point    | A small dot with one input and one output, without a title                                                                                           |
 
@@ -748,7 +748,9 @@ is missing until the user chooses one), and a code node without a file gets a st
 (`testcaseCode` in `testcase-documents.ts`). The same function leaves out the code file of a node
 that was deleted: the editor keeps the text, so that an undo brings the node back with its code,
 but the file is not saved, not run and not shown in the IDE. A setting that names a variable or a parameter is a list
-of the ones the outline has, the type of a Literal is a list of types and its value has the editor
+of the ones the outline has, the function of a Call function node is a list of the names of the
+functions the graph can call (the node holds the id, which the user never sees; `callableFunctions`
+leaves out the functions that would make a function call itself), the type of a Literal is a list of types and its value has the editor
 of that type. On the canvas the type line of such a node shows the name or the value ("Set variable:
 retries"), and every pin has a hint with its type and where it can be connected.
 

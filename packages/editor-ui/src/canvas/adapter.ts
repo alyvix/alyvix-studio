@@ -7,6 +7,8 @@
 
 import {
   applyCommand,
+  CALL_FUNCTION,
+  callableFunctions,
   calledFunction,
   checkConnection,
   collapsedGroups,
@@ -203,6 +205,11 @@ interface CanvasBoxData extends Record<string, unknown> {
 export interface CanvasNodeData extends CanvasBoxData {
   /** The node as the test case has it. */
   readonly node: Node;
+  /**
+   * The functions a Call function node can take, while it has none: the node asks for one in its
+   * own box. Empty when the test case has no function for it yet.
+   */
+  readonly functions?: ReturnType<typeof callableFunctions>;
 }
 
 export interface CanvasGroupData extends CanvasBoxData {
@@ -320,10 +327,13 @@ function canvasNode(graph: GraphView, node: Node, fallback: Orientation): Testca
     node.type === COMMENT_TYPE || REROUTE_TYPES.has(node.type)
       ? undefined
       : typeLineOf(graph, node);
+  const asks =
+    node.type === CALL_FUNCTION && graph.function(calledFunction(node) ?? "") === undefined;
   const shared = {
     node,
     title,
     ...(typeLine === undefined ? {} : { typeLine }),
+    ...(asks ? { functions: callableFunctions(graph) } : {}),
     category: graph.catalog.category(node.type) ?? "",
     orientation: place?.orientation ?? fallback,
   };
@@ -434,6 +444,8 @@ function sameContent(one: CanvasBox, other: CanvasBox): boolean {
     a.typeLine === b.typeLine &&
     a.orientation === b.orientation &&
     a.problem === b.problem &&
+    // A short list that only a call without a function has.
+    JSON.stringify(a["functions"]) === JSON.stringify(b["functions"]) &&
     a.pins.length === b.pins.length &&
     a.pins.every((pin, index) =>
       pinProperties.every((property) => pin[property] === b.pins[index]?.[property]),

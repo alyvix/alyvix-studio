@@ -166,6 +166,11 @@ export class GraphView {
     return this.model.function(id);
   }
 
+  /** Every function of the test case, by its id. */
+  get functions(): Readonly<Record<string, TestcaseFunction>> {
+    return this.model.testcase.functions;
+  }
+
   group(id: string): Group | undefined {
     return this.groupsById.get(id);
   }

@@ -25,6 +25,27 @@ export function calledFunction(node: Node): string | undefined {
 }
 
 /**
+ * The functions a node of a graph can call, in the order of the test case. A function may not
+ * call itself, directly or through another one: the graph of a function is offered neither that
+ * function nor the ones that lead back to it.
+ */
+export function callableFunctions(
+  graph: GraphView,
+): { readonly id: string; readonly name: string }[] {
+  const functions = graph.functions;
+  const own = graph.ref.kind === "function" ? graph.ref.id : undefined;
+  const leadsBack = (id: string, seen: Set<string>): boolean => {
+    if (id === own) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return (functions[id]?.nodes ?? []).some((node) => leadsBack(calledFunction(node) ?? "", seen));
+  };
+  return Object.entries(functions)
+    .filter(([id]) => own === undefined || !leadsBack(id, new Set()))
+    .map(([id, { name }]) => ({ id, name }));
+}
+
+/**
  * The name of a node: its own title, or a name made of what it is and of its id, so that two
  * nodes of one type have two names: node `n7` is "Click 7", node `submit` is "Click submit".
  */

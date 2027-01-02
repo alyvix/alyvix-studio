@@ -37,10 +37,11 @@ import {
 
 const props = defineProps<NodeProps<CanvasBox>>();
 // Outside a canvas a node is drawn in full, no edge is being dragged and nothing is written.
-const { far, accepts, resize } = inject(CANVAS_VIEW, {
+const { far, accepts, resize, setConfig } = inject(CANVAS_VIEW, {
   far: ref(false),
   accepts: () => undefined,
   setInput: () => undefined,
+  setConfig: () => undefined,
   refuse: () => undefined,
   resize: () => undefined,
 });
@@ -70,6 +71,17 @@ const typeLine = computed(
     props.data.typeLine ?? (props.type === GROUP_TYPE ? t("properties.group.title") : undefined),
 );
 const reroute = computed(() => REROUTE_TYPES.has(node.value?.type ?? ""));
+/** The functions a call without a function offers; undefined for any other node. */
+const functions = computed(() =>
+  props.type === NODE_TYPE ? (props.data as CanvasNodeData).functions : undefined,
+);
+
+function functionChosen(event: Event): void {
+  if (!(event.target instanceof HTMLSelectElement)) return;
+  setConfig(props.id, { ...node.value?.config, function: event.target.value });
+  // A choice that was refused, during a run for example, does not stay written in the list.
+  event.target.value = "";
+}
 /** The text of a comment box; undefined for any other node. */
 const comment = computed(() => {
   if (node.value?.type !== COMMENT_TYPE) return undefined;
@@ -216,6 +228,22 @@ const sides = computed(() => {
     <p v-if="data.problem !== undefined" class="testcase-node__problem">
       {{ $t("canvas.unknown_node") }}
     </p>
+    <!-- A call without a function asks for it here: its pins come with the function. -->
+    <p v-if="functions?.length === 0" class="testcase-node__problem" data-test="node-no-function">
+      {{ $t("canvas.no_function") }}
+    </p>
+    <div v-else-if="functions !== undefined" class="testcase-node__choice">
+      <select
+        class="node-literal nodrag nopan nokey"
+        data-test="node-function"
+        :aria-label="$t('canvas.choose_function')"
+        @change="functionChosen"
+        @keydown.stop
+      >
+        <option value="" disabled selected>{{ $t("canvas.choose_function") }}</option>
+        <option v-for="one in functions" :key="one.id" :value="one.id">{{ one.name }}</option>
+      </select>
+    </div>
     <ScreenshotPicture
       v-if="screenshot !== undefined"
       class="testcase-node__thumbnail"

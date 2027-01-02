@@ -76,7 +76,7 @@ Right-click a node to see what you can do with it, or with all the selected node
 - **Remove from the group …**: takes the selected nodes out of their group. See
   [Take nodes out of a group](#take-nodes-out-of-a-group).
 - **Create a function**: moves the selected nodes into a function, and puts one node that calls
-  it in their place. Use a function for steps you need in several places.
+  it in their place. See [Functions](#functions).
 - **Record from here**: see [chapter 3](03-record.md#record-from-a-node).
 - **Delete**: takes away the node, or all the selected nodes, with their edges.
 
@@ -160,6 +160,35 @@ A group has no pins of its own. Collapsed, it shows the pins of its nodes that a
 nodes outside the group. The dot at the left of its name is its breakpoint (see
 [chapter 5](05-run-and-debug.md)): it shows pale under the mouse, and red when the breakpoint is
 set.
+
+## Functions
+
+A **function** is a graph of its own, with a name, that other graphs run with one node. Use it
+for steps you need in several places, such as a login.
+
+To make a function:
+
+- select the nodes and choose **Create a function** in their menu: the nodes move into the
+  function, and one node that calls it takes their place; or
+- in the tab **Outline** of the left panel, click **+ Function** and type its name. A click on a
+  function in the Outline opens it: a new one has only its **Function entry** and **Return**
+  nodes.
+
+To call a function:
+
+- drag it from the **Outline** onto the canvas; or
+- add a **Call function** node. The node lists the functions of the test case by name: choose
+  one, and the node takes the name and the pins of that function.
+
+To call another function with the same node, select the node and choose it in **Settings**, in
+the Properties panel. Edges at pins that the other function does not have are removed.
+
+A function cannot call itself, neither directly nor through another function, so inside a
+function the list leaves out the functions that would do that.
+
+Double-click a node that calls a function to open the function in a tab. To give a function
+inputs and outputs, open it, click an empty place of the canvas and add them in the Properties
+panel: they become pins of every node that calls it.
 
 ## Parameters and variables
 

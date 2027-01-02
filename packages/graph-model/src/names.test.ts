@@ -3,7 +3,7 @@
 
 import { expect, test } from "vitest";
 import { TestcaseModel } from "./model.js";
-import { nodeName } from "./names.js";
+import { callableFunctions, nodeName } from "./names.js";
 import type { Node } from "./generated/spec-types.js";
 import { blankLayout, blankTestcase } from "./generated/spec-data.js";
 
@@ -41,4 +41,33 @@ test.each<[string, Node]>([
   ["Reroute (execution)", { id: "n5", type: "flow.reroute_exec" }],
 ])("the name of a node is %s", (name, node) => {
   expect(graph === undefined ? undefined : nodeName(graph, node)).toBe(name);
+});
+
+test("a graph is offered the functions it can call without a function calling itself", () => {
+  const empty = { inputs: [], outputs: [], edges: [] };
+  const call = (id: string): Node => ({
+    id: "n1",
+    type: "flow.call_function",
+    config: { function: id },
+  });
+  const model = TestcaseModel.load(
+    {
+      ...blankTestcase,
+      functions: {
+        outer: { ...empty, name: "Outer", nodes: [call("middle")] },
+        middle: { ...empty, name: "Middle", nodes: [call("inner")] },
+        inner: { ...empty, name: "Inner", nodes: [] },
+        other: { ...empty, name: "Other", nodes: [call("gone")] },
+      },
+    },
+    blankLayout,
+  );
+  const offered = (ref: Parameters<typeof model.graph>[0]): string[] => {
+    const view = model.graph(ref);
+    return view === undefined ? [] : callableFunctions(view).map(({ name }) => name);
+  };
+  expect(offered({ kind: "event", id: "main" })).toEqual(["Outer", "Middle", "Inner", "Other"]);
+  expect(offered({ kind: "function", id: "outer" })).toEqual(["Middle", "Inner", "Other"]);
+  // Outer and Middle lead to Inner, so Inner may call neither of them.
+  expect(offered({ kind: "function", id: "inner" })).toEqual(["Other"]);
 });

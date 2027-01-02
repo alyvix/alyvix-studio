@@ -49,6 +49,8 @@ export interface CanvasView {
   accepts(node: string, pin: CanvasPin): boolean | undefined;
   /** Writes where a data input of a node takes its value, as one step that can be undone. */
   setInput(node: string, input: string, source: InputSource | null): void;
+  /** Writes the settings of a node, as one step that can be undone. */
+  setConfig(node: string, config: Readonly<Record<string, unknown>>): void;
   /** Says why a value typed into a node was not written. */
   refuse(message: string): void;
   /** Gives a node the place and size the user dragged its border to, as one step. */

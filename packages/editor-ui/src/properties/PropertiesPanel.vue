@@ -5,6 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 <script setup lang="ts">
 import "./properties.css";
 import {
+  callableFunctions,
   nodeName,
   scalarTypes,
   type GraphRef,
@@ -125,10 +126,24 @@ const variableNames = computed(() => {
 });
 
 /**
- * The editor of a setting that names a variable or a parameter (a list of the ones there are),
- * or that is the type or the value of a Literal. Undefined: the editor of the schema.
+ * The editor of a setting that names a function, a variable or a parameter (a list of the ones
+ * there are), or that is the type or the value of a Literal. Undefined: the editor of the schema.
  */
 function boundEditor(name: string): (ConfigEditor & { readonly help?: string }) | undefined {
+  // The setting that gives a node the pins of a function holds its id: the user sees its name.
+  const calls = descriptor.value?.dynamic_pins?.some(
+    (rule) => rule.from === "function_inputs" && rule.config === name,
+  );
+  if (calls === true && view.value !== undefined) {
+    const functions = callableFunctions(view.value);
+    return {
+      kind: "enum",
+      values: functions.map(({ id }) => id),
+      labels: Object.fromEntries(functions.map(({ id, name: label }) => [id, label])),
+      help:
+        functions.length === 0 ? t("properties.no_function_help") : t("properties.function_help"),
+    };
+  }
   const binding = Object.values(descriptor.value?.type_bindings ?? {}).find(
     (one) => one.config === name,
   );
@@ -416,6 +431,7 @@ function setScreenshot(field: "on_success" | "on_failure", choice: string): void
               :kind="setting.editor.kind"
               :label="setting.label"
               :values="setting.editor.values"
+              :labels="setting.editor.labels"
               :minimum="setting.editor.minimum"
               :maximum="setting.editor.maximum"
               :helper="setting.description"

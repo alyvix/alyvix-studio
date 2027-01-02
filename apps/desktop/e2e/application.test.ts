@@ -2671,6 +2671,45 @@ describe.skipIf(realPython === "")("test case files, with a runtime", () => {
     await page.click('[data-test="left-nodes"]');
   });
 
+  test("a new Call function lists the functions by name, in the node and in its settings", async () => {
+    const canvas = page.locator(".graph-canvas");
+    await page
+      .locator('aside [data-test="palette"] [data-type="flow.call_function"]')
+      .dragTo(canvas, { targetPosition: { x: 520, y: 60 } });
+    const node = page.locator(".vue-flow__node", { hasText: "Call function" });
+    // No function yet: the node says how to make one, and offers no list.
+    await node.locator('[data-test="node-no-function"]').waitFor();
+    expect(await node.locator('[data-test="node-function"]').count()).toBe(0);
+
+    await page.click('[data-test="left-outline"]');
+    for (const name of ["Log in", "Log out"]) {
+      await page.click('[data-test="outline"] [data-test="outline-add-function"]');
+      await page.fill('[data-test="outline"] input[data-test="outline-name"]', name);
+      await page.press('[data-test="outline"] input[data-test="outline-name"]', "Tab");
+    }
+    const list = node.locator('[data-test="node-function"]');
+    await list.waitFor();
+    expect(await list.locator("option:not([disabled])").allTextContents()).toEqual([
+      "Log in",
+      "Log out",
+    ]);
+    await list.selectOption({ label: "Log out" });
+    await expect
+      .poll(() => page.locator(".vue-flow__node .testcase-node__type").allTextContents())
+      .toContain("Call function: Log out");
+    // The node has its function: the list is gone, and the settings name the function.
+    expect(await page.locator('[data-test="node-function"]').count()).toBe(0);
+    const called = page.locator(".vue-flow__node", { hasText: "Call function: Log out" });
+    await called.locator(".testcase-node__title").click();
+    const setting = page.locator('[data-test="config-function"] select');
+    expect(await setting.locator("option:checked").textContent()).toContain("Log out");
+    await setting.selectOption({ label: "Log in" });
+    await expect
+      .poll(() => page.locator(".vue-flow__node .testcase-node__type").allTextContents())
+      .toContain("Call function: Log in");
+    await page.click('[data-test="left-nodes"]');
+  });
+
   test("the window cannot make the runtime read or write a file it did not get from a dialog", async () => {
     const replies = await page.evaluate(
       async (path) => {

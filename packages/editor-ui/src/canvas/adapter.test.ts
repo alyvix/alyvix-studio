@@ -833,3 +833,34 @@ test("a new node has the settings its type needs, and its type line shows what t
   const changed = canvasNodes(mainOf(editor), []).find((box) => box.id === literal);
   expect(changed?.data.typeLine).toBe("Literal: 42");
 });
+
+test("a call without a function offers the functions by name, until it has one", () => {
+  const editor = portalLogin();
+  add(editor, "call", "flow.call_function");
+  const drawn = () => canvasNodes(mainOf(editor)).find(({ id }) => id === "call")?.data;
+  // No function yet: the node has an empty list, and says how to make one.
+  expect(drawn()).toMatchObject({ typeLine: "Call function", functions: [] });
+
+  const made = editor.execute({ type: "add_function", function: { id: "login", name: "Log in" } });
+  expect(made.ok).toBe(true);
+  expect(drawn()).toHaveProperty("functions", [{ id: "login", name: "Log in" }]);
+  // The node on the canvas is drawn again when the list changes, and only then.
+  const before = canvasNodes(mainOf(editor));
+  expect(canvasNodes(mainOf(editor), before)).toEqual(before);
+  editor.execute({ type: "update_function", function: "login", changes: { name: "Sign in" } });
+  const after = canvasNodes(mainOf(editor), before);
+  expect(after.find(({ id }) => id === "call")).not.toBe(before.find(({ id }) => id === "call"));
+  expect(after.find(({ id }) => id === "n2")).toBe(before.find(({ id }) => id === "n2"));
+
+  const chosen: Command = {
+    type: "update_node",
+    graph: main,
+    node: "call",
+    changes: { config: { function: "login" } },
+  };
+  expect(editor.execute(chosen).ok).toBe(true);
+  expect(drawn()).toMatchObject({ title: "Sign in call", typeLine: "Call function: Sign in" });
+  expect(drawn()).not.toHaveProperty("functions");
+  // Any other node never has the list.
+  expect(canvasNodes(mainOf(editor))[1]?.data).not.toHaveProperty("functions");
+});

@@ -20,6 +20,8 @@ const props = defineProps<{
   value: unknown;
   /** The choices of an enum. */
   values?: readonly string[] | undefined;
+  /** The name of a choice that is not shown as its value. */
+  labels?: Readonly<Record<string, string>> | undefined;
   minimum?: number | undefined;
   maximum?: number | undefined;
   helper?: string | undefined;
@@ -130,7 +132,7 @@ function commitText(): void {
       {{ t("properties.value.choose") }}
     </cv-select-option>
     <cv-select-option v-for="choice in values" :key="choice" :value="choice">
-      {{ choice }}
+      {{ labels?.[choice] ?? choice }}
     </cv-select-option>
     <template v-if="message !== undefined" #invalid-message>
       <span role="alert">{{ message }}</span>

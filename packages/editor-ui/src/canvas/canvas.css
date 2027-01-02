@@ -609,6 +609,17 @@
   color: var(--canvas-problem);
 }
 
+/* The list of functions in a call that has none yet. */
+.testcase-node__choice {
+  padding: 0.25rem 0.875rem 0.375rem;
+}
+
+.testcase-node__choice .node-literal {
+  width: 100%;
+  min-width: 9rem;
+  margin: 0;
+}
+
 /* The warnings of the capture context of a vision node: an icon and a word, not a color alone. */
 .testcase-node__warning {
   max-width: 14rem;

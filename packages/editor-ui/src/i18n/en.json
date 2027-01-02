@@ -6,6 +6,8 @@
   "canvas": {
     "title": "Graph canvas. {{add}}: add a node. {{turn}}: turn the selected nodes. {{group}}: group them. {{copy}} and {{paste}}: copy and paste them. Double-click an edge to put a reroute point on it.",
     "unknown_node": "This version of Alyvix Studio does not know this node.",
+    "choose_function": "Choose a function",
+    "no_function": "There is no function to call here yet. Make one in the Outline, or select nodes and choose Create a function.",
     "add_node": "Add a node",
     "search_node": "Search for a node type",
     "node_menu": "Actions",
@@ -694,6 +696,8 @@
     "config": "Settings",
     "variable_help": "Variables are made in the Outline, in the left panel: each has a name, a type and a first value.",
     "parameter_help": "Parameters are made in the Outline, in the left panel.",
+    "function_help": "The function that the node runs. Its inputs and outputs become the pins of the node.",
+    "no_function_help": "There is no function to call here yet. Make one in the Outline, in the left panel, or select nodes on the canvas and choose Create a function from their menu.",
     "run": "Run",
     "timeout": "Time limit in milliseconds",
     "timeout_help": "Empty: the default time limit of the node.",

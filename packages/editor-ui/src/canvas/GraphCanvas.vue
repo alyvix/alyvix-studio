@@ -570,6 +570,8 @@ provide(CANVAS_VIEW, {
   accepts,
   setInput: (node, input, source) =>
     run([{ type: "set_input", graph: props.graph, node, input, source }]),
+  setConfig: (node, config) =>
+    run([{ type: "update_node", graph: props.graph, node, changes: { config } }]),
   refuse: (message) => emit("refused", message),
   resize: (node, { x, y, width, height }) =>
     run([{ type: "resize_node", graph: props.graph, node, position: { x, y }, width, height }]),
